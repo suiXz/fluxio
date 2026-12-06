@@ -111,8 +111,9 @@ Every text of the interface lives in `crates/fluxio-app/locales/`, one flat file
 (`en.yml`, `fr.yml`). To add a language:
 
 1. Copy `en.yml` to `<code>.yml` and translate every value, keeping the `%{…}` placeholders.
-2. Add the language to `Language` in `crates/fluxio-app/src/settings.rs`: its code and its name
-   written in that language.
+2. In `crates/fluxio-app/src/settings.rs`, add a variant to `Language` with its code and its name
+   written in that language, and list it in `Language::ALL` (the Settings window and the key
+   test only see the languages listed there).
 3. Run `make check`: the tests fail if a language misses a key, or if the code uses a key that
    does not exist.
 
