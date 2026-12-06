@@ -60,3 +60,48 @@ fn a_style_spanning_lines_is_split_per_line() {
             .all(|(range, _)| range.end <= "end */".len())
     );
 }
+
+#[test]
+fn a_php_hunk_without_its_opening_tag_is_highlighted() {
+    let hunk = ["// line 2", "$format = 'd/m/Y';", "return $format;"];
+    let whole = [
+        "<?php",
+        "// line 2",
+        "$format = 'd/m/Y';",
+        "return $format;",
+    ];
+    let styles = highlight_lines("php", &hunk, true);
+    assert!(styles[0].iter().any(|(_, style)| style.color.is_some()));
+    assert_eq!(styles, highlight_lines("php", &whole, true)[1..]);
+}
+
+#[test]
+fn a_php_hunk_closing_its_tag_is_highlighted() {
+    let hunk = ["$x = 1;", "?>", "<p class=\"a\">b</p>", "<?php", "$y = 2;"];
+    let whole = [&["<?php"], &hunk[..]].concat();
+    let styles = highlight_lines("php", &hunk, true);
+    assert!(!styles[0].is_empty() && !styles[4].is_empty());
+    assert_eq!(styles, highlight_lines("php", &whole, true)[1..]);
+}
+
+#[test]
+fn html_in_a_php_file_is_not_read_as_php() {
+    let html = ["<p class=\"a\">if 12</p>", "<b>return</b>"];
+    let mixed = [&html[..], &["<?php", "$x = 1;"]].concat();
+    let expected = highlight_lines("html", &html, true);
+    assert!(!expected[0].is_empty());
+    assert_eq!(highlight_lines("php", &html, true), expected);
+    let styles = highlight_lines("php", &mixed, true);
+    assert_eq!(styles[..2], expected);
+    assert!(!styles[3].is_empty());
+}
+
+#[test]
+fn an_xml_declaration_in_a_php_string_is_not_an_opening_tag() {
+    let hunk = ["$xml = '<?xml version=\"1.0\"?>';", "$x = 1;"];
+    let whole = [&["<?php"], &hunk[..]].concat();
+    assert_eq!(
+        highlight_lines("php", &hunk, true),
+        highlight_lines("php", &whole, true)[1..]
+    );
+}

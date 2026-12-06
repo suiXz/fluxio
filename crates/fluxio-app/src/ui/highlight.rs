@@ -28,9 +28,30 @@ pub fn language_for(path: &str) -> Option<&'static str> {
 /// Highlighted byte ranges of one line.
 pub type LineHighlights = Vec<(Range<usize>, HighlightStyle)>;
 
+/// Whether PHP lines cut from a file start inside PHP code, guessed from the first tag they contain.
+fn starts_in_php(text: &str) -> bool {
+    let opening = ["<?php", "<?="].iter().filter_map(|t| text.find(t)).min();
+    match (opening, text.find("?>")) {
+        (Some(opening), Some(closing)) => closing < opening,
+        (Some(_), None) => false,
+        (None, Some(_)) => true,
+        (None, None) => !text
+            .trim_start()
+            .strip_prefix('<')
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_alphabetic() || "/!".contains(c))),
+    }
+}
+
 /// Highlight ranges of each line, computed on the lines joined as one text.
 pub fn highlight_lines(language: &str, lines: &[&str], dark: bool) -> Vec<LineHighlights> {
-    let text = lines.join("\n");
+    let mut text = lines.join("\n");
+    // The PHP grammar reads everything before an opening tag as HTML.
+    let prefix = if language == "php" && starts_in_php(&text) {
+        "<?php\n"
+    } else {
+        ""
+    };
+    text.insert_str(0, prefix);
     let mut highlighter = SyntaxHighlighter::new(language);
     highlighter.update(None, &Rope::from(text.as_str()), None);
     let theme = if dark {
@@ -43,7 +64,7 @@ pub fn highlight_lines(language: &str, lines: &[&str], dark: bool) -> Vec<LineHi
     // Styles are sorted and do not overlap: one cursor walks them once.
     let mut result = Vec::with_capacity(lines.len());
     let mut first = 0;
-    let mut start = 0;
+    let mut start = prefix.len();
     for line in lines {
         let end = start + line.len();
         while first < styles.len() && styles[first].0.end <= start {
