@@ -87,3 +87,19 @@ fn forgetting_a_missing_repository_removes_it(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(Settings::load(&settings_dir).recent, vec![demo]);
 }
+
+#[gpui_kit::test]
+fn opening_a_subfolder_remembers_the_repository_root(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let demo = make_demo(dir.path()).canonicalize().unwrap();
+    let sub = demo.join("src");
+    std::fs::create_dir_all(&sub).unwrap();
+    let settings_dir = dir.path().join("settings");
+    let (handle, workspace) = open_welcome(cx, &settings_dir, &[]);
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |workspace, cx| workspace.open_recent(&sub, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(Settings::load(&settings_dir).recent, vec![demo]);
+}

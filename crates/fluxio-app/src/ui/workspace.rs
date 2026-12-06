@@ -65,7 +65,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<(), OpenError> {
         let repo = Arc::new(GixRepository::open(path)?);
-        let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let path = repo.root();
         self.settings = Settings::load(&self.settings_dir);
         self.settings.remember(&path);
         let _ = self.settings.save(&self.settings_dir);
