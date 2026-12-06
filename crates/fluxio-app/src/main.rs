@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use fluxio_app::i18n;
 use fluxio_app::settings::config_dir;
 use fluxio_app::ui::repo_view::LAUNCHED_AT;
 use fluxio_app::ui::workspace::Workspace;
@@ -17,6 +18,7 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             theme::apply_dark(cx);
+            i18n::apply_saved_language(&config_dir());
             actions::bind_keys(cx);
             actions::install_menus(cx);
             let options = WindowOptions {

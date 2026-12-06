@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use fluxio_app::settings::{Column, Columns, Settings};
+use fluxio_app::settings::{Column, Columns, Language, Settings};
 
 #[test]
 fn missing_file_gives_defaults() {
@@ -88,4 +88,45 @@ fn file_from_an_older_version_keeps_its_values() {
     assert_eq!(settings.recent, [PathBuf::from("/repos/a")]);
     assert_eq!(settings.zoom, 1.2);
     assert_eq!(settings.columns, Columns::default());
+}
+
+#[test]
+fn language_defaults_to_english() {
+    assert_eq!(Settings::default().language, Language::En);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("settings.json"),
+        r#"{"recent": ["/repos/a"], "zoom": 1.2}"#,
+    )
+    .unwrap();
+    assert_eq!(Settings::load(dir.path()).language, Language::En);
+}
+
+#[test]
+fn unknown_language_keeps_other_settings() {
+    for language in [r#""de""#, "3"] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("settings.json"),
+            format!(r#"{{"recent": ["/repos/a"], "zoom": 1.2, "language": {language}}}"#),
+        )
+        .unwrap();
+        let settings = Settings::load(dir.path());
+        assert_eq!(settings.recent, [PathBuf::from("/repos/a")]);
+        assert_eq!(settings.zoom, 1.2);
+        assert_eq!(settings.language, Language::En);
+    }
+}
+
+#[test]
+fn language_is_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = Settings {
+        language: Language::Fr,
+        ..Settings::default()
+    };
+    settings.save(dir.path()).unwrap();
+    assert_eq!(Settings::load(dir.path()).language, Language::Fr);
+    let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    assert!(text.contains(r#""language": "fr""#), "{text}");
 }

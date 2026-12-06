@@ -1987,6 +1987,7 @@ dependencies = [
  "fluxio-git",
  "futures",
  "gpui-kit",
+ "rust-i18n",
  "serde",
  "serde_json",
  "tempfile",

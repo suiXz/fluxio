@@ -15,6 +15,8 @@ pub struct Settings {
     pub recent: Vec<PathBuf>,
     pub zoom: f32,
     pub columns: Columns,
+    #[serde(deserialize_with = "lenient_language")]
+    pub language: Language,
 }
 
 impl Default for Settings {
@@ -23,8 +25,54 @@ impl Default for Settings {
             recent: Vec::new(),
             zoom: 1.0,
             columns: Columns::default(),
+            language: Language::default(),
         }
     }
+}
+
+/// Interface language; English unless the user picks another one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    En,
+    Fr,
+}
+
+impl Language {
+    pub const ALL: [Language; 2] = [Language::En, Language::Fr];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Language::En => "en",
+            Language::Fr => "fr",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Language> {
+        Language::ALL
+            .into_iter()
+            .find(|language| language.code() == code)
+    }
+
+    /// The language's name written in that language.
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Language::En => "English",
+            Language::Fr => "Français",
+        }
+    }
+}
+
+/// An unknown or malformed language gives English without losing the other settings.
+fn lenient_language<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Language, D::Error> {
+    let value: serde_json::Value = serde::Deserialize::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .and_then(Language::from_code)
+        .unwrap_or_default())
 }
 
 /// Optional columns of the commit list.
