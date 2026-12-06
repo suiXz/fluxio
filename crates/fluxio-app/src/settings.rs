@@ -19,6 +19,8 @@ pub struct Settings {
     pub language: Language,
     #[serde(deserialize_with = "lenient_appearance")]
     pub appearance: Appearance,
+    #[serde(deserialize_with = "lenient_diff_layout")]
+    pub diff_layout: DiffLayout,
 }
 
 impl Default for Settings {
@@ -29,6 +31,7 @@ impl Default for Settings {
             columns: Columns::default(),
             language: Language::default(),
             appearance: Appearance::default(),
+            diff_layout: DiffLayout::default(),
         }
     }
 }
@@ -114,6 +117,36 @@ fn lenient_language<'de, D: serde::Deserializer<'de>>(
     Ok(value
         .as_str()
         .and_then(Language::from_code)
+        .unwrap_or_default())
+}
+
+/// How a file diff is laid out: one column, or old and new side by side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiffLayout {
+    #[default]
+    Unified,
+    Split,
+}
+
+impl DiffLayout {
+    pub fn from_code(code: &str) -> Option<DiffLayout> {
+        match code {
+            "unified" => Some(DiffLayout::Unified),
+            "split" => Some(DiffLayout::Split),
+            _ => None,
+        }
+    }
+}
+
+/// An unknown or malformed layout gives the unified diff without losing the other settings.
+fn lenient_diff_layout<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<DiffLayout, D::Error> {
+    let value: serde_json::Value = serde::Deserialize::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .and_then(DiffLayout::from_code)
         .unwrap_or_default())
 }
 

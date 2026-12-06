@@ -27,7 +27,7 @@ use crate::i18n::sync_placeholder;
 use crate::model::ref_tree::{PanelRow, SectionKind, folder_key, panel_rows, ref_tree};
 use crate::model::search::SearchState;
 use crate::model::snapshot::RepoSnapshot;
-use crate::settings::{Column, Columns, Settings};
+use crate::settings::{Column, Columns, DiffLayout, Settings};
 
 const REFS_PANEL_WIDTH: f32 = 240.0;
 const DETAIL_PANEL_WIDTH: f32 = 300.0;
@@ -67,6 +67,7 @@ pub struct RepoView {
     refs_version: u64,
     detail: Option<CommitDetails>,
     diff: Option<OpenDiff>,
+    diff_layout: DiffLayout,
     pub(super) diff_scroll: VirtualListScrollHandle,
     pub(super) diff_focus: FocusHandle,
     refocus_list: bool,
@@ -120,6 +121,7 @@ impl RepoView {
             reader,
             settings_dir: settings_dir.to_path_buf(),
             columns: Settings::load(settings_dir).columns,
+            diff_layout: Settings::load(settings_dir).diff_layout,
             state: LoadState::Loading,
             refresh_error: None,
             snapshot: None,
@@ -163,6 +165,30 @@ impl RepoView {
         settings.columns.toggle(column);
         let _ = settings.save(&self.settings_dir);
         self.columns = settings.columns;
+        cx.notify();
+    }
+
+    pub fn diff_layout(&self) -> DiffLayout {
+        self.diff_layout
+    }
+
+    /// Lays the diff out in one column or side by side, keeps the current hunk in view, and remembers it.
+    pub fn set_diff_layout(&mut self, layout: DiffLayout, cx: &mut Context<Self>) {
+        if layout == self.diff_layout {
+            return;
+        }
+        let mut settings = Settings::load(&self.settings_dir);
+        settings.diff_layout = layout;
+        let _ = settings.save(&self.settings_dir);
+        self.diff_layout = layout;
+        if let Some(open) = &self.diff
+            && let Some(row) = open
+                .document
+                .as_ref()
+                .and_then(|doc| doc.hunk_rows(layout).get(open.current_hunk).copied())
+        {
+            diff_view::scroll_to_row(&self.diff_scroll, row);
+        }
         cx.notify();
     }
 
@@ -382,13 +408,13 @@ impl RepoView {
         let Some(document) = &open.document else {
             return;
         };
-        if document.hunk_rows.is_empty() {
+        let rows = document.hunk_rows(self.diff_layout);
+        if rows.is_empty() {
             return;
         }
-        let last = document.hunk_rows.len() - 1;
+        let last = rows.len() - 1;
         open.current_hunk = open.current_hunk.saturating_add_signed(delta).min(last);
-        self.diff_scroll
-            .scroll_to_item(document.hunk_rows[open.current_hunk], ScrollStrategy::Top);
+        diff_view::scroll_to_row(&self.diff_scroll, rows[open.current_hunk]);
         cx.notify();
     }
 

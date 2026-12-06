@@ -1,16 +1,19 @@
+use std::ops::Range;
 use std::rc::Rc;
 
 use fluxio_core::{DiffLine, FileDiff, LineEnding, LineKind};
-use gpui_kit::component::{ActiveTheme, v_virtual_list};
+use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, v_virtual_list};
 use gpui_kit::{
-    AnyElement, Context, SharedString, StyledText, TestSupportExt, Window, div, prelude::*, px,
-    size,
+    AnyElement, Context, ElementId, HighlightStyle, Hsla, SharedString, StyledText, TestSupportExt,
+    Window, combine_highlights, div, point, prelude::*, px, size,
 };
 use rust_i18n::t;
 
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::repo_view::RepoView;
 use super::theme::rgb_hex;
+use crate::model::diff_rows::{changed_words, pair_lines};
+use crate::settings::DiffLayout;
 
 /// Diffs longer than this are cut, to keep the window responsive.
 pub const MAX_DIFF_LINES: usize = 20_000;
@@ -28,12 +31,23 @@ pub enum DiffItem {
     Line(usize, usize),
 }
 
+/// One row of the side-by-side list: a hunk header, or an old and a new line of a hunk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SplitItem {
+    Header(usize),
+    Pair(usize, Option<usize>, Option<usize>),
+}
+
 /// A file diff prepared for display: flat rows, highlights and hunk positions.
 pub struct DiffDocument {
     pub diff: FileDiff,
     pub items: Vec<DiffItem>,
+    pub split_items: Vec<SplitItem>,
     pub highlights: Vec<Vec<LineHighlights>>,
+    /// Byte ranges of the words changed on each line, against the line facing it.
+    pub words: Vec<Vec<Vec<Range<usize>>>>,
     pub hunk_rows: Vec<usize>,
+    pub split_hunk_rows: Vec<usize>,
     pub truncated: bool,
     /// Syntax colors were chosen for a dark background.
     pub dark: bool,
@@ -57,8 +71,40 @@ impl DiffDocument {
                 items.push(DiffItem::Line(h, l));
             }
         }
+        let mut split_items = Vec::new();
+        let mut split_hunk_rows = Vec::new();
+        let pairs: Vec<_> = diff.hunks.iter().map(|h| pair_lines(&h.lines)).collect();
+        'split: for (h, rows) in pairs.iter().enumerate() {
+            split_hunk_rows.push(split_items.len());
+            split_items.push(SplitItem::Header(h));
+            for &(old, new) in rows {
+                if split_items.len() >= MAX_DIFF_LINES {
+                    truncated = true;
+                    break 'split;
+                }
+                split_items.push(SplitItem::Pair(h, old, new));
+            }
+        }
         let total: usize = diff.hunks.iter().map(|h| h.lines.len()).sum();
-        let language = language.filter(|_| total <= MAX_HIGHLIGHTED_LINES);
+        let small = total <= MAX_HIGHLIGHTED_LINES;
+        let words = diff
+            .hunks
+            .iter()
+            .zip(&pairs)
+            .map(|(hunk, rows)| {
+                let mut words = vec![Vec::new(); hunk.lines.len()];
+                for &(old, new) in rows.iter().filter(|_| small) {
+                    if let (Some(o), Some(n)) = (old, new)
+                        && hunk.lines[o].kind == LineKind::Removed
+                    {
+                        (words[o], words[n]) =
+                            changed_words(&hunk.lines[o].content, &hunk.lines[n].content);
+                    }
+                }
+                words
+            })
+            .collect();
+        let language = language.filter(|_| small);
         let highlights = diff
             .hunks
             .iter()
@@ -70,10 +116,28 @@ impl DiffDocument {
         Self {
             diff,
             items,
+            split_items,
             highlights,
+            words,
             hunk_rows,
+            split_hunk_rows,
             truncated,
             dark,
+        }
+    }
+
+    /// Row of each hunk header in the given layout.
+    pub fn hunk_rows(&self, layout: DiffLayout) -> &[usize] {
+        match layout {
+            DiffLayout::Unified => &self.hunk_rows,
+            DiffLayout::Split => &self.split_hunk_rows,
+        }
+    }
+
+    pub fn row_count(&self, layout: DiffLayout) -> usize {
+        match layout {
+            DiffLayout::Unified => self.items.len(),
+            DiffLayout::Split => self.split_items.len(),
         }
     }
 }
@@ -116,6 +180,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .border_b_1()
         .border_color(border)
         .child(div().flex_1().truncate().child(path.to_owned()))
+        .child(layout_switch(view.diff_layout(), cx))
         .child(button("diff-prev-hunk", "↑", cx, |view, cx| {
             view.step_hunk(-1, cx)
         }))
@@ -140,10 +205,22 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
             .child(t!("diff.binary"))
             .into_any_element(),
         Some(doc) => {
-            let sizes = Rc::new(vec![size(px(1.), px(LINE_HEIGHT)); doc.items.len()]);
-            let list = v_virtual_list(cx.entity(), "diff-lines", sizes, |view, range, _, cx| {
-                range.map(|i| render_item(view, i, cx)).collect()
-            })
+            let layout = view.diff_layout();
+            let rows = doc.row_count(layout);
+            let sizes = Rc::new(vec![size(px(1.), px(LINE_HEIGHT)); rows]);
+            let list = v_virtual_list(
+                cx.entity(),
+                "diff-lines",
+                sizes,
+                move |view, range, _, cx| {
+                    range
+                        .map(|i| match layout {
+                            DiffLayout::Unified => render_item(view, i, cx),
+                            DiffLayout::Split => render_split_item(view, i, cx),
+                        })
+                        .collect()
+                },
+            )
             .track_scroll(&view.diff_scroll)
             .flex_1();
             div()
@@ -221,49 +298,202 @@ fn render_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> Any
         }
         DiffItem::Line(h, l) => {
             let line = &doc.diff.hunks[h].lines[l];
-            let (mark, background) = match line.kind {
-                LineKind::Added => ("+", Some(rgb_hex(ADDED).opacity(0.25))),
-                LineKind::Removed => ("−", Some(rgb_hex(REMOVED).opacity(0.25))),
-                LineKind::Context => (" ", None),
-            };
-            let number = |n: Option<u32>| {
-                div()
-                    .w(px(NUMBER_WIDTH))
-                    .flex_none()
-                    .text_right()
-                    .pr_2()
-                    .text_color(theme.muted_foreground)
-                    .child(n.map(|n| n.to_string()).unwrap_or_default())
-            };
-            let text: SharedString = line.content.clone().into();
-            let styled = StyledText::new(text).with_highlights(doc.highlights[h][l].clone());
-            row.when_some(background, |row, bg| row.bg(bg))
+            let number = |n: Option<u32>| line_number(n, theme.muted_foreground);
+            row.when_some(kind_background(line.kind, 0.25), |row, bg| row.bg(bg))
                 .child(number(line.old_line))
                 .child(number(line.new_line))
-                .child(div().w(px(14.)).flex_none().child(mark))
-                .child(div().flex_1().min_w_0().whitespace_nowrap().child(styled))
-                .when(line.ending == LineEnding::None, |row| {
-                    row.child(
-                        div()
-                            .id(("eol-missing", index))
-                            .test_support()
-                            .px_2()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(t!("diff.no_newline")),
-                    )
-                })
-                .when(line.ending == LineEnding::CrLf, |row| {
-                    row.child(
-                        div()
-                            .id(("eol-crlf", index))
-                            .test_support()
-                            .px_1()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child("CRLF"),
-                    )
-                })
+                .children(line_body(doc, h, l, ("", index), theme.muted_foreground))
+                .into_any_element()
+        }
+    }
+}
+
+/// Puts a row at the top of the diff; `ScrollStrategy::Top` only scrolls it into view.
+pub(super) fn scroll_to_row(handle: &VirtualListScrollHandle, row: usize) {
+    let base = handle.base_handle();
+    let x = base.offset().x;
+    base.set_offset(point(x, -px(row as f32 * LINE_HEIGHT)));
+}
+
+fn layout_switch(current: DiffLayout, cx: &mut Context<RepoView>) -> impl IntoElement {
+    let (border, active, hover) = {
+        let theme = cx.theme();
+        (theme.border, theme.list_active, theme.list_hover)
+    };
+    let option = |id: &'static str, layout: DiffLayout, label: SharedString| {
+        div()
+            .id(id)
+            .test_support()
+            .aria_label(label.clone())
+            .px_2()
+            .text_xs()
+            .cursor_pointer()
+            .when(layout == current, |d| d.bg(active))
+            .when(layout != current, |d| d.hover(move |d| d.bg(hover)))
+            .on_click(cx.listener(move |view, _, _, cx| view.set_diff_layout(layout, cx)))
+            .child(label)
+    };
+    div()
+        .flex()
+        .border_1()
+        .border_color(border)
+        .rounded_sm()
+        .overflow_hidden()
+        .child(option(
+            "diff-layout-unified",
+            DiffLayout::Unified,
+            t!("diff.unified").into(),
+        ))
+        .child(option(
+            "diff-layout-split",
+            DiffLayout::Split,
+            t!("diff.split").into(),
+        ))
+}
+
+fn kind_background(kind: LineKind, opacity: f32) -> Option<Hsla> {
+    match kind {
+        LineKind::Added => Some(rgb_hex(ADDED).opacity(opacity)),
+        LineKind::Removed => Some(rgb_hex(REMOVED).opacity(opacity)),
+        LineKind::Context => None,
+    }
+}
+
+fn line_number(n: Option<u32>, color: Hsla) -> impl IntoElement {
+    div()
+        .w(px(NUMBER_WIDTH))
+        .flex_none()
+        .text_right()
+        .pr_2()
+        .text_color(color)
+        .child(n.map(|n| n.to_string()).unwrap_or_default())
+}
+
+/// Mark, text with syntax colors and changed words, then the line-ending notes.
+/// `marker` suffixes the ids of the notes, so both sides of a row keep distinct ids.
+fn line_body(
+    doc: &DiffDocument,
+    h: usize,
+    l: usize,
+    marker: (&'static str, usize),
+    muted: Hsla,
+) -> Vec<AnyElement> {
+    let line = &doc.diff.hunks[h].lines[l];
+    let mark = match line.kind {
+        LineKind::Added => "+",
+        LineKind::Removed => "−",
+        LineKind::Context => " ",
+    };
+    let words = kind_background(line.kind, 0.55).map(|bg| HighlightStyle {
+        background_color: Some(bg),
+        ..Default::default()
+    });
+    let highlights: Vec<_> = match words {
+        Some(style) => combine_highlights(
+            doc.highlights[h][l].clone(),
+            doc.words[h][l].iter().map(|range| (range.clone(), style)),
+        )
+        .collect(),
+        None => doc.highlights[h][l].clone(),
+    };
+    let text: SharedString = line.content.clone().into();
+    let note_id =
+        |name: &str| ElementId::NamedInteger(format!("{name}{}", marker.0).into(), marker.1 as u64);
+    let mut body = vec![
+        div().w(px(14.)).flex_none().child(mark).into_any_element(),
+        div()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .child(StyledText::new(text).with_highlights(highlights))
+            .into_any_element(),
+    ];
+    match line.ending {
+        LineEnding::None => body.push(
+            div()
+                .id(note_id("eol-missing"))
+                .test_support()
+                .px_2()
+                .text_xs()
+                .text_color(muted)
+                .child(t!("diff.no_newline"))
+                .into_any_element(),
+        ),
+        LineEnding::CrLf => body.push(
+            div()
+                .id(note_id("eol-crlf"))
+                .test_support()
+                .px_1()
+                .text_xs()
+                .text_color(muted)
+                .child("CRLF")
+                .into_any_element(),
+        ),
+        LineEnding::Lf => {}
+    }
+    body
+}
+
+fn render_split_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> AnyElement {
+    let Some(doc) = view.diff_document() else {
+        return div().into_any_element();
+    };
+    let theme = cx.theme();
+    let row = div().h(px(LINE_HEIGHT)).w_full().flex().items_center();
+    match doc.split_items[index] {
+        SplitItem::Header(h) => {
+            let hunk = &doc.diff.hunks[h];
+            let text = format!(
+                "@@ -{},{} +{},{} @@",
+                hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines
+            );
+            row.id(("diff-hunk", h))
+                .test_support()
+                .aria_label(text.clone())
+                .px_2()
+                .bg(theme.muted)
+                .text_color(theme.muted_foreground)
+                .child(text)
+                .into_any_element()
+        }
+        SplitItem::Pair(h, old, new) => {
+            let side = |id: &'static str, line: Option<usize>, new_side: bool| {
+                let cell = div()
+                    .id((id, index))
+                    .test_support()
+                    .h_full()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .overflow_hidden();
+                match line {
+                    None => cell.bg(theme.muted.opacity(0.5)),
+                    Some(l) => {
+                        let line = &doc.diff.hunks[h].lines[l];
+                        let number = if new_side {
+                            line.new_line
+                        } else {
+                            line.old_line
+                        };
+                        let marker = if new_side { "-new" } else { "-old" };
+                        cell.aria_label(line.content.clone())
+                            .when_some(kind_background(line.kind, 0.25), |c, bg| c.bg(bg))
+                            .child(line_number(number, theme.muted_foreground))
+                            .children(line_body(
+                                doc,
+                                h,
+                                l,
+                                (marker, index),
+                                theme.muted_foreground,
+                            ))
+                    }
+                }
+            };
+            row.child(side("diff-old", old, false))
+                .child(div().w(px(1.)).h_full().flex_none().bg(theme.border))
+                .child(side("diff-new", new, true))
                 .into_any_element()
         }
     }
