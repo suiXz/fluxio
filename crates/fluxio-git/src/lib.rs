@@ -39,6 +39,12 @@ impl GixRepository {
         }
     }
 
+    /// Top folder of the repository: its work tree, or the git directory of a bare repository.
+    pub fn root(&self) -> PathBuf {
+        let root = self.repo.work_dir().unwrap_or_else(|| self.repo.git_dir());
+        root.canonicalize().unwrap_or_else(|_| root.to_path_buf())
+    }
+
     /// Per-worktree git directory (holds HEAD).
     pub fn git_dir(&self) -> PathBuf {
         self.repo.git_dir().to_path_buf()
