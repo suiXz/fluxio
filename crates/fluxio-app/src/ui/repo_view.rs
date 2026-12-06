@@ -483,9 +483,74 @@ impl RepoView {
         }));
     }
 
+    /// Hides `name` from the graph; the side panel still lists it.
+    pub fn hide_ref(&mut self, name: &str, cx: &mut Context<Self>) {
+        let mut hidden = self.hidden_refs();
+        hidden.insert(name.to_owned());
+        self.set_hidden_refs(hidden, cx);
+    }
+
+    pub fn show_ref(&mut self, name: &str, cx: &mut Context<Self>) {
+        let mut hidden = self.hidden_refs();
+        hidden.remove(name);
+        self.set_hidden_refs(hidden, cx);
+    }
+
+    pub fn show_only_ref(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(snapshot) = &self.snapshot else {
+            return;
+        };
+        let hidden = snapshot.all_ref_names_except(name);
+        self.set_hidden_refs(hidden, cx);
+    }
+
+    pub fn show_all_refs(&mut self, cx: &mut Context<Self>) {
+        self.set_hidden_refs(HashSet::new(), cx);
+    }
+
+    fn hidden_refs(&self) -> HashSet<String> {
+        self.snapshot
+            .as_ref()
+            .map(|s| s.hidden_names().clone())
+            .unwrap_or_default()
+    }
+
+    /// Rebuilds the graph without the hidden refs, keeping the selected commit when it stays.
+    fn set_hidden_refs(&mut self, hidden: HashSet<String>, cx: &mut Context<Self>) {
+        let Some(snapshot) = &self.snapshot else {
+            return;
+        };
+        let previous = self.selected_commit_id();
+        let filtered = snapshot.filtered(&hidden);
+        let row = previous
+            .as_ref()
+            .and_then(|id| filtered.row_of(id))
+            .or_else(|| filtered.head_row())
+            .or((!filtered.commits.is_empty()).then_some(0));
+        self.row_sizes = Rc::new(vec![size(px(1.), px(ROW_HEIGHT)); filtered.commits.len()]);
+        self.snapshot = Some(Arc::new(filtered));
+        if let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) {
+            search.state = SearchState::new(&snapshot.commits, &search.state.query);
+        }
+        self.selected = row;
+        if self.selected_commit_id() != previous {
+            self.close_diff(cx);
+            self.load_detail(cx);
+        }
+        if let Some(row) = row {
+            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
+        cx.notify();
+    }
+
     fn apply(&mut self, result: Result<RepoSnapshot, ReadError>, cx: &mut Context<Self>) {
         match result {
             Ok(snapshot) => {
+                // A refresh keeps the refs the user hid.
+                let snapshot = match self.snapshot.as_ref().filter(|s| s.hidden_count() > 0) {
+                    Some(old) => snapshot.filtered(old.hidden_names()),
+                    None => snapshot,
+                };
                 let previous: Option<CommitId> = self.selected_commit_id();
                 let row = previous
                     .as_ref()
@@ -700,6 +765,37 @@ impl Render for RepoView {
                         .size(px(DETAIL_PANEL_WIDTH))
                         .child(detail_panel::render(self, window, cx)),
                 );
+                let hidden = self.snapshot.as_ref().map_or(0, |s| s.hidden_count());
+                let (muted, link) = (cx.theme().muted_foreground, cx.theme().link);
+                let filter_banner = (hidden > 0).then(|| {
+                    let form = if hidden == 1 { "one" } else { "other" };
+                    let text = t!(format!("filter.hidden.{form}"), count = hidden).into_owned();
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(
+                            div()
+                                .id("graph-filter")
+                                .test_support()
+                                .aria_label(text.clone())
+                                .child(text),
+                        )
+                        .child(
+                            div()
+                                .id("show-all-refs")
+                                .test_support()
+                                .cursor_pointer()
+                                .text_color(link)
+                                .on_click(cx.listener(|view, _, _, cx| view.show_all_refs(cx)))
+                                .child(t!("filter.show_all")),
+                        )
+                });
                 let danger = cx.theme().danger;
                 let banner = self.refresh_error.as_ref().map(|err| {
                     let text = t!("status.refresh_error", error = err).into_owned();
@@ -720,6 +816,7 @@ impl Render for RepoView {
                     .flex()
                     .flex_col()
                     .children(banner)
+                    .children(filter_banner)
                     .child(div().flex_1().min_h_0().child(layout))
                     .into_any_element()
             }
