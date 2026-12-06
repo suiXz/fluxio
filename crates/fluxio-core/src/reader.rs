@@ -1,5 +1,5 @@
 use crate::commit::{Commit, CommitDetails, CommitId};
-use crate::diff::FileDiff;
+use crate::diff::{FileChange, FileDiff};
 use crate::refs::{GitRef, Head};
 
 #[derive(Debug, thiserror::Error)]
@@ -22,4 +22,13 @@ pub trait RepositoryReader: Send + Sync {
     fn commit_details(&self, id: &CommitId) -> Result<CommitDetails, ReadError>;
     /// Diff of one file of the commit, by its new path.
     fn file_diff(&self, id: &CommitId, path: &str) -> Result<FileDiff, ReadError>;
+    /// Changes from the tree of `base` to the tree of `target`, sorted by path.
+    fn compare(&self, base: &CommitId, target: &CommitId) -> Result<Vec<FileChange>, ReadError>;
+    /// Diff of one file between two commits, by its path in `target`.
+    fn compare_file_diff(
+        &self,
+        base: &CommitId,
+        target: &CommitId,
+        path: &str,
+    ) -> Result<FileDiff, ReadError>;
 }

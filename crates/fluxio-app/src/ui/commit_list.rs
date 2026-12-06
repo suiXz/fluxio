@@ -5,7 +5,7 @@ use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMe
 use gpui_kit::component::{ActiveTheme, Sizable, v_virtual_list};
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, FocusHandle, MouseButton, SharedString,
-    TestSupportExt, Window, div, prelude::*, px,
+    TestSupportExt, WeakEntity, Window, div, prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -218,7 +218,12 @@ struct CommitCopies {
 }
 
 /// Right-click menu of a commit: copies its SHA, summary or one of its branch and tag names.
-fn commit_menu(menu: PopupMenu, copies: &CommitCopies) -> PopupMenu {
+/// With `compare`, ends with "Compare with <name>" for the commit selected before the right click.
+fn commit_menu(
+    menu: PopupMenu,
+    copies: &CommitCopies,
+    compare: Option<(String, WeakEntity<RepoView>, usize)>,
+) -> PopupMenu {
     let copy = |label: SharedString, text: &str| {
         let text = text.to_owned();
         PopupMenuItem::new(label).on_click(move |_, _, cx: &mut App| {
@@ -237,6 +242,15 @@ fn commit_menu(menu: PopupMenu, copies: &CommitCopies) -> PopupMenu {
         for name in &copies.refs {
             menu = menu.item(copy(t!("commit_menu.copy_ref", name = name).into(), name));
         }
+    }
+    if let Some((name, entity, row)) = compare {
+        menu = menu.separator().item(
+            PopupMenuItem::new(t!("commit_menu.compare_with", name = name)).on_click(
+                move |_, _, cx: &mut App| {
+                    let _ = entity.update(cx, |view, cx| view.compare_with_previous(row, cx));
+                },
+            ),
+        );
     }
     menu
 }
@@ -271,6 +285,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             .collect(),
     };
     let columns = view.columns();
+    let entity = cx.entity().downgrade();
     let theme = cx.theme();
     let dark = theme.is_dark();
     let muted = theme.muted_foreground;
@@ -350,10 +365,17 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             MouseButton::Right,
             cx.listener(move |view, _, window, cx| {
                 view.list_focus.focus(window, cx);
+                view.remember_compare_base(row);
                 view.select_row(row, cx);
             }),
         )
-        .context_menu(move |menu, _, _| commit_menu(menu, &copies))
+        .context_menu(move |menu, _, cx| {
+            let compare = entity.upgrade().and_then(|view| {
+                let name = view.read(cx).compare_base_label()?;
+                Some((name, entity.clone(), row))
+            });
+            commit_menu(menu, &copies, compare)
+        })
         .into_any_element()
 }
 

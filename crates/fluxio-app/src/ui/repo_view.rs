@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use fluxio_core::{CommitDetails, CommitId, GitRef, Head, ReadError, RepositoryReader};
+use fluxio_core::{CommitDetails, CommitId, FileChange, GitRef, Head, ReadError, RepositoryReader};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, h_resizable, resizable_panel};
 use gpui_kit::{
@@ -75,6 +75,9 @@ pub struct RepoView {
     timing_reported: bool,
     _load: Option<Task<()>>,
     _detail_load: Option<Task<()>>,
+    comparison: Option<Comparison>,
+    compare_base: Option<usize>,
+    _compare_load: Option<Task<()>>,
     _diff_load: Option<Task<()>>,
     _changes: Option<Task<()>>,
     _watcher: Option<RepositoryWatcher>,
@@ -86,6 +89,16 @@ struct SearchUi {
     input: Entity<InputState>,
     state: SearchState,
     _changes: Subscription,
+}
+
+/// Two commits compared: the changes from `base` to `target`.
+pub struct Comparison {
+    pub base: CommitId,
+    pub target: CommitId,
+    pub base_label: String,
+    pub target_label: String,
+    /// `None` while loading.
+    pub changes: Option<Vec<FileChange>>,
 }
 
 /// The file diff shown in place of the commit list.
@@ -145,6 +158,9 @@ impl RepoView {
             timing_reported: false,
             _load: None,
             _detail_load: None,
+            comparison: None,
+            compare_base: None,
+            _compare_load: None,
             _diff_load: None,
             _changes: None,
             _watcher: None,
@@ -359,8 +375,12 @@ impl RepoView {
 
     /// Shows the diff of one file of the selected commit in place of the commit list.
     pub fn open_diff(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.selected_commit_id() else {
-            return;
+        let source = match &self.comparison {
+            Some(c) => (c.base.clone(), Some(c.target.clone())),
+            None => match self.selected_commit_id() {
+                Some(id) => (id, None),
+                None => return,
+            },
         };
         self.diff = Some(OpenDiff {
             path: path.clone(),
@@ -373,9 +393,11 @@ impl RepoView {
         let wanted = path.clone();
         let dark = cx.theme().is_dark();
         let task = cx.background_spawn(async move {
-            reader
-                .file_diff(&id, &wanted)
-                .map(|diff| DiffDocument::new(diff, dark))
+            let diff = match &source {
+                (base, Some(target)) => reader.compare_file_diff(base, target, &wanted),
+                (id, None) => reader.file_diff(id, &wanted),
+            };
+            diff.map(|diff| DiffDocument::new(diff, dark))
         });
         self._diff_load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -492,6 +514,9 @@ impl RepoView {
         }
         let changed = self.selected != Some(row);
         self.selected = Some(row);
+        if changed {
+            self.comparison = None;
+        }
         self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
         if changed {
             self.load_detail(cx);
@@ -650,9 +675,153 @@ impl RepoView {
     fn on_close_overlay(&mut self, _: &CloseOverlay, _: &mut Window, cx: &mut Context<Self>) {
         if self.search.is_some() {
             self.close_search(cx);
-        } else {
+        } else if self.diff.is_some() {
             self.close_diff(cx);
+        } else {
+            self.close_comparison(cx);
         }
+    }
+
+    pub fn comparison(&self) -> Option<&Comparison> {
+        self.comparison.as_ref()
+    }
+
+    /// Files listed in the side panel: the comparison's, else the selected commit's.
+    pub fn listed_changes(&self) -> Option<&[FileChange]> {
+        match &self.comparison {
+            Some(comparison) => comparison.changes.as_deref(),
+            None => self.detail.as_ref().map(|d| d.changes.as_slice()),
+        }
+    }
+
+    /// A row's first branch or tag, else its short SHA.
+    fn row_label(&self, row: usize) -> Option<String> {
+        let snapshot = self.snapshot.as_ref()?;
+        let label = snapshot.labels.get(row)?.first().map(|l| l.text.clone());
+        label.or_else(|| Some(snapshot.commits.get(row)?.id.short().to_owned()))
+    }
+
+    /// Keeps the selection made before a right click on `row`, to offer comparing with it.
+    pub(super) fn remember_compare_base(&mut self, row: usize) {
+        self.compare_base = self.selected.filter(|selected| *selected != row);
+    }
+
+    /// Name of the commit the right-clicked one can be compared with.
+    pub fn compare_base_label(&self) -> Option<String> {
+        self.row_label(self.compare_base?)
+    }
+
+    /// Compares the commit selected before the right click with the commit of `row`.
+    pub fn compare_with_previous(&mut self, row: usize, cx: &mut Context<Self>) {
+        let Some(base_row) = self.compare_base else {
+            return;
+        };
+        let Some(snapshot) = &self.snapshot else {
+            return;
+        };
+        let (Some(base), Some(target)) =
+            (snapshot.commits.get(base_row), snapshot.commits.get(row))
+        else {
+            return;
+        };
+        let (base, target) = (base.id.clone(), target.id.clone());
+        let (Some(base_label), Some(target_label)) =
+            (self.row_label(base_row), self.row_label(row))
+        else {
+            return;
+        };
+        self.start_comparison(base, base_label, target, target_label, cx);
+    }
+
+    /// Compares the checked-out commit with the ref named `full_name`.
+    pub fn compare_with_head(&mut self, full_name: &str, cx: &mut Context<Self>) {
+        let Some(snapshot) = &self.snapshot else {
+            return;
+        };
+        let Some(git_ref) = snapshot.refs.iter().find(|r| r.full_name == full_name) else {
+            return;
+        };
+        let Some(head) = snapshot.head.target() else {
+            return;
+        };
+        let head_label = match &snapshot.head {
+            Head::Branch { name, .. } => name.clone(),
+            _ => head.short().to_owned(),
+        };
+        let (base, target, target_label) =
+            (head.clone(), git_ref.target.clone(), git_ref.name.clone());
+        self.start_comparison(base, head_label, target, target_label, cx);
+    }
+
+    fn start_comparison(
+        &mut self,
+        base: CommitId,
+        base_label: String,
+        target: CommitId,
+        target_label: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_diff(cx);
+        self.comparison = Some(Comparison {
+            base,
+            target,
+            base_label,
+            target_label,
+            changes: None,
+        });
+        self.load_comparison(cx);
+    }
+
+    /// Compares the other way round: target to base.
+    pub fn swap_comparison(&mut self, cx: &mut Context<Self>) {
+        let Some(comparison) = &mut self.comparison else {
+            return;
+        };
+        std::mem::swap(&mut comparison.base, &mut comparison.target);
+        std::mem::swap(&mut comparison.base_label, &mut comparison.target_label);
+        comparison.changes = None;
+        self.close_diff(cx);
+        self.load_comparison(cx);
+    }
+
+    pub fn close_comparison(&mut self, cx: &mut Context<Self>) {
+        if self.comparison.take().is_some() {
+            self.close_diff(cx);
+            cx.notify();
+        }
+    }
+
+    /// Loads the changed files in the background; an unreadable comparison is closed.
+    fn load_comparison(&mut self, cx: &mut Context<Self>) {
+        let Some(comparison) = &self.comparison else {
+            return;
+        };
+        let (base, target) = (comparison.base.clone(), comparison.target.clone());
+        let reader = self.reader.clone();
+        let wanted = (base.clone(), target.clone());
+        let task = cx.background_spawn(async move { reader.compare(&wanted.0, &wanted.1) });
+        self._compare_load = Some(cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |view, cx| {
+                let current = view
+                    .comparison
+                    .as_ref()
+                    .is_some_and(|c| c.base == base && c.target == target);
+                if !current {
+                    return;
+                }
+                match result {
+                    Ok(changes) => {
+                        if let Some(comparison) = &mut view.comparison {
+                            comparison.changes = Some(changes);
+                        }
+                    }
+                    Err(_) => view.comparison = None,
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     fn on_toggle_refs(&mut self, _: &ToggleRefsPanel, _: &mut Window, cx: &mut Context<Self>) {
