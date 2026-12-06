@@ -103,3 +103,19 @@ fn opening_a_subfolder_remembers_the_repository_root(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(Settings::load(&settings_dir).recent, vec![demo]);
 }
+
+#[gpui_kit::test]
+fn a_folder_that_is_no_longer_a_repository_can_be_removed(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("plain")).unwrap();
+    let plain = dir.path().join("plain").canonicalize().unwrap();
+    let settings_dir = dir.path().join("settings");
+    let (handle, _) = open_welcome(cx, &settings_dir, std::slice::from_ref(&plain));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(("recent-forget", 0usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(Settings::load(&settings_dir).recent.is_empty());
+}
