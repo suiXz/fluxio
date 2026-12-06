@@ -56,3 +56,29 @@ fn no_match_reads_zero_results() {
     assert_eq!(count_label(None, 0), "0 results");
     assert_eq!(count_label(Some(1), 5), "2/5");
 }
+
+#[gpui_kit::test]
+fn arrows_in_the_search_field_move_between_matches(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, _view) = open_demo(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.press("cmd-f", cx);
+        window.render_frame(cx);
+        window.input("report", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let count = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.find("search-count").label().map(str::to_owned)
+        })
+        .unwrap()
+    };
+    assert_eq!(count(cx).as_deref(), Some("1/5"));
+    for (key, expected) in [("down", "2/5"), ("down", "3/5"), ("up", "2/5")] {
+        cx.update_window(handle, |_, window, cx| window.press(key, cx))
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(count(cx).as_deref(), Some(expected), "after {key}");
+    }
+}

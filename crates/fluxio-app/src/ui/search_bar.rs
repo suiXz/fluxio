@@ -1,6 +1,6 @@
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::Input;
-use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, KeyDownEvent, TestSupportExt, Window, div, prelude::*, px};
 use rust_i18n::t;
 
 use super::commit_list::HEADER_HEIGHT;
@@ -45,6 +45,19 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .border_color(border)
         .bg(background)
         .shadow_md()
+        // Caught before the input: ↑ and ↓ move between matches, like the arrow buttons.
+        .capture_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
+            if event.keystroke.modifiers.modified() {
+                return;
+            }
+            let delta = match event.keystroke.key.as_str() {
+                "down" => 1,
+                "up" => -1,
+                _ => return,
+            };
+            view.step_search(delta, cx);
+            cx.stop_propagation();
+        }))
         .child(div().flex_1().child(Input::new(input).id("search-input")))
         .child(
             div()
