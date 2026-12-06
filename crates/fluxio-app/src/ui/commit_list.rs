@@ -1,0 +1,335 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu};
+use gpui_kit::component::{ActiveTheme, Sizable, v_virtual_list};
+use gpui_kit::{
+    AnyElement, Context, FocusHandle, SharedString, TestSupportExt, Window, div, prelude::*, px,
+};
+
+use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
+use super::graph_cell::{CellContent, NodeStyle, graph_cell, lane_hsla};
+use super::icons;
+use super::repo_view::{ROW_HEIGHT, RepoView};
+use crate::model::format::{display_summary, initials, relative_date};
+use crate::model::geometry::Metrics;
+use crate::model::snapshot::{LabelKind, RefLabel};
+use crate::settings::{Column, Columns};
+
+pub const HEADER_HEIGHT: f32 = 24.0;
+const REFS_WIDTH: f32 = 140.0;
+const LANE_WIDTH: f32 = 22.0;
+const MIN_LANE_WIDTH: f32 = 12.0;
+const MAX_GRAPH_WIDTH: f32 = 330.0;
+/// Narrowest graph column: room for its "GRAPHE" header.
+const MIN_GRAPH_WIDTH: f32 = 56.0;
+/// Lane bar then gap before the commit message.
+const MESSAGE_INSET: f32 = 10.0;
+/// Space before each optional column and at the end of a row.
+const COLUMN_GAP: f32 = 8.0;
+
+/// An optional column: which one, its header, the id prefix of its cells and its width.
+struct OptionalColumn {
+    column: Column,
+    header_id: &'static str,
+    title: &'static str,
+    cell_id: &'static str,
+    width: f32,
+}
+
+const OPTIONAL_COLUMNS: [OptionalColumn; 3] = [
+    OptionalColumn {
+        column: Column::Author,
+        header_id: "header-author",
+        title: "AUTEUR",
+        cell_id: "commit-author",
+        width: 120.0,
+    },
+    OptionalColumn {
+        column: Column::Date,
+        header_id: "header-date",
+        title: "DATE",
+        cell_id: "commit-date",
+        width: 84.0,
+    },
+    OptionalColumn {
+        column: Column::Sha,
+        header_id: "header-sha",
+        title: "SHA",
+        cell_id: "commit-sha",
+        width: 60.0,
+    },
+];
+
+/// Lane metrics and graph column width: lanes narrow down so every lane fits the column.
+pub fn graph_metrics(lanes: usize) -> (Metrics, f32) {
+    let lanes = lanes.max(1) as f32;
+    let lane_width = (MAX_GRAPH_WIDTH / lanes).clamp(MIN_LANE_WIDTH, LANE_WIDTH);
+    let metrics = Metrics {
+        lane_width,
+        ..Metrics::default()
+    };
+    (metrics, (lanes * lane_width).max(MIN_GRAPH_WIDTH))
+}
+
+/// Column headers, then the virtualized commit rows.
+pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> impl IntoElement {
+    let lanes = view.snapshot().map_or(0, |s| s.max_lanes);
+    let (_, graph_width) = graph_metrics(lanes);
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(header(
+            view.columns(),
+            graph_width,
+            view.list_focus.clone(),
+            cx,
+        ))
+        .child(
+            v_virtual_list(
+                cx.entity(),
+                "commit-rows",
+                view.row_sizes.clone(),
+                |view, range, _, cx| range.map(|row| render_row(view, row, cx)).collect(),
+            )
+            .track_scroll(&view.scroll)
+            .flex_1()
+            .min_h_0()
+            .w_full(),
+        )
+}
+
+/// Titles aligned on the row cells; right click or the button opens the column menu.
+fn header(
+    columns: Columns,
+    graph_width: f32,
+    list_focus: FocusHandle,
+    cx: &mut Context<RepoView>,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    let title = |id: &'static str, text: &'static str| {
+        div()
+            .id(id)
+            .test_support()
+            .aria_label(text)
+            .h_full()
+            .flex()
+            .items_center()
+            .truncate()
+            .child(text)
+    };
+    let menu_focus = list_focus.clone();
+    div()
+        .id("commit-header")
+        .test_support()
+        .relative()
+        .h(px(HEADER_HEIGHT))
+        .w_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .pr(px(COLUMN_GAP))
+        .border_b_1()
+        .border_color(theme.border)
+        .text_xs()
+        .text_color(theme.muted_foreground)
+        .child(
+            title("header-refs", "BRANCHE / TAG")
+                .w(px(REFS_WIDTH))
+                .flex_none()
+                .pl_2(),
+        )
+        .child(
+            title("header-graph", "GRAPHE")
+                .w(px(graph_width))
+                .flex_none(),
+        )
+        .child(
+            title("header-message", "MESSAGE DU COMMIT")
+                .flex_1()
+                .min_w_0()
+                .pl(px(MESSAGE_INSET)),
+        )
+        .children(
+            OPTIONAL_COLUMNS
+                .iter()
+                .filter(|c| columns.shows(c.column))
+                .map(|c| {
+                    title(c.header_id, c.title)
+                        .w(px(c.width))
+                        .flex_none()
+                        .ml(px(COLUMN_GAP))
+                }),
+        )
+        .child(
+            div()
+                .id("columns-menu")
+                .test_support()
+                .absolute()
+                .right_1()
+                .top_0()
+                .h_full()
+                .flex()
+                .items_center()
+                .child(
+                    Button::new("columns-button")
+                        .icon(icons::COLUMNS_MENU)
+                        .ghost()
+                        .xsmall()
+                        .tooltip("Colonnes")
+                        .dropdown_menu(move |menu, _, _| {
+                            column_menu(menu, columns, list_focus.clone())
+                        }),
+                ),
+        )
+        .context_menu(move |menu, _, _| column_menu(menu, columns, menu_focus.clone()))
+}
+
+/// Check items for the optional columns; actions go to the commit list.
+fn column_menu(menu: PopupMenu, columns: Columns, list_focus: FocusHandle) -> PopupMenu {
+    menu.action_context(list_focus)
+        .menu_with_check("Auteur", columns.author, Box::new(ToggleAuthorColumn))
+        .menu_with_check("Date", columns.date, Box::new(ToggleDateColumn))
+        .menu_with_check("SHA", columns.sha, Box::new(ToggleShaColumn))
+}
+
+fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyElement {
+    let Some(snapshot) = view.snapshot() else {
+        return div().into_any_element();
+    };
+    let commit = &snapshot.commits[row];
+    let summary: SharedString = display_summary(&commit.summary, snapshot.is_stash(row))
+        .to_owned()
+        .into();
+    let selected = view.selected_row() == Some(row);
+    let matched = view
+        .search()
+        .is_some_and(|search| search.matches.binary_search(&row).is_ok());
+    let lane = snapshot.rows[row].lane;
+    let node = if snapshot.is_stash(row) {
+        NodeStyle::Stash
+    } else if commit.parents.len() >= 2 {
+        NodeStyle::MergeDot
+    } else {
+        NodeStyle::Initials(initials(&commit.author.name))
+    };
+    let columns = view.columns();
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default();
+    let optional_text = |column: Column| match column {
+        Column::Author => commit.author.name.clone(),
+        Column::Date => relative_date(commit.author.time, now),
+        Column::Sha => commit.id.short().to_owned(),
+    };
+
+    div()
+        .id(("commit-row", row))
+        .test_support()
+        .aria_label(summary.clone())
+        .h(px(ROW_HEIGHT))
+        .w_full()
+        .flex()
+        .items_center()
+        .pr(px(COLUMN_GAP))
+        .text_sm()
+        .when(!selected && matched, |row| {
+            row.bg(theme.warning.opacity(0.15))
+        })
+        .when(selected, |row| row.bg(theme.list_active))
+        .on_click(cx.listener(move |view, _, window, cx| {
+            view.list_focus.focus(window, cx);
+            view.select_row(row, cx);
+        }))
+        .child(refs_cell(row, &snapshot.labels[row], lane))
+        .child({
+            let (metrics, width) = graph_metrics(snapshot.max_lanes);
+            let content = CellContent {
+                node,
+                dotted: snapshot.dotted(row),
+                labelled: !snapshot.labels[row].is_empty(),
+            };
+            graph_cell(row, &snapshot.rows[row], content, metrics, width, cx)
+        })
+        .child(
+            div()
+                .id(("commit-message", row))
+                .test_support()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .items_center()
+                .gap(px(MESSAGE_INSET - 2.))
+                .child(div().w(px(2.)).h(px(ROW_HEIGHT - 8.)).bg(lane_hsla(lane)))
+                .child(div().flex_1().min_w_0().truncate().child(summary)),
+        )
+        .children(
+            OPTIONAL_COLUMNS
+                .iter()
+                .filter(|c| columns.shows(c.column))
+                .map(|c| {
+                    div()
+                        .id((c.cell_id, row))
+                        .test_support()
+                        .w(px(c.width))
+                        .flex_none()
+                        .ml(px(COLUMN_GAP))
+                        .truncate()
+                        .text_color(muted)
+                        .child(optional_text(c.column))
+                }),
+        )
+        .into_any_element()
+}
+
+/// First ref of the row, then "+N" for the others, linked to the node by a thin line.
+fn refs_cell(row: usize, labels: &[RefLabel], lane: usize) -> AnyElement {
+    let cell = div()
+        .w(px(REFS_WIDTH))
+        .h_full()
+        .flex_none()
+        .flex()
+        .items_center();
+    let Some(first) = labels.first() else {
+        return cell.into_any_element();
+    };
+    let text = match labels.len() {
+        1 => first.text.clone(),
+        n => format!("{} +{}", first.text, n - 1),
+    };
+    let glyphs = match &first.kind {
+        LabelKind::Branch {
+            head: true,
+            remote: Some(_),
+            ..
+        } => ("✓ ", " ☁"),
+        LabelKind::Branch { head: true, .. } => ("✓ ", ""),
+        LabelKind::Branch { local: false, .. } => ("", " ☁"),
+        LabelKind::Branch {
+            remote: Some(_), ..
+        } => ("", " ☁"),
+        LabelKind::Branch { .. } => ("", ""),
+        LabelKind::Tag => ("⚑ ", ""),
+    };
+    let color = lane_hsla(lane);
+    cell.pl_1()
+        .child(
+            div()
+                .id(("ref-label", row))
+                .test_support()
+                .aria_label(text.clone())
+                .max_w(px(REFS_WIDTH - 16.))
+                .truncate()
+                .px_1()
+                .rounded_sm()
+                .bg(color.opacity(0.35))
+                .child(format!("{}{}{}", glyphs.0, text, glyphs.1)),
+        )
+        .child(div().flex_1().h(px(1.)).bg(color.opacity(0.6)))
+        .into_any_element()
+}

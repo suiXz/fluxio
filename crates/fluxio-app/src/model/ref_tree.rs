@@ -1,0 +1,253 @@
+use std::collections::{BTreeMap, HashSet};
+
+use fluxio_core::{GitRef, Head, RefKind};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SectionKind {
+    Local,
+    Remote,
+    Stashes,
+    Tags,
+}
+
+/// A folder groups refs sharing a `prefix/`; `path` is the folder's full prefix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefNode {
+    Folder {
+        name: String,
+        path: String,
+        children: Vec<RefNode>,
+    },
+    Leaf {
+        name: String,
+        git_ref: GitRef,
+        is_head: bool,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefSection {
+    pub kind: SectionKind,
+    pub count: usize,
+    pub nodes: Vec<RefNode>,
+}
+
+/// Sections of the left panel; a non-empty filter drops sections and folders without matches.
+pub fn ref_tree(refs: &[GitRef], head: &Head, filter: &str) -> Vec<RefSection> {
+    let needle = filter.trim().to_lowercase().replace(':', "/");
+    let head_branch = match head {
+        Head::Branch { name, .. } => Some(name.as_str()),
+        _ => None,
+    };
+    let matching = |kind: fn(&RefKind) -> bool| -> Vec<&GitRef> {
+        refs.iter()
+            .filter(|r| kind(&r.kind))
+            .filter(|r| needle.is_empty() || r.name.to_lowercase().contains(&needle))
+            .collect()
+    };
+
+    let local = matching(|k| *k == RefKind::LocalBranch);
+    let remote = matching(|k| matches!(k, RefKind::RemoteBranch { .. }));
+    let stashes = matching(|k| *k == RefKind::Stash);
+    let tags = matching(|k| *k == RefKind::Tag);
+
+    let sections = [
+        (SectionKind::Local, tree(&local, head_branch)),
+        (SectionKind::Remote, tree(&remote, None)),
+        (SectionKind::Stashes, flat(&stashes)),
+        (SectionKind::Tags, tree(&tags, None)),
+    ];
+    sections
+        .into_iter()
+        .map(|(kind, nodes)| RefSection {
+            kind,
+            count: leaves(&nodes),
+            nodes,
+        })
+        .filter(|section| needle.is_empty() || section.count > 0)
+        .collect()
+}
+
+#[derive(Default)]
+struct Builder<'a> {
+    folders: BTreeMap<String, Builder<'a>>,
+    leaves: BTreeMap<String, &'a GitRef>,
+}
+
+fn tree(refs: &[&GitRef], head_branch: Option<&str>) -> Vec<RefNode> {
+    let mut root = Builder::default();
+    for git_ref in refs {
+        let mut node = &mut root;
+        let mut segments: Vec<&str> = git_ref.name.split('/').collect();
+        let leaf = segments.pop().unwrap_or_default();
+        for segment in segments {
+            node = node.folders.entry(segment.to_owned()).or_default();
+        }
+        node.leaves.insert(leaf.to_owned(), git_ref);
+    }
+    build(root, "", head_branch)
+}
+
+fn build(builder: Builder<'_>, prefix: &str, head_branch: Option<&str>) -> Vec<RefNode> {
+    let mut nodes: Vec<RefNode> = builder
+        .folders
+        .into_iter()
+        .map(|(name, child)| {
+            let path = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix}/{name}")
+            };
+            RefNode::Folder {
+                children: build(child, &path, head_branch),
+                name,
+                path,
+            }
+        })
+        .chain(
+            builder
+                .leaves
+                .into_iter()
+                .map(|(name, git_ref)| RefNode::Leaf {
+                    is_head: git_ref.kind == RefKind::LocalBranch
+                        && head_branch == Some(&git_ref.name),
+                    git_ref: git_ref.clone(),
+                    name,
+                }),
+        )
+        .collect();
+    nodes.sort_by(|a, b| node_name(a).cmp(node_name(b)));
+    nodes
+}
+
+fn flat(refs: &[&GitRef]) -> Vec<RefNode> {
+    refs.iter()
+        .map(|git_ref| RefNode::Leaf {
+            name: git_ref.name.clone(),
+            git_ref: (*git_ref).clone(),
+            is_head: false,
+        })
+        .collect()
+}
+
+fn node_name(node: &RefNode) -> &str {
+    match node {
+        RefNode::Folder { name, .. } | RefNode::Leaf { name, .. } => name,
+    }
+}
+
+fn leaves(nodes: &[RefNode]) -> usize {
+    nodes
+        .iter()
+        .map(|node| match node {
+            RefNode::Folder { children, .. } => leaves(children),
+            RefNode::Leaf { .. } => 1,
+        })
+        .sum()
+}
+
+/// One row of the left panel once the tree is flattened, for a virtual list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PanelRow {
+    Section {
+        kind: SectionKind,
+        count: usize,
+        collapsed: bool,
+    },
+    Folder {
+        key: String,
+        name: String,
+        depth: usize,
+        expanded: bool,
+    },
+    Leaf {
+        git_ref: GitRef,
+        name: String,
+        depth: usize,
+        is_head: bool,
+    },
+}
+
+pub fn section_title(kind: SectionKind) -> &'static str {
+    match kind {
+        SectionKind::Local => "Local",
+        SectionKind::Remote => "Remote",
+        SectionKind::Stashes => "Stashes",
+        SectionKind::Tags => "Tags",
+    }
+}
+
+/// Key of a folder in the expanded set, e.g. "Local:feature".
+pub fn folder_key(kind: SectionKind, path: &str) -> String {
+    format!("{}:{path}", section_title(kind))
+}
+
+/// Visible rows: collapsed sections hide their nodes; while filtering every folder is open.
+pub fn panel_rows(
+    sections: &[RefSection],
+    expanded: &HashSet<String>,
+    collapsed: &HashSet<SectionKind>,
+    filtering: bool,
+) -> Vec<PanelRow> {
+    let mut rows = Vec::new();
+    for section in sections {
+        let is_collapsed = collapsed.contains(&section.kind);
+        rows.push(PanelRow::Section {
+            kind: section.kind,
+            count: section.count,
+            collapsed: is_collapsed,
+        });
+        if !is_collapsed {
+            push_rows(
+                &mut rows,
+                section.kind,
+                &section.nodes,
+                1,
+                expanded,
+                filtering,
+            );
+        }
+    }
+    rows
+}
+
+fn push_rows(
+    rows: &mut Vec<PanelRow>,
+    kind: SectionKind,
+    nodes: &[RefNode],
+    depth: usize,
+    expanded: &HashSet<String>,
+    filtering: bool,
+) {
+    for node in nodes {
+        match node {
+            RefNode::Folder {
+                name,
+                path,
+                children,
+            } => {
+                let key = folder_key(kind, path);
+                let open = filtering || expanded.contains(&key);
+                rows.push(PanelRow::Folder {
+                    key,
+                    name: name.clone(),
+                    depth,
+                    expanded: open,
+                });
+                if open {
+                    push_rows(rows, kind, children, depth + 1, expanded, filtering);
+                }
+            }
+            RefNode::Leaf {
+                name,
+                git_ref,
+                is_head,
+            } => rows.push(PanelRow::Leaf {
+                git_ref: git_ref.clone(),
+                name: name.clone(),
+                depth,
+                is_head: *is_head,
+            }),
+        }
+    }
+}

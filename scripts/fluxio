@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Opens a repository in Fluxio: fluxio [path], the current directory by default.
+set -euo pipefail
+target="$(cd "${1:-.}" && pwd)"
+exec open -n -a "$HOME/Applications/Fluxio.app" --args "$target"

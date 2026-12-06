@@ -1,0 +1,78 @@
+//! Git repository reading for Fluxio, backed by gitoxide.
+
+mod convert;
+mod diff;
+mod refs;
+mod walk;
+mod watcher;
+
+use std::path::{Path, PathBuf};
+
+pub use watcher::{RepositoryWatcher, WatchError};
+
+use fluxio_core::{
+    Commit, CommitDetails, CommitId, FileDiff, GitRef, Head, ReadError, RepositoryReader,
+};
+
+#[derive(Debug, thiserror::Error)]
+pub enum OpenError {
+    #[error("no git repository found at or above {0}")]
+    NotARepository(PathBuf),
+    #[error(transparent)]
+    Other(Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// A repository opened read-only; cheap to share between threads.
+pub struct GixRepository {
+    repo: gix::ThreadSafeRepository,
+}
+
+impl GixRepository {
+    /// Searches upward from `path` for a repository.
+    pub fn open(path: &Path) -> Result<Self, OpenError> {
+        // Absolute paths keep git_dir and common_dir valid whatever the current directory.
+        let absolute = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        match gix::ThreadSafeRepository::discover(&absolute) {
+            Ok(repo) => Ok(Self { repo }),
+            Err(err) if err.is_not_found() => Err(OpenError::NotARepository(path.to_path_buf())),
+            Err(err) => Err(OpenError::Other(Box::new(err))),
+        }
+    }
+
+    /// Per-worktree git directory (holds HEAD).
+    pub fn git_dir(&self) -> PathBuf {
+        self.repo.git_dir().to_path_buf()
+    }
+
+    /// Directory shared by all worktrees (holds refs); same as `git_dir` outside worktrees.
+    pub fn common_dir(&self) -> PathBuf {
+        let dir = self.repo.to_thread_local().common_dir().to_path_buf();
+        dir.canonicalize().unwrap_or(dir)
+    }
+
+    fn local(&self) -> gix::Repository {
+        self.repo.to_thread_local()
+    }
+}
+
+impl RepositoryReader for GixRepository {
+    fn head(&self) -> Result<Head, ReadError> {
+        refs::head(&self.local())
+    }
+
+    fn refs(&self) -> Result<Vec<GitRef>, ReadError> {
+        refs::refs(&self.local())
+    }
+
+    fn commits(&self) -> Result<Vec<Commit>, ReadError> {
+        walk::commits(&self.local())
+    }
+
+    fn commit_details(&self, id: &CommitId) -> Result<CommitDetails, ReadError> {
+        diff::commit_details(&self.local(), id)
+    }
+
+    fn file_diff(&self, id: &CommitId, path: &str) -> Result<FileDiff, ReadError> {
+        diff::file_diff(&self.local(), id, path)
+    }
+}

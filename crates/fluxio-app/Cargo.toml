@@ -1,0 +1,41 @@
+[package]
+name = "fluxio-app"
+version = "0.1.0"
+description = "Fluxio desktop app: a fast, visual, read-only Git history viewer built with GPUI."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "fluxio"
+path = "src/main.rs"
+
+[dependencies]
+fluxio-core.workspace = true
+fluxio-git.workspace = true
+futures = "0.3.34"
+gpui-kit = { version = "=0.12.0", features = [
+    "tree-sitter-php",
+    "tree-sitter-javascript",
+    "tree-sitter-typescript",
+    "tree-sitter-tsx",
+    "tree-sitter-yaml",
+    "tree-sitter-css",
+    "tree-sitter-sql",
+    "tree-sitter-markdown",
+    "tree-sitter-bash",
+    "tree-sitter-rust",
+    "tree-sitter-html",
+    "tree-sitter-toml",
+] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[dev-dependencies]
+gpui-kit = { version = "=0.12.0", features = ["test-support"] }
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

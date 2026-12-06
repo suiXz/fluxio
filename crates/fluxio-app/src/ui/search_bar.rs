@@ -1,0 +1,67 @@
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::input::Input;
+use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px};
+
+use super::commit_list::HEADER_HEIGHT;
+use super::repo_view::RepoView;
+
+/// "2/5", or "0 résultat" when nothing matches.
+pub fn count_label(current: Option<usize>, total: usize) -> String {
+    match current {
+        Some(current) if total > 0 => format!("{}/{total}", current + 1),
+        _ => "0 résultat".into(),
+    }
+}
+
+pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> AnyElement {
+    let Some((input, state)) = view.search_ui() else {
+        return div().into_any_element();
+    };
+    let theme = cx.theme();
+    let (border, background) = (theme.border, theme.popover);
+    let count = count_label(state.current, state.matches.len());
+    let step = |id: &'static str, text: &'static str, delta: isize, cx: &mut Context<RepoView>| {
+        div()
+            .id(id)
+            .px_1()
+            .cursor_pointer()
+            .on_click(cx.listener(move |view, _, _, cx| view.step_search(delta, cx)))
+            .child(text)
+    };
+    div()
+        .id("search-bar")
+        .test_support()
+        .absolute()
+        .top(px(HEADER_HEIGHT + 8.))
+        .right_4()
+        .w(px(360.))
+        .p_1()
+        .flex()
+        .items_center()
+        .gap_1()
+        .rounded_md()
+        .border_1()
+        .border_color(border)
+        .bg(background)
+        .shadow_md()
+        .child(div().flex_1().child(Input::new(input).id("search-input")))
+        .child(
+            div()
+                .id("search-count")
+                .test_support()
+                .aria_label(count.clone())
+                .text_xs()
+                .child(count),
+        )
+        .child(step("search-prev", "↑", -1, cx))
+        .child(step("search-next", "↓", 1, cx))
+        .child(
+            div()
+                .id("search-close")
+                .px_1()
+                .cursor_pointer()
+                .on_click(cx.listener(|view, _, _, cx| view.close_search(cx)))
+                .child("✕"),
+        )
+        .into_any_element()
+}

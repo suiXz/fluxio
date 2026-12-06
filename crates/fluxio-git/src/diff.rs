@@ -1,0 +1,317 @@
+use fluxio_core::{
+    ChangeStatus, CommitDetails, CommitId, DiffLine, FileChange, FileDiff, Hunk, LineEnding,
+    LineKind, ReadError,
+};
+use gix::diff::blob::{Algorithm, Diff, InternedInput};
+use gix::object::tree::EntryMode;
+
+use crate::convert::{backend, object_id, text};
+use crate::walk::read_commit;
+
+const CONTEXT_LINES: u32 = 3;
+const BINARY_PROBE_BYTES: usize = 8000;
+
+/// One side of a change: a blob, or a submodule commit (git mode 160000).
+#[derive(Clone, Copy)]
+struct Side {
+    id: gix::ObjectId,
+    is_submodule: bool,
+}
+
+impl Side {
+    fn new(id: gix::ObjectId, mode: EntryMode) -> Self {
+        Self {
+            id,
+            is_submodule: mode.is_commit(),
+        }
+    }
+}
+
+/// A changed file between a commit and its first parent.
+struct RawChange {
+    path: String,
+    old_path: Option<String>,
+    status: ChangeStatus,
+    old: Option<Side>,
+    new: Option<Side>,
+}
+
+pub fn commit_details(repo: &gix::Repository, id: &CommitId) -> Result<CommitDetails, ReadError> {
+    let oid = find_commit_id(repo, id)?;
+    let commit = read_commit(repo, oid)?;
+    let message = {
+        let object = repo.find_commit(oid).map_err(backend)?;
+        text(object.message_raw_sloppy())
+    };
+    let changes = raw_changes(repo, oid)?
+        .into_iter()
+        .map(|raw| file_change(repo, raw))
+        .collect::<Result<_, _>>()?;
+    Ok(CommitDetails {
+        commit,
+        message,
+        changes,
+    })
+}
+
+pub fn file_diff(repo: &gix::Repository, id: &CommitId, path: &str) -> Result<FileDiff, ReadError> {
+    let oid = find_commit_id(repo, id)?;
+    let raw = raw_changes(repo, oid)?
+        .into_iter()
+        .find(|c| c.path == path)
+        .ok_or_else(|| ReadError::FileNotInCommit {
+            commit: id.clone(),
+            path: path.to_owned(),
+        })?;
+    let (old, new) = (content(repo, raw.old)?, content(repo, raw.new)?);
+    let is_binary = is_binary(&old) || is_binary(&new);
+    let hunks = if is_binary {
+        Vec::new()
+    } else {
+        hunks(&text(&old), &text(&new))
+    };
+    Ok(FileDiff {
+        path: raw.path,
+        old_path: raw.old_path,
+        is_binary,
+        hunks,
+    })
+}
+
+fn find_commit_id(repo: &gix::Repository, id: &CommitId) -> Result<gix::ObjectId, ReadError> {
+    let not_found = || ReadError::CommitNotFound(id.clone());
+    let oid = object_id(id).ok_or_else(not_found)?;
+    match repo.try_find_object(oid).map_err(backend)? {
+        Some(object) if object.kind.is_commit() => Ok(oid),
+        _ => Err(not_found()),
+    }
+}
+
+fn raw_changes(repo: &gix::Repository, oid: gix::ObjectId) -> Result<Vec<RawChange>, ReadError> {
+    let commit = repo.find_commit(oid).map_err(backend)?;
+    let tree = commit.tree().map_err(backend)?;
+    // A missing parent (shallow clone boundary) is treated like a root commit, as git does.
+    let parent = match commit.parent_ids().next() {
+        Some(id) => repo.try_find_object(id).map_err(backend)?,
+        None => None,
+    };
+    let parent_tree = match parent {
+        Some(object) => Some(
+            object
+                .try_into_commit()
+                .map_err(backend)?
+                .tree()
+                .map_err(backend)?,
+        ),
+        None => None,
+    };
+    let mut options =
+        gix::diff::Options::default().with_rewrites(Some(gix::diff::Rewrites::default()));
+    options.track_path();
+    let changes = repo
+        .diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), options)
+        .map_err(backend)?;
+
+    use gix::object::tree::diff::ChangeDetached as Change;
+    let mut out: Vec<RawChange> = changes
+        .into_iter()
+        .filter_map(|change| match change {
+            Change::Addition {
+                location,
+                entry_mode,
+                id,
+                ..
+            } if !entry_mode.is_tree() => Some(RawChange {
+                path: text(&location),
+                old_path: None,
+                status: ChangeStatus::Added,
+                old: None,
+                new: Some(Side::new(id, entry_mode)),
+            }),
+            Change::Deletion {
+                location,
+                entry_mode,
+                id,
+                ..
+            } if !entry_mode.is_tree() => Some(RawChange {
+                path: text(&location),
+                old_path: None,
+                status: ChangeStatus::Deleted,
+                old: Some(Side::new(id, entry_mode)),
+                new: None,
+            }),
+            Change::Modification {
+                location,
+                previous_entry_mode,
+                previous_id,
+                entry_mode,
+                id,
+            } if !entry_mode.is_tree() => Some(RawChange {
+                path: text(&location),
+                old_path: None,
+                status: ChangeStatus::Modified,
+                old: Some(Side::new(previous_id, previous_entry_mode)),
+                new: Some(Side::new(id, entry_mode)),
+            }),
+            Change::Rewrite {
+                source_location,
+                source_entry_mode,
+                source_id,
+                location,
+                entry_mode,
+                id,
+                copy,
+                ..
+            } if !entry_mode.is_tree() => Some(RawChange {
+                path: text(&location),
+                old_path: (!copy).then(|| text(&source_location)),
+                status: if copy {
+                    ChangeStatus::Added
+                } else {
+                    ChangeStatus::Renamed
+                },
+                old: (!copy).then(|| Side::new(source_id, source_entry_mode)),
+                new: Some(Side::new(id, entry_mode)),
+            }),
+            _ => None,
+        })
+        .collect();
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(out)
+}
+
+fn file_change(repo: &gix::Repository, raw: RawChange) -> Result<FileChange, ReadError> {
+    let (old, new) = (content(repo, raw.old)?, content(repo, raw.new)?);
+    let is_binary = is_binary(&old) || is_binary(&new);
+    let (additions, deletions) = if is_binary {
+        (0, 0)
+    } else {
+        let (old, new) = (text(&old), text(&new));
+        let input = InternedInput::new(old.as_str(), new.as_str());
+        let diff = line_diff(&input);
+        (diff.count_additions(), diff.count_removals())
+    };
+    Ok(FileChange {
+        path: raw.path,
+        old_path: raw.old_path,
+        status: raw.status,
+        additions,
+        deletions,
+        is_binary,
+    })
+}
+
+/// File content of one side; a submodule shows as git does: `Subproject commit <id>`.
+fn content(repo: &gix::Repository, side: Option<Side>) -> Result<Vec<u8>, ReadError> {
+    match side {
+        None => Ok(Vec::new()),
+        Some(Side {
+            id,
+            is_submodule: true,
+        }) => Ok(format!("Subproject commit {}\n", id.to_hex()).into_bytes()),
+        Some(Side { id, .. }) => Ok(repo.find_blob(id).map_err(backend)?.take_data()),
+    }
+}
+
+fn is_binary(data: &[u8]) -> bool {
+    data.iter().take(BINARY_PROBE_BYTES).any(|&b| b == 0)
+}
+
+fn line_diff(input: &InternedInput<&str>) -> Diff {
+    let mut diff = Diff::compute(Algorithm::Histogram, input);
+    diff.postprocess_lines(input);
+    diff
+}
+
+fn diff_line(kind: LineKind, old: Option<u32>, new: Option<u32>, raw: &str) -> DiffLine {
+    let (content, ending) = if let Some(content) = raw.strip_suffix("\r\n") {
+        (content, LineEnding::CrLf)
+    } else if let Some(content) = raw.strip_suffix('\n') {
+        (content, LineEnding::Lf)
+    } else {
+        (raw, LineEnding::None)
+    };
+    DiffLine {
+        kind,
+        old_line: old,
+        new_line: new,
+        content: content.to_owned(),
+        ending,
+    }
+}
+
+/// Unified hunks with `CONTEXT_LINES` of context, merging changes whose contexts touch.
+fn hunks(old: &str, new: &str) -> Vec<Hunk> {
+    let input = InternedInput::new(old, new);
+    let diff = line_diff(&input);
+    let before = |i: u32| input.interner[input.before[i as usize]];
+    let after = |i: u32| input.interner[input.after[i as usize]];
+    let old_len = input.before.len() as u32;
+
+    let mut groups: Vec<Vec<gix::diff::blob::Hunk>> = Vec::new();
+    for hunk in diff.hunks() {
+        match groups.last_mut() {
+            Some(group)
+                if hunk.before.start - group.last().unwrap().before.end <= 2 * CONTEXT_LINES =>
+            {
+                group.push(hunk)
+            }
+            _ => groups.push(vec![hunk]),
+        }
+    }
+
+    groups
+        .into_iter()
+        .map(|group| {
+            let (first, last) = (&group[0], &group[group.len() - 1]);
+            let old_from = first.before.start.saturating_sub(CONTEXT_LINES);
+            let old_to = (last.before.end + CONTEXT_LINES).min(old_len);
+            let new_from = first.after.start - (first.before.start - old_from);
+            let new_to = last.after.end + (old_to - last.before.end);
+
+            let mut lines = Vec::new();
+            let (mut o, mut n) = (old_from, new_from);
+            let context_until = |o: &mut u32, n: &mut u32, end: u32, lines: &mut Vec<DiffLine>| {
+                while *o < end {
+                    lines.push(diff_line(
+                        LineKind::Context,
+                        Some(*o + 1),
+                        Some(*n + 1),
+                        before(*o),
+                    ));
+                    *o += 1;
+                    *n += 1;
+                }
+            };
+            for hunk in &group {
+                context_until(&mut o, &mut n, hunk.before.start, &mut lines);
+                for i in hunk.before.clone() {
+                    lines.push(diff_line(LineKind::Removed, Some(i + 1), None, before(i)));
+                }
+                for j in hunk.after.clone() {
+                    lines.push(diff_line(LineKind::Added, None, Some(j + 1), after(j)));
+                }
+                o = hunk.before.end;
+                n = hunk.after.end;
+            }
+            context_until(&mut o, &mut n, old_to, &mut lines);
+
+            let (old_lines, new_lines) = (old_to - old_from, new_to - new_from);
+            Hunk {
+                old_start: if old_lines == 0 {
+                    old_from
+                } else {
+                    old_from + 1
+                },
+                old_lines,
+                new_start: if new_lines == 0 {
+                    new_from
+                } else {
+                    new_from + 1
+                },
+                new_lines,
+                lines,
+            }
+        })
+        .collect()
+}

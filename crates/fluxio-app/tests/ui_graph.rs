@@ -1,0 +1,109 @@
+mod common;
+
+use std::sync::Arc;
+
+use common::{git, make_demo, open_demo, open_repo};
+use gpui_kit::test::TestWindowExt;
+use gpui_kit::{AppContext, TestAppContext};
+
+fn row_of(
+    cx: &mut TestAppContext,
+    view: &gpui_kit::Entity<fluxio_app::ui::repo_view::RepoView>,
+    summary: &str,
+) -> usize {
+    cx.update(|cx| {
+        view.read(cx)
+            .snapshot()
+            .unwrap()
+            .commits
+            .iter()
+            .position(|c| c.summary == summary)
+            .unwrap()
+    })
+}
+
+#[gpui_kit::test]
+fn ref_column_shows_first_label_and_count(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    let merge = row_of(cx, &view, "Merge topics a, b and c");
+    let unlabelled = row_of(cx, &view, "Fix date format");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find(("ref-label", 2usize)).label(), Some("main"));
+        assert_eq!(window.find(("ref-label", merge)).label(), Some("main"));
+        assert!(window.try_find(("ref-label", unlabelled)).is_none());
+    })
+    .unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let demo = make_demo(dir.path());
+    git(&demo, &["tag", "t1"]);
+    git(&demo, &["tag", "t2"]);
+    let reader = Arc::new(fluxio_git::GixRepository::open(&demo).unwrap());
+    let (handle, _view) = open_repo(cx, reader, &demo, &dir.path().join("settings"));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find(("ref-label", 2usize)).label(), Some("main +2"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn node_style_follows_the_commit_kind(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    let merge = row_of(cx, &view, "Merge topics a, b and c");
+    let logo = row_of(cx, &view, "Add logo");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find(("graph-node", merge)).label(), Some("merge"));
+        assert_eq!(window.find(("graph-node", 0usize)).label(), Some("stash"));
+        assert_eq!(window.find(("graph-node", logo)).label(), Some("BP"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn stash_has_no_ref_label(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, _view) = open_demo(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find(("ref-label", 0usize)).is_none());
+        assert!(window.try_find(("ref-label", 1usize)).is_none());
+        assert!(window.find(("stash-icon", 0usize)).visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn nodes_have_fixed_sizes(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    let logo = row_of(cx, &view, "Add logo");
+    let merge = row_of(cx, &view, "Merge topics a, b and c");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let size = |row: usize| window.find(("graph-node", row)).bounds().size.width;
+        assert_eq!(size(logo), gpui_kit::px(22.));
+        assert_eq!(size(merge), gpui_kit::px(10.));
+        assert_eq!(size(0), gpui_kit::px(18.));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn ref_label_is_linked_to_its_node(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    let report = row_of(cx, &view, "Report polish");
+    let plain = row_of(cx, &view, "Fix date format");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let link = window.find(("label-link", report)).bounds();
+        let node = window.find(("graph-node", report)).bounds();
+        let gap = (link.right() - node.center().x).abs();
+        assert!(
+            gap <= gpui_kit::px(1.),
+            "link ends {gap:?} away from the node"
+        );
+        assert!(window.try_find(("label-link", plain)).is_none());
+    })
+    .unwrap();
+}

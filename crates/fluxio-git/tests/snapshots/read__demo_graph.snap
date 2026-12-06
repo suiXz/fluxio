@@ -1,0 +1,28 @@
+---
+source: crates/fluxio-git/tests/read.rs
+expression: "render_ascii(&rows, &labels)"
+---
+*            On main: WIP readme tweak
+| *          On main: WIP notes
+*-'          Local work not pushed
+| *          Tweak export on remote
+| | *        Publish docs
+| |   *      Report polish
+*-+-.-+-.-.  Merge topics a, b and c
+| | | | | *  Topic c
+| | | | * |  Topic b
+| | * | | |  Topic a
+*-+-'-+-'-'  Rename config
+| |   *      Report export button
+* |   |      Fix date format
+| |   *      Report filters
+| *   |      Add logo
+| *   |      Add CSV export
+*-'-. |      Merge branch 'feature/login'
+|   | *      Report totals
+*   | |      Fix typo in README
+|   * |      Validate login input
+|   | *      Report skeleton
+|   * |      Add login form
+*---'-'      Add config
+*            Initial commit

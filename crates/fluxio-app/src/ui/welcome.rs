@@ -1,0 +1,108 @@
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::input::Input;
+use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px};
+
+use super::workspace::Workspace;
+
+pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
+    let filter = workspace.welcome_filter.read(cx).value().to_lowercase();
+    let theme = cx.theme();
+    let (muted, border, danger) = (theme.muted_foreground, theme.border, theme.danger);
+
+    let mut recent = Vec::new();
+    for (i, path) in workspace.settings.recent.iter().enumerate() {
+        let shown = path.display().to_string();
+        if !filter.is_empty() && !shown.to_lowercase().contains(&filter) {
+            continue;
+        }
+        let exists = path.is_dir();
+        let open_path = path.clone();
+        let forget_path = path.clone();
+        recent.push(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .id(("recent-repo", i))
+                        .test_support()
+                        .aria_label(shown.clone())
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .when(exists, |row| {
+                            row.cursor_pointer()
+                                .hover(|row| row.bg(gpui_kit::white().opacity(0.05)))
+                                .on_click(cx.listener(move |workspace, _, window, cx| {
+                                    workspace.open_recent(&open_path, window, cx)
+                                }))
+                        })
+                        .when(!exists, |row| row.text_color(muted))
+                        .child(shown),
+                )
+                .when(!exists, |row| {
+                    row.child(
+                        div()
+                            .id(("recent-missing", i))
+                            .test_support()
+                            .text_xs()
+                            .text_color(muted)
+                            .child("introuvable"),
+                    )
+                    .child(
+                        div()
+                            .id(("recent-forget", i))
+                            .test_support()
+                            .px_2()
+                            .text_xs()
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |workspace, _, _, cx| {
+                                workspace.forget(&forget_path, cx)
+                            }))
+                            .child("Retirer"),
+                    )
+                }),
+        );
+    }
+
+    div()
+        .id("welcome")
+        .test_support()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .pt(px(80.))
+        .gap_4()
+        .child(div().text_2xl().child("Fluxio"))
+        .child(
+            div()
+                .id("open-repo")
+                .px_4()
+                .py_2()
+                .rounded_md()
+                .border_1()
+                .border_color(border)
+                .cursor_pointer()
+                .on_click(cx.listener(|workspace, _, window, cx| workspace.prompt_open(window, cx)))
+                .child("Ouvrir un dépôt…  ⌘O"),
+        )
+        .when_some(workspace.error.clone(), |page, error| {
+            page.child(div().text_color(danger).child(error))
+        })
+        .child(
+            div()
+                .w(px(560.))
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(div().text_sm().text_color(muted).child("Dépôts récents"))
+                .child(Input::new(&workspace.welcome_filter).id("welcome-search"))
+                .children(recent),
+        )
+        .into_any_element()
+}

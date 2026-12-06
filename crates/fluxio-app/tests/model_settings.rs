@@ -1,0 +1,91 @@
+use std::path::PathBuf;
+
+use fluxio_app::settings::{Column, Columns, Settings};
+
+#[test]
+fn missing_file_gives_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(Settings::load(dir.path()), Settings::default());
+    assert_eq!(Settings::default().zoom, 1.0);
+}
+
+#[test]
+fn invalid_file_gives_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("settings.json"), "{").unwrap();
+    assert_eq!(Settings::load(dir.path()), Settings::default());
+}
+
+#[test]
+fn saved_settings_load_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = Settings::default();
+    settings.remember(&PathBuf::from("/repos/a"));
+    settings.remember(&PathBuf::from("/repos/b"));
+    settings.zoom_in();
+    settings.save(dir.path()).unwrap();
+    assert_eq!(Settings::load(dir.path()), settings);
+    assert!(!dir.path().join("settings.json.tmp").exists());
+}
+
+#[test]
+fn recent_list_moves_to_front_without_duplicates() {
+    let mut settings = Settings::default();
+    for name in ["a", "b", "a"] {
+        settings.remember(&PathBuf::from(name));
+    }
+    assert_eq!(settings.recent, [PathBuf::from("a"), PathBuf::from("b")]);
+    for i in 0..20 {
+        settings.remember(&PathBuf::from(format!("r{i}")));
+    }
+    assert_eq!(settings.recent.len(), 15);
+    assert_eq!(settings.recent[0], PathBuf::from("r19"));
+    settings.forget(&PathBuf::from("r19"));
+    assert_eq!(settings.recent[0], PathBuf::from("r18"));
+}
+
+#[test]
+fn zoom_is_clamped_and_rounded() {
+    let mut settings = Settings::default();
+    for _ in 0..11 {
+        settings.zoom_in();
+    }
+    assert_eq!(settings.zoom, 2.0);
+    for _ in 0..10 {
+        settings.zoom_out();
+    }
+    assert_eq!(settings.zoom, 1.0);
+    for _ in 0..6 {
+        settings.zoom_out();
+    }
+    assert_eq!(settings.zoom, 0.5);
+    settings.zoom_reset();
+    assert_eq!(settings.zoom, 1.0);
+}
+
+#[test]
+fn optional_columns_are_hidden_by_default_and_toggle() {
+    let mut columns = Settings::default().columns;
+    assert_eq!(columns, Columns::default());
+    assert!(!columns.shows(Column::Author));
+    columns.toggle(Column::Author);
+    columns.toggle(Column::Sha);
+    assert!(columns.shows(Column::Author) && columns.shows(Column::Sha));
+    assert!(!columns.shows(Column::Date));
+    columns.toggle(Column::Author);
+    assert!(!columns.shows(Column::Author));
+}
+
+#[test]
+fn file_from_an_older_version_keeps_its_values() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("settings.json"),
+        r#"{"recent": ["/repos/a"], "zoom": 1.2}"#,
+    )
+    .unwrap();
+    let settings = Settings::load(dir.path());
+    assert_eq!(settings.recent, [PathBuf::from("/repos/a")]);
+    assert_eq!(settings.zoom, 1.2);
+    assert_eq!(settings.columns, Columns::default());
+}

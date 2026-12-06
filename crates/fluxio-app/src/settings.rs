@@ -1,0 +1,137 @@
+use std::path::{Path, PathBuf};
+
+const FILE: &str = "settings.json";
+const MAX_RECENT: usize = 15;
+const ZOOM_STEP: f32 = 0.1;
+const ZOOM_MIN: f32 = 0.5;
+const ZOOM_MAX: f32 = 2.0;
+/// Wheel distance, in pixels, for one zoom step.
+const WHEEL_STEP: f32 = 40.0;
+
+/// User preferences kept between launches; a field missing from the file takes its default.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub recent: Vec<PathBuf>,
+    pub zoom: f32,
+    pub columns: Columns,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            recent: Vec::new(),
+            zoom: 1.0,
+            columns: Columns::default(),
+        }
+    }
+}
+
+/// Optional columns of the commit list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Column {
+    Author,
+    Date,
+    Sha,
+}
+
+/// Which optional columns are shown; branch, graph and message always are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Columns {
+    pub author: bool,
+    pub date: bool,
+    pub sha: bool,
+}
+
+impl Columns {
+    pub fn shows(&self, column: Column) -> bool {
+        match column {
+            Column::Author => self.author,
+            Column::Date => self.date,
+            Column::Sha => self.sha,
+        }
+    }
+
+    pub fn toggle(&mut self, column: Column) {
+        let shown = match column {
+            Column::Author => &mut self.author,
+            Column::Date => &mut self.date,
+            Column::Sha => &mut self.sha,
+        };
+        *shown = !*shown;
+    }
+}
+
+impl Settings {
+    /// A missing or unreadable file gives the defaults.
+    pub fn load(dir: &Path) -> Self {
+        std::fs::read(dir.join(FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// Writes a temporary file then renames it, so a crash never leaves half a file.
+    pub fn save(&self, dir: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let temp = dir.join(format!("{FILE}.tmp"));
+        std::fs::write(&temp, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(temp, dir.join(FILE))
+    }
+
+    pub fn remember(&mut self, repo: &Path) {
+        self.forget(repo);
+        self.recent.insert(0, repo.to_path_buf());
+        self.recent.truncate(MAX_RECENT);
+    }
+
+    pub fn forget(&mut self, repo: &Path) {
+        self.recent.retain(|path| path != repo);
+    }
+
+    pub fn zoom_in(&mut self) {
+        self.set_zoom(self.zoom + ZOOM_STEP);
+    }
+
+    pub fn zoom_out(&mut self) {
+        self.set_zoom(self.zoom - ZOOM_STEP);
+    }
+
+    pub fn zoom_reset(&mut self) {
+        self.zoom = 1.0;
+    }
+
+    fn set_zoom(&mut self, zoom: f32) {
+        self.zoom = ((zoom * 10.0).round() / 10.0).clamp(ZOOM_MIN, ZOOM_MAX);
+    }
+}
+
+/// Where Fluxio keeps its settings.
+pub fn config_dir() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    if cfg!(target_os = "macos") {
+        return home.join("Library/Application Support/Fluxio");
+    }
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"))
+        .join("fluxio")
+}
+
+/// Turns ⌘ + scroll-wheel distance into zoom steps (positive: zoom in).
+#[derive(Debug, Default)]
+pub struct WheelZoom {
+    pending: f32,
+}
+
+impl WheelZoom {
+    pub fn feed(&mut self, delta_y: f32) -> i32 {
+        self.pending += delta_y;
+        let steps = (self.pending / WHEEL_STEP).trunc();
+        self.pending -= steps * WHEEL_STEP;
+        steps as i32
+    }
+}

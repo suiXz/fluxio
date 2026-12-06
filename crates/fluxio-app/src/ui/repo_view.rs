@@ -1,0 +1,660 @@
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
+
+use fluxio_core::{CommitDetails, CommitId, GitRef, Head, ReadError, RepositoryReader};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, h_resizable, resizable_panel};
+use gpui_kit::{
+    Context, Entity, FocusHandle, Pixels, ScrollStrategy, Size, Subscription, Task, TestSupportExt,
+    Window, div, prelude::*, px, size,
+};
+
+use fluxio_git::RepositoryWatcher;
+use futures::StreamExt;
+use futures::channel::mpsc::UnboundedReceiver;
+
+use super::actions::{
+    CloseOverlay, FocusRefsFilter, REPO_VIEW, Search, SelectNext, SelectPrevious,
+    ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn,
+};
+use super::diff_view::{self, DiffDocument};
+use super::{commit_list, detail_panel, refs_panel, search_bar};
+use crate::model::ref_tree::{PanelRow, SectionKind, folder_key, panel_rows, ref_tree};
+use crate::model::search::SearchState;
+use crate::model::snapshot::RepoSnapshot;
+use crate::settings::{Column, Columns, Settings};
+
+const REFS_PANEL_WIDTH: f32 = 240.0;
+const DETAIL_PANEL_WIDTH: f32 = 300.0;
+const RAIL_WIDTH: f32 = 40.0;
+
+/// Height of a commit row, in pixels.
+pub const ROW_HEIGHT: f32 = 30.0;
+
+/// Moment the app started; used by `FLUXIO_TIMING`.
+pub static LAUNCHED_AT: OnceLock<Instant> = OnceLock::new();
+
+pub enum LoadState {
+    Loading,
+    Ready,
+    Failed(String),
+}
+
+/// One open repository: its snapshot, the selection and the panels around the commit list.
+pub struct RepoView {
+    reader: Arc<dyn RepositoryReader>,
+    settings_dir: PathBuf,
+    columns: Columns,
+    state: LoadState,
+    snapshot: Option<Arc<RepoSnapshot>>,
+    selected: Option<usize>,
+    pub(super) list_focus: FocusHandle,
+    pub(super) scroll: VirtualListScrollHandle,
+    pub(super) row_sizes: Rc<Vec<Size<Pixels>>>,
+    pub(super) refs_filter: Entity<InputState>,
+    pub(super) refs_visible: bool,
+    pub(super) expanded_folders: HashSet<String>,
+    pub(super) collapsed_sections: HashSet<SectionKind>,
+    refs_rows: Rc<Vec<PanelRow>>,
+    refs_rows_key: Option<(usize, String, u64)>,
+    refs_version: u64,
+    detail: Option<CommitDetails>,
+    diff: Option<OpenDiff>,
+    pub(super) diff_scroll: VirtualListScrollHandle,
+    pub(super) diff_focus: FocusHandle,
+    refocus_list: bool,
+    search: Option<SearchUi>,
+    timing_reported: bool,
+    _load: Option<Task<()>>,
+    _detail_load: Option<Task<()>>,
+    _diff_load: Option<Task<()>>,
+    _changes: Option<Task<()>>,
+    _watcher: Option<RepositoryWatcher>,
+    _subscriptions: Vec<Subscription>,
+}
+
+/// The open search bar: its input and current results.
+struct SearchUi {
+    input: Entity<InputState>,
+    state: SearchState,
+    _changes: Subscription,
+}
+
+/// The file diff shown in place of the commit list.
+struct OpenDiff {
+    path: String,
+    document: Option<DiffDocument>,
+    current_hunk: usize,
+}
+
+impl RepoView {
+    pub fn new(
+        reader: Arc<dyn RepositoryReader>,
+        path: PathBuf,
+        settings_dir: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string());
+        window.set_window_title(&format!("Fluxio — {name}"));
+        let list_focus = cx.focus_handle();
+        list_focus.focus(window, cx);
+        let refs_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filtrer les refs…"));
+        let filter_changes = cx.subscribe(&refs_filter, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let mut view = Self {
+            reader,
+            settings_dir: settings_dir.to_path_buf(),
+            columns: Settings::load(settings_dir).columns,
+            state: LoadState::Loading,
+            snapshot: None,
+            selected: None,
+            list_focus,
+            scroll: VirtualListScrollHandle::new(),
+            row_sizes: Rc::new(Vec::new()),
+            refs_filter,
+            refs_visible: true,
+            expanded_folders: HashSet::new(),
+            collapsed_sections: HashSet::new(),
+            refs_rows: Rc::new(Vec::new()),
+            refs_rows_key: None,
+            refs_version: 0,
+            detail: None,
+            diff: None,
+            diff_scroll: VirtualListScrollHandle::new(),
+            diff_focus: cx.focus_handle(),
+            refocus_list: false,
+            search: None,
+            timing_reported: false,
+            _load: None,
+            _detail_load: None,
+            _diff_load: None,
+            _changes: None,
+            _watcher: None,
+            _subscriptions: vec![filter_changes],
+        };
+        view.reload(cx);
+        view
+    }
+
+    pub fn columns(&self) -> Columns {
+        self.columns
+    }
+
+    /// Shows or hides an optional column and remembers it; other settings are reloaded first.
+    pub fn toggle_column(&mut self, column: Column, cx: &mut Context<Self>) {
+        let mut settings = Settings::load(&self.settings_dir);
+        settings.columns = self.columns;
+        settings.columns.toggle(column);
+        let _ = settings.save(&self.settings_dir);
+        self.columns = settings.columns;
+        cx.notify();
+    }
+
+    fn on_toggle_author(&mut self, _: &ToggleAuthorColumn, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_column(Column::Author, cx);
+    }
+
+    fn on_toggle_date(&mut self, _: &ToggleDateColumn, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_column(Column::Date, cx);
+    }
+
+    fn on_toggle_sha(&mut self, _: &ToggleShaColumn, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_column(Column::Sha, cx);
+    }
+
+    pub fn load_state(&self) -> &LoadState {
+        &self.state
+    }
+
+    pub fn snapshot(&self) -> Option<&RepoSnapshot> {
+        self.snapshot.as_deref()
+    }
+
+    pub fn selected_row(&self) -> Option<usize> {
+        self.selected
+    }
+
+    /// Details of the selected commit, once loaded.
+    pub fn detail(&self) -> Option<&CommitDetails> {
+        self.detail.as_ref()
+    }
+
+    /// Current search results, when the search bar is open.
+    pub fn search(&self) -> Option<&SearchState> {
+        self.search.as_ref().map(|s| &s.state)
+    }
+
+    pub(super) fn search_ui(&self) -> Option<(&Entity<InputState>, &SearchState)> {
+        self.search.as_ref().map(|s| (&s.input, &s.state))
+    }
+
+    /// Reloads on each message of `changes`; `watcher` is kept alive with the view.
+    pub fn watch_changes(
+        &mut self,
+        mut changes: UnboundedReceiver<()>,
+        watcher: Option<RepositoryWatcher>,
+        cx: &mut Context<Self>,
+    ) {
+        self._watcher = watcher;
+        self._changes = Some(cx.spawn(async move |this, cx| {
+            while changes.next().await.is_some() {
+                if this.update(cx, |view, cx| view.reload(cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Moves to the previous (-1) or next (+1) search result.
+    pub fn step_search(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        if delta < 0 {
+            search.state.previous();
+        } else {
+            search.state.next();
+        }
+        if let Some(row) = search.state.current_row() {
+            self.select_row(row, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn close_search(&mut self, cx: &mut Context<Self>) {
+        if self.search.take().is_some() {
+            self.refocus_list = true;
+            cx.notify();
+        }
+    }
+
+    fn rerun_search(&mut self, cx: &mut Context<Self>) {
+        let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) else {
+            return;
+        };
+        let query = search.input.read(cx).value().to_string();
+        search.state = SearchState::new(&snapshot.commits, &query);
+        if let Some(row) = search.state.current_row() {
+            self.select_row(row, cx);
+        }
+        cx.notify();
+    }
+
+    fn on_search(&mut self, _: &Search, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_diff(cx);
+        if let Some(search) = &self.search {
+            search.input.update(cx, |input, cx| input.focus(window, cx));
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Rechercher un commit…"));
+        input.update(cx, |input, cx| input.focus(window, cx));
+        let changes = cx.subscribe(&input, |view, _, event: &InputEvent, cx| match event {
+            InputEvent::Change => view.rerun_search(cx),
+            InputEvent::PressEnter { .. } => view.step_search(1, cx),
+            _ => {}
+        });
+        self.search = Some(SearchUi {
+            input,
+            state: SearchState {
+                query: String::new(),
+                matches: Vec::new(),
+                current: None,
+            },
+            _changes: changes,
+        });
+        cx.notify();
+    }
+
+    /// Path of the file whose diff is open.
+    pub fn diff_path(&self) -> Option<&str> {
+        self.diff.as_ref().map(|d| d.path.as_str())
+    }
+
+    pub(super) fn diff_document(&self) -> Option<&DiffDocument> {
+        self.diff.as_ref().and_then(|d| d.document.as_ref())
+    }
+
+    /// Shows the diff of one file of the selected commit in place of the commit list.
+    pub fn open_diff(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_commit_id() else {
+            return;
+        };
+        self.diff = Some(OpenDiff {
+            path: path.clone(),
+            document: None,
+            current_hunk: 0,
+        });
+        self.diff_scroll = VirtualListScrollHandle::new();
+        self.diff_focus.focus(window, cx);
+        let reader = self.reader.clone();
+        let wanted = path.clone();
+        let task = cx
+            .background_spawn(async move { reader.file_diff(&id, &wanted).map(DiffDocument::new) });
+        self._diff_load = Some(cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |view, cx| {
+                match (&mut view.diff, result) {
+                    (Some(open), Ok(document)) if open.path == path => {
+                        open.document = Some(document)
+                    }
+                    (Some(open), Err(_)) if open.path == path => view.diff = None,
+                    _ => {}
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    pub fn close_diff(&mut self, cx: &mut Context<Self>) {
+        if self.diff.take().is_some() {
+            self.refocus_list = true;
+            cx.notify();
+        }
+    }
+
+    /// Scrolls to the previous (-1) or next (+1) hunk.
+    pub fn step_hunk(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let Some(open) = &mut self.diff else {
+            return;
+        };
+        let Some(document) = &open.document else {
+            return;
+        };
+        if document.hunk_rows.is_empty() {
+            return;
+        }
+        let last = document.hunk_rows.len() - 1;
+        open.current_hunk = open.current_hunk.saturating_add_signed(delta).min(last);
+        self.diff_scroll
+            .scroll_to_item(document.hunk_rows[open.current_hunk], ScrollStrategy::Top);
+        cx.notify();
+    }
+
+    pub fn refs_panel_visible(&self) -> bool {
+        self.refs_visible
+    }
+
+    /// Selects the commit a ref points to.
+    pub fn reveal_ref(&mut self, git_ref: &GitRef, window: &mut Window, cx: &mut Context<Self>) {
+        let row = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.row_of(&git_ref.target));
+        if let Some(row) = row {
+            self.list_focus.focus(window, cx);
+            self.select_row(row, cx);
+        }
+    }
+
+    pub fn toggle_section(&mut self, kind: SectionKind, cx: &mut Context<Self>) {
+        if !self.collapsed_sections.remove(&kind) {
+            self.collapsed_sections.insert(kind);
+        }
+        self.refs_version += 1;
+        cx.notify();
+    }
+
+    pub fn toggle_folder(&mut self, key: &str, cx: &mut Context<Self>) {
+        if !self.expanded_folders.remove(key) {
+            self.expanded_folders.insert(key.to_owned());
+        }
+        self.refs_version += 1;
+        cx.notify();
+    }
+
+    /// Rows of the left panel, rebuilt only when the snapshot, the filter or a fold changes.
+    pub(super) fn refs_rows(&mut self, cx: &mut Context<Self>) -> Rc<Vec<PanelRow>> {
+        let filter = self.refs_filter.read(cx).value().to_string();
+        let snapshot_id = self
+            .snapshot
+            .as_ref()
+            .map_or(0, |s| Arc::as_ptr(s) as usize);
+        let key = (snapshot_id, filter.clone(), self.refs_version);
+        if self.refs_rows_key.as_ref() != Some(&key) {
+            let rows = match &self.snapshot {
+                Some(snapshot) => {
+                    let sections = ref_tree(&snapshot.refs, &snapshot.head, &filter);
+                    let filtering = !filter.trim().is_empty();
+                    panel_rows(
+                        &sections,
+                        &self.expanded_folders,
+                        &self.collapsed_sections,
+                        filtering,
+                    )
+                }
+                None => Vec::new(),
+            };
+            self.refs_rows = Rc::new(rows);
+            self.refs_rows_key = Some(key);
+        }
+        self.refs_rows.clone()
+    }
+
+    pub(super) fn cached_refs_rows(&self) -> Rc<Vec<PanelRow>> {
+        self.refs_rows.clone()
+    }
+
+    /// Selects a row and scrolls it into view.
+    pub fn select_row(&mut self, row: usize, cx: &mut Context<Self>) {
+        let Some(snapshot) = &self.snapshot else {
+            return;
+        };
+        if row >= snapshot.commits.len() {
+            return;
+        }
+        let changed = self.selected != Some(row);
+        self.selected = Some(row);
+        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        if changed {
+            self.load_detail(cx);
+        }
+        cx.notify();
+    }
+
+    /// Reads the repository again in the background, keeping the selected commit when it still exists.
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        let reader = self.reader.clone();
+        let task = cx.background_spawn(async move { RepoSnapshot::load(reader.as_ref()) });
+        self._load = Some(cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |view, cx| view.apply(result, cx));
+        }));
+    }
+
+    fn apply(&mut self, result: Result<RepoSnapshot, ReadError>, cx: &mut Context<Self>) {
+        match result {
+            Ok(snapshot) => {
+                let previous: Option<CommitId> = self.selected_commit_id();
+                let row = previous
+                    .as_ref()
+                    .and_then(|id| snapshot.row_of(id))
+                    .or_else(|| snapshot.head_row())
+                    .or((!snapshot.commits.is_empty()).then_some(0));
+                self.row_sizes =
+                    Rc::new(vec![size(px(1.), px(ROW_HEIGHT)); snapshot.commits.len()]);
+                if self.snapshot.is_none() {
+                    self.expand_head_folder(&snapshot.head);
+                }
+                self.snapshot = Some(Arc::new(snapshot));
+                if let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) {
+                    search.state = SearchState::new(&snapshot.commits, &search.state.query);
+                }
+                self.state = LoadState::Ready;
+                if previous.is_none() {
+                    self.selected = None;
+                    if let Some(row) = row {
+                        self.select_row(row, cx);
+                    }
+                } else {
+                    // A refresh keeps the scroll position; only a vanished commit moves the selection.
+                    self.selected = row;
+                    if self.selected_commit_id() != previous {
+                        self.close_diff(cx);
+                        self.load_detail(cx);
+                    }
+                }
+            }
+            Err(err) => self.state = LoadState::Failed(err.to_string()),
+        }
+        cx.notify();
+    }
+
+    /// Loads the selected commit's details in the background; a newer selection wins.
+    fn load_detail(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_commit_id() else {
+            return;
+        };
+        let reader = self.reader.clone();
+        let wanted = id.clone();
+        let task = cx.background_spawn(async move { reader.commit_details(&wanted) });
+        self._detail_load = Some(cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |view, cx| {
+                if view.selected_commit_id() == Some(id) {
+                    view.detail = result.ok();
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// Opens the folders leading to the checked-out branch.
+    fn expand_head_folder(&mut self, head: &Head) {
+        let Head::Branch { name, .. } = head else {
+            return;
+        };
+        let segments: Vec<&str> = name.split('/').collect();
+        for depth in 1..segments.len() {
+            let path = segments[..depth].join("/");
+            self.expanded_folders
+                .insert(folder_key(SectionKind::Local, &path));
+        }
+    }
+
+    fn on_close_overlay(&mut self, _: &CloseOverlay, _: &mut Window, cx: &mut Context<Self>) {
+        if self.search.is_some() {
+            self.close_search(cx);
+        } else {
+            self.close_diff(cx);
+        }
+    }
+
+    fn on_toggle_refs(&mut self, _: &ToggleRefsPanel, _: &mut Window, cx: &mut Context<Self>) {
+        self.refs_visible = !self.refs_visible;
+        cx.notify();
+    }
+
+    fn on_focus_refs_filter(
+        &mut self,
+        _: &FocusRefsFilter,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_diff(cx);
+        self.refs_visible = true;
+        self.refs_filter
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    fn selected_commit_id(&self) -> Option<CommitId> {
+        let snapshot = self.snapshot.as_ref()?;
+        Some(snapshot.commits.get(self.selected?)?.id.clone())
+    }
+
+    fn on_select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(row) = self.selected {
+            self.select_row(row + 1, cx);
+        }
+    }
+
+    fn on_select_previous(&mut self, _: &SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(row) = self.selected.filter(|row| *row > 0) {
+            self.select_row(row - 1, cx);
+        }
+    }
+
+    fn report_timing(&mut self) {
+        if self.timing_reported || std::env::var_os("FLUXIO_TIMING").is_none() {
+            return;
+        }
+        self.timing_reported = true;
+        if let Some(start) = LAUNCHED_AT.get() {
+            eprintln!("first_rows={}ms", start.elapsed().as_millis());
+        }
+    }
+}
+
+impl Render for RepoView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let message = |id: &'static str, text: String| {
+            div()
+                .id(id)
+                .test_support()
+                .aria_label(text.clone())
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(muted)
+                .child(text)
+        };
+        let body = match (&self.state, &self.snapshot) {
+            (LoadState::Loading, _) => message("loading", "Chargement…".into()).into_any_element(),
+            (LoadState::Failed(err), _) => {
+                message("load-error", format!("Impossible de lire le dépôt : {err}"))
+                    .into_any_element()
+            }
+            (LoadState::Ready, Some(snapshot)) if snapshot.commits.is_empty() => {
+                message("empty-repo", "Ce dépôt n'a encore aucun commit.".into()).into_any_element()
+            }
+            (LoadState::Ready, _) => {
+                self.report_timing();
+                let list = div()
+                    .id("commit-list")
+                    .test_support()
+                    .size_full()
+                    .track_focus(&self.list_focus)
+                    .key_context(super::actions::COMMIT_LIST)
+                    .on_action(cx.listener(Self::on_select_next))
+                    .on_action(cx.listener(Self::on_select_previous))
+                    .child(commit_list::render(self, window, cx));
+                if self.refocus_list {
+                    self.refocus_list = false;
+                    self.list_focus.focus(window, cx);
+                }
+                let diff_open = self.diff.is_some();
+                let center = if diff_open {
+                    diff_view::render(self, window, cx)
+                } else {
+                    div()
+                        .relative()
+                        .size_full()
+                        .child(list)
+                        .child(search_bar::render(self, window, cx))
+                        .into_any_element()
+                };
+                // Each layout keeps its own panel sizes.
+                let layout_id = match (diff_open, self.refs_visible) {
+                    (true, _) => "layout-diff",
+                    (false, true) => "layout-refs",
+                    (false, false) => "layout-list",
+                };
+                let mut layout = h_resizable(layout_id);
+                if diff_open {
+                    layout = layout.child(
+                        resizable_panel()
+                            .size(px(RAIL_WIDTH))
+                            .size_range(px(RAIL_WIDTH)..px(RAIL_WIDTH + 1.))
+                            .child(
+                                div()
+                                    .id("refs-rail")
+                                    .test_support()
+                                    .size_full()
+                                    .bg(cx.theme().sidebar),
+                            ),
+                    );
+                } else if self.refs_visible {
+                    layout = layout.child(
+                        resizable_panel()
+                            .size(px(REFS_PANEL_WIDTH))
+                            .child(refs_panel::render(self, window, cx)),
+                    );
+                }
+                layout
+                    .child(resizable_panel().child(center))
+                    .child(
+                        resizable_panel()
+                            .size(px(DETAIL_PANEL_WIDTH))
+                            .child(detail_panel::render(self, window, cx)),
+                    )
+                    .into_any_element()
+            }
+        };
+        div()
+            .size_full()
+            .key_context(REPO_VIEW)
+            .on_action(cx.listener(Self::on_toggle_refs))
+            .on_action(cx.listener(Self::on_close_overlay))
+            .on_action(cx.listener(Self::on_search))
+            .on_action(cx.listener(Self::on_focus_refs_filter))
+            .on_action(cx.listener(Self::on_toggle_author))
+            .on_action(cx.listener(Self::on_toggle_date))
+            .on_action(cx.listener(Self::on_toggle_sha))
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(body)
+    }
+}

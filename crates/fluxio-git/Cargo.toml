@@ -1,0 +1,22 @@
+[package]
+name = "fluxio-git"
+version = "0.1.0"
+description = "Fluxio Git adapter: reads repositories with gitoxide and watches them for changes."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+fluxio-core.workspace = true
+gix = { version = "0.91", default-features = false, features = ["sha1", "parallel", "blob-diff"] }
+notify-debouncer-mini = "0.8.0"
+thiserror = "2"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+insta = "1.49.0"
+tempfile = "3.27.0"

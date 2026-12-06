@@ -1,0 +1,202 @@
+use std::rc::Rc;
+
+use fluxio_core::{ChangeStatus, FileChange};
+use gpui_kit::component::{ActiveTheme, v_virtual_list};
+use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px, size};
+
+const FILE_ROW: f32 = 24.0;
+
+use super::repo_view::RepoView;
+use crate::model::format::{display_summary, full_date, initials};
+
+/// French summary of the changes, e.g. "1 ajouté, 2 modifiés".
+pub fn changes_summary(changes: &[FileChange]) -> String {
+    let count = |status| changes.iter().filter(|c| c.status == status).count();
+    [
+        (ChangeStatus::Added, "ajouté"),
+        (ChangeStatus::Modified, "modifié"),
+        (ChangeStatus::Deleted, "supprimé"),
+        (ChangeStatus::Renamed, "renommé"),
+    ]
+    .into_iter()
+    .filter_map(|(status, word)| match count(status) {
+        0 => None,
+        1 => Some(format!("1 {word}")),
+        n => Some(format!("{n} {word}s")),
+    })
+    .collect::<Vec<_>>()
+    .join(", ")
+}
+
+fn status_mark(status: ChangeStatus) -> &'static str {
+    match status {
+        ChangeStatus::Added => "+",
+        ChangeStatus::Modified => "~",
+        ChangeStatus::Deleted => "−",
+        ChangeStatus::Renamed => "→",
+    }
+}
+
+pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> AnyElement {
+    let theme = cx.theme();
+    let panel = div()
+        .id("detail-panel")
+        .test_support()
+        .size_full()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p_3()
+        .bg(theme.sidebar)
+        .text_sm();
+    let (Some(snapshot), Some(row)) = (view.snapshot(), view.selected_row()) else {
+        return panel.into_any_element();
+    };
+    let commit = &snapshot.commits[row];
+    let is_stash = snapshot.is_stash(row);
+    let parents = commit
+        .parents
+        .iter()
+        .map(|p| p.short().to_owned())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let muted = theme.muted_foreground;
+
+    let mut panel = panel
+        .child(
+            div()
+                .id("detail-hash")
+                .test_support()
+                .aria_label(commit.id.to_string())
+                .text_color(muted)
+                .child(format!("commit {}", commit.id.short())),
+        )
+        .child(
+            div()
+                .id("detail-author")
+                .test_support()
+                .aria_label(commit.author.name.clone())
+                .flex()
+                .gap_2()
+                .items_center()
+                .child(
+                    div()
+                        .size(px(28.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(theme.border)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(initials(&commit.author.name)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(commit.author.name.clone())
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(full_date(commit.author.time)),
+                        ),
+                ),
+        )
+        .when(
+            commit.committer.name != commit.author.name
+                || commit.committer.time != commit.author.time,
+            |panel| {
+                panel.child(
+                    div()
+                        .id("detail-committer")
+                        .test_support()
+                        .aria_label(commit.committer.name.clone())
+                        .text_xs()
+                        .text_color(muted)
+                        .child(format!(
+                            "commité par {} le {}",
+                            commit.committer.name,
+                            full_date(commit.committer.time)
+                        )),
+                )
+            },
+        )
+        .child(
+            div()
+                .id("detail-parents")
+                .test_support()
+                .aria_label(parents.clone())
+                .text_xs()
+                .text_color(muted)
+                .child(format!("parents : {parents}")),
+        );
+
+    let Some(details) = view.detail().filter(|d| d.commit.id == commit.id) else {
+        return panel
+            .child(div().text_color(muted).child("…"))
+            .into_any_element();
+    };
+    let message = display_summary(details.message.trim_end(), is_stash).to_owned();
+    panel = panel
+        .child(
+            div()
+                .id("detail-message")
+                .test_support()
+                .aria_label(message.clone())
+                .p_2()
+                .rounded_md()
+                .bg(theme.background)
+                .child(message),
+        )
+        .child(
+            div()
+                .id("detail-summary")
+                .test_support()
+                .aria_label(changes_summary(&details.changes))
+                .text_xs()
+                .text_color(muted)
+                .child(changes_summary(&details.changes)),
+        );
+    let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW)); details.changes.len()]);
+    let files = v_virtual_list(cx.entity(), "detail-files", sizes, |view, range, _, cx| {
+        range.map(|i| file_row(view, i, cx)).collect()
+    })
+    .flex_1();
+    panel.child(files).into_any_element()
+}
+
+fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement {
+    let Some(change) = view.detail().and_then(|d| d.changes.get(i)) else {
+        return div().into_any_element();
+    };
+    let muted = cx.theme().muted_foreground;
+    let path = change.path.clone();
+    div()
+        .id(("detail-file", i))
+        .test_support()
+        .aria_label(change.path.clone())
+        .h(px(FILE_ROW))
+        .cursor_pointer()
+        .on_click(cx.listener(move |view, _, window, cx| view.open_diff(path.clone(), window, cx)))
+        .flex()
+        .gap_2()
+        .items_center()
+        .child(div().w(px(12.)).child(status_mark(change.status)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(change.path.clone()),
+        )
+        .when(!change.is_binary, |row| {
+            row.child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(format!("+{} −{}", change.additions, change.deletions)),
+            )
+        })
+        .into_any_element()
+}

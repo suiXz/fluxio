@@ -1,0 +1,119 @@
+# Fluxio
+
+**A fast, visual, read-only Git history viewer — native on macOS, written in Rust.**
+
+![Fluxio showing the commit graph of a demo repository](docs/images/fluxio.jpg)
+
+> **Openly vibe-coded.** Fluxio is built by a web developer working hand in hand with an AI
+> coding assistant: I decide what it should do, review every change and test it daily; the AI
+> writes most of the Rust. The aim is simple — a Git GUI that is quick, pleasant to read and
+> **open to everyone**. Automated tests, strict linting and a small, layered architecture keep
+> the code honest.
+
+## Why Fluxio
+
+- **Fast and light.** A native, GPU-rendered interface: about 0.4 s from launch to the first
+  frame and under 100 MB of memory on the author's day-to-day repositories (measured on a Mac).
+  Only the visible rows are drawn, so long histories stay smooth.
+- **Read-only by design.** Fluxio never writes to your repository: no commit, checkout, merge or
+  push. Point it at anything.
+- **Live.** The graph refreshes by itself when the repository changes (a commit from your
+  editor, a fetch or a checkout in your terminal).
+- **Private.** No account, no network access, no telemetry.
+
+## Features
+
+- Commit graph with colored lanes, merges, octopus merges and orphan branches.
+- Branch and tag column, each label linked to its commit; local and remote branches marked.
+- Stashes drawn as dashed boxes, linked to the commit they were made on.
+- Side panel with local branches grouped in folders, remotes, stashes and tags, plus a filter.
+- Commit details: author, committer, parents and changed files.
+- Diff viewer with syntax highlighting (tree-sitter) and hunk-by-hunk navigation.
+- Search by message, author, email or hash.
+- Optional Author, Date and SHA columns (gear button, right click on the headers, or the
+  *Présentation* menu), remembered between launches.
+- Zoom with ⌘= / ⌘− / ⌘0 or ⌘ + scroll wheel.
+
+The interface is in French for now.
+
+## Status
+
+Early days: **v0.1**. Fluxio is used daily on macOS. The code also builds and passes its tests
+on Linux, but the Linux app is not polished yet; Windows will come later.
+
+## Install from source
+
+Requirements: macOS, [Rust through rustup](https://rustup.rs) (the exact version is pinned in
+`rust-toolchain.toml` and installed automatically) and `git`.
+
+```bash
+git clone https://github.com/suiXz/fluxio.git
+cd fluxio
+make install
+```
+
+This builds Fluxio and installs:
+
+- `~/Applications/Fluxio.app`, with its icon;
+- a `fluxio` command in `~/.local/bin`.
+
+Run `make install` again after pulling new changes.
+
+| Launch | Opens |
+|---|---|
+| `fluxio` | The repository of the current folder, in a new window |
+| `fluxio <path>` | That repository |
+| Fluxio from the Dock or Finder | A welcome screen with recent repositories |
+
+### Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| ↑ / ↓ (or K / J) | Previous / next commit |
+| ⌘F | Search commits (Enter: next match) |
+| ⌘⌥F | Filter branches and tags |
+| ⌘J | Show or hide the branch panel |
+| ⌘O | Open a repository |
+| Esc | Close the search or the diff |
+| ⌘= / ⌘− / ⌘0 | Zoom in / out / reset |
+
+## Development
+
+Install the extra tools once: `cargo install --locked cargo-deny cargo-insta`.
+
+| Command | What it does |
+|---|---|
+| `make check` | Formatting, clippy, all tests and dependency licenses — run it before every commit |
+| `make linux` | The same checks in a Linux container (Docker or OrbStack) |
+| `make demo` | Rebuilds the demo repository in `.demo/` |
+| `make perf` | Times commit ordering and lane layout on 50,000 commits (release build) |
+| `make graph REPO=… [ARGS="--limit N"]` | Prints a repository's graph as ASCII, with load times |
+| `cargo run -p fluxio-app -- <path>` | Runs the app in development mode |
+
+Some tests compare an ASCII drawing of the graph with a recorded snapshot. To create or update
+one, run `cargo insta test`, review the differences with `cargo insta review`, and accept only
+drawings that are right.
+
+### Architecture
+
+| Crate | Role |
+|---|---|
+| `fluxio-core` | Pure domain: commits, refs, commit ordering and lane layout. No I/O. |
+| `fluxio-git` | Reads repositories with [gitoxide](https://github.com/GitoxideLabs/gitoxide) and watches them for changes. |
+| `fluxio-app` | The desktop app, built with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) and [GPUI Kit](https://github.com/longbridge/gpui-kit). |
+
+How the graph is laid out and drawn is explained in [docs/architecture/graphe.md](docs/architecture/graphe.md)
+(in French).
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
+the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without
+any additional terms or conditions.

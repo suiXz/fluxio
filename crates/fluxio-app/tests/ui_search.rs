@@ -1,0 +1,51 @@
+mod common;
+
+use common::open_demo;
+use gpui_kit::test::TestWindowExt;
+use gpui_kit::{AppContext, TestAppContext};
+
+#[gpui_kit::test]
+fn typing_a_query_selects_the_first_match(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.press("cmd-f", cx);
+        window.render_frame(cx);
+        window.input("report", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("search-count").label(), Some("1/5"));
+    })
+    .unwrap();
+    let first = cx.update(|cx| {
+        let v = view.read(cx);
+        let row = v.selected_row().unwrap();
+        v.snapshot().unwrap().commits[row].summary.clone()
+    });
+    assert_eq!(first, "Report polish");
+    cx.update_window(handle, |_, window, cx| window.press("enter", cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("search-count").label(), Some("2/5"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn escape_closes_the_search(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.press("cmd-f", cx);
+        window.render_frame(cx);
+        assert!(window.find("search-bar").visible());
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("search-bar").is_none());
+    })
+    .unwrap();
+    cx.update(|cx| assert!(view.read(cx).search().is_none()));
+}
