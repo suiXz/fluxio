@@ -24,11 +24,13 @@ graph:
 APP := $(HOME)/Applications/Fluxio.app
 ICONSET := target/fluxio.iconset
 
-# `install` replaces each file (new inode): overwriting a running binary in place gets it killed at its next launch.
+# The binary is compressed by the file system (macOS unpacks it on the fly): grammars shrink a lot.
+# `install` and `mv` replace each file (new inode): overwriting a running binary in place gets it killed at its next launch.
 install:
 	cargo build --release -p fluxio-app
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources" $(ICONSET)
-	install -m 755 target/release/fluxio "$(APP)/Contents/MacOS/fluxio"
+	ditto --noclone --hfsCompression target/release/fluxio "$(APP)/Contents/MacOS/fluxio.new"
+	mv -f "$(APP)/Contents/MacOS/fluxio.new" "$(APP)/Contents/MacOS/fluxio"
 	install -m 644 packaging/Info.plist "$(APP)/Contents/Info.plist"
 	python3 -I scripts/make-icon.py target/fluxio-icon.png
 	for s in 16 32 128 256 512; do \
