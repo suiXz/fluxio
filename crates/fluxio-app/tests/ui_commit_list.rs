@@ -128,6 +128,9 @@ impl RepositoryReader for FailingReader {
     ) -> Result<Vec<fluxio_core::FileRevision>, ReadError> {
         Err(failure())
     }
+    fn blame(&self, _: &CommitId, _: &str) -> Result<fluxio_core::FileBlame, ReadError> {
+        Err(failure())
+    }
 }
 
 #[gpui_kit::test]

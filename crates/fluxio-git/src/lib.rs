@@ -1,9 +1,11 @@
 //! Git repository reading for Fluxio, backed by gitoxide.
 
+mod blame;
 mod convert;
 mod diff;
 mod history;
 mod refs;
+mod track;
 mod walk;
 mod watcher;
 
@@ -12,8 +14,8 @@ use std::path::{Path, PathBuf};
 pub use watcher::{RepositoryWatcher, WatchError};
 
 use fluxio_core::{
-    Commit, CommitDetails, CommitId, FileChange, FileDiff, FileRevision, GitRef, Head, ReadError,
-    RepositoryReader,
+    Commit, CommitDetails, CommitId, FileBlame, FileChange, FileDiff, FileRevision, GitRef, Head,
+    ReadError, RepositoryReader,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -99,5 +101,9 @@ impl RepositoryReader for GixRepository {
 
     fn file_history(&self, from: &CommitId, path: &str) -> Result<Vec<FileRevision>, ReadError> {
         history::file_history(&self.local(), from, path)
+    }
+
+    fn blame(&self, id: &CommitId, path: &str) -> Result<FileBlame, ReadError> {
+        blame::blame(&self.local(), id, path)
     }
 }

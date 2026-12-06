@@ -71,3 +71,29 @@ fn a_late_detail_does_not_override_a_newer_selection(cx: &mut TestAppContext) {
         assert_eq!(&v.detail().unwrap().commit.id, expected);
     });
 }
+
+#[gpui_kit::test]
+fn long_messages_and_paths_leave_the_files_in_view(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    common::git(dir.path(), &["init", "-q", "-b", "main"]);
+    let name = format!("{}.txt", "long".repeat(30));
+    std::fs::write(dir.path().join(&name), "a\n").unwrap();
+    common::git(dir.path(), &["add", "-A"]);
+    let message = "A long message\n".repeat(80);
+    common::git(dir.path(), &["commit", "-q", "-m", &message]);
+    let reader = std::sync::Arc::new(fluxio_git::GixRepository::open(dir.path()).unwrap());
+    let settings = dir.path().join("settings");
+    let (handle, _view) = common::open_repo(cx, reader, dir.path(), &settings);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let panel = window.find("detail-panel").bounds();
+        let file = window.find(("detail-file", 0usize)).bounds();
+        assert!(file.bottom() <= panel.bottom(), "{file:?} below {panel:?}");
+        assert!(
+            file.right() <= panel.right(),
+            "{file:?} wider than {panel:?}"
+        );
+    })
+    .unwrap();
+}

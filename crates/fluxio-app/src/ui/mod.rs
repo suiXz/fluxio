@@ -1,6 +1,7 @@
 //! GPUI views; they only display the model and wire user input.
 
 pub mod actions;
+pub mod blame_view;
 pub mod commit_list;
 pub mod detail_panel;
 pub mod diff_view;

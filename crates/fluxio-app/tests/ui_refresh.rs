@@ -131,6 +131,13 @@ impl fluxio_core::RepositoryReader for FlakyReader {
     ) -> Result<Vec<fluxio_core::FileRevision>, fluxio_core::ReadError> {
         self.inner.file_history(from, path)
     }
+    fn blame(
+        &self,
+        id: &fluxio_core::CommitId,
+        path: &str,
+    ) -> Result<fluxio_core::FileBlame, fluxio_core::ReadError> {
+        self.inner.blame(id, path)
+    }
 }
 
 #[gpui_kit::test]
