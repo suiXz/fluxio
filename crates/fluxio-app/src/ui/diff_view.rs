@@ -20,7 +20,7 @@ use crate::settings::DiffLayout;
 pub const MAX_DIFF_LINES: usize = 20_000;
 /// Longer diffs are shown without syntax colors, to appear at once.
 pub const MAX_HIGHLIGHTED_LINES: usize = 5_000;
-const LINE_HEIGHT: f32 = 20.0;
+pub(super) const LINE_HEIGHT: f32 = 20.0;
 const NUMBER_WIDTH: f32 = 44.0;
 const ADDED: u32 = 0x2EA043;
 const REMOVED: u32 = 0xF85149;
@@ -180,24 +180,40 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .gap_2()
         .border_b_1()
         .border_color(border)
-        .child(div().flex_1().truncate().child(path.to_owned()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_ellipsis_start()
+                .child(path.to_owned()),
+        )
         .when(view.file_history().is_none(), |header| {
             let path = path.to_owned();
             header.child(button(
                 "diff-history",
                 t!("history.open"),
                 cx,
-                move |view, cx| view.open_history(&path, cx),
+                move |view, _, cx| view.open_history(&path, cx),
             ))
         })
+        .child({
+            let path = path.to_owned();
+            button(
+                "diff-blame",
+                t!("blame.open"),
+                cx,
+                move |view, window, cx| view.open_blame(&path, window, cx),
+            )
+        })
         .child(layout_switch(view.diff_layout(), cx))
-        .child(button("diff-prev-hunk", "↑", cx, |view, cx| {
+        .child(button("diff-prev-hunk", "↑", cx, |view, _, cx| {
             view.step_hunk(-1, cx)
         }))
-        .child(button("diff-next-hunk", "↓", cx, |view, cx| {
+        .child(button("diff-next-hunk", "↓", cx, |view, _, cx| {
             view.step_hunk(1, cx)
         }))
-        .child(button("diff-close", "✕", cx, |view, cx| {
+        .child(button("diff-close", "✕", cx, |view, _, cx| {
             view.close_diff(cx)
         }));
 
@@ -265,11 +281,11 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .into_any_element()
 }
 
-fn button(
+pub(super) fn button(
     id: &'static str,
     text: impl Into<SharedString>,
     cx: &mut Context<RepoView>,
-    action: impl Fn(&mut RepoView, &mut Context<RepoView>) + 'static,
+    action: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
 ) -> impl IntoElement {
     let hover = cx.theme().list_hover;
     div()
@@ -279,7 +295,7 @@ fn button(
         .rounded_sm()
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
-        .on_click(cx.listener(move |view, _, _, cx| action(view, cx)))
+        .on_click(cx.listener(move |view, _, window, cx| action(view, window, cx)))
         .child(text.into())
 }
 
@@ -368,7 +384,7 @@ fn kind_background(kind: LineKind, opacity: f32) -> Option<Hsla> {
     }
 }
 
-fn line_number(n: Option<u32>, color: Hsla) -> impl IntoElement {
+pub(super) fn line_number(n: Option<u32>, color: Hsla) -> impl IntoElement {
     div()
         .w(px(NUMBER_WIDTH))
         .flex_none()

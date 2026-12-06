@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use fluxio_core::{ChangeStatus, FileChange};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, SharedString, TestSupportExt, Window, div, prelude::*,
@@ -10,6 +11,8 @@ use gpui_kit::{
 use rust_i18n::t;
 
 const FILE_ROW: f32 = 24.0;
+/// A longer message scrolls, to leave room for the files.
+const MAX_MESSAGE_HEIGHT: f32 = 240.0;
 
 use super::file_history;
 use super::repo_view::{Comparison, RepoView};
@@ -159,10 +162,18 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .id("detail-message")
                 .test_support()
                 .aria_label(message.clone())
-                .p_2()
+                .flex_none()
                 .rounded_md()
                 .bg(theme.background)
-                .child(message),
+                .child(
+                    // One scroll position per commit.
+                    div()
+                        .p_2()
+                        .max_h(px(MAX_MESSAGE_HEIGHT))
+                        .child(message)
+                        .overflow_y_scrollbar()
+                        .id(("detail-message-scroll", row)),
+                ),
         )
         .child(
             div()
@@ -277,6 +288,7 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
         .test_support()
         .aria_label(change.path.clone())
         .h(px(FILE_ROW))
+        .w_full()
         .cursor_pointer()
         .on_click(cx.listener(move |view, _, window, cx| view.open_diff(path.clone(), window, cx)))
         .flex()
@@ -288,6 +300,7 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
                 .flex_1()
                 .min_w_0()
                 .truncate()
+                .text_ellipsis_start()
                 .child(change.path.clone()),
         )
         .when(!change.is_binary, |row| {
@@ -300,10 +313,17 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
         })
         .context_menu(move |menu, _, _| {
             let (entity, history_path) = (entity.clone(), menu_path.clone());
+            let (blame_entity, blame_path) = (entity.clone(), menu_path.clone());
             let copied = menu_path.clone();
             menu.item(PopupMenuItem::new(t!("file_menu.history")).on_click(
                 move |_, _, cx: &mut App| {
                     let _ = entity.update(cx, |view, cx| view.open_history(&history_path, cx));
+                },
+            ))
+            .item(PopupMenuItem::new(t!("file_menu.blame")).on_click(
+                move |_, window, cx: &mut App| {
+                    let _ = blame_entity
+                        .update(cx, |view, cx| view.open_blame(&blame_path, window, cx));
                 },
             ))
             .item(PopupMenuItem::new(t!("file_menu.copy_path")).on_click(

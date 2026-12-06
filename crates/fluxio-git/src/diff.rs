@@ -266,11 +266,11 @@ fn content(repo: &gix::Repository, side: Option<Side>) -> Result<Vec<u8>, ReadEr
     }
 }
 
-fn is_binary(data: &[u8]) -> bool {
+pub(crate) fn is_binary(data: &[u8]) -> bool {
     data.iter().take(BINARY_PROBE_BYTES).any(|&b| b == 0)
 }
 
-fn line_diff(input: &InternedInput<&str>) -> Diff {
+pub(crate) fn line_diff<T: AsRef<[u8]> + Eq + std::hash::Hash>(input: &InternedInput<T>) -> Diff {
     let mut diff = Diff::compute(Algorithm::Histogram, input);
     diff.postprocess_lines(input);
     diff

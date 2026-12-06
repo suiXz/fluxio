@@ -33,7 +33,10 @@ impl RepoView {
     }
 
     /// Commit where a listed file has its name: a file deleted by a comparison only exists in its base.
-    fn file_origin(&self, path: &str) -> Option<CommitId> {
+    pub(super) fn file_origin(&self, path: &str) -> Option<CommitId> {
+        if let Some(history) = &self.history {
+            return Some(history.current.clone());
+        }
         let Some(comparison) = &self.comparison else {
             return self.selected_commit_id();
         };
@@ -150,6 +153,7 @@ pub fn render(
                         .rounded_md()
                         .bg(background)
                         .truncate()
+                        .text_ellipsis_start()
                         .child(history.path.clone()),
                 ),
         )

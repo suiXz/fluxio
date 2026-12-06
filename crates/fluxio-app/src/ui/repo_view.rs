@@ -21,9 +21,10 @@ use super::actions::{
     CloseOverlay, FocusRefsFilter, REPO_VIEW, Search, SelectNext, SelectPrevious,
     ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn,
 };
+use super::blame_view::OpenBlame;
 use super::diff_view::{self, DiffDocument};
 use super::file_history::FileHistory;
-use super::{commit_list, detail_panel, refs_panel, search_bar};
+use super::{blame_view, commit_list, detail_panel, refs_panel, search_bar};
 use crate::i18n::sync_placeholder;
 use crate::model::ref_tree::{PanelRow, SectionKind, folder_key, panel_rows, ref_tree};
 use crate::model::search::SearchState;
@@ -70,11 +71,14 @@ pub struct RepoView {
     diff: Option<OpenDiff>,
     diff_layout: DiffLayout,
     pub(super) diff_scroll: VirtualListScrollHandle,
+    pub(super) blame: Option<OpenBlame>,
+    pub(super) _blame_load: Option<Task<()>>,
+    pub(super) blame_scroll: VirtualListScrollHandle,
     pub(super) refs_scroll: VirtualListScrollHandle,
     pub(super) files_scroll: VirtualListScrollHandle,
     pub(super) history_scroll: VirtualListScrollHandle,
     pub(super) diff_focus: FocusHandle,
-    refocus_list: bool,
+    pub(super) refocus_list: bool,
     search: Option<SearchUi>,
     timing_reported: bool,
     _load: Option<Task<()>>,
@@ -158,6 +162,9 @@ impl RepoView {
             detail: None,
             diff: None,
             diff_scroll: VirtualListScrollHandle::new(),
+            blame: None,
+            _blame_load: None,
+            blame_scroll: VirtualListScrollHandle::new(),
             refs_scroll: VirtualListScrollHandle::new(),
             files_scroll: VirtualListScrollHandle::new(),
             history_scroll: VirtualListScrollHandle::new(),
@@ -404,6 +411,7 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.blame = None;
         self.diff = Some(OpenDiff {
             path: path.clone(),
             document: None,
@@ -437,11 +445,25 @@ impl RepoView {
         cx.notify();
     }
 
+    /// Closes the diff, and the blame opened over it.
     pub fn close_diff(&mut self, cx: &mut Context<Self>) {
-        if self.diff.take().is_some() {
+        let blame = self.blame.take();
+        if self.diff.take().is_some() || blame.is_some() {
             self.refocus_list = true;
             cx.notify();
         }
+    }
+
+    /// Drops the diff under an open blame, so that closing the blame shows the graph.
+    pub(super) fn forget_diff(&mut self) {
+        self.diff = None;
+    }
+
+    /// First line of the current hunk in the new version, from 0, when the diff of `path` is open.
+    pub(super) fn current_hunk_line(&self, path: &str) -> Option<usize> {
+        let open = self.diff.as_ref().filter(|open| open.path == path)?;
+        let hunk = open.document.as_ref()?.diff.hunks.get(open.current_hunk)?;
+        Some(hunk.new_start.saturating_sub(1) as usize)
     }
 
     /// Scrolls to the previous (-1) or next (+1) hunk.
@@ -705,6 +727,8 @@ impl RepoView {
     fn on_close_overlay(&mut self, _: &CloseOverlay, _: &mut Window, cx: &mut Context<Self>) {
         if self.search.is_some() {
             self.close_search(cx);
+        } else if self.blame.is_some() {
+            self.close_blame(cx);
         } else if self.diff.is_some() {
             self.close_diff(cx);
         } else if self.history.is_some() {
@@ -907,6 +931,7 @@ impl Render for RepoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sync_placeholder(&self.refs_filter, "refs.filter_placeholder", window, cx);
         self.recolor_diff(cx.theme().is_dark(), cx);
+        self.recolor_blame(cx.theme().is_dark(), cx);
         if let Some(search) = &self.search {
             sync_placeholder(&search.input, "search.placeholder", window, cx);
         }
@@ -950,8 +975,10 @@ impl Render for RepoView {
                     self.refocus_list = false;
                     self.list_focus.focus(window, cx);
                 }
-                let diff_open = self.diff.is_some();
-                let center = if diff_open {
+                let diff_open = self.diff.is_some() || self.blame.is_some();
+                let center = if self.blame.is_some() {
+                    blame_view::render(self, window, cx)
+                } else if diff_open {
                     diff_view::render(self, window, cx)
                 } else {
                     div()

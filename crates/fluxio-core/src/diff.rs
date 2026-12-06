@@ -68,3 +68,27 @@ pub struct FileRevision {
     pub path: String,
     pub status: ChangeStatus,
 }
+
+/// A commit that wrote some lines of a file, and the file's path in that commit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlameOrigin {
+    pub commit: Commit,
+    pub path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlamedLine {
+    /// Without its line terminator.
+    pub content: String,
+    /// Index in `FileBlame::origins`; `None` when its commit could not be found.
+    pub origin: Option<usize>,
+}
+
+/// Every line of a file with the commit that last changed it; no lines for a binary file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileBlame {
+    pub path: String,
+    pub is_binary: bool,
+    pub lines: Vec<BlamedLine>,
+    pub origins: Vec<BlameOrigin>,
+}
