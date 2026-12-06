@@ -4,7 +4,7 @@
 
 <p>
   <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, showing the commit graph of a demo repository">
-  <img src="docs/images/fluxio-light.jpg" width="49%" alt="Fluxio in the light theme, showing the same repository">
+  <img src="docs/images/fluxio-light.jpg" width="49%" alt="Fluxio in the light theme, showing a side-by-side diff with the changed words marked">
 </p>
 
 > **Openly vibe-coded.** Fluxio is built by a web developer working hand in hand with an AI
@@ -33,7 +33,10 @@
 - Hide branches or tags from the graph, or show only one (right click in the side panel).
 - Right click on a commit to copy its SHA, its summary or the name of its branches and tags.
 - Commit details: author, committer, parents and changed files.
-- Diff viewer with syntax highlighting (tree-sitter) and hunk-by-hunk navigation.
+- Diff viewer with syntax highlighting for more than 30 languages (tree-sitter) and hunk-by-hunk
+  navigation, unified or side by side with the changed words marked.
+- Compare two commits, or a branch with the current branch (right click), with the list of
+  changed files and their diffs.
 - Search by message, author, email or hash; ↑ / ↓ move between matches.
 - Optional Author, Date and SHA columns (gear button, right click on the headers, or the
   *View* menu), remembered between launches.
@@ -43,7 +46,7 @@
 
 ## Status
 
-Early days: **v0.3**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on macOS. The code also builds and passes its tests
+Early days: **v0.4**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on macOS. The code also builds and passes its tests
 on Linux, but the Linux app is not polished yet; Windows will come later.
 
 ## Install from source
@@ -79,7 +82,7 @@ Run `make install` again after pulling new changes.
 | ⌘⌥F | Filter branches and tags |
 | ⌘J | Show or hide the branch panel |
 | ⌘O | Open a repository |
-| Esc | Close the search or the diff |
+| Esc | Close the search, the diff or the comparison |
 | ⌘= / ⌘− / ⌘0 | Zoom in / out / reset |
 | ⌘, | Settings (theme and interface language) |
 
