@@ -4,6 +4,7 @@ pub mod actions;
 pub mod commit_list;
 pub mod detail_panel;
 pub mod diff_view;
+pub mod file_history;
 pub mod graph_cell;
 pub mod highlight;
 pub mod icons;

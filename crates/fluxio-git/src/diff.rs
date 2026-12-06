@@ -28,9 +28,9 @@ impl Side {
 }
 
 /// A changed file between a commit and its first parent.
-struct RawChange {
-    path: String,
-    old_path: Option<String>,
+pub(crate) struct RawChange {
+    pub(crate) path: String,
+    pub(crate) old_path: Option<String>,
     status: ChangeStatus,
     old: Option<Side>,
     new: Option<Side>,
@@ -119,7 +119,10 @@ fn raw_diff(repo: &gix::Repository, raw: RawChange) -> Result<FileDiff, ReadErro
     })
 }
 
-fn find_commit_id(repo: &gix::Repository, id: &CommitId) -> Result<gix::ObjectId, ReadError> {
+pub(crate) fn find_commit_id(
+    repo: &gix::Repository,
+    id: &CommitId,
+) -> Result<gix::ObjectId, ReadError> {
     let not_found = || ReadError::CommitNotFound(id.clone());
     let oid = object_id(id).ok_or_else(not_found)?;
     match repo.try_find_object(oid).map_err(backend)? {
@@ -150,7 +153,7 @@ fn raw_changes(repo: &gix::Repository, oid: gix::ObjectId) -> Result<Vec<RawChan
 }
 
 /// Changed files from `old` (none: an empty tree) to `new`, with renames, sorted by path.
-fn tree_changes(
+pub(crate) fn tree_changes(
     repo: &gix::Repository,
     old: Option<&gix::Tree<'_>>,
     new: &gix::Tree<'_>,

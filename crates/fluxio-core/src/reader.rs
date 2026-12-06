@@ -1,5 +1,5 @@
 use crate::commit::{Commit, CommitDetails, CommitId};
-use crate::diff::{FileChange, FileDiff};
+use crate::diff::{FileChange, FileDiff, FileRevision};
 use crate::refs::{GitRef, Head};
 
 #[derive(Debug, thiserror::Error)]
@@ -31,4 +31,7 @@ pub trait RepositoryReader: Send + Sync {
         target: &CommitId,
         path: &str,
     ) -> Result<FileDiff, ReadError>;
+    /// Commits that changed a file, newest first, following its renames: those of the current
+    /// branch, and those before `from`, where the file is named `path`.
+    fn file_history(&self, from: &CommitId, path: &str) -> Result<Vec<FileRevision>, ReadError>;
 }

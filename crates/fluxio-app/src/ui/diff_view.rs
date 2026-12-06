@@ -180,6 +180,15 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .border_b_1()
         .border_color(border)
         .child(div().flex_1().truncate().child(path.to_owned()))
+        .when(view.file_history().is_none(), |header| {
+            let path = path.to_owned();
+            header.child(button(
+                "diff-history",
+                t!("history.open"),
+                cx,
+                move |view, cx| view.open_history(&path, cx),
+            ))
+        })
         .child(layout_switch(view.diff_layout(), cx))
         .child(button("diff-prev-hunk", "↑", cx, |view, cx| {
             view.step_hunk(-1, cx)
@@ -259,19 +268,20 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
 
 fn button(
     id: &'static str,
-    text: &'static str,
+    text: impl Into<SharedString>,
     cx: &mut Context<RepoView>,
     action: impl Fn(&mut RepoView, &mut Context<RepoView>) + 'static,
 ) -> impl IntoElement {
     let hover = cx.theme().list_hover;
     div()
         .id(id)
+        .test_support()
         .px_2()
         .rounded_sm()
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .on_click(cx.listener(move |view, _, _, cx| action(view, cx)))
-        .child(text)
+        .child(text.into())
 }
 
 fn render_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> AnyElement {

@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use fluxio_core::Timestamp;
 use rust_i18n::t;
 
@@ -16,6 +18,14 @@ pub fn initials(name: &str) -> String {
         [only] => first_letter(only).collect(),
         [first, .., last] => first_letter(first).chain(first_letter(last)).collect(),
     }
+}
+
+/// Current time, for `relative_date`.
+pub fn now_seconds() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default()
 }
 
 /// Short age of a date in the current language, falling back to the day after 30 days.

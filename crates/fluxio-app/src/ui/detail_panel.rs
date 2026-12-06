@@ -1,14 +1,17 @@
 use std::rc::Rc;
 
 use fluxio_core::{ChangeStatus, FileChange};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
-    AnyElement, Context, SharedString, TestSupportExt, Window, div, prelude::*, px, size,
+    AnyElement, App, ClipboardItem, Context, SharedString, TestSupportExt, Window, div, prelude::*,
+    px, size,
 };
 use rust_i18n::t;
 
 const FILE_ROW: f32 = 24.0;
 
+use super::file_history;
 use super::repo_view::{Comparison, RepoView};
 use crate::model::format::{display_summary, full_date, initials};
 
@@ -33,7 +36,7 @@ pub fn changes_summary(changes: &[FileChange]) -> String {
     .join(", ")
 }
 
-fn status_mark(status: ChangeStatus) -> &'static str {
+pub(super) fn status_mark(status: ChangeStatus) -> &'static str {
     match status {
         ChangeStatus::Added => "+",
         ChangeStatus::Modified => "~",
@@ -54,6 +57,9 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .p_3()
         .bg(theme.sidebar)
         .text_sm();
+    if let Some(history) = view.file_history() {
+        return file_history::render(history, panel, cx);
+    }
     if let Some(comparison) = view.comparison() {
         return render_comparison(view, comparison, panel, cx);
     }
@@ -264,6 +270,7 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
     };
     let muted = cx.theme().muted_foreground;
     let path = change.path.clone();
+    let (entity, menu_path) = (cx.entity().downgrade(), change.path.clone());
     div()
         .id(("detail-file", i))
         .test_support()
@@ -289,6 +296,20 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
                     .text_color(muted)
                     .child(format!("+{} −{}", change.additions, change.deletions)),
             )
+        })
+        .context_menu(move |menu, _, _| {
+            let (entity, history_path) = (entity.clone(), menu_path.clone());
+            let copied = menu_path.clone();
+            menu.item(PopupMenuItem::new(t!("file_menu.history")).on_click(
+                move |_, _, cx: &mut App| {
+                    let _ = entity.update(cx, |view, cx| view.open_history(&history_path, cx));
+                },
+            ))
+            .item(PopupMenuItem::new(t!("file_menu.copy_path")).on_click(
+                move |_, _, cx: &mut App| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                },
+            ))
         })
         .into_any_element()
 }
