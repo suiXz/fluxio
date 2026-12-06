@@ -3,6 +3,23 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.5.0] - 2026-12-07
+
+### Added
+
+- File history: right click a changed file and choose *File History*, or use *History* above a
+  diff. The side panel lists the commits that changed the file, following its renames; a click
+  opens the diff of the file in that commit.
+- Blame: the whole file with the SHA, date and author of each block of lines, from *Blame* above a
+  diff or the right-click menu of a file. A click in the margin selects the commit.
+- Scrollbars on every long list; they follow the macOS setting and can be dragged.
+- *Copy Path* in the right-click menu of a changed file.
+
+### Fixed
+
+- A long commit message scrolls instead of pushing the changed files out of view.
+- Long paths are cut at their start, so file names and line counts stay visible.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added
@@ -91,6 +108,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.5.0]: https://github.com/suiXz/fluxio/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/suiXz/fluxio/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/suiXz/fluxio/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/suiXz/fluxio/compare/v0.2.0...v0.2.1
