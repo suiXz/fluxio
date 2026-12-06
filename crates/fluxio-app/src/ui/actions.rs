@@ -55,6 +55,8 @@ pub fn bind_keys(cx: &mut App) {
 pub fn register_app_actions(cx: &mut App) {
     cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
     cx.on_action(|_: &OpenSettings, cx: &mut App| super::settings_window::open_settings(cx));
+    // Reached only when no workspace window handled it (the Settings window is in front).
+    cx.on_action(|_: &OpenRepo, cx: &mut App| super::workspace::prompt_open_in_new_window(cx));
 }
 
 /// Application menus in the current language: Fluxio, File and View; called again on a language change.

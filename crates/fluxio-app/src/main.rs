@@ -4,9 +4,9 @@ use std::time::Instant;
 use fluxio_app::i18n;
 use fluxio_app::settings::{SettingsDir, config_dir};
 use fluxio_app::ui::repo_view::LAUNCHED_AT;
-use fluxio_app::ui::workspace::Workspace;
+use fluxio_app::ui::workspace::open_workspace_window;
 use fluxio_app::ui::{actions, theme};
-use gpui_kit::{AppContext, QuitMode, TitlebarOptions, WindowOptions};
+use gpui_kit::QuitMode;
 
 fn main() {
     LAUNCHED_AT.get_or_init(Instant::now);
@@ -23,22 +23,7 @@ fn main() {
             actions::bind_keys(cx);
             actions::register_app_actions(cx);
             actions::install_menus(cx);
-            let options = WindowOptions {
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Fluxio".into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            };
-            gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| {
-                    let mut workspace = Workspace::new(config_dir(), window, cx);
-                    if let Some(path) = &repo_path {
-                        workspace.open_recent(path, window, cx);
-                    }
-                    workspace
-                })
-            })
-            .expect("open the main window");
+            open_workspace_window(config_dir(), repo_path.clone(), cx)
+                .expect("open the main window");
         });
 }

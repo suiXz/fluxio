@@ -63,3 +63,30 @@ fn settings_menu_entry_exists(cx: &mut TestAppContext) {
         assert_eq!(menu_items(cx, "Fluxio")[0], "Settings…");
     });
 }
+
+#[gpui_kit::test]
+fn open_repository_works_from_the_settings_window(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let demo = common::make_demo(dir.path()).canonicalize().unwrap();
+    let settings_dir = dir.path().join("settings");
+    let global_dir = fluxio_app::settings::SettingsDir(settings_dir.clone());
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        fluxio_app::ui::theme::apply_dark(cx);
+        cx.set_global(global_dir);
+        fluxio_app::ui::actions::bind_keys(cx);
+        register_app_actions(cx);
+        fluxio_app::ui::settings_window::open_settings(cx);
+    });
+    cx.run_until_parked();
+    let settings = cx.update(|cx| cx.windows())[0];
+    press(cx, settings, "cmd-o");
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|_| Some(vec![demo.clone()]));
+    cx.run_until_parked();
+    assert_eq!(window_count(cx), 2);
+    assert_eq!(
+        fluxio_app::settings::Settings::load(&settings_dir).recent,
+        vec![demo]
+    );
+}
