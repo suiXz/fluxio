@@ -10,6 +10,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::repo_view::RepoView;
+use super::scrolling;
 use crate::model::ref_tree::{PanelRow, section_label, section_title};
 
 const INDENT: f32 = 12.0;
@@ -30,8 +31,7 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                 .unwrap_or_default();
             range.map(|i| render_row(&rows[i], &hidden, cx)).collect()
         },
-    )
-    .flex_1();
+    );
 
     div()
         .id("refs-panel")
@@ -45,7 +45,7 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                 .p_2()
                 .child(Input::new(&view.refs_filter).id("refs-filter")),
         )
-        .child(list)
+        .child(scrolling("refs-scroll", list, &view.refs_scroll, px(0.)))
         .into_any_element()
 }
 

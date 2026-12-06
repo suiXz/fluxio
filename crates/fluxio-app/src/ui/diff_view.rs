@@ -11,6 +11,7 @@ use rust_i18n::t;
 
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::repo_view::RepoView;
+use super::scrolling;
 use super::theme::rgb_hex;
 use crate::model::diff_rows::{changed_words, pair_lines};
 use crate::settings::DiffLayout;
@@ -229,9 +230,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                         })
                         .collect()
                 },
-            )
-            .track_scroll(&view.diff_scroll)
-            .flex_1();
+            );
             div()
                 .flex_1()
                 .flex()
@@ -247,7 +246,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                             .child(t!("diff.truncated", count = MAX_DIFF_LINES)),
                     )
                 })
-                .child(list)
+                .child(scrolling("diff-scroll", list, &view.diff_scroll, px(0.)))
                 .into_any_element()
         }
     };

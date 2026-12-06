@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use fluxio_core::{ChangeStatus, CommitId, FileRevision};
-use gpui_kit::component::{ActiveTheme, v_virtual_list};
+use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, v_virtual_list};
 use gpui_kit::{
     AnyElement, Context, ScrollStrategy, TestSupportExt, Window, div, prelude::*, px, size,
 };
@@ -11,6 +11,7 @@ use rust_i18n::t;
 
 use super::detail_panel::status_mark;
 use super::repo_view::RepoView;
+use super::{PANEL_PADDING, scrolling};
 use crate::model::format::{display_summary, now_seconds, relative_date};
 
 const REVISION_ROW: f32 = 44.0;
@@ -57,6 +58,7 @@ impl RepoView {
         if self.comparison.take().is_some() {
             self.close_diff(cx);
         }
+        self.history_scroll = VirtualListScrollHandle::new();
         self.history = Some(FileHistory {
             current: from.clone(),
             from,
@@ -120,6 +122,7 @@ impl RepoView {
 /// Header with the file's path, then one row per commit.
 pub fn render(
     history: &FileHistory,
+    scroll: &VirtualListScrollHandle,
     panel: impl ParentElement + IntoElement,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
@@ -185,15 +188,17 @@ pub fn render(
                 .text_color(muted)
                 .child(summary),
         )
-        .child(
+        .child(scrolling(
+            "history-scroll",
             v_virtual_list(
                 cx.entity(),
                 "history-commits",
                 sizes,
                 |view, range, _, cx| range.map(|i| revision_row(view, i, cx)).collect(),
-            )
-            .flex_1(),
-        )
+            ),
+            scroll,
+            px(PANEL_PADDING),
+        ))
         .into_any_element()
 }
 

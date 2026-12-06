@@ -13,6 +13,7 @@ const FILE_ROW: f32 = 24.0;
 
 use super::file_history;
 use super::repo_view::{Comparison, RepoView};
+use super::{PANEL_PADDING, scrolling};
 use crate::model::format::{display_summary, full_date, initials};
 
 /// Summary of the changes in the current language, e.g. "1 added, 2 modified".
@@ -54,11 +55,11 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .flex()
         .flex_col()
         .gap_2()
-        .p_3()
+        .p(px(PANEL_PADDING))
         .bg(theme.sidebar)
         .text_sm();
     if let Some(history) = view.file_history() {
-        return file_history::render(history, panel, cx);
+        return file_history::render(history, &view.history_scroll, panel, cx);
     }
     if let Some(comparison) = view.comparison() {
         return render_comparison(view, comparison, panel, cx);
@@ -173,16 +174,16 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .child(changes_summary(&details.changes)),
         );
     panel
-        .child(file_list(details.changes.len(), cx))
+        .child(file_list(view, details.changes.len(), cx))
         .into_any_element()
 }
 
-fn file_list(count: usize, cx: &mut Context<RepoView>) -> impl IntoElement {
+fn file_list(view: &RepoView, count: usize, cx: &mut Context<RepoView>) -> impl IntoElement {
     let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW)); count]);
-    v_virtual_list(cx.entity(), "detail-files", sizes, |view, range, _, cx| {
+    let list = v_virtual_list(cx.entity(), "detail-files", sizes, |view, range, _, cx| {
         range.map(|i| file_row(view, i, cx)).collect()
-    })
-    .flex_1()
+    });
+    scrolling("files-scroll", list, &view.files_scroll, px(PANEL_PADDING))
 }
 
 /// Header "base → target" with swap and close, then the files changed between them.
@@ -260,7 +261,7 @@ fn render_comparison(
                 .text_color(muted)
                 .child(summary),
         )
-        .child(file_list(changes.len(), cx))
+        .child(file_list(view, changes.len(), cx))
         .into_any_element()
 }
 

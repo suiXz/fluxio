@@ -16,7 +16,31 @@ pub mod theme;
 pub mod welcome;
 pub mod workspace;
 
-use gpui_kit::{Context, TestSupportExt, Window, div, prelude::*};
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::{VirtualList, VirtualListScrollHandle};
+use gpui_kit::{Context, Pixels, TestSupportExt, Window, div, prelude::*};
+
+/// Padding of the right panel; the scrollbar of its lists goes over it, not over their text.
+const PANEL_PADDING: f32 = 12.0;
+
+/// A list that fills the remaining height, with a scrollbar in the `gutter` at its right.
+fn scrolling(
+    id: &'static str,
+    list: VirtualList,
+    handle: &VirtualListScrollHandle,
+    gutter: Pixels,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .test_support()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .mr(-gutter)
+        .pr(gutter)
+        .child(list.track_scroll(handle).size_full())
+        .vertical_scrollbar(handle)
+}
 
 /// Temporary content until the repository view exists.
 pub struct Placeholder;

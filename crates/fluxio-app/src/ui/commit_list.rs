@@ -11,6 +11,7 @@ use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
 use super::graph_cell::{CellContent, NodeStyle, graph_cell, lane_hsla};
 use super::icons;
 use super::repo_view::{ROW_HEIGHT, RepoView};
+use super::scrolling;
 use crate::model::format::{display_summary, initials, now_seconds, relative_date};
 use crate::model::geometry::Metrics;
 use crate::model::snapshot::{LabelKind, RefLabel};
@@ -86,18 +87,17 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
             view.list_focus.clone(),
             cx,
         ))
-        .child(
+        .child(scrolling(
+            "commit-scroll",
             v_virtual_list(
                 cx.entity(),
                 "commit-rows",
                 view.row_sizes.clone(),
                 |view, range, _, cx| range.map(|row| render_row(view, row, cx)).collect(),
-            )
-            .track_scroll(&view.scroll)
-            .flex_1()
-            .min_h_0()
-            .w_full(),
-        )
+            ),
+            &view.scroll,
+            px(0.),
+        ))
 }
 
 /// Titles aligned on the row cells; right click or the button opens the column menu.
