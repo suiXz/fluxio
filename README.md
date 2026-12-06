@@ -33,8 +33,8 @@
 - Hide branches or tags from the graph, or show only one (right click in the side panel).
 - Right click on a commit to copy its SHA, its summary or the name of its branches and tags.
 - Commit details: author, committer, parents and changed files.
-- Diff viewer with syntax highlighting (tree-sitter) and hunk-by-hunk navigation, unified or
-  side by side with the changed words marked.
+- Diff viewer with syntax highlighting for more than 30 languages (tree-sitter) and hunk-by-hunk
+  navigation, unified or side by side with the changed words marked.
 - Compare two commits, or a branch with the current branch (right click), with the list of
   changed files and their diffs.
 - Search by message, author, email or hash; ↑ / ↓ move between matches.

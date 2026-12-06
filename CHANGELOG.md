@@ -13,9 +13,19 @@ while Fluxio is in 0.x, a minor version brings new features and a patch version 
   panel lists every file changed between them; ⇄ swaps the direction, ✕ or Esc closes it.
 - Compare a branch or tag with the current branch, from its right-click menu in the side panel.
 - A file of a comparison opens its diff between the two commits, unified or side by side.
+- Syntax highlighting for 22 more languages: Astro, C, C++, C#, CMake, diff, EJS, Elixir, ERB, Go,
+  GraphQL, Java, Kotlin, Lua, Make, Protobuf, Python, Ruby, Scala, Svelte, Swift and Zig. Vue, XML
+  and SVG files are highlighted as HTML.
+
+### Changed
+
+- Diffs with many hunks are highlighted faster: the highlighter is kept from one hunk to the next.
+- `make install` lets macOS compress the app on disk: about 20 MB, even with the new languages.
 
 ### Fixed
 
+- PHP hunks that do not contain the opening `<?php` tag are now highlighted.
+- TSX files are fully highlighted, and so is a Markdown heading on the last line of a hunk.
 - Moving to the next or previous hunk now brings its header to the top of the diff, instead of
   only scrolling it into view.
 
