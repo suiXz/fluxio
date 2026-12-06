@@ -1,6 +1,7 @@
 mod common;
 
 use common::open_demo;
+use fluxio_app::ui::search_bar::count_label;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, TestAppContext};
 
@@ -48,4 +49,10 @@ fn escape_closes_the_search(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.update(|cx| assert!(view.read(cx).search().is_none()));
+}
+
+#[test]
+fn no_match_reads_zero_results() {
+    assert_eq!(count_label(None, 0), "0 results");
+    assert_eq!(count_label(Some(1), 5), "2/5");
 }

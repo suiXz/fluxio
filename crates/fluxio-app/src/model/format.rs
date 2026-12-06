@@ -1,4 +1,5 @@
 use fluxio_core::Timestamp;
+use rust_i18n::t;
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 60 * MINUTE;
@@ -17,29 +18,45 @@ pub fn initials(name: &str) -> String {
     }
 }
 
-/// Short French age of a date, falling back to the day for dates older than 30 days.
+/// Short age of a date in the current language, falling back to the day after 30 days.
 pub fn relative_date(time: Timestamp, now_seconds: i64) -> String {
     let age = now_seconds - time.seconds;
-    if age < MINUTE {
-        "à l'instant".to_owned()
+    let text = if age < MINUTE {
+        t!("date.just_now")
     } else if age < HOUR {
-        format!("il y a {} min", age / MINUTE)
+        t!("date.minutes_ago", count = age / MINUTE)
     } else if age < DAY {
-        format!("il y a {} h", age / HOUR)
+        t!("date.hours_ago", count = age / HOUR)
     } else if age < TWO_DAYS {
-        "hier".to_owned()
+        t!("date.yesterday")
     } else if age < MONTH {
-        format!("il y a {} j", age / DAY)
+        t!("date.days_ago", count = age / DAY)
     } else {
-        let (year, month, day, _, _) = civil(time);
-        format!("{day:02}/{month:02}/{year}")
-    }
+        return calendar_text("date.day", time);
+    };
+    text.into_owned()
 }
 
-/// Day and time in the commit's own time zone, e.g. "05/01/2026 à 09:00".
+/// Day and time in the commit's own time zone, e.g. "Jan 5, 2026 at 09:00".
 pub fn full_date(time: Timestamp) -> String {
+    calendar_text("date.full", time)
+}
+
+/// Fills `key` with every calendar variable; each language picks the ones it needs.
+fn calendar_text(key: &str, time: Timestamp) -> String {
     let (year, month, day, hour, minute) = civil(time);
-    format!("{day:02}/{month:02}/{year} à {hour:02}:{minute:02}")
+    let month_name = t!(format!("date.month.{month}"));
+    t!(
+        key,
+        month_name = month_name,
+        day = day,
+        dd = format!("{day:02}"),
+        mm = format!("{month:02}"),
+        year = year,
+        hh = format!("{hour:02}"),
+        min = format!("{minute:02}")
+    )
+    .into_owned()
 }
 
 /// Stash messages lose git's "On <branch>: " or "WIP on <branch>: " prefix.

@@ -36,7 +36,7 @@ fn merge_shows_both_parents_and_first_parent_changes(cx: &mut TestAppContext) {
             window.find(("detail-file", 0usize)).label(),
             Some("src/login.php")
         );
-        assert_eq!(window.find("detail-summary").label(), Some("1 ajouté"));
+        assert_eq!(window.find("detail-summary").label(), Some("1 added"));
         assert_eq!(window.find("detail-author").label(), Some("Alice Martin"));
     })
     .unwrap();

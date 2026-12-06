@@ -1,15 +1,16 @@
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::Input;
 use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px};
+use rust_i18n::t;
 
 use super::commit_list::HEADER_HEIGHT;
 use super::repo_view::RepoView;
 
-/// "2/5", or "0 résultat" when nothing matches.
+/// "2/5", or "0 results" when nothing matches.
 pub fn count_label(current: Option<usize>, total: usize) -> String {
     match current {
         Some(current) if total > 0 => format!("{}/{total}", current + 1),
-        _ => "0 résultat".into(),
+        _ => t!("search.no_results").into_owned(),
     }
 }
 

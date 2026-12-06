@@ -3,26 +3,29 @@ use std::rc::Rc;
 use fluxio_core::{ChangeStatus, FileChange};
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px, size};
+use rust_i18n::t;
 
 const FILE_ROW: f32 = 24.0;
 
 use super::repo_view::RepoView;
 use crate::model::format::{display_summary, full_date, initials};
 
-/// French summary of the changes, e.g. "1 ajouté, 2 modifiés".
+/// Summary of the changes in the current language, e.g. "1 added, 2 modified".
 pub fn changes_summary(changes: &[FileChange]) -> String {
     let count = |status| changes.iter().filter(|c| c.status == status).count();
     [
-        (ChangeStatus::Added, "ajouté"),
-        (ChangeStatus::Modified, "modifié"),
-        (ChangeStatus::Deleted, "supprimé"),
-        (ChangeStatus::Renamed, "renommé"),
+        (ChangeStatus::Added, "added"),
+        (ChangeStatus::Modified, "modified"),
+        (ChangeStatus::Deleted, "deleted"),
+        (ChangeStatus::Renamed, "renamed"),
     ]
     .into_iter()
-    .filter_map(|(status, word)| match count(status) {
+    .filter_map(|(status, name)| match count(status) {
         0 => None,
-        1 => Some(format!("1 {word}")),
-        n => Some(format!("{n} {word}s")),
+        n => {
+            let form = if n == 1 { "one" } else { "other" };
+            Some(t!(format!("detail.{name}.{form}"), count = n).into_owned())
+        }
     })
     .collect::<Vec<_>>()
     .join(", ")

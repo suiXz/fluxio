@@ -20,19 +20,19 @@ fn initials_take_first_and_last_word() {
 }
 
 #[test]
-fn relative_dates_in_french() {
-    assert_eq!(relative_date(at(T), T + 30), "à l'instant");
-    assert_eq!(relative_date(at(T), T + 5 * 60), "il y a 5 min");
-    assert_eq!(relative_date(at(T), T + 2 * 3600), "il y a 2 h");
-    assert_eq!(relative_date(at(T), T + 30 * 3600), "hier");
-    assert_eq!(relative_date(at(T), T + 3 * 86_400), "il y a 3 j");
-    assert_eq!(relative_date(at(T), T + 40 * 86_400), "05/01/2026");
-    assert_eq!(relative_date(at(T + 600), T), "à l'instant");
+fn relative_dates() {
+    assert_eq!(relative_date(at(T), T + 30), "just now");
+    assert_eq!(relative_date(at(T), T + 5 * 60), "5 min ago");
+    assert_eq!(relative_date(at(T), T + 2 * 3600), "2 h ago");
+    assert_eq!(relative_date(at(T), T + 30 * 3600), "yesterday");
+    assert_eq!(relative_date(at(T), T + 3 * 86_400), "3 d ago");
+    assert_eq!(relative_date(at(T), T + 40 * 86_400), "Jan 5, 2026");
+    assert_eq!(relative_date(at(T + 600), T), "just now");
 }
 
 #[test]
 fn full_date_uses_the_commit_offset() {
-    assert_eq!(full_date(at(T)), "05/01/2026 à 09:00");
+    assert_eq!(full_date(at(T)), "Jan 5, 2026 at 09:00");
 }
 
 #[test]
@@ -54,6 +54,6 @@ fn calendar_handles_leap_days_and_old_dates() {
         seconds,
         offset_minutes: 0,
     };
-    assert_eq!(full_date(utc(1_709_208_000)), "29/02/2024 à 12:00");
-    assert_eq!(full_date(utc(-86_400)), "31/12/1969 à 00:00");
+    assert_eq!(full_date(utc(1_709_208_000)), "Feb 29, 2024 at 12:00");
+    assert_eq!(full_date(utc(-86_400)), "Dec 31, 1969 at 00:00");
 }
