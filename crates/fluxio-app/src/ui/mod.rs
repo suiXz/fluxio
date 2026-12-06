@@ -10,6 +10,7 @@ pub mod icons;
 pub mod refs_panel;
 pub mod repo_view;
 pub mod search_bar;
+pub mod settings_window;
 pub mod theme;
 pub mod welcome;
 pub mod workspace;

@@ -1,11 +1,18 @@
+mod common;
+
+use std::path::PathBuf;
 use std::sync::Mutex;
 
-use fluxio_app::i18n::{apply_language, apply_saved_language, current_language};
+use common::{menu_items, open_demo};
+use fluxio_app::i18n::{apply_language, apply_saved_language, change_language, current_language};
 use fluxio_app::model::format::{full_date, relative_date};
-use fluxio_app::settings::Language;
+use fluxio_app::settings::{Language, Settings};
+use fluxio_app::ui::actions::install_menus;
 use fluxio_app::ui::detail_panel::changes_summary;
 use fluxio_app::ui::search_bar::count_label;
 use fluxio_core::{ChangeStatus, FileChange, Timestamp};
+use gpui_kit::test::TestWindowExt;
+use gpui_kit::{AppContext, TestAppContext};
 
 /// The current language is global: French tests run one at a time and give English back.
 static LOCK: Mutex<()> = Mutex::new(());
@@ -58,4 +65,48 @@ fn french_texts_match_the_current_interface() {
     ];
     assert_eq!(changes_summary(&changes), "1 ajouté, 2 modifiés");
     apply_language(Language::En);
+}
+
+#[gpui_kit::test]
+fn switching_language_updates_open_windows(cx: &mut TestAppContext) {
+    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let (dir, _demo, handle, view) = open_demo(cx);
+    let settings_dir = dir.path().join("settings");
+    let mut saved = Settings::load(&settings_dir);
+    saved.remember(&PathBuf::from("/repos/a"));
+    saved.save(&settings_dir).unwrap();
+    cx.update(install_menus);
+    cx.update_window(handle, |_, window, cx| {
+        window.press("cmd-f", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+
+    cx.update(|cx| change_language(Language::Fr, cx));
+    cx.run_until_parked();
+    // No forced frame: the window must have redrawn by itself.
+    cx.update_window(handle, |_, window, _| {
+        assert_eq!(window.find("header-refs").label(), Some("BRANCHE / TAG"));
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let view = view.read(cx);
+        assert_eq!(view.refs_filter_placeholder(cx), "Filtrer les refs…");
+        assert_eq!(
+            view.search_placeholder(cx).as_deref(),
+            Some("Rechercher un commit…")
+        );
+        assert!(menu_items(cx, "Fluxio").contains(&"Quitter Fluxio".to_string()));
+    });
+    let saved = Settings::load(&settings_dir);
+    assert_eq!(saved.language, Language::Fr);
+    assert_eq!(saved.recent, [PathBuf::from("/repos/a")]);
+
+    cx.update(|cx| change_language(Language::En, cx));
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("header-refs").label(), Some("BRANCH / TAG"));
+    })
+    .unwrap();
 }

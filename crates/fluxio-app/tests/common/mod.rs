@@ -81,6 +81,8 @@ pub fn open_repo(
 ) -> (AnyWindowHandle, Entity<fluxio_app::ui::repo_view::RepoView>) {
     let (repo, settings_dir) = (repo.to_path_buf(), settings_dir.to_path_buf());
     cx.update(fluxio_app::ui::actions::bind_keys);
+    let global_dir = fluxio_app::settings::SettingsDir(settings_dir.clone());
+    cx.update(|cx| cx.set_global(global_dir));
     let opened = open_test_window(cx, |window, cx| {
         cx.new(|cx| {
             fluxio_app::ui::repo_view::RepoView::new(reader, repo, &settings_dir, window, cx)

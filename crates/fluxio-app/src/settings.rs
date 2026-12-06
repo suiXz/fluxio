@@ -155,6 +155,11 @@ impl Settings {
     }
 }
 
+/// Folder of `settings.json`, shared by the app-wide commands.
+pub struct SettingsDir(pub PathBuf);
+
+impl gpui_kit::Global for SettingsDir {}
+
 /// Where Fluxio keeps its settings.
 pub fn config_dir() -> PathBuf {
     let home = std::env::var_os("HOME")

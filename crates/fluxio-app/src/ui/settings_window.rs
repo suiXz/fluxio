@@ -1,0 +1,102 @@
+//! The settings window: one at a time, opened with ⌘,.
+
+use gpui_kit::component::setting::{
+    SettingField, SettingGroup, SettingItem, SettingPage, Settings,
+};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext, Bounds, Context, FocusHandle, Global, SharedString,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
+};
+use rust_i18n::t;
+
+use super::actions::CloseWindow;
+use crate::i18n::{change_language, current_language};
+use crate::settings::Language;
+
+/// The open settings window, if any.
+struct SettingsWindow(AnyWindowHandle);
+
+impl Global for SettingsWindow {}
+
+/// Brings the settings window forward, opening it first if needed.
+pub fn open_settings(cx: &mut App) {
+    if let Some(SettingsWindow(handle)) = cx.try_global::<SettingsWindow>()
+        && handle
+            .update(cx, |_, window, _| window.activate_window())
+            .is_ok()
+    {
+        return;
+    }
+    let options = WindowOptions {
+        titlebar: Some(TitlebarOptions {
+            title: Some(t!("settings.title").into_owned().into()),
+            ..Default::default()
+        }),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(600.), px(400.)),
+            cx,
+        ))),
+        ..Default::default()
+    };
+    if let Ok((handle, _)) = gpui_kit::open_window(options, cx, |window, cx| {
+        cx.new(|cx| SettingsView::new(window, cx))
+    }) {
+        cx.set_global(SettingsWindow(handle));
+    }
+}
+
+/// Content of the settings window.
+pub struct SettingsView {
+    focus: FocusHandle,
+}
+
+impl SettingsView {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        Self { focus }
+    }
+}
+
+fn language_field() -> SettingField<SharedString> {
+    let options = Language::ALL
+        .into_iter()
+        .map(|language| {
+            let code: SharedString = language.code().into();
+            (code, language.native_name().into())
+        })
+        .collect();
+    SettingField::dropdown(
+        options,
+        |_| current_language().code().into(),
+        |code, cx| {
+            if let Some(language) = Language::from_code(&code) {
+                change_language(language, cx);
+            }
+        },
+    )
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        window.set_window_title(&t!("settings.title"));
+        div()
+            .id("settings-window")
+            .size_full()
+            .track_focus(&self.focus)
+            .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .child(
+                Settings::new("settings").sidebar_width(px(160.)).page(
+                    SettingPage::new(t!("settings.general")).group(
+                        SettingGroup::new()
+                            .title(t!("settings.language.group"))
+                            .item(SettingItem::new(
+                                t!("settings.language.label"),
+                                language_field(),
+                            )),
+                    ),
+                ),
+            )
+    }
+}

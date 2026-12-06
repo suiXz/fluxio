@@ -18,7 +18,8 @@ actions!(
         CloseWindow,
         ToggleAuthorColumn,
         ToggleDateColumn,
-        ToggleShaColumn
+        ToggleShaColumn,
+        OpenSettings
     ]
 );
 
@@ -46,18 +47,24 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-à", ZoomReset, None),
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
+        KeyBinding::new("cmd-,", OpenSettings, None),
     ]);
 }
 
 /// Handlers that hold for the whole application; registered once, at launch.
 pub fn register_app_actions(cx: &mut App) {
     cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
+    cx.on_action(|_: &OpenSettings, cx: &mut App| super::settings_window::open_settings(cx));
 }
 
 /// Application menus in the current language: Fluxio, File and View; called again on a language change.
 pub fn install_menus(cx: &mut App) {
     cx.set_menus([
-        Menu::new("Fluxio").items([MenuItem::action(t!("menu.app.quit"), Quit)]),
+        Menu::new("Fluxio").items([
+            MenuItem::action(t!("menu.app.settings"), OpenSettings),
+            MenuItem::separator(),
+            MenuItem::action(t!("menu.app.quit"), Quit),
+        ]),
         Menu::new(t!("menu.file.title")).items([
             MenuItem::action(t!("menu.file.open_repo"), OpenRepo),
             MenuItem::action(t!("menu.file.close_window"), CloseWindow),

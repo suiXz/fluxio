@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use fluxio_app::i18n;
-use fluxio_app::settings::config_dir;
+use fluxio_app::settings::{SettingsDir, config_dir};
 use fluxio_app::ui::repo_view::LAUNCHED_AT;
 use fluxio_app::ui::workspace::Workspace;
 use fluxio_app::ui::{actions, theme};
@@ -18,6 +18,7 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             theme::apply_dark(cx);
+            cx.set_global(SettingsDir(config_dir()));
             i18n::apply_saved_language(&config_dir());
             actions::bind_keys(cx);
             actions::register_app_actions(cx);
