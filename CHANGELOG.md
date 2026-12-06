@@ -3,6 +3,28 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.3.0] - 2026-12-06
+
+### Added
+
+- Light, dark or system theme in Settings (⌘,). *System* follows macOS, also when its appearance
+  changes while Fluxio is open; lanes get a darker palette on a light background and diff colors
+  follow the theme.
+- Filter the graph: right click a branch or tag in the side panel to hide it or to show only it.
+  A line above the graph counts the hidden refs, with *Show All*.
+- Right click on a commit to copy its full or short SHA, its summary, or the name of a branch or
+  tag on that row.
+- ↑ / ↓ in the search field move between matches ([#6](https://github.com/suiXz/fluxio/issues/6)).
+
+### Changed
+
+- Fluxio now follows the macOS appearance by default instead of always being dark.
+- The README shows Fluxio in both themes.
+
+### Fixed
+
+- With a theme different from macOS, the title bar now matches the chosen theme.
+
 ## [0.2.1] - 2026-12-06
 
 ### Fixed
@@ -43,6 +65,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.3.0]: https://github.com/suiXz/fluxio/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/suiXz/fluxio/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/suiXz/fluxio/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/suiXz/fluxio/releases/tag/v0.1.0

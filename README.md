@@ -2,7 +2,10 @@
 
 **A fast, visual, read-only Git history viewer — native on macOS, written in Rust.**
 
-![Fluxio showing the commit graph of a demo repository](docs/images/fluxio.jpg)
+<p>
+  <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, showing the commit graph of a demo repository">
+  <img src="docs/images/fluxio-light.jpg" width="49%" alt="Fluxio in the light theme, showing the same repository">
+</p>
 
 > **Openly vibe-coded.** Fluxio is built by a web developer working hand in hand with an AI
 > coding assistant: I decide what it should do, review every change and test it daily; the AI
@@ -27,17 +30,20 @@
 - Branch and tag column, each label linked to its commit; local and remote branches marked.
 - Stashes drawn as dashed boxes, linked to the commit they were made on.
 - Side panel with local branches grouped in folders, remotes, stashes and tags, plus a filter.
+- Hide branches or tags from the graph, or show only one (right click in the side panel).
+- Right click on a commit to copy its SHA, its summary or the name of its branches and tags.
 - Commit details: author, committer, parents and changed files.
 - Diff viewer with syntax highlighting (tree-sitter) and hunk-by-hunk navigation.
-- Search by message, author, email or hash.
+- Search by message, author, email or hash; ↑ / ↓ move between matches.
 - Optional Author, Date and SHA columns (gear button, right click on the headers, or the
   *View* menu), remembered between launches.
 - Zoom with ⌘= / ⌘− / ⌘0 or ⌘ + scroll wheel.
-- English interface, French available in Settings (⌘,); the change applies at once.
+- Light, dark or system theme, and English or French interface, in Settings (⌘,); changes apply
+  at once.
 
 ## Status
 
-Early days: **v0.2**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on macOS. The code also builds and passes its tests
+Early days: **v0.3**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on macOS. The code also builds and passes its tests
 on Linux, but the Linux app is not polished yet; Windows will come later.
 
 ## Install from source
@@ -69,13 +75,13 @@ Run `make install` again after pulling new changes.
 | Keys | Action |
 |---|---|
 | ↑ / ↓ (or K / J) | Previous / next commit |
-| ⌘F | Search commits (Enter: next match) |
+| ⌘F | Search commits (Enter or ↓: next match, ↑: previous) |
 | ⌘⌥F | Filter branches and tags |
 | ⌘J | Show or hide the branch panel |
 | ⌘O | Open a repository |
 | Esc | Close the search or the diff |
 | ⌘= / ⌘− / ⌘0 | Zoom in / out / reset |
-| ⌘, | Settings (interface language) |
+| ⌘, | Settings (theme and interface language) |
 
 ## Development
 
