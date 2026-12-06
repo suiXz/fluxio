@@ -1,10 +1,11 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu};
+use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Sizable, v_virtual_list};
 use gpui_kit::{
-    AnyElement, Context, FocusHandle, SharedString, TestSupportExt, Window, div, prelude::*, px,
+    AnyElement, App, ClipboardItem, Context, FocusHandle, MouseButton, SharedString,
+    TestSupportExt, Window, div, prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -208,6 +209,38 @@ fn column_menu(menu: PopupMenu, columns: Columns, list_focus: FocusHandle) -> Po
         )
 }
 
+/// What the commit menu can copy for one row.
+struct CommitCopies {
+    sha: String,
+    short_sha: String,
+    summary: String,
+    refs: Vec<String>,
+}
+
+/// Right-click menu of a commit: copies its SHA, summary or one of its branch and tag names.
+fn commit_menu(menu: PopupMenu, copies: &CommitCopies) -> PopupMenu {
+    let copy = |label: SharedString, text: &str| {
+        let text = text.to_owned();
+        PopupMenuItem::new(label).on_click(move |_, _, cx: &mut App| {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        })
+    };
+    let mut menu = menu
+        .item(copy(t!("commit_menu.copy_sha").into(), &copies.sha))
+        .item(copy(
+            t!("commit_menu.copy_short_sha").into(),
+            &copies.short_sha,
+        ))
+        .item(copy(t!("commit_menu.copy_summary").into(), &copies.summary));
+    if !copies.refs.is_empty() {
+        menu = menu.separator();
+        for name in &copies.refs {
+            menu = menu.item(copy(t!("commit_menu.copy_ref", name = name).into(), name));
+        }
+    }
+    menu
+}
+
 fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyElement {
     let Some(snapshot) = view.snapshot() else {
         return div().into_any_element();
@@ -227,6 +260,15 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         NodeStyle::MergeDot
     } else {
         NodeStyle::Initials(initials(&commit.author.name))
+    };
+    let copies = CommitCopies {
+        sha: commit.id.to_string(),
+        short_sha: commit.id.short().to_owned(),
+        summary: summary.to_string(),
+        refs: snapshot.labels[row]
+            .iter()
+            .map(|l| l.text.clone())
+            .collect(),
     };
     let columns = view.columns();
     let theme = cx.theme();
@@ -298,6 +340,14 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                         .child(optional_text(c.column))
                 }),
         )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |view, _, window, cx| {
+                view.list_focus.focus(window, cx);
+                view.select_row(row, cx);
+            }),
+        )
+        .context_menu(move |menu, _, _| commit_menu(menu, &copies))
         .into_any_element()
 }
 
