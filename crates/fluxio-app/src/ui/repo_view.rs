@@ -301,6 +301,32 @@ impl RepoView {
         self.diff.as_ref().map(|d| d.path.as_str())
     }
 
+    /// Whether the open diff's syntax colors were made for a dark background.
+    pub fn diff_is_dark(&self) -> Option<bool> {
+        self.diff_document().map(|doc| doc.dark)
+    }
+
+    /// Colors the open diff again after a theme change, keeping its scroll and hunk.
+    fn recolor_diff(&mut self, dark: bool, cx: &mut Context<Self>) {
+        let Some(open) = &self.diff else {
+            return;
+        };
+        let Some(doc) = open.document.as_ref().filter(|doc| doc.dark != dark) else {
+            return;
+        };
+        let (path, diff) = (open.path.clone(), doc.diff.clone());
+        let task = cx.background_spawn(async move { DiffDocument::new(diff, dark) });
+        self._diff_load = Some(cx.spawn(async move |this, cx| {
+            let document = task.await;
+            let _ = this.update(cx, |view, cx| {
+                if let Some(open) = view.diff.as_mut().filter(|open| open.path == path) {
+                    open.document = Some(document);
+                }
+                cx.notify();
+            });
+        }));
+    }
+
     pub(super) fn diff_document(&self) -> Option<&DiffDocument> {
         self.diff.as_ref().and_then(|d| d.document.as_ref())
     }
@@ -319,8 +345,12 @@ impl RepoView {
         self.diff_focus.focus(window, cx);
         let reader = self.reader.clone();
         let wanted = path.clone();
-        let task = cx
-            .background_spawn(async move { reader.file_diff(&id, &wanted).map(DiffDocument::new) });
+        let dark = cx.theme().is_dark();
+        let task = cx.background_spawn(async move {
+            reader
+                .file_diff(&id, &wanted)
+                .map(|diff| DiffDocument::new(diff, dark))
+        });
         self._diff_load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |view, cx| {
@@ -583,6 +613,7 @@ impl RepoView {
 impl Render for RepoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sync_placeholder(&self.refs_filter, "refs.filter_placeholder", window, cx);
+        self.recolor_diff(cx.theme().is_dark(), cx);
         if let Some(search) = &self.search {
             sync_placeholder(&search.input, "search.placeholder", window, cx);
         }

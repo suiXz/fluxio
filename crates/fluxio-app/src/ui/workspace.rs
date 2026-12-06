@@ -105,7 +105,10 @@ impl Workspace {
             error: None,
             wheel: WheelZoom::default(),
             screen: Screen::Welcome,
-            _subscriptions: vec![filter_changes],
+            _subscriptions: vec![
+                filter_changes,
+                cx.observe_window_appearance(window, |_, _, cx| super::theme::follow_system(cx)),
+            ],
         }
     }
 

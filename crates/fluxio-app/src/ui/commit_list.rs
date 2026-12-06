@@ -272,6 +272,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
     };
     let columns = view.columns();
     let theme = cx.theme();
+    let dark = theme.is_dark();
     let muted = theme.muted_foreground;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -301,7 +302,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             view.list_focus.focus(window, cx);
             view.select_row(row, cx);
         }))
-        .child(refs_cell(row, &snapshot.labels[row], lane))
+        .child(refs_cell(row, &snapshot.labels[row], lane, dark))
         .child({
             let (metrics, width) = graph_metrics(snapshot.max_lanes);
             let content = CellContent {
@@ -321,7 +322,12 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 .flex()
                 .items_center()
                 .gap(px(MESSAGE_INSET - 2.))
-                .child(div().w(px(2.)).h(px(ROW_HEIGHT - 8.)).bg(lane_hsla(lane)))
+                .child(
+                    div()
+                        .w(px(2.))
+                        .h(px(ROW_HEIGHT - 8.))
+                        .bg(lane_hsla(lane, dark)),
+                )
                 .child(div().flex_1().min_w_0().truncate().child(summary)),
         )
         .children(
@@ -352,7 +358,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
 }
 
 /// First ref of the row, then "+N" for the others, linked to the node by a thin line.
-fn refs_cell(row: usize, labels: &[RefLabel], lane: usize) -> AnyElement {
+fn refs_cell(row: usize, labels: &[RefLabel], lane: usize, dark: bool) -> AnyElement {
     let cell = div()
         .w(px(REFS_WIDTH))
         .h_full()
@@ -380,7 +386,7 @@ fn refs_cell(row: usize, labels: &[RefLabel], lane: usize) -> AnyElement {
         LabelKind::Branch { .. } => ("", ""),
         LabelKind::Tag => ("⚑ ", ""),
     };
-    let color = lane_hsla(lane);
+    let color = lane_hsla(lane, dark);
     cell.pl_1()
         .child(
             div()

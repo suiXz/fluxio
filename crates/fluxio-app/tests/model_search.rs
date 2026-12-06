@@ -59,6 +59,6 @@ fn navigation_wraps_around() {
 
 #[test]
 fn lane_colors_cycle() {
-    assert_eq!(lane_color(0), 0x5AA9E6);
-    assert_eq!(lane_color(12), 0x7BC47F);
+    assert_eq!(lane_color(0, true), 0x5AA9E6);
+    assert_eq!(lane_color(12, true), 0x7BC47F);
 }

@@ -1,9 +1,48 @@
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, Hsla};
+use gpui_kit::{App, Global, Hsla};
 
-/// Fluxio always uses the dark theme in v1.
+use crate::settings::{Appearance, Settings, SettingsDir, config_dir};
+
+/// The appearance chosen in Settings, kept so that windows know whether to follow macOS.
+pub struct CurrentAppearance(pub Appearance);
+
+impl Global for CurrentAppearance {}
+
+/// Applies an appearance to every window; System reads the current macOS appearance.
+pub fn apply_appearance(appearance: Appearance, cx: &mut App) {
+    cx.set_global(CurrentAppearance(appearance));
+    match appearance {
+        Appearance::System => Theme::sync_system_appearance(None, cx),
+        Appearance::Light => Theme::change(ThemeMode::Light, None, cx),
+        Appearance::Dark => Theme::change(ThemeMode::Dark, None, cx),
+    }
+}
+
+/// Dark colors; used by tests that need a fixed look.
 pub fn apply_dark(cx: &mut App) {
-    Theme::change(ThemeMode::Dark, None, cx);
+    apply_appearance(Appearance::Dark, cx);
+}
+
+/// Saves `appearance` then shows it at once in every window.
+pub fn change_appearance(appearance: Appearance, cx: &mut App) {
+    let dir = cx
+        .try_global::<SettingsDir>()
+        .map_or_else(config_dir, |dir| dir.0.clone());
+    let mut settings = Settings::load(&dir);
+    settings.appearance = appearance;
+    let _ = settings.save(&dir);
+    apply_appearance(appearance, cx);
+    cx.refresh_windows();
+}
+
+/// Follows a change of the macOS appearance, when the user chose System.
+pub fn follow_system(cx: &mut App) {
+    if cx
+        .try_global::<CurrentAppearance>()
+        .is_some_and(|current| current.0 == Appearance::System)
+    {
+        Theme::sync_system_appearance(None, cx);
+    }
 }
 
 /// Converts a `0xRRGGBB` palette color.

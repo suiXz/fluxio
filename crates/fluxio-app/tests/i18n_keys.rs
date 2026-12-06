@@ -98,6 +98,9 @@ fn runtime_keys_exist() {
     for month in 1..=12 {
         assert!(en.contains(&format!("date.month.{month}")));
     }
+    for appearance in fluxio_app::settings::Appearance::ALL {
+        assert!(en.contains(&format!("settings.appearance.{}", appearance.code())));
+    }
     for status in ["added", "modified", "deleted", "renamed"] {
         for form in ["one", "other"] {
             assert!(en.contains(&format!("detail.{status}.{form}")));

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use fluxio_app::settings::{Column, Columns, Language, Settings};
+use fluxio_app::settings::{Appearance, Column, Columns, Language, Settings};
 
 #[test]
 fn missing_file_gives_defaults() {
@@ -129,4 +129,33 @@ fn language_is_saved() {
     assert_eq!(Settings::load(dir.path()).language, Language::Fr);
     let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
     assert!(text.contains(r#""language": "fr""#), "{text}");
+}
+
+#[test]
+fn appearance_follows_the_system_by_default() {
+    assert_eq!(Settings::default().appearance, Appearance::System);
+    for value in [r#""purple""#, "1"] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("settings.json"),
+            format!(r#"{{"zoom": 1.2, "appearance": {value}}}"#),
+        )
+        .unwrap();
+        let settings = Settings::load(dir.path());
+        assert_eq!(settings.appearance, Appearance::System);
+        assert_eq!(settings.zoom, 1.2);
+    }
+}
+
+#[test]
+fn appearance_is_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = Settings {
+        appearance: Appearance::Light,
+        ..Settings::default()
+    };
+    settings.save(dir.path()).unwrap();
+    assert_eq!(Settings::load(dir.path()).appearance, Appearance::Light);
+    let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    assert!(text.contains(r#""appearance": "light""#), "{text}");
 }
