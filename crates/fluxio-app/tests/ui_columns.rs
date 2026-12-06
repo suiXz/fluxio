@@ -29,11 +29,11 @@ fn header_names_the_three_default_columns(cx: &mut TestAppContext) {
     let (handle, _view) = open(cx, dir.path());
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        assert_eq!(window.find("header-refs").label(), Some("BRANCHE / TAG"));
-        assert_eq!(window.find("header-graph").label(), Some("GRAPHE"));
+        assert_eq!(window.find("header-refs").label(), Some("BRANCH / TAG"));
+        assert_eq!(window.find("header-graph").label(), Some("GRAPH"));
         assert_eq!(
             window.find("header-message").label(),
-            Some("MESSAGE DU COMMIT")
+            Some("COMMIT MESSAGE")
         );
         for hidden in ["header-author", "header-date", "header-sha"] {
             assert!(window.try_find(hidden).is_none(), "{hidden} is shown");
@@ -59,7 +59,7 @@ fn optional_columns_show_and_are_remembered(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        assert_eq!(window.find("header-author").label(), Some("AUTEUR"));
+        assert_eq!(window.find("header-author").label(), Some("AUTHOR"));
         assert_eq!(window.find("header-date").label(), Some("DATE"));
         assert!(window.try_find("header-sha").is_none());
         assert!(window.find(("commit-author", 0usize)).visible());

@@ -1,4 +1,5 @@
 use gpui_kit::{App, KeyBinding, Menu, MenuItem, actions};
+use rust_i18n::t;
 
 actions!(
     fluxio,
@@ -48,24 +49,28 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// Application menus: Fluxio (quit), Fichier (open, close) and Présentation (zoom, columns).
-pub fn install_menus(cx: &mut App) {
+/// Handlers that hold for the whole application; registered once, at launch.
+pub fn register_app_actions(cx: &mut App) {
     cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
+}
+
+/// Application menus in the current language: Fluxio, File and View; called again on a language change.
+pub fn install_menus(cx: &mut App) {
     cx.set_menus([
-        Menu::new("Fluxio").items([MenuItem::action("Quitter Fluxio", Quit)]),
-        Menu::new("Fichier").items([
-            MenuItem::action("Ouvrir un dépôt…", OpenRepo),
-            MenuItem::action("Fermer la fenêtre", CloseWindow),
+        Menu::new("Fluxio").items([MenuItem::action(t!("menu.app.quit"), Quit)]),
+        Menu::new(t!("menu.file.title")).items([
+            MenuItem::action(t!("menu.file.open_repo"), OpenRepo),
+            MenuItem::action(t!("menu.file.close_window"), CloseWindow),
         ]),
-        Menu::new("Présentation").items([
-            MenuItem::action("Zoom avant", ZoomIn),
-            MenuItem::action("Zoom arrière", ZoomOut),
+        Menu::new(t!("menu.view.title")).items([
+            MenuItem::action(t!("menu.view.zoom_in"), ZoomIn),
+            MenuItem::action(t!("menu.view.zoom_out"), ZoomOut),
             MenuItem::separator(),
-            MenuItem::action("Taille réelle (100 %)", ZoomReset),
+            MenuItem::action(t!("menu.view.actual_size"), ZoomReset),
             MenuItem::separator(),
-            MenuItem::action("Colonne Auteur", ToggleAuthorColumn),
-            MenuItem::action("Colonne Date", ToggleDateColumn),
-            MenuItem::action("Colonne SHA", ToggleShaColumn),
+            MenuItem::action(t!("menu.view.author_column"), ToggleAuthorColumn),
+            MenuItem::action(t!("menu.view.date_column"), ToggleDateColumn),
+            MenuItem::action(t!("menu.view.sha_column"), ToggleShaColumn),
         ]),
     ]);
 }

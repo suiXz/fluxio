@@ -20,6 +20,7 @@ fn main() {
             theme::apply_dark(cx);
             i18n::apply_saved_language(&config_dir());
             actions::bind_keys(cx);
+            actions::register_app_actions(cx);
             actions::install_menus(cx);
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {

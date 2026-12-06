@@ -8,6 +8,7 @@ use gpui_kit::{
     AnyElement, Context, DispatchPhase, Entity, PathPromptOptions, ScrollEvent, Subscription,
     Window, WindowOptions, canvas, div, prelude::*, px,
 };
+use rust_i18n::t;
 
 /// Text size at 100 % zoom.
 const BASE_REM: f32 = 16.0;
@@ -15,6 +16,7 @@ const BASE_REM: f32 = 16.0;
 use super::actions::{CloseWindow, OpenRepo, ZoomIn, ZoomOut, ZoomReset};
 use super::repo_view::RepoView;
 use super::welcome;
+use crate::i18n::sync_placeholder;
 use crate::settings::{Settings, WheelZoom};
 
 /// Root of a window: the welcome screen, or one open repository.
@@ -37,7 +39,7 @@ impl Workspace {
     pub fn new(settings_dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         window.set_window_title("Fluxio");
         let welcome_filter =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Rechercher un dépôt récent…"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("welcome.filter_placeholder")));
         welcome_filter.update(cx, |input, cx| input.focus(window, cx));
         let filter_changes = cx.subscribe(&welcome_filter, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -103,7 +105,7 @@ impl Workspace {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Ouvrir".into()),
+            prompt: Some(t!("dialog.open").into_owned().into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = chosen.await else {
@@ -189,6 +191,12 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(px(BASE_REM * self.settings.zoom));
+        sync_placeholder(
+            &self.welcome_filter,
+            "welcome.filter_placeholder",
+            window,
+            cx,
+        );
         let this = cx.entity().downgrade();
         // Captured before any scrollable child, so ⌘ + wheel zooms instead of scrolling.
         let wheel_zoom = canvas(

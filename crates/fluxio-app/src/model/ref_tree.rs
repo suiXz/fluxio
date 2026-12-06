@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use fluxio_core::{GitRef, Head, RefKind};
+use rust_i18n::t;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SectionKind {
@@ -168,6 +169,7 @@ pub enum PanelRow {
     },
 }
 
+/// Stable name of a section, used in element ids and folder keys.
 pub fn section_title(kind: SectionKind) -> &'static str {
     match kind {
         SectionKind::Local => "Local",
@@ -175,6 +177,17 @@ pub fn section_title(kind: SectionKind) -> &'static str {
         SectionKind::Stashes => "Stashes",
         SectionKind::Tags => "Tags",
     }
+}
+
+/// Name of a section as shown, in the current language.
+pub fn section_label(kind: SectionKind) -> String {
+    match kind {
+        SectionKind::Local => t!("refs.section.local"),
+        SectionKind::Remote => t!("refs.section.remote"),
+        SectionKind::Stashes => t!("refs.section.stashes"),
+        SectionKind::Tags => t!("refs.section.tags"),
+    }
+    .into_owned()
 }
 
 /// Key of a folder in the expanded set, e.g. "Local:feature".

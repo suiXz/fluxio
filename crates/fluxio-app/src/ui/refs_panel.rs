@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 
 use super::repo_view::RepoView;
-use crate::model::ref_tree::{PanelRow, section_title};
+use crate::model::ref_tree::{PanelRow, section_label, section_title};
 
 const INDENT: f32 = 12.0;
 const ROW: f32 = 24.0;
@@ -50,12 +50,14 @@ fn render_row(row: &PanelRow, cx: &mut Context<RepoView>) -> AnyElement {
             count,
             collapsed,
         } => {
-            let title = section_title(*kind);
+            let label = section_label(*kind);
             let kind = *kind;
             div()
-                .id(ElementId::Name(format!("section:{title}").into()))
+                .id(ElementId::Name(
+                    format!("section:{}", section_title(kind)).into(),
+                ))
                 .test_support()
-                .aria_label(format!("{title} {count}"))
+                .aria_label(format!("{label} {count}"))
                 .h(px(ROW))
                 .w_full()
                 .px_2()
@@ -68,7 +70,7 @@ fn render_row(row: &PanelRow, cx: &mut Context<RepoView>) -> AnyElement {
                 .child(format!(
                     "{} {}",
                     if *collapsed { "▸" } else { "▾" },
-                    title.to_uppercase()
+                    label.to_uppercase()
                 ))
                 .child(count.to_string())
                 .into_any_element()

@@ -6,6 +6,7 @@ use gpui_kit::{
     AnyElement, Context, SharedString, StyledText, TestSupportExt, Window, div, prelude::*, px,
     size,
 };
+use rust_i18n::t;
 
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::repo_view::RepoView;
@@ -123,14 +124,14 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         None => div()
             .p_4()
             .text_color(muted)
-            .child("Chargement…")
+            .child(t!("status.loading"))
             .into_any_element(),
         Some(doc) if doc.diff.is_binary => div()
             .id("diff-binary")
             .test_support()
             .p_4()
             .text_color(muted)
-            .child("Fichier binaire : pas de diff affiché.")
+            .child(t!("diff.binary"))
             .into_any_element(),
         Some(doc) => {
             let sizes = Rc::new(vec![size(px(1.), px(LINE_HEIGHT)); doc.items.len()]);
@@ -151,9 +152,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                             .px_2()
                             .text_xs()
                             .text_color(warning)
-                            .child(format!(
-                                "Diff tronqué : {MAX_DIFF_LINES} premières lignes affichées."
-                            )),
+                            .child(t!("diff.truncated", count = MAX_DIFF_LINES)),
                     )
                 })
                 .child(list)
@@ -244,7 +243,7 @@ fn render_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> Any
                             .px_2()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child("pas de saut de ligne final"),
+                            .child(t!("diff.no_newline")),
                     )
                 })
                 .when(line.ending == LineEnding::CrLf, |row| {

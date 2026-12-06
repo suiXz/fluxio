@@ -105,3 +105,26 @@ pub fn open_demo(
     let (handle, view) = open_repo(cx, reader, &demo, &dir.path().join("settings"));
     (dir, demo, handle, view)
 }
+
+/// Names of the application menus, in order.
+pub fn menu_names(cx: &App) -> Vec<String> {
+    cx.get_menus()
+        .unwrap_or_default()
+        .iter()
+        .map(|menu| menu.name.to_string())
+        .collect()
+}
+
+/// Action items of the application menu named `menu`.
+pub fn menu_items(cx: &App, menu: &str) -> Vec<String> {
+    cx.get_menus()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|owned| owned.name == menu)
+        .flat_map(|owned| owned.items)
+        .filter_map(|item| match item {
+            gpui_kit::OwnedMenuItem::Action { name, .. } => Some(name),
+            _ => None,
+        })
+        .collect()
+}

@@ -95,3 +95,48 @@ fn runtime_keys_exist() {
         }
     }
 }
+
+/// String literals of a line, comments left out.
+fn literals(line: &str) -> Vec<String> {
+    let (mut found, mut current, mut inside, mut escaped) =
+        (Vec::new(), String::new(), false, false);
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if !inside {
+            if c == '/' && chars.peek() == Some(&'/') {
+                break;
+            }
+            inside = c == '"';
+        } else if escaped {
+            current.push(c);
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            found.push(std::mem::take(&mut current));
+            inside = false;
+        } else {
+            current.push(c);
+        }
+    }
+    found
+}
+
+#[test]
+fn no_french_text_left_in_views() {
+    let mut left = Vec::new();
+    for (path, text) in sources("src/ui").into_iter().chain(sources("src/model")) {
+        for line in text.lines() {
+            if line.contains("KeyBinding::new(\"cmd-à\"") {
+                continue;
+            }
+            for literal in literals(line) {
+                let french = literal.chars().any(|c| "éèêàùçÉÀ…".contains(c));
+                if french && literal != "…" {
+                    left.push(format!("{}: {literal}", path.display()));
+                }
+            }
+        }
+    }
+    assert_eq!(left, Vec::<String>::new());
+}

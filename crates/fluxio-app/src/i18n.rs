@@ -2,6 +2,10 @@
 
 use std::path::Path;
 
+use gpui_kit::component::input::InputState;
+use gpui_kit::{App, Entity, Window};
+use rust_i18n::t;
+
 use crate::settings::{Language, Settings};
 
 pub fn apply_language(language: Language) {
@@ -17,4 +21,14 @@ pub fn apply_saved_language(settings_dir: &Path) -> Language {
     let language = Settings::load(settings_dir).language;
     apply_language(language);
     language
+}
+
+/// Keeps an input's placeholder in the current language; touches it only when the text changes.
+pub fn sync_placeholder(input: &Entity<InputState>, key: &str, window: &mut Window, cx: &mut App) {
+    let text = t!(key);
+    if input.read(cx).presentation().placeholder().as_ref() != text.as_ref() {
+        input.update(cx, |input, cx| {
+            input.set_placeholder(text.into_owned(), window, cx)
+        });
+    }
 }

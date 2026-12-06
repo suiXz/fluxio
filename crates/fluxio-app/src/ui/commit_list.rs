@@ -6,6 +6,7 @@ use gpui_kit::component::{ActiveTheme, Sizable, v_virtual_list};
 use gpui_kit::{
     AnyElement, Context, FocusHandle, SharedString, TestSupportExt, Window, div, prelude::*, px,
 };
+use rust_i18n::t;
 
 use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
 use super::graph_cell::{CellContent, NodeStyle, graph_cell, lane_hsla};
@@ -21,18 +22,18 @@ const REFS_WIDTH: f32 = 140.0;
 const LANE_WIDTH: f32 = 22.0;
 const MIN_LANE_WIDTH: f32 = 12.0;
 const MAX_GRAPH_WIDTH: f32 = 330.0;
-/// Narrowest graph column: room for its "GRAPHE" header.
+/// Narrowest graph column: room for its header in every language.
 const MIN_GRAPH_WIDTH: f32 = 56.0;
 /// Lane bar then gap before the commit message.
 const MESSAGE_INSET: f32 = 10.0;
 /// Space before each optional column and at the end of a row.
 const COLUMN_GAP: f32 = 8.0;
 
-/// An optional column: which one, its header, the id prefix of its cells and its width.
+/// An optional column: which one, its header and its text key, the id prefix of its cells and its width.
 struct OptionalColumn {
     column: Column,
     header_id: &'static str,
-    title: &'static str,
+    title_key: &'static str,
     cell_id: &'static str,
     width: f32,
 }
@@ -41,21 +42,21 @@ const OPTIONAL_COLUMNS: [OptionalColumn; 3] = [
     OptionalColumn {
         column: Column::Author,
         header_id: "header-author",
-        title: "AUTEUR",
+        title_key: "columns.author",
         cell_id: "commit-author",
         width: 120.0,
     },
     OptionalColumn {
         column: Column::Date,
         header_id: "header-date",
-        title: "DATE",
+        title_key: "columns.date",
         cell_id: "commit-date",
         width: 84.0,
     },
     OptionalColumn {
         column: Column::Sha,
         header_id: "header-sha",
-        title: "SHA",
+        title_key: "columns.sha",
         cell_id: "commit-sha",
         width: 60.0,
     },
@@ -108,11 +109,12 @@ fn header(
     cx: &mut Context<RepoView>,
 ) -> impl IntoElement {
     let theme = cx.theme();
-    let title = |id: &'static str, text: &'static str| {
+    let title = |id: &'static str, key: &str| {
+        let text: SharedString = t!(key).into_owned().into();
         div()
             .id(id)
             .test_support()
-            .aria_label(text)
+            .aria_label(text.clone())
             .h_full()
             .flex()
             .items_center()
@@ -135,18 +137,18 @@ fn header(
         .text_xs()
         .text_color(theme.muted_foreground)
         .child(
-            title("header-refs", "BRANCHE / TAG")
+            title("header-refs", "columns.refs")
                 .w(px(REFS_WIDTH))
                 .flex_none()
                 .pl_2(),
         )
         .child(
-            title("header-graph", "GRAPHE")
+            title("header-graph", "columns.graph")
                 .w(px(graph_width))
                 .flex_none(),
         )
         .child(
-            title("header-message", "MESSAGE DU COMMIT")
+            title("header-message", "columns.message")
                 .flex_1()
                 .min_w_0()
                 .pl(px(MESSAGE_INSET)),
@@ -156,7 +158,7 @@ fn header(
                 .iter()
                 .filter(|c| columns.shows(c.column))
                 .map(|c| {
-                    title(c.header_id, c.title)
+                    title(c.header_id, c.title_key)
                         .w(px(c.width))
                         .flex_none()
                         .ml(px(COLUMN_GAP))
@@ -177,7 +179,7 @@ fn header(
                         .icon(icons::COLUMNS_MENU)
                         .ghost()
                         .xsmall()
-                        .tooltip("Colonnes")
+                        .tooltip(t!("columns.menu_tooltip"))
                         .dropdown_menu(move |menu, _, _| {
                             column_menu(menu, columns, list_focus.clone())
                         }),
@@ -189,9 +191,21 @@ fn header(
 /// Check items for the optional columns; actions go to the commit list.
 fn column_menu(menu: PopupMenu, columns: Columns, list_focus: FocusHandle) -> PopupMenu {
     menu.action_context(list_focus)
-        .menu_with_check("Auteur", columns.author, Box::new(ToggleAuthorColumn))
-        .menu_with_check("Date", columns.date, Box::new(ToggleDateColumn))
-        .menu_with_check("SHA", columns.sha, Box::new(ToggleShaColumn))
+        .menu_with_check(
+            t!("columns.menu.author"),
+            columns.author,
+            Box::new(ToggleAuthorColumn),
+        )
+        .menu_with_check(
+            t!("columns.menu.date"),
+            columns.date,
+            Box::new(ToggleDateColumn),
+        )
+        .menu_with_check(
+            t!("columns.menu.sha"),
+            columns.sha,
+            Box::new(ToggleShaColumn),
+        )
 }
 
 fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyElement {

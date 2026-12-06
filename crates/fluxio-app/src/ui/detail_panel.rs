@@ -72,7 +72,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .test_support()
                 .aria_label(commit.id.to_string())
                 .text_color(muted)
-                .child(format!("commit {}", commit.id.short())),
+                .child(t!("detail.commit", sha = commit.id.short())),
         )
         .child(
             div()
@@ -117,10 +117,10 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                         .aria_label(commit.committer.name.clone())
                         .text_xs()
                         .text_color(muted)
-                        .child(format!(
-                            "commité par {} le {}",
-                            commit.committer.name,
-                            full_date(commit.committer.time)
+                        .child(t!(
+                            "detail.committed_by",
+                            name = commit.committer.name,
+                            date = full_date(commit.committer.time)
                         )),
                 )
             },
@@ -132,7 +132,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .aria_label(parents.clone())
                 .text_xs()
                 .text_color(muted)
-                .child(format!("parents : {parents}")),
+                .child(t!("detail.parents", parents = parents)),
         );
 
     let Some(details) = view.detail().filter(|d| d.commit.id == commit.id) else {

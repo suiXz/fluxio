@@ -8,9 +8,10 @@ use fluxio_core::{CommitDetails, CommitId, GitRef, Head, ReadError, RepositoryRe
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, h_resizable, resizable_panel};
 use gpui_kit::{
-    Context, Entity, FocusHandle, Pixels, ScrollStrategy, Size, Subscription, Task, TestSupportExt,
-    Window, div, prelude::*, px, size,
+    App, Context, Entity, FocusHandle, Pixels, ScrollStrategy, SharedString, Size, Subscription,
+    Task, TestSupportExt, Window, div, prelude::*, px, size,
 };
+use rust_i18n::t;
 
 use fluxio_git::RepositoryWatcher;
 use futures::StreamExt;
@@ -22,6 +23,7 @@ use super::actions::{
 };
 use super::diff_view::{self, DiffDocument};
 use super::{commit_list, detail_panel, refs_panel, search_bar};
+use crate::i18n::sync_placeholder;
 use crate::model::ref_tree::{PanelRow, SectionKind, folder_key, panel_rows, ref_tree};
 use crate::model::search::SearchState;
 use crate::model::snapshot::RepoSnapshot;
@@ -105,7 +107,8 @@ impl RepoView {
         window.set_window_title(&format!("Fluxio — {name}"));
         let list_focus = cx.focus_handle();
         list_focus.focus(window, cx);
-        let refs_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filtrer les refs…"));
+        let refs_filter =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("refs.filter_placeholder")));
         let filter_changes = cx.subscribe(&refs_filter, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -194,6 +197,21 @@ impl RepoView {
         self.search.as_ref().map(|s| &s.state)
     }
 
+    /// Placeholder of the refs filter, as shown.
+    pub fn refs_filter_placeholder(&self, cx: &App) -> SharedString {
+        self.refs_filter
+            .read(cx)
+            .presentation()
+            .placeholder()
+            .clone()
+    }
+
+    /// Placeholder of the search input, when the search bar is open.
+    pub fn search_placeholder(&self, cx: &App) -> Option<SharedString> {
+        let search = self.search.as_ref()?;
+        Some(search.input.read(cx).presentation().placeholder().clone())
+    }
+
     pub(super) fn search_ui(&self) -> Option<(&Entity<InputState>, &SearchState)> {
         self.search.as_ref().map(|s| (&s.input, &s.state))
     }
@@ -256,7 +274,7 @@ impl RepoView {
             search.input.update(cx, |input, cx| input.focus(window, cx));
             return;
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Rechercher un commit…"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("search.placeholder")));
         input.update(cx, |input, cx| input.focus(window, cx));
         let changes = cx.subscribe(&input, |view, _, event: &InputEvent, cx| match event {
             InputEvent::Change => view.rerun_search(cx),
@@ -558,6 +576,10 @@ impl RepoView {
 
 impl Render for RepoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        sync_placeholder(&self.refs_filter, "refs.filter_placeholder", window, cx);
+        if let Some(search) = &self.search {
+            sync_placeholder(&search.input, "search.placeholder", window, cx);
+        }
         let muted = cx.theme().muted_foreground;
         let message = |id: &'static str, text: String| {
             div()
@@ -572,13 +594,16 @@ impl Render for RepoView {
                 .child(text)
         };
         let body = match (&self.state, &self.snapshot) {
-            (LoadState::Loading, _) => message("loading", "Chargement…".into()).into_any_element(),
-            (LoadState::Failed(err), _) => {
-                message("load-error", format!("Impossible de lire le dépôt : {err}"))
-                    .into_any_element()
+            (LoadState::Loading, _) => {
+                message("loading", t!("status.loading").into_owned()).into_any_element()
             }
+            (LoadState::Failed(err), _) => message(
+                "load-error",
+                t!("status.load_error", error = err).into_owned(),
+            )
+            .into_any_element(),
             (LoadState::Ready, Some(snapshot)) if snapshot.commits.is_empty() => {
-                message("empty-repo", "Ce dépôt n'a encore aucun commit.".into()).into_any_element()
+                message("empty-repo", t!("status.empty_repo").into_owned()).into_any_element()
             }
             (LoadState::Ready, _) => {
                 self.report_timing();

@@ -1,6 +1,7 @@
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::Input;
 use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px};
+use rust_i18n::t;
 
 use super::workspace::Workspace;
 
@@ -51,7 +52,7 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
                             .test_support()
                             .text_xs()
                             .text_color(muted)
-                            .child("introuvable"),
+                            .child(t!("welcome.missing")),
                     )
                     .child(
                         div()
@@ -63,7 +64,7 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
                             .on_click(cx.listener(move |workspace, _, _, cx| {
                                 workspace.forget(&forget_path, cx)
                             }))
-                            .child("Retirer"),
+                            .child(t!("welcome.forget")),
                     )
                 }),
         );
@@ -89,7 +90,7 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
                 .border_color(border)
                 .cursor_pointer()
                 .on_click(cx.listener(|workspace, _, window, cx| workspace.prompt_open(window, cx)))
-                .child("Ouvrir un dépôt…  ⌘O"),
+                .child(t!("welcome.open_repo")),
         )
         .when_some(workspace.error.clone(), |page, error| {
             page.child(div().text_color(danger).child(error))
@@ -100,7 +101,12 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(div().text_sm().text_color(muted).child("Dépôts récents"))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(muted)
+                        .child(t!("welcome.recent")),
+                )
                 .child(Input::new(&workspace.welcome_filter).id("welcome-search"))
                 .children(recent),
         )
