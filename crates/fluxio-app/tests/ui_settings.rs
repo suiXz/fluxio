@@ -27,6 +27,20 @@ fn settings_command_opens_one_window(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn settings_command_inside_settings_keeps_one_window(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, _view) = open_demo(cx);
+    cx.update(register_app_actions);
+    press(cx, handle, "cmd-,");
+    let settings = cx
+        .update(|cx| cx.windows())
+        .into_iter()
+        .find(|window| *window != handle)
+        .expect("settings window");
+    press(cx, settings, "cmd-,");
+    assert_eq!(window_count(cx), 2);
+}
+
+#[gpui_kit::test]
 fn settings_window_closes_with_cmd_w(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, _view) = open_demo(cx);
     cx.update(register_app_actions);

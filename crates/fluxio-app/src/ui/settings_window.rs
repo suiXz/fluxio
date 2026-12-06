@@ -14,17 +14,18 @@ use crate::i18n::{change_language, current_language};
 use crate::settings::Language;
 
 /// The open settings window, if any.
+#[derive(Clone, Copy)]
 struct SettingsWindow(AnyWindowHandle);
 
 impl Global for SettingsWindow {}
 
 /// Brings the settings window forward, opening it first if needed.
 pub fn open_settings(cx: &mut App) {
-    if let Some(SettingsWindow(handle)) = cx.try_global::<SettingsWindow>()
-        && handle
-            .update(cx, |_, window, _| window.activate_window())
-            .is_ok()
+    // The handle may be busy (the command came from that window): only its existence counts.
+    if let Some(&SettingsWindow(handle)) = cx.try_global::<SettingsWindow>()
+        && cx.windows().contains(&handle)
     {
+        let _ = handle.update(cx, |_, window, _| window.activate_window());
         return;
     }
     let options = WindowOptions {
