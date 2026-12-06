@@ -1,5 +1,5 @@
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, Global, Hsla};
+use gpui_kit::{App, Global, Hsla, WindowAppearance};
 
 use crate::settings::{Appearance, Settings, SettingsDir, config_dir};
 
@@ -11,6 +11,12 @@ impl Global for CurrentAppearance {}
 /// Applies an appearance to every window; System reads the current macOS appearance.
 pub fn apply_appearance(appearance: Appearance, cx: &mut App) {
     cx.set_global(CurrentAppearance(appearance));
+    // The native title bar follows the chosen theme too, not only the window content.
+    cx.set_window_appearance(match appearance {
+        Appearance::System => None,
+        Appearance::Light => Some(WindowAppearance::Light),
+        Appearance::Dark => Some(WindowAppearance::Dark),
+    });
     match appearance {
         Appearance::System => Theme::sync_system_appearance(None, cx),
         Appearance::Light => Theme::change(ThemeMode::Light, None, cx),
