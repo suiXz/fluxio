@@ -16,23 +16,13 @@ path = "src/main.rs"
 fluxio-core.workspace = true
 fluxio-git.workspace = true
 futures = "0.3.34"
-gpui-kit = { version = "=0.12.0", features = [
-    "tree-sitter-php",
-    "tree-sitter-javascript",
-    "tree-sitter-typescript",
-    "tree-sitter-tsx",
-    "tree-sitter-yaml",
-    "tree-sitter-css",
-    "tree-sitter-sql",
-    "tree-sitter-markdown",
-    "tree-sitter-bash",
-    "tree-sitter-rust",
-    "tree-sitter-html",
-    "tree-sitter-toml",
-] }
+gpui-kit = { version = "=0.12.0", features = ["tree-sitter-languages"] }
 rust-i18n = "4.2"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+tree-sitter-c-sharp = "0.23.5"
+tree-sitter-cmake = "0.7.6"
+tree-sitter-swift = "0.7.4"
 
 [dev-dependencies]
 gpui-kit = { version = "=0.12.0", features = ["test-support"] }
