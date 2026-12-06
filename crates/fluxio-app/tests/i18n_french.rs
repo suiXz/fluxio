@@ -7,12 +7,12 @@ use common::{menu_items, open_demo};
 use fluxio_app::i18n::{apply_language, apply_saved_language, change_language, current_language};
 use fluxio_app::model::format::{full_date, relative_date};
 use fluxio_app::settings::{Language, Settings};
-use fluxio_app::ui::actions::install_menus;
+use fluxio_app::ui::actions::{install_menus, register_app_actions};
 use fluxio_app::ui::detail_panel::changes_summary;
 use fluxio_app::ui::search_bar::count_label;
 use fluxio_core::{ChangeStatus, FileChange, Timestamp};
-use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AppContext, TestAppContext};
+use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
+use gpui_kit::{AnyWindowHandle, AppContext, MouseButton, TestAppContext};
 
 /// The current language is global: French tests run one at a time and give English back.
 static LOCK: Mutex<()> = Mutex::new(());
@@ -109,4 +109,55 @@ fn switching_language_updates_open_windows(cx: &mut TestAppContext) {
         assert_eq!(window.find("header-refs").label(), Some("BRANCH / TAG"));
     })
     .unwrap();
+}
+
+/// Clicks the centre of the element whose accessible name is `label`.
+fn click_label(cx: &mut TestAppContext, handle: AnyWindowHandle, label: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let centre = window.find_by_label(label).bounds().center();
+        window.pointer_move(centre, None, cx);
+        window.pointer_down(centre, MouseButton::Left, cx);
+        window.pointer_up(centre, MouseButton::Left, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn choosing_french_in_the_settings_window(cx: &mut TestAppContext) {
+    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let (dir, _demo, handle, _view) = open_demo(cx);
+    cx.update(register_app_actions);
+    cx.update_window(handle, |_, window, cx| window.press("cmd-,", cx))
+        .unwrap();
+    cx.run_until_parked();
+    let settings = cx
+        .update(|cx| cx.windows())
+        .into_iter()
+        .find(|window| *window != handle)
+        .expect("settings window");
+
+    click_label(cx, settings, "Interface language: English");
+    click_label(cx, settings, "Français");
+
+    assert_eq!(current_language(), Language::Fr);
+    assert_eq!(
+        Settings::load(&dir.path().join("settings")).language,
+        Language::Fr
+    );
+    cx.update_window(handle, |_, window, _| {
+        assert_eq!(window.find("header-refs").label(), Some("BRANCHE / TAG"));
+    })
+    .unwrap();
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .try_find_by_label("Langue de l'interface: Français")
+                .is_some()
+        );
+    })
+    .unwrap();
+    cx.update(|cx| change_language(Language::En, cx));
 }

@@ -31,10 +31,9 @@
 - Diff viewer with syntax highlighting (tree-sitter) and hunk-by-hunk navigation.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns (gear button, right click on the headers, or the
-  *Présentation* menu), remembered between launches.
+  *View* menu), remembered between launches.
 - Zoom with ⌘= / ⌘− / ⌘0 or ⌘ + scroll wheel.
-
-The interface is in French for now.
+- English interface, French available in Settings (⌘,); the change applies at once.
 
 ## Status
 
@@ -76,6 +75,7 @@ Run `make install` again after pulling new changes.
 | ⌘O | Open a repository |
 | Esc | Close the search or the diff |
 | ⌘= / ⌘− / ⌘0 | Zoom in / out / reset |
+| ⌘, | Settings (interface language) |
 
 ## Development
 
@@ -104,6 +104,17 @@ drawings that are right.
 
 How the graph is laid out and drawn is explained in [docs/architecture/graphe.md](docs/architecture/graphe.md)
 (in French).
+
+## Translations
+
+Every text of the interface lives in `crates/fluxio-app/locales/`, one flat file per language
+(`en.yml`, `fr.yml`). To add a language:
+
+1. Copy `en.yml` to `<code>.yml` and translate every value, keeping the `%{…}` placeholders.
+2. Add the language to `Language` in `crates/fluxio-app/src/settings.rs`: its code and its name
+   written in that language.
+3. Run `make check`: the tests fail if a language misses a key, or if the code uses a key that
+   does not exist.
 
 ## License
 

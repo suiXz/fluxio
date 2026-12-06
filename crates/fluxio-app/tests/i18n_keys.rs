@@ -1,8 +1,9 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use fluxio_app::settings::Language;
+
 const EN: &str = include_str!("../locales/en.yml");
-const FR: &str = include_str!("../locales/fr.yml");
 
 /// Keys of a flat language file, in file order: one `key: "value"` per line.
 fn keys(file: &str) -> Vec<String> {
@@ -49,14 +50,22 @@ fn sources(sub: &str) -> Vec<(std::path::PathBuf, String)> {
 }
 
 #[test]
-fn both_languages_have_the_same_keys() {
+fn every_language_has_the_same_keys() {
     let en = key_set(EN);
-    let fr = key_set(FR);
     assert!(!en.is_empty());
-    assert_eq!(
-        en.symmetric_difference(&fr).collect::<Vec<_>>(),
-        Vec::<&String>::new()
-    );
+    for language in Language::ALL {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("locales")
+            .join(format!("{}.yml", language.code()));
+        let file = std::fs::read_to_string(&path).unwrap();
+        let keys = key_set(&file);
+        assert_eq!(
+            en.symmetric_difference(&keys).collect::<Vec<_>>(),
+            Vec::<&String>::new(),
+            "{}",
+            path.display()
+        );
+    }
     for key in &en {
         let prefix = format!("{key}.");
         assert!(
