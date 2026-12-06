@@ -2,12 +2,14 @@ use std::rc::Rc;
 
 use fluxio_core::{ChangeStatus, FileChange};
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
-use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px, size};
+use gpui_kit::{
+    AnyElement, Context, SharedString, TestSupportExt, Window, div, prelude::*, px, size,
+};
 use rust_i18n::t;
 
 const FILE_ROW: f32 = 24.0;
 
-use super::repo_view::RepoView;
+use super::repo_view::{Comparison, RepoView};
 use crate::model::format::{display_summary, full_date, initials};
 
 /// Summary of the changes in the current language, e.g. "1 added, 2 modified".
@@ -52,6 +54,9 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .p_3()
         .bg(theme.sidebar)
         .text_sm();
+    if let Some(comparison) = view.comparison() {
+        return render_comparison(view, comparison, panel, cx);
+    }
     let (Some(snapshot), Some(row)) = (view.snapshot(), view.selected_row()) else {
         return panel.into_any_element();
     };
@@ -161,16 +166,100 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .text_color(muted)
                 .child(changes_summary(&details.changes)),
         );
-    let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW)); details.changes.len()]);
-    let files = v_virtual_list(cx.entity(), "detail-files", sizes, |view, range, _, cx| {
+    panel
+        .child(file_list(details.changes.len(), cx))
+        .into_any_element()
+}
+
+fn file_list(count: usize, cx: &mut Context<RepoView>) -> impl IntoElement {
+    let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW)); count]);
+    v_virtual_list(cx.entity(), "detail-files", sizes, |view, range, _, cx| {
         range.map(|i| file_row(view, i, cx)).collect()
     })
-    .flex_1();
-    panel.child(files).into_any_element()
+    .flex_1()
+}
+
+/// Header "base → target" with swap and close, then the files changed between them.
+fn render_comparison(
+    view: &RepoView,
+    comparison: &Comparison,
+    panel: impl ParentElement + IntoElement,
+    cx: &mut Context<RepoView>,
+) -> AnyElement {
+    let (muted, hover, background) = {
+        let theme = cx.theme();
+        (theme.muted_foreground, theme.list_hover, theme.background)
+    };
+    let title = format!("{} → {}", comparison.base_label, comparison.target_label);
+    let button = |id: &'static str, text: &'static str, label: SharedString| {
+        div()
+            .id(id)
+            .test_support()
+            .aria_label(label)
+            .px_2()
+            .rounded_sm()
+            .cursor_pointer()
+            .hover(move |d| d.bg(hover))
+            .child(text)
+    };
+    let header = div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(div().text_xs().text_color(muted).child(t!("compare.title")))
+                .child(
+                    div()
+                        .id("compare-title")
+                        .test_support()
+                        .aria_label(title.clone())
+                        .p_2()
+                        .rounded_md()
+                        .bg(background)
+                        .truncate()
+                        .child(title),
+                ),
+        )
+        .child(
+            button("compare-swap", "⇄", t!("compare.swap").into())
+                .on_click(cx.listener(|view, _, _, cx| view.swap_comparison(cx))),
+        )
+        .child(
+            button("compare-close", "✕", t!("compare.close").into())
+                .on_click(cx.listener(|view, _, _, cx| view.close_comparison(cx))),
+        );
+    let panel = panel.child(header);
+    let Some(changes) = view.listed_changes() else {
+        return panel
+            .child(div().text_color(muted).child("…"))
+            .into_any_element();
+    };
+    let summary = if changes.is_empty() {
+        t!("compare.identical").into_owned()
+    } else {
+        changes_summary(changes)
+    };
+    panel
+        .child(
+            div()
+                .id("compare-summary")
+                .test_support()
+                .aria_label(summary.clone())
+                .text_xs()
+                .text_color(muted)
+                .child(summary),
+        )
+        .child(file_list(changes.len(), cx))
+        .into_any_element()
 }
 
 fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement {
-    let Some(change) = view.detail().and_then(|d| d.changes.get(i)) else {
+    let Some(change) = view.listed_changes().and_then(|changes| changes.get(i)) else {
         return div().into_any_element();
     };
     let muted = cx.theme().muted_foreground;

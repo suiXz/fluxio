@@ -106,6 +106,21 @@ impl RepositoryReader for FailingReader {
     fn file_diff(&self, _: &CommitId, _: &str) -> Result<FileDiff, ReadError> {
         Err(failure())
     }
+    fn compare(
+        &self,
+        _: &CommitId,
+        _: &CommitId,
+    ) -> Result<Vec<fluxio_core::FileChange>, ReadError> {
+        Err(failure())
+    }
+    fn compare_file_diff(
+        &self,
+        _: &CommitId,
+        _: &CommitId,
+        _: &str,
+    ) -> Result<FileDiff, ReadError> {
+        Err(failure())
+    }
 }
 
 #[gpui_kit::test]

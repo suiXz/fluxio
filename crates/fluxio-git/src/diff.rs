@@ -63,6 +63,47 @@ pub fn file_diff(repo: &gix::Repository, id: &CommitId, path: &str) -> Result<Fi
             commit: id.clone(),
             path: path.to_owned(),
         })?;
+    raw_diff(repo, raw)
+}
+
+pub fn compare(
+    repo: &gix::Repository,
+    base: &CommitId,
+    target: &CommitId,
+) -> Result<Vec<FileChange>, ReadError> {
+    let (old, new) = (commit_tree(repo, base)?, commit_tree(repo, target)?);
+    tree_changes(repo, Some(&old), &new)?
+        .into_iter()
+        .map(|raw| file_change(repo, raw))
+        .collect()
+}
+
+pub fn compare_file_diff(
+    repo: &gix::Repository,
+    base: &CommitId,
+    target: &CommitId,
+    path: &str,
+) -> Result<FileDiff, ReadError> {
+    let (old, new) = (commit_tree(repo, base)?, commit_tree(repo, target)?);
+    let raw = tree_changes(repo, Some(&old), &new)?
+        .into_iter()
+        .find(|c| c.path == path)
+        .ok_or_else(|| ReadError::FileNotInCommit {
+            commit: target.clone(),
+            path: path.to_owned(),
+        })?;
+    raw_diff(repo, raw)
+}
+
+fn commit_tree<'r>(repo: &'r gix::Repository, id: &CommitId) -> Result<gix::Tree<'r>, ReadError> {
+    let oid = find_commit_id(repo, id)?;
+    repo.find_commit(oid)
+        .map_err(backend)?
+        .tree()
+        .map_err(backend)
+}
+
+fn raw_diff(repo: &gix::Repository, raw: RawChange) -> Result<FileDiff, ReadError> {
     let (old, new) = (content(repo, raw.old)?, content(repo, raw.new)?);
     let is_binary = is_binary(&old) || is_binary(&new);
     let hunks = if is_binary {
@@ -105,11 +146,20 @@ fn raw_changes(repo: &gix::Repository, oid: gix::ObjectId) -> Result<Vec<RawChan
         ),
         None => None,
     };
+    tree_changes(repo, parent_tree.as_ref(), &tree)
+}
+
+/// Changed files from `old` (none: an empty tree) to `new`, with renames, sorted by path.
+fn tree_changes(
+    repo: &gix::Repository,
+    old: Option<&gix::Tree<'_>>,
+    new: &gix::Tree<'_>,
+) -> Result<Vec<RawChange>, ReadError> {
     let mut options =
         gix::diff::Options::default().with_rewrites(Some(gix::diff::Rewrites::default()));
     options.track_path();
     let changes = repo
-        .diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), options)
+        .diff_tree_to_tree(old, Some(new), options)
         .map_err(backend)?;
 
     use gix::object::tree::diff::ChangeDetached as Change;

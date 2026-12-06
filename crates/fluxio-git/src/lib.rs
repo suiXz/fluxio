@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 pub use watcher::{RepositoryWatcher, WatchError};
 
 use fluxio_core::{
-    Commit, CommitDetails, CommitId, FileDiff, GitRef, Head, ReadError, RepositoryReader,
+    Commit, CommitDetails, CommitId, FileChange, FileDiff, GitRef, Head, ReadError,
+    RepositoryReader,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -80,5 +81,18 @@ impl RepositoryReader for GixRepository {
 
     fn file_diff(&self, id: &CommitId, path: &str) -> Result<FileDiff, ReadError> {
         diff::file_diff(&self.local(), id, path)
+    }
+
+    fn compare(&self, base: &CommitId, target: &CommitId) -> Result<Vec<FileChange>, ReadError> {
+        diff::compare(&self.local(), base, target)
+    }
+
+    fn compare_file_diff(
+        &self,
+        base: &CommitId,
+        target: &CommitId,
+        path: &str,
+    ) -> Result<FileDiff, ReadError> {
+        diff::compare_file_diff(&self.local(), base, target, path)
     }
 }

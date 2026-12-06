@@ -102,6 +102,7 @@ fn render_row(row: &PanelRow, hidden: &HashSet<String>, cx: &mut Context<RepoVie
         } => {
             let target = git_ref.clone();
             let ref_name = git_ref.name.clone();
+            let full_name = git_ref.full_name.clone();
             let is_hidden = hidden.contains(&git_ref.name);
             let entity = cx.entity().downgrade();
             let label = if *is_head {
@@ -131,7 +132,17 @@ fn render_row(row: &PanelRow, hidden: &HashSet<String>, cx: &mut Context<RepoVie
                 } else {
                     menu.item(item("refs_menu.hide", RepoView::hide_ref))
                 };
+                let (entity, full_name) = (entity.clone(), full_name.clone());
                 menu.item(item("refs_menu.show_only", RepoView::show_only_ref))
+                    .separator()
+                    .item(
+                        PopupMenuItem::new(t!("refs_menu.compare_with_head")).on_click(
+                            move |_, _, cx| {
+                                let _ = entity
+                                    .update(cx, |view, cx| view.compare_with_head(&full_name, cx));
+                            },
+                        ),
+                    )
             })
             .into_any_element()
         }
