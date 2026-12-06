@@ -54,19 +54,21 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
                             .text_color(muted)
                             .child(t!("welcome.missing")),
                     )
-                    .child(
-                        div()
-                            .id(("recent-forget", i))
-                            .test_support()
-                            .px_2()
-                            .text_xs()
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |workspace, _, _, cx| {
-                                workspace.forget(&forget_path, cx)
-                            }))
-                            .child(t!("welcome.forget")),
-                    )
-                }),
+                })
+                // Every entry can be removed, even one that exists but no longer opens.
+                .child(
+                    div()
+                        .id(("recent-forget", i))
+                        .test_support()
+                        .px_2()
+                        .text_xs()
+                        .when(exists, |button| button.text_color(muted))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |workspace, _, _, cx| {
+                            workspace.forget(&forget_path, cx)
+                        }))
+                        .child(t!("welcome.forget")),
+                ),
         );
     }
 
