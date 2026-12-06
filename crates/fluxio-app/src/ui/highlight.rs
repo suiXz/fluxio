@@ -1,26 +1,61 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Once;
 
 use gpui_kit::HighlightStyle;
 use gpui_kit::component::Rope;
-use gpui_kit::component::highlighter::{HighlightTheme, SyntaxHighlighter};
+use gpui_kit::component::highlighter::{HighlightTheme, LanguageRegistry, SyntaxHighlighter};
 
-/// Tree-sitter language for a file, from its extension; `None` means plain text.
+/// Tree-sitter language for a file, from its name or extension; `None` means plain text.
 pub fn language_for(path: &str) -> Option<&'static str> {
-    let extension = path.rsplit_once('.').map(|(_, ext)| ext.to_lowercase())?;
-    Some(match extension.as_str() {
-        "php" => "php",
-        "js" | "mjs" | "cjs" => "javascript",
-        "ts" => "typescript",
+    let name = path.rsplit('/').next()?.to_lowercase();
+    match name.as_str() {
+        "makefile" | "gnumakefile" => return Some("make"),
+        "cmakelists.txt" => return Some("cmake"),
+        "gemfile" | "rakefile" => return Some("ruby"),
+        "composer.lock" => return Some("json"),
+        "cargo.lock" => return Some("toml"),
+        _ => {}
+    }
+    let (_, extension) = name.rsplit_once('.')?;
+    Some(match extension {
+        "astro" => "astro",
+        "sh" | "bash" | "zsh" | "bashrc" | "zshrc" | "env" => "bash",
+        "c" | "h" => "c",
+        "cmake" => "cmake",
+        "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" => "cpp",
+        "cs" => "csharp",
+        "css" | "scss" | "less" => "css",
+        "diff" | "patch" => "diff",
+        "ejs" => "ejs",
+        "ex" | "exs" => "elixir",
+        "erb" => "erb",
+        "go" => "go",
+        "graphql" | "gql" => "graphql",
+        // Close enough to HTML for their tags, attributes and embedded scripts.
+        "html" | "htm" | "twig" | "vue" | "xml" | "svg" => "html",
+        "java" => "java",
+        "js" | "mjs" | "cjs" | "jsx" => "javascript",
+        "json" | "jsonc" => "json",
+        "kt" | "kts" => "kotlin",
+        "lua" => "lua",
+        "mk" => "make",
+        "md" | "markdown" | "mdx" => "markdown",
+        "php" | "phtml" => "php",
+        "proto" => "proto",
+        "py" | "pyi" => "python",
+        "rb" | "rake" | "gemspec" => "ruby",
+        "rs" => "rust",
+        "scala" | "sbt" => "scala",
+        "sql" => "sql",
+        "svelte" => "svelte",
+        "swift" => "swift",
+        "toml" => "toml",
+        "ts" | "mts" | "cts" => "typescript",
         "tsx" => "tsx",
         "yml" | "yaml" => "yaml",
-        "css" | "scss" => "css",
-        "sql" => "sql",
-        "md" => "markdown",
-        "sh" | "bash" | "zsh" => "bash",
-        "rs" => "rust",
-        "html" | "htm" | "twig" => "html",
-        "toml" => "toml",
-        "json" => "json",
+        "zig" => "zig",
         _ => return None,
     })
 }
@@ -42,9 +77,40 @@ fn starts_in_php(text: &str) -> bool {
     }
 }
 
+/// Gives colors to the languages that GPUI Kit ships with no query, or with half of one (TSX).
+fn complete_languages() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let registry = LanguageRegistry::singleton();
+        let set = |name: &str, highlights: String| {
+            if let Some(mut config) = registry.language(name) {
+                config.highlights = highlights.into();
+                registry.register(name, &config);
+            }
+        };
+        set("csharp", tree_sitter_c_sharp::HIGHLIGHTS_QUERY.into());
+        set("cmake", tree_sitter_cmake::HIGHLIGHTS_QUERY.into());
+        set("swift", tree_sitter_swift::HIGHLIGHTS_QUERY.into());
+        set("graphql", include_str!("queries/graphql.scm").into());
+        set("proto", include_str!("queries/proto.scm").into());
+        if let Some(typescript) = registry.language("typescript") {
+            let jsx = include_str!("queries/jsx.scm");
+            set("tsx", format!("{}\n{jsx}", typescript.highlights));
+        }
+    });
+}
+
+thread_local! {
+    /// Building a highlighter compiles its query (20 ms for PHP), so each thread keeps its own.
+    static HIGHLIGHTERS: RefCell<HashMap<String, SyntaxHighlighter>> = RefCell::default();
+}
+
 /// Highlight ranges of each line, computed on the lines joined as one text.
 pub fn highlight_lines(language: &str, lines: &[&str], dark: bool) -> Vec<LineHighlights> {
+    complete_languages();
     let mut text = lines.join("\n");
+    // Markdown only sees a heading once its line is ended.
+    text.push('\n');
     // The PHP grammar reads everything before an opening tag as HTML.
     let prefix = if language == "php" && starts_in_php(&text) {
         "<?php\n"
@@ -52,14 +118,18 @@ pub fn highlight_lines(language: &str, lines: &[&str], dark: bool) -> Vec<LineHi
         ""
     };
     text.insert_str(0, prefix);
-    let mut highlighter = SyntaxHighlighter::new(language);
-    highlighter.update(None, &Rope::from(text.as_str()), None);
     let theme = if dark {
         HighlightTheme::default_dark()
     } else {
         HighlightTheme::default_light()
     };
-    let styles = highlighter.styles(&(0..text.len()), &*theme);
+    let styles = HIGHLIGHTERS.with_borrow_mut(|highlighters| {
+        let highlighter = highlighters
+            .entry(language.to_owned())
+            .or_insert_with(|| SyntaxHighlighter::new(language));
+        highlighter.update(None, &Rope::from(text.as_str()), None);
+        highlighter.styles(&(0..text.len()), &*theme)
+    });
 
     // Styles are sorted and do not overlap: one cursor walks them once.
     let mut result = Vec::with_capacity(lines.len());
