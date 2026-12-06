@@ -1,10 +1,13 @@
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui_kit::component::input::Input;
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
     AnyElement, Context, ElementId, FontWeight, TestSupportExt, Window, div, prelude::*, px, size,
 };
+use rust_i18n::t;
 
 use super::repo_view::RepoView;
 use crate::model::ref_tree::{PanelRow, section_label, section_title};
@@ -21,7 +24,11 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
         sizes,
         move |view, range, _, cx| {
             let rows = view.cached_refs_rows();
-            range.map(|i| render_row(&rows[i], cx)).collect()
+            let hidden: HashSet<String> = view
+                .snapshot()
+                .map(|s| s.hidden_names().clone())
+                .unwrap_or_default();
+            range.map(|i| render_row(&rows[i], &hidden, cx)).collect()
         },
     )
     .flex_1();
@@ -42,7 +49,7 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
         .into_any_element()
 }
 
-fn render_row(row: &PanelRow, cx: &mut Context<RepoView>) -> AnyElement {
+fn render_row(row: &PanelRow, hidden: &HashSet<String>, cx: &mut Context<RepoView>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     match row {
         PanelRow::Section {
@@ -94,6 +101,9 @@ fn render_row(row: &PanelRow, cx: &mut Context<RepoView>) -> AnyElement {
             is_head,
         } => {
             let target = git_ref.clone();
+            let ref_name = git_ref.name.clone();
+            let is_hidden = hidden.contains(&git_ref.name);
+            let entity = cx.entity().downgrade();
             let label = if *is_head {
                 format!("✓ {name}")
             } else {
@@ -106,8 +116,23 @@ fn render_row(row: &PanelRow, cx: &mut Context<RepoView>) -> AnyElement {
             .test_support()
             .aria_label(git_ref.name.clone())
             .when(*is_head, |row| row.font_weight(FontWeight::BOLD))
+            .when(is_hidden, |row| row.text_color(muted).line_through())
             .on_click(cx.listener(move |view, _, window, cx| view.reveal_ref(&target, window, cx)))
             .child(label)
+            .context_menu(move |menu, _, _| {
+                let item = |key: &str, action: fn(&mut RepoView, &str, &mut Context<RepoView>)| {
+                    let (entity, name) = (entity.clone(), ref_name.clone());
+                    PopupMenuItem::new(t!(key)).on_click(move |_, _, cx| {
+                        let _ = entity.update(cx, |view, cx| action(view, &name, cx));
+                    })
+                };
+                let menu = if is_hidden {
+                    menu.item(item("refs_menu.show", RepoView::show_ref))
+                } else {
+                    menu.item(item("refs_menu.hide", RepoView::hide_ref))
+                };
+                menu.item(item("refs_menu.show_only", RepoView::show_only_ref))
+            })
             .into_any_element()
         }
     }

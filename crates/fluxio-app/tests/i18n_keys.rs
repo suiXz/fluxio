@@ -101,6 +101,9 @@ fn runtime_keys_exist() {
     for appearance in fluxio_app::settings::Appearance::ALL {
         assert!(en.contains(&format!("settings.appearance.{}", appearance.code())));
     }
+    for form in ["one", "other"] {
+        assert!(en.contains(&format!("filter.hidden.{form}")));
+    }
     for status in ["added", "modified", "deleted", "renamed"] {
         for form in ["one", "other"] {
             assert!(en.contains(&format!("detail.{status}.{form}")));

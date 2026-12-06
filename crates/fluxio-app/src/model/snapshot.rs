@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use fluxio_core::{
     Commit, CommitId, GitRef, GraphRow, Head, ReadError, RefKind, RepositoryReader, layout,
@@ -37,6 +38,10 @@ pub struct RepoSnapshot {
     stash_rows: HashSet<usize>,
     /// Lanes carrying a stash link in each row, below the stash itself.
     stash_links: HashMap<usize, Vec<usize>>,
+    /// Names of the refs hidden from the graph; `refs` still lists them.
+    hidden: HashSet<String>,
+    /// The whole ordered history, kept only while some refs are hidden.
+    all: Option<Arc<Vec<Commit>>>,
 }
 
 impl RepoSnapshot {
@@ -44,21 +49,82 @@ impl RepoSnapshot {
         let head = reader.head()?;
         let refs = reader.refs()?;
         let commits = order_commits(reader.commits()?);
+        Ok(Self::build(head, refs, commits, HashSet::new(), None))
+    }
+
+    /// The same history without the commits that only hidden refs reach.
+    pub fn filtered(&self, hidden: &HashSet<String>) -> Self {
+        let hidden: HashSet<String> = hidden
+            .iter()
+            .filter(|name| self.refs.iter().any(|r| &r.name == *name))
+            .cloned()
+            .collect();
+        let all = self
+            .all
+            .clone()
+            .unwrap_or_else(|| Arc::new(self.commits.clone()));
+        if hidden.is_empty() {
+            let commits = all.as_ref().clone();
+            return Self::build(self.head.clone(), self.refs.clone(), commits, hidden, None);
+        }
+        let commits = reachable(&all, &self.refs, &hidden, &self.head);
+        Self::build(
+            self.head.clone(),
+            self.refs.clone(),
+            commits,
+            hidden,
+            Some(all),
+        )
+    }
+
+    pub fn hidden_count(&self) -> usize {
+        self.hidden.len()
+    }
+
+    pub fn is_hidden(&self, name: &str) -> bool {
+        self.hidden.contains(name)
+    }
+
+    pub fn hidden_names(&self) -> &HashSet<String> {
+        &self.hidden
+    }
+
+    /// Every ref name but `kept`: hiding them shows only `kept`.
+    pub fn all_ref_names_except(&self, kept: &str) -> HashSet<String> {
+        self.refs
+            .iter()
+            .filter(|r| r.name != kept)
+            .map(|r| r.name.clone())
+            .collect()
+    }
+
+    fn build(
+        head: Head,
+        refs: Vec<GitRef>,
+        commits: Vec<Commit>,
+        hidden: HashSet<String>,
+        all: Option<Arc<Vec<Commit>>>,
+    ) -> Self {
+        let visible: Vec<GitRef> = refs
+            .iter()
+            .filter(|r| !hidden.contains(&r.name))
+            .cloned()
+            .collect();
         let rows = layout(&commits, head.target());
         let index: HashMap<CommitId, usize> = commits
             .iter()
             .enumerate()
             .map(|(row, c)| (c.id.clone(), row))
             .collect();
-        let stash_rows: HashSet<usize> = refs
+        let stash_rows: HashSet<usize> = visible
             .iter()
             .filter(|r| r.kind == RefKind::Stash)
             .filter_map(|r| index.get(&r.target).copied())
             .collect();
         let stash_links = stash_links(&stash_rows, &commits, &rows, &index);
-        let labels = labels_by_row(&refs, &head, &index, commits.len());
+        let labels = labels_by_row(&visible, &head, &index, commits.len());
         let max_lanes = rows.iter().map(GraphRow::width).max().unwrap_or(0);
-        Ok(Self {
+        Self {
             head,
             refs,
             commits,
@@ -68,7 +134,9 @@ impl RepoSnapshot {
             index,
             stash_rows,
             stash_links,
-        })
+            hidden,
+            all,
+        }
     }
 
     pub fn row_of(&self, id: &CommitId) -> Option<usize> {
@@ -92,6 +160,40 @@ impl RepoSnapshot {
 }
 
 /// A stash's lane, from the row under it down to its base commit (or the bottom if it is missing).
+/// Commits reachable from the visible refs (and a detached HEAD), in their original order.
+fn reachable(
+    all: &[Commit],
+    refs: &[GitRef],
+    hidden: &HashSet<String>,
+    head: &Head,
+) -> Vec<Commit> {
+    let index: HashMap<&CommitId, usize> =
+        all.iter().enumerate().map(|(i, c)| (&c.id, i)).collect();
+    let detached = match head {
+        Head::Detached { target } => Some(target),
+        _ => None,
+    };
+    let mut stack: Vec<usize> = refs
+        .iter()
+        .filter(|r| !hidden.contains(&r.name))
+        .map(|r| &r.target)
+        .chain(detached)
+        .filter_map(|id| index.get(id).copied())
+        .collect();
+    let mut keep = vec![false; all.len()];
+    while let Some(i) = stack.pop() {
+        if std::mem::replace(&mut keep[i], true) {
+            continue;
+        }
+        stack.extend(all[i].parents.iter().filter_map(|p| index.get(p).copied()));
+    }
+    all.iter()
+        .zip(keep)
+        .filter(|(_, kept)| *kept)
+        .map(|(commit, _)| commit.clone())
+        .collect()
+}
+
 fn stash_links(
     stash_rows: &HashSet<usize>,
     commits: &[Commit],

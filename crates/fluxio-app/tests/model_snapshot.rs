@@ -132,3 +132,65 @@ fn empty_repository_gives_an_empty_snapshot() {
     assert_eq!(s.head_row(), None);
     assert_eq!(s.max_lanes, 0);
 }
+
+fn summaries(s: &RepoSnapshot) -> Vec<&str> {
+    s.commits.iter().map(|c| c.summary.as_str()).collect()
+}
+
+fn names(list: &[&str]) -> std::collections::HashSet<String> {
+    list.iter().map(|name| name.to_string()).collect()
+}
+
+#[test]
+fn hiding_a_branch_removes_the_commits_only_it_reaches() {
+    let (_dir, s) = demo_snapshot();
+    let filtered = s.filtered(&names(&["gh-pages"]));
+    assert!(!summaries(&filtered).contains(&"Publish docs"));
+    assert_eq!(filtered.commits.len(), s.commits.len() - 1);
+    assert!(
+        filtered
+            .labels
+            .iter()
+            .flatten()
+            .all(|l| l.text != "gh-pages")
+    );
+    assert_eq!(filtered.rows.len(), filtered.commits.len());
+    assert_eq!(filtered.hidden_count(), 1);
+}
+
+#[test]
+fn a_hidden_branch_keeps_commits_other_branches_reach() {
+    let (_dir, s) = demo_snapshot();
+    let filtered = s.filtered(&names(&["topic/a"]));
+    assert!(summaries(&filtered).contains(&"Topic a"));
+    assert!(
+        filtered
+            .labels
+            .iter()
+            .flatten()
+            .all(|l| l.text != "topic/a")
+    );
+}
+
+#[test]
+fn showing_only_one_branch_keeps_its_history() {
+    let (_dir, s) = demo_snapshot();
+    let filtered = s.filtered(&s.all_ref_names_except("main"));
+    let kept = summaries(&filtered);
+    assert!(kept.contains(&"Local work not pushed"));
+    assert!(kept.contains(&"Initial commit"));
+    assert!(!kept.contains(&"Publish docs"));
+    assert!(!kept.contains(&"Report polish"));
+    assert!(
+        filtered.refs.len() == s.refs.len(),
+        "the panel still lists every ref"
+    );
+}
+
+#[test]
+fn no_hidden_ref_gives_the_full_history() {
+    let (_dir, s) = demo_snapshot();
+    let filtered = s.filtered(&std::collections::HashSet::new());
+    assert_eq!(summaries(&filtered), summaries(&s));
+    assert_eq!(filtered.hidden_count(), 0);
+}
