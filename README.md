@@ -37,7 +37,7 @@
 
 ## Status
 
-Early days: **v0.1**. Fluxio is used daily on macOS. The code also builds and passes its tests
+Early days: **v0.2**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on macOS. The code also builds and passes its tests
 on Linux, but the Linux app is not polished yet; Windows will come later.
 
 ## Install from source
