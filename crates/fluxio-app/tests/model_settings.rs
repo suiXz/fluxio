@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use fluxio_app::settings::{Appearance, Column, Columns, Language, Settings};
+use fluxio_app::settings::{Appearance, Column, Columns, DiffLayout, Language, Settings};
 
 #[test]
 fn missing_file_gives_defaults() {
@@ -158,4 +158,31 @@ fn appearance_is_saved() {
     assert_eq!(Settings::load(dir.path()).appearance, Appearance::Light);
     let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
     assert!(text.contains(r#""appearance": "light""#), "{text}");
+}
+
+#[test]
+fn diff_layout_is_unified_by_default_and_unknown_values_keep_other_settings() {
+    assert_eq!(Settings::default().diff_layout, DiffLayout::Unified);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("settings.json"),
+        r#"{"zoom": 1.2, "diff_layout": "diagonal"}"#,
+    )
+    .unwrap();
+    let settings = Settings::load(dir.path());
+    assert_eq!(settings.diff_layout, DiffLayout::Unified);
+    assert_eq!(settings.zoom, 1.2);
+}
+
+#[test]
+fn diff_layout_is_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = Settings {
+        diff_layout: DiffLayout::Split,
+        ..Settings::default()
+    };
+    settings.save(dir.path()).unwrap();
+    assert_eq!(Settings::load(dir.path()).diff_layout, DiffLayout::Split);
+    let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    assert!(text.contains(r#""diff_layout": "split""#), "{text}");
 }

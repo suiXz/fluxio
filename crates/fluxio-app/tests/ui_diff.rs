@@ -3,9 +3,11 @@ mod common;
 use std::sync::Arc;
 
 use common::{git, open_demo, open_repo};
+use fluxio_app::settings::{DiffLayout, Settings};
+use fluxio_app::ui::diff_view::{DiffDocument, SplitItem};
 use fluxio_app::ui::repo_view::RepoView;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AppContext, Entity, TestAppContext};
+use gpui_kit::{AppContext, Entity, TestAppContext, px};
 
 fn row_of(cx: &mut TestAppContext, view: &Entity<RepoView>, summary: &str) -> usize {
     cx.update(|cx| {
@@ -121,6 +123,131 @@ fn huge_diff_is_truncated(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.find("diff-truncated").visible());
+    })
+    .unwrap();
+}
+
+fn change_hunk() -> fluxio_core::FileDiff {
+    use fluxio_core::{DiffLine, FileDiff, Hunk, LineEnding, LineKind};
+    let line = |kind, old_line, new_line, content: &str| DiffLine {
+        kind,
+        old_line,
+        new_line,
+        content: content.to_owned(),
+        ending: LineEnding::Lf,
+    };
+    FileDiff {
+        path: "app.php".into(),
+        old_path: None,
+        is_binary: false,
+        hunks: vec![Hunk {
+            old_start: 1,
+            old_lines: 2,
+            new_start: 1,
+            new_lines: 1,
+            lines: vec![
+                line(LineKind::Removed, Some(1), None, "$format = 'd/m/Y';"),
+                line(LineKind::Removed, Some(2), None, "// gone"),
+                line(LineKind::Added, None, Some(1), "$format = 'Y-m-d';"),
+            ],
+        }],
+    }
+}
+
+#[test]
+fn document_marks_the_changed_words_of_facing_lines() {
+    let doc = DiffDocument::new(change_hunk(), true);
+    assert_eq!(doc.words[0][0], vec![11..16]);
+    assert!(doc.words[0][1].is_empty());
+    assert_eq!(doc.words[0][2], vec![11..16]);
+}
+
+#[test]
+fn document_has_side_by_side_rows() {
+    let doc = DiffDocument::new(change_hunk(), true);
+    assert_eq!(
+        doc.split_items,
+        vec![
+            SplitItem::Header(0),
+            SplitItem::Pair(0, Some(0), Some(2)),
+            SplitItem::Pair(0, Some(1), None),
+        ]
+    );
+    assert_eq!(doc.split_hunk_rows, vec![0]);
+}
+
+#[gpui_kit::test]
+fn side_by_side_layout_is_chosen_and_remembered(cx: &mut TestAppContext) {
+    let (dir, demo, handle, view) = open_demo(cx);
+    let row = row_of(cx, &view, "Fix date format");
+    open_first_file(cx, handle, &view, row);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find(("diff-old", 4usize)).is_none());
+        window.click("diff-layout-split", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let old = window.find(("diff-old", 4usize));
+        let new = window.find(("diff-new", 4usize));
+        assert_eq!(old.label(), Some("$format = 'd/m/Y';"));
+        assert_eq!(new.label(), Some("$format = 'Y-m-d';"));
+        assert!(old.bounds().right() <= new.bounds().left());
+        assert_eq!(old.bounds().top(), new.bounds().top());
+    })
+    .unwrap();
+    let settings = dir.path().join("settings");
+    assert_eq!(Settings::load(&settings).diff_layout, DiffLayout::Split);
+
+    let reader = Arc::new(fluxio_git::GixRepository::open(&demo).unwrap());
+    let (handle, view) = open_repo(cx, reader, &demo, &settings);
+    open_first_file(cx, handle, &view, row);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find(("diff-new", 4usize)).visible());
+        window.click("diff-layout-unified", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find(("diff-new", 4usize)).is_none());
+        assert!(window.find(("diff-hunk", 0usize)).visible());
+    })
+    .unwrap();
+    assert_eq!(Settings::load(&settings).diff_layout, DiffLayout::Unified);
+}
+
+#[gpui_kit::test]
+fn hunk_navigation_works_side_by_side(cx: &mut TestAppContext) {
+    let before: String = (0..400).map(|i| format!("line {i}\n")).collect();
+    let after: String = (0..400)
+        .map(|i| match i % 10 {
+            5 => format!("line {i} changed\n"),
+            _ => format!("line {i}\n"),
+        })
+        .collect();
+    let (_dir, handle, view) = repo_with_change(cx, before.as_bytes(), after.as_bytes());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("diff-layout-split", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for _ in 0..5 {
+        cx.update(|cx| view.update(cx, |view, cx| view.step_hunk(1, cx)));
+    }
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let list_top = window.find("diff-view").bounds().top() + px(32.);
+        let header = window.find(("diff-hunk", 5usize)).bounds().top();
+        assert!(
+            (header - list_top).abs() <= px(0.5),
+            "{header:?} != {list_top:?}"
+        );
+        assert!(window.try_find(("diff-hunk", 0usize)).is_none());
     })
     .unwrap();
 }
