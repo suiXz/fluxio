@@ -51,6 +51,8 @@ pub struct RepoView {
     settings_dir: PathBuf,
     columns: Columns,
     state: LoadState,
+    /// Last refresh error while an older snapshot stays on screen.
+    refresh_error: Option<String>,
     snapshot: Option<Arc<RepoSnapshot>>,
     selected: Option<usize>,
     pub(super) list_focus: FocusHandle,
@@ -119,6 +121,7 @@ impl RepoView {
             settings_dir: settings_dir.to_path_buf(),
             columns: Settings::load(settings_dir).columns,
             state: LoadState::Loading,
+            refresh_error: None,
             snapshot: None,
             selected: None,
             list_focus,
@@ -469,6 +472,7 @@ impl RepoView {
                     search.state = SearchState::new(&snapshot.commits, &search.state.query);
                 }
                 self.state = LoadState::Ready;
+                self.refresh_error = None;
                 if previous.is_none() {
                     self.selected = None;
                     if let Some(row) = row {
@@ -483,6 +487,8 @@ impl RepoView {
                     }
                 }
             }
+            // Once a history is shown, a failed refresh keeps it and reports the error above it.
+            Err(err) if self.snapshot.is_some() => self.refresh_error = Some(err.to_string()),
             Err(err) => self.state = LoadState::Failed(err.to_string()),
         }
         cx.notify();
@@ -658,13 +664,32 @@ impl Render for RepoView {
                             .child(refs_panel::render(self, window, cx)),
                     );
                 }
-                layout
-                    .child(resizable_panel().child(center))
-                    .child(
-                        resizable_panel()
-                            .size(px(DETAIL_PANEL_WIDTH))
-                            .child(detail_panel::render(self, window, cx)),
-                    )
+                let layout = layout.child(resizable_panel().child(center)).child(
+                    resizable_panel()
+                        .size(px(DETAIL_PANEL_WIDTH))
+                        .child(detail_panel::render(self, window, cx)),
+                );
+                let danger = cx.theme().danger;
+                let banner = self.refresh_error.as_ref().map(|err| {
+                    let text = t!("status.refresh_error", error = err).into_owned();
+                    div()
+                        .id("refresh-error")
+                        .test_support()
+                        .aria_label(text.clone())
+                        .flex_none()
+                        .px_2()
+                        .py_1()
+                        .text_xs()
+                        .bg(danger.opacity(0.15))
+                        .text_color(danger)
+                        .child(text)
+                });
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .children(banner)
+                    .child(div().flex_1().min_h_0().child(layout))
                     .into_any_element()
             }
         };
