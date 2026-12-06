@@ -67,3 +67,83 @@ fn refresh_falls_back_to_head_when_the_commit_is_gone(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(selected_summary(cx, &view), "Amended");
 }
+
+/// Reads the real repository until `failing` is set.
+struct FlakyReader {
+    inner: fluxio_git::GixRepository,
+    failing: std::sync::atomic::AtomicBool,
+}
+
+impl FlakyReader {
+    fn check(&self) -> Result<(), fluxio_core::ReadError> {
+        if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(fluxio_core::ReadError::Backend("index locked".into()));
+        }
+        Ok(())
+    }
+}
+
+impl fluxio_core::RepositoryReader for FlakyReader {
+    fn head(&self) -> Result<fluxio_core::Head, fluxio_core::ReadError> {
+        self.check()?;
+        self.inner.head()
+    }
+    fn refs(&self) -> Result<Vec<fluxio_core::GitRef>, fluxio_core::ReadError> {
+        self.check()?;
+        self.inner.refs()
+    }
+    fn commits(&self) -> Result<Vec<fluxio_core::Commit>, fluxio_core::ReadError> {
+        self.check()?;
+        self.inner.commits()
+    }
+    fn commit_details(
+        &self,
+        id: &fluxio_core::CommitId,
+    ) -> Result<fluxio_core::CommitDetails, fluxio_core::ReadError> {
+        self.inner.commit_details(id)
+    }
+    fn file_diff(
+        &self,
+        id: &fluxio_core::CommitId,
+        path: &str,
+    ) -> Result<fluxio_core::FileDiff, fluxio_core::ReadError> {
+        self.inner.file_diff(id, path)
+    }
+}
+
+#[gpui_kit::test]
+fn failed_refresh_keeps_the_history_and_shows_a_banner(cx: &mut TestAppContext) {
+    use gpui_kit::AppContext;
+    use gpui_kit::test::TestWindowExt;
+    use std::sync::atomic::Ordering;
+
+    let dir = tempfile::tempdir().unwrap();
+    let demo = common::make_demo(dir.path());
+    let reader = Arc::new(FlakyReader {
+        inner: fluxio_git::GixRepository::open(&demo).unwrap(),
+        failing: false.into(),
+    });
+    let (handle, view) = open_repo(cx, reader.clone(), &demo, &dir.path().join("settings"));
+    let tx = feed(cx, &view);
+
+    reader.failing.store(true, Ordering::SeqCst);
+    tx.unbounded_send(()).unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| assert_eq!(view.read(cx).snapshot().unwrap().commits.len(), 24));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("commit-list").visible());
+        let banner = window.find("refresh-error");
+        assert!(banner.label().unwrap().contains("index locked"));
+    })
+    .unwrap();
+
+    reader.failing.store(false, Ordering::SeqCst);
+    tx.unbounded_send(()).unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("refresh-error").is_none());
+    })
+    .unwrap();
+}
