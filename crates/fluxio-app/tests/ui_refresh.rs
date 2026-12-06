@@ -124,6 +124,13 @@ impl fluxio_core::RepositoryReader for FlakyReader {
     ) -> Result<fluxio_core::FileDiff, fluxio_core::ReadError> {
         self.inner.compare_file_diff(base, target, path)
     }
+    fn file_history(
+        &self,
+        from: &fluxio_core::CommitId,
+        path: &str,
+    ) -> Result<Vec<fluxio_core::FileRevision>, fluxio_core::ReadError> {
+        self.inner.file_history(from, path)
+    }
 }
 
 #[gpui_kit::test]

@@ -1,5 +1,3 @@
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Sizable, v_virtual_list};
@@ -13,7 +11,8 @@ use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
 use super::graph_cell::{CellContent, NodeStyle, graph_cell, lane_hsla};
 use super::icons;
 use super::repo_view::{ROW_HEIGHT, RepoView};
-use crate::model::format::{display_summary, initials, relative_date};
+use super::scrolling;
+use crate::model::format::{display_summary, initials, now_seconds, relative_date};
 use crate::model::geometry::Metrics;
 use crate::model::snapshot::{LabelKind, RefLabel};
 use crate::settings::{Column, Columns};
@@ -88,18 +87,17 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
             view.list_focus.clone(),
             cx,
         ))
-        .child(
+        .child(scrolling(
+            "commit-scroll",
             v_virtual_list(
                 cx.entity(),
                 "commit-rows",
                 view.row_sizes.clone(),
                 |view, range, _, cx| range.map(|row| render_row(view, row, cx)).collect(),
-            )
-            .track_scroll(&view.scroll)
-            .flex_1()
-            .min_h_0()
-            .w_full(),
-        )
+            ),
+            &view.scroll,
+            px(0.),
+        ))
 }
 
 /// Titles aligned on the row cells; right click or the button opens the column menu.
@@ -289,10 +287,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
     let theme = cx.theme();
     let dark = theme.is_dark();
     let muted = theme.muted_foreground;
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or_default();
+    let now = now_seconds();
     let optional_text = |column: Column| match column {
         Column::Author => commit.author.name.clone(),
         Column::Date => relative_date(commit.author.time, now),

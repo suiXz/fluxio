@@ -1,3 +1,5 @@
+use crate::commit::Commit;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeStatus {
     Added,
@@ -57,4 +59,12 @@ pub struct FileDiff {
     pub old_path: Option<String>,
     pub is_binary: bool,
     pub hunks: Vec<Hunk>,
+}
+
+/// A commit that changed a file, and the file's path in that commit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileRevision {
+    pub commit: Commit,
+    pub path: String,
+    pub status: ChangeStatus,
 }

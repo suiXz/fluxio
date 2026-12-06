@@ -11,6 +11,7 @@ use rust_i18n::t;
 
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::repo_view::RepoView;
+use super::scrolling;
 use super::theme::rgb_hex;
 use crate::model::diff_rows::{changed_words, pair_lines};
 use crate::settings::DiffLayout;
@@ -180,6 +181,15 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .border_b_1()
         .border_color(border)
         .child(div().flex_1().truncate().child(path.to_owned()))
+        .when(view.file_history().is_none(), |header| {
+            let path = path.to_owned();
+            header.child(button(
+                "diff-history",
+                t!("history.open"),
+                cx,
+                move |view, cx| view.open_history(&path, cx),
+            ))
+        })
         .child(layout_switch(view.diff_layout(), cx))
         .child(button("diff-prev-hunk", "↑", cx, |view, cx| {
             view.step_hunk(-1, cx)
@@ -220,9 +230,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                         })
                         .collect()
                 },
-            )
-            .track_scroll(&view.diff_scroll)
-            .flex_1();
+            );
             div()
                 .flex_1()
                 .flex()
@@ -238,7 +246,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                             .child(t!("diff.truncated", count = MAX_DIFF_LINES)),
                     )
                 })
-                .child(list)
+                .child(scrolling("diff-scroll", list, &view.diff_scroll, px(0.)))
                 .into_any_element()
         }
     };
@@ -259,19 +267,20 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
 
 fn button(
     id: &'static str,
-    text: &'static str,
+    text: impl Into<SharedString>,
     cx: &mut Context<RepoView>,
     action: impl Fn(&mut RepoView, &mut Context<RepoView>) + 'static,
 ) -> impl IntoElement {
     let hover = cx.theme().list_hover;
     div()
         .id(id)
+        .test_support()
         .px_2()
         .rounded_sm()
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .on_click(cx.listener(move |view, _, _, cx| action(view, cx)))
-        .child(text)
+        .child(text.into())
 }
 
 fn render_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> AnyElement {

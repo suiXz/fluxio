@@ -22,6 +22,7 @@ use super::actions::{
     ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn,
 };
 use super::diff_view::{self, DiffDocument};
+use super::file_history::FileHistory;
 use super::{commit_list, detail_panel, refs_panel, search_bar};
 use crate::i18n::sync_placeholder;
 use crate::model::ref_tree::{PanelRow, SectionKind, folder_key, panel_rows, ref_tree};
@@ -47,14 +48,14 @@ pub enum LoadState {
 
 /// One open repository: its snapshot, the selection and the panels around the commit list.
 pub struct RepoView {
-    reader: Arc<dyn RepositoryReader>,
+    pub(super) reader: Arc<dyn RepositoryReader>,
     settings_dir: PathBuf,
     columns: Columns,
     state: LoadState,
     /// Last refresh error while an older snapshot stays on screen.
     refresh_error: Option<String>,
     snapshot: Option<Arc<RepoSnapshot>>,
-    selected: Option<usize>,
+    pub(super) selected: Option<usize>,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
     pub(super) row_sizes: Rc<Vec<Size<Pixels>>>,
@@ -69,15 +70,20 @@ pub struct RepoView {
     diff: Option<OpenDiff>,
     diff_layout: DiffLayout,
     pub(super) diff_scroll: VirtualListScrollHandle,
+    pub(super) refs_scroll: VirtualListScrollHandle,
+    pub(super) files_scroll: VirtualListScrollHandle,
+    pub(super) history_scroll: VirtualListScrollHandle,
     pub(super) diff_focus: FocusHandle,
     refocus_list: bool,
     search: Option<SearchUi>,
     timing_reported: bool,
     _load: Option<Task<()>>,
     _detail_load: Option<Task<()>>,
-    comparison: Option<Comparison>,
+    pub(super) comparison: Option<Comparison>,
     compare_base: Option<usize>,
     _compare_load: Option<Task<()>>,
+    pub(super) history: Option<FileHistory>,
+    pub(super) _history_load: Option<Task<()>>,
     _diff_load: Option<Task<()>>,
     _changes: Option<Task<()>>,
     _watcher: Option<RepositoryWatcher>,
@@ -152,6 +158,9 @@ impl RepoView {
             detail: None,
             diff: None,
             diff_scroll: VirtualListScrollHandle::new(),
+            refs_scroll: VirtualListScrollHandle::new(),
+            files_scroll: VirtualListScrollHandle::new(),
+            history_scroll: VirtualListScrollHandle::new(),
             diff_focus: cx.focus_handle(),
             refocus_list: false,
             search: None,
@@ -161,6 +170,8 @@ impl RepoView {
             comparison: None,
             compare_base: None,
             _compare_load: None,
+            history: None,
+            _history_load: None,
             _diff_load: None,
             _changes: None,
             _watcher: None,
@@ -382,6 +393,17 @@ impl RepoView {
                 None => return,
             },
         };
+        self.show_diff(path, source, window, cx);
+    }
+
+    /// Shows one file's diff: of a commit, or from a first commit to a second one.
+    pub(super) fn show_diff(
+        &mut self,
+        path: String,
+        source: (CommitId, Option<CommitId>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.diff = Some(OpenDiff {
             path: path.clone(),
             document: None,
@@ -516,6 +538,7 @@ impl RepoView {
         self.selected = Some(row);
         if changed {
             self.comparison = None;
+            self.history = None;
         }
         self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
         if changed {
@@ -610,6 +633,10 @@ impl RepoView {
                     .or((!snapshot.commits.is_empty()).then_some(0));
                 self.row_sizes =
                     Rc::new(vec![size(px(1.), px(ROW_HEIGHT)); snapshot.commits.len()]);
+                let head_moved = self
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|old| old.head.target() != snapshot.head.target());
                 if self.snapshot.is_none() {
                     self.expand_head_folder(&snapshot.head);
                 }
@@ -619,6 +646,9 @@ impl RepoView {
                 }
                 self.state = LoadState::Ready;
                 self.refresh_error = None;
+                if head_moved {
+                    self.load_history(cx);
+                }
                 if previous.is_none() {
                     self.selected = None;
                     if let Some(row) = row {
@@ -641,7 +671,7 @@ impl RepoView {
     }
 
     /// Loads the selected commit's details in the background; a newer selection wins.
-    fn load_detail(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn load_detail(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.selected_commit_id() else {
             return;
         };
@@ -677,6 +707,8 @@ impl RepoView {
             self.close_search(cx);
         } else if self.diff.is_some() {
             self.close_diff(cx);
+        } else if self.history.is_some() {
+            self.close_history(cx);
         } else {
             self.close_comparison(cx);
         }
@@ -762,6 +794,7 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         self.close_diff(cx);
+        self.history = None;
         self.comparison = Some(Comparison {
             base,
             target,
@@ -842,7 +875,7 @@ impl RepoView {
         cx.notify();
     }
 
-    fn selected_commit_id(&self) -> Option<CommitId> {
+    pub(super) fn selected_commit_id(&self) -> Option<CommitId> {
         let snapshot = self.snapshot.as_ref()?;
         Some(snapshot.commits.get(self.selected?)?.id.clone())
     }

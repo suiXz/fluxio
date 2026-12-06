@@ -1,15 +1,19 @@
 use std::rc::Rc;
 
 use fluxio_core::{ChangeStatus, FileChange};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
-    AnyElement, Context, SharedString, TestSupportExt, Window, div, prelude::*, px, size,
+    AnyElement, App, ClipboardItem, Context, SharedString, TestSupportExt, Window, div, prelude::*,
+    px, size,
 };
 use rust_i18n::t;
 
 const FILE_ROW: f32 = 24.0;
 
+use super::file_history;
 use super::repo_view::{Comparison, RepoView};
+use super::{PANEL_PADDING, scrolling};
 use crate::model::format::{display_summary, full_date, initials};
 
 /// Summary of the changes in the current language, e.g. "1 added, 2 modified".
@@ -33,7 +37,7 @@ pub fn changes_summary(changes: &[FileChange]) -> String {
     .join(", ")
 }
 
-fn status_mark(status: ChangeStatus) -> &'static str {
+pub(super) fn status_mark(status: ChangeStatus) -> &'static str {
     match status {
         ChangeStatus::Added => "+",
         ChangeStatus::Modified => "~",
@@ -51,9 +55,12 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .flex()
         .flex_col()
         .gap_2()
-        .p_3()
+        .p(px(PANEL_PADDING))
         .bg(theme.sidebar)
         .text_sm();
+    if let Some(history) = view.file_history() {
+        return file_history::render(history, &view.history_scroll, panel, cx);
+    }
     if let Some(comparison) = view.comparison() {
         return render_comparison(view, comparison, panel, cx);
     }
@@ -167,16 +174,16 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .child(changes_summary(&details.changes)),
         );
     panel
-        .child(file_list(details.changes.len(), cx))
+        .child(file_list(view, details.changes.len(), cx))
         .into_any_element()
 }
 
-fn file_list(count: usize, cx: &mut Context<RepoView>) -> impl IntoElement {
+fn file_list(view: &RepoView, count: usize, cx: &mut Context<RepoView>) -> impl IntoElement {
     let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW)); count]);
-    v_virtual_list(cx.entity(), "detail-files", sizes, |view, range, _, cx| {
+    let list = v_virtual_list(cx.entity(), "detail-files", sizes, |view, range, _, cx| {
         range.map(|i| file_row(view, i, cx)).collect()
-    })
-    .flex_1()
+    });
+    scrolling("files-scroll", list, &view.files_scroll, px(PANEL_PADDING))
 }
 
 /// Header "base → target" with swap and close, then the files changed between them.
@@ -254,7 +261,7 @@ fn render_comparison(
                 .text_color(muted)
                 .child(summary),
         )
-        .child(file_list(changes.len(), cx))
+        .child(file_list(view, changes.len(), cx))
         .into_any_element()
 }
 
@@ -264,6 +271,7 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
     };
     let muted = cx.theme().muted_foreground;
     let path = change.path.clone();
+    let (entity, menu_path) = (cx.entity().downgrade(), change.path.clone());
     div()
         .id(("detail-file", i))
         .test_support()
@@ -289,6 +297,20 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
                     .text_color(muted)
                     .child(format!("+{} −{}", change.additions, change.deletions)),
             )
+        })
+        .context_menu(move |menu, _, _| {
+            let (entity, history_path) = (entity.clone(), menu_path.clone());
+            let copied = menu_path.clone();
+            menu.item(PopupMenuItem::new(t!("file_menu.history")).on_click(
+                move |_, _, cx: &mut App| {
+                    let _ = entity.update(cx, |view, cx| view.open_history(&history_path, cx));
+                },
+            ))
+            .item(PopupMenuItem::new(t!("file_menu.copy_path")).on_click(
+                move |_, _, cx: &mut App| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                },
+            ))
         })
         .into_any_element()
 }

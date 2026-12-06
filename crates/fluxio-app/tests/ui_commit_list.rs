@@ -121,6 +121,13 @@ impl RepositoryReader for FailingReader {
     ) -> Result<FileDiff, ReadError> {
         Err(failure())
     }
+    fn file_history(
+        &self,
+        _: &CommitId,
+        _: &str,
+    ) -> Result<Vec<fluxio_core::FileRevision>, ReadError> {
+        Err(failure())
+    }
 }
 
 #[gpui_kit::test]
