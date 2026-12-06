@@ -4,7 +4,18 @@ pub const LANE_COLORS: [u32; 10] = [
     0xD99A5B,
 ];
 
-/// Color of a lane, as `0xRRGGBB`; it depends only on the lane index.
-pub fn lane_color(lane: usize) -> u32 {
-    LANE_COLORS[lane % LANE_COLORS.len()]
+/// The same hues, darker, for a light background.
+pub const LIGHT_LANE_COLORS: [u32; 10] = [
+    0x1F6FB5, 0xC4501F, 0x2E7D32, 0x8E44AD, 0x9A6B00, 0x0F7C75, 0xC2185B, 0x4E5BC7, 0x5F7F12,
+    0xA0522D,
+];
+
+/// Color of a lane, as `0xRRGGBB`, for a dark or a light background.
+pub fn lane_color(lane: usize, dark: bool) -> u32 {
+    let palette = if dark {
+        &LANE_COLORS
+    } else {
+        &LIGHT_LANE_COLORS
+    };
+    palette[lane % palette.len()]
 }

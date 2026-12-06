@@ -17,6 +17,8 @@ pub struct Settings {
     pub columns: Columns,
     #[serde(deserialize_with = "lenient_language")]
     pub language: Language,
+    #[serde(deserialize_with = "lenient_appearance")]
+    pub appearance: Appearance,
 }
 
 impl Default for Settings {
@@ -26,6 +28,7 @@ impl Default for Settings {
             zoom: 1.0,
             columns: Columns::default(),
             language: Language::default(),
+            appearance: Appearance::default(),
         }
     }
 }
@@ -62,6 +65,45 @@ impl Language {
             Language::Fr => "Français",
         }
     }
+}
+
+/// Light or dark colors; follows macOS unless the user picks one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    pub const ALL: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Appearance::System => "system",
+            Appearance::Light => "light",
+            Appearance::Dark => "dark",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Appearance> {
+        Appearance::ALL
+            .into_iter()
+            .find(|appearance| appearance.code() == code)
+    }
+}
+
+/// An unknown or malformed appearance follows the system without losing the other settings.
+fn lenient_appearance<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Appearance, D::Error> {
+    let value: serde_json::Value = serde::Deserialize::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .and_then(Appearance::from_code)
+        .unwrap_or_default())
 }
 
 /// An unknown or malformed language gives English without losing the other settings.

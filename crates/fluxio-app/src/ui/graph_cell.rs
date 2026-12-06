@@ -53,8 +53,8 @@ pub struct CellContent {
     pub labelled: bool,
 }
 
-pub fn lane_hsla(lane: usize) -> Hsla {
-    rgb_hex(lane_color(lane))
+pub fn lane_hsla(lane: usize, dark: bool) -> Hsla {
+    rgb_hex(lane_color(lane, dark))
 }
 
 /// Graph cell of one row: lane lines, the colored band and the node.
@@ -74,7 +74,8 @@ pub fn graph_cell(
     let strokes = row_strokes(row, &metrics, &dotted);
     let node_x = lane_x(row.lane, &metrics);
     let mid = metrics.row_height / 2.0;
-    let color = lane_hsla(row.lane);
+    let dark = cx.theme().is_dark();
+    let color = lane_hsla(row.lane, dark);
     let background = cx.theme().background;
 
     // Nodes keep a fixed size and do not shrink with narrow lanes.
@@ -145,7 +146,7 @@ pub fn graph_cell(
                 |_, _, _| {},
                 move |bounds, _, window, _| {
                     for stroke in &strokes {
-                        paint_stroke(window, bounds, stroke, metrics.corner_radius);
+                        paint_stroke(window, bounds, stroke, metrics.corner_radius, dark);
                     }
                 },
             )
@@ -166,7 +167,13 @@ pub fn graph_cell(
         )
 }
 
-fn paint_stroke(window: &mut Window, bounds: Bounds<Pixels>, stroke: &Stroke, radius: f32) {
+fn paint_stroke(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    stroke: &Stroke,
+    radius: f32,
+    dark: bool,
+) {
     let at =
         |p: Pt| -> Point<Pixels> { point(bounds.origin.x + px(p.x), bounds.origin.y + px(p.y)) };
     let mut path = PathBuilder::stroke(px(LINE_WIDTH));
@@ -190,6 +197,6 @@ fn paint_stroke(window: &mut Window, bounds: Bounds<Pixels>, stroke: &Stroke, ra
         [] => return,
     }
     if let Ok(path) = path.build() {
-        window.paint_path(path, lane_hsla(stroke.lane));
+        window.paint_path(path, lane_hsla(stroke.lane, dark));
     }
 }

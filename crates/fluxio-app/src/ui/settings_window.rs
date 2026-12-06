@@ -10,8 +10,9 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::CloseWindow;
+use super::theme::{CurrentAppearance, change_appearance};
 use crate::i18n::{change_language, current_language};
-use crate::settings::Language;
+use crate::settings::{Appearance, Language};
 
 /// The open settings window, if any.
 #[derive(Clone, Copy)]
@@ -79,6 +80,31 @@ fn language_field() -> SettingField<SharedString> {
     )
 }
 
+fn appearance_field() -> SettingField<SharedString> {
+    let options = Appearance::ALL
+        .into_iter()
+        .map(|appearance| {
+            let code: SharedString = appearance.code().into();
+            let name = t!(format!("settings.appearance.{}", appearance.code())).into_owned();
+            (code, name.into())
+        })
+        .collect();
+    SettingField::dropdown(
+        options,
+        |cx| {
+            cx.try_global::<CurrentAppearance>()
+                .map_or(Appearance::default(), |current| current.0)
+                .code()
+                .into()
+        },
+        |code, cx| {
+            if let Some(appearance) = Appearance::from_code(&code) {
+                change_appearance(appearance, cx);
+            }
+        },
+    )
+}
+
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         window.set_window_title(&t!("settings.title"));
@@ -89,14 +115,23 @@ impl Render for SettingsView {
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
             .child(
                 Settings::new("settings").sidebar_width(px(160.)).page(
-                    SettingPage::new(t!("settings.general")).group(
-                        SettingGroup::new()
-                            .title(t!("settings.language.group"))
-                            .item(SettingItem::new(
-                                t!("settings.language.label"),
-                                language_field(),
-                            )),
-                    ),
+                    SettingPage::new(t!("settings.general"))
+                        .group(
+                            SettingGroup::new()
+                                .title(t!("settings.language.group"))
+                                .item(SettingItem::new(
+                                    t!("settings.language.label"),
+                                    language_field(),
+                                )),
+                        )
+                        .group(
+                            SettingGroup::new()
+                                .title(t!("settings.appearance.group"))
+                                .item(SettingItem::new(
+                                    t!("settings.appearance.label"),
+                                    appearance_field(),
+                                )),
+                        ),
                 ),
             )
     }

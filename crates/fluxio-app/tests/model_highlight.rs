@@ -11,7 +11,7 @@ fn languages_by_extension() {
 
 #[test]
 fn php_lines_get_highlights_per_line() {
-    let styles = highlight_lines("php", &["<?php", "$format = 'd/m/Y';"]);
+    let styles = highlight_lines("php", &["<?php", "$format = 'd/m/Y';"], true);
     assert_eq!(styles.len(), 2);
     assert!(
         styles[1]
@@ -46,13 +46,13 @@ fn very_long_diffs_are_not_highlighted() {
             lines,
         }],
     };
-    let document = DiffDocument::new(diff);
+    let document = DiffDocument::new(diff, true);
     assert!(document.highlights[0].iter().all(Vec::is_empty));
 }
 
 #[test]
 fn a_style_spanning_lines_is_split_per_line() {
-    let styles = highlight_lines("php", &["<?php", "/* start", "end */", "$x = 1;"]);
+    let styles = highlight_lines("php", &["<?php", "/* start", "end */", "$x = 1;"], true);
     assert!(!styles[1].is_empty() && !styles[2].is_empty());
     assert!(
         styles[2]

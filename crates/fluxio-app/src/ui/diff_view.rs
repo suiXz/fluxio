@@ -35,11 +35,13 @@ pub struct DiffDocument {
     pub highlights: Vec<Vec<LineHighlights>>,
     pub hunk_rows: Vec<usize>,
     pub truncated: bool,
+    /// Syntax colors were chosen for a dark background.
+    pub dark: bool,
 }
 
 impl DiffDocument {
     /// Built off the UI thread: highlighting a long file takes time.
-    pub fn new(diff: FileDiff) -> Self {
+    pub fn new(diff: FileDiff, dark: bool) -> Self {
         let language = language_for(&diff.path);
         let mut items = Vec::new();
         let mut hunk_rows = Vec::new();
@@ -61,7 +63,7 @@ impl DiffDocument {
             .hunks
             .iter()
             .map(|hunk| match language {
-                Some(language) => highlight_hunk(language, &hunk.lines),
+                Some(language) => highlight_hunk(language, &hunk.lines, dark),
                 None => vec![Vec::new(); hunk.lines.len()],
             })
             .collect();
@@ -71,12 +73,13 @@ impl DiffDocument {
             highlights,
             hunk_rows,
             truncated,
+            dark,
         }
     }
 }
 
 /// Highlights the old side (context and removed lines) and the new side separately.
-fn highlight_hunk(language: &str, lines: &[DiffLine]) -> Vec<LineHighlights> {
+fn highlight_hunk(language: &str, lines: &[DiffLine], dark: bool) -> Vec<LineHighlights> {
     let mut result = vec![Vec::new(); lines.len()];
     for side in [LineKind::Removed, LineKind::Added] {
         let indices: Vec<usize> = (0..lines.len())
@@ -84,7 +87,10 @@ fn highlight_hunk(language: &str, lines: &[DiffLine]) -> Vec<LineHighlights> {
             .take(MAX_DIFF_LINES)
             .collect();
         let texts: Vec<&str> = indices.iter().map(|&i| lines[i].content.as_str()).collect();
-        for (i, styles) in indices.into_iter().zip(highlight_lines(language, &texts)) {
+        for (i, styles) in indices
+            .into_iter()
+            .zip(highlight_lines(language, &texts, dark))
+        {
             if lines[i].kind == side || result[i].is_empty() {
                 result[i] = styles;
             }
@@ -180,12 +186,13 @@ fn button(
     cx: &mut Context<RepoView>,
     action: impl Fn(&mut RepoView, &mut Context<RepoView>) + 'static,
 ) -> impl IntoElement {
+    let hover = cx.theme().list_hover;
     div()
         .id(id)
         .px_2()
         .rounded_sm()
         .cursor_pointer()
-        .hover(|d| d.bg(gpui_kit::black().opacity(0.2)))
+        .hover(move |d| d.bg(hover))
         .on_click(cx.listener(move |view, _, _, cx| action(view, cx)))
         .child(text)
 }

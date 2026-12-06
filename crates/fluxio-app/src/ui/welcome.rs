@@ -8,7 +8,12 @@ use super::workspace::Workspace;
 pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let filter = workspace.welcome_filter.read(cx).value().to_lowercase();
     let theme = cx.theme();
-    let (muted, border, danger) = (theme.muted_foreground, theme.border, theme.danger);
+    let (muted, border, danger, hover) = (
+        theme.muted_foreground,
+        theme.border,
+        theme.danger,
+        theme.list_hover,
+    );
 
     let mut recent = Vec::new();
     for (i, path) in workspace.settings.recent.iter().enumerate() {
@@ -37,7 +42,7 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
                         .rounded_sm()
                         .when(exists, |row| {
                             row.cursor_pointer()
-                                .hover(|row| row.bg(gpui_kit::white().opacity(0.05)))
+                                .hover(move |row| row.bg(hover))
                                 .on_click(cx.listener(move |workspace, _, window, cx| {
                                     workspace.open_recent(&open_path, window, cx)
                                 }))
