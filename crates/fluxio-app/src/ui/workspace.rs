@@ -5,8 +5,8 @@ use fluxio_git::{GixRepository, OpenError, RepositoryWatcher};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, Context, DispatchPhase, Entity, PathPromptOptions, ScrollEvent, Subscription,
-    Window, WindowOptions, canvas, div, prelude::*, px,
+    AnyElement, AnyWindowHandle, App, Context, DispatchPhase, Entity, PathPromptOptions,
+    ScrollEvent, Subscription, TitlebarOptions, Window, WindowOptions, canvas, div, prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -17,7 +17,59 @@ use super::actions::{CloseWindow, OpenRepo, ZoomIn, ZoomOut, ZoomReset};
 use super::repo_view::RepoView;
 use super::welcome;
 use crate::i18n::sync_placeholder;
-use crate::settings::{Settings, WheelZoom};
+use crate::settings::{Settings, SettingsDir, WheelZoom, config_dir};
+
+/// Opens a window on the welcome screen, or on `repo` when given.
+pub fn open_workspace_window(
+    settings_dir: PathBuf,
+    repo: Option<PathBuf>,
+    cx: &mut App,
+) -> gpui_kit::Result<AnyWindowHandle> {
+    let options = WindowOptions {
+        titlebar: Some(TitlebarOptions {
+            title: Some("Fluxio".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let (handle, _) = gpui_kit::open_window(options, cx, |window, cx| {
+        cx.new(|cx| {
+            let mut workspace = Workspace::new(settings_dir, window, cx);
+            if let Some(path) = &repo {
+                workspace.open_recent(path, window, cx);
+            }
+            workspace
+        })
+    })?;
+    Ok(handle)
+}
+
+/// Open Repository from a window that is not a workspace (Settings): the folder opens in a new window.
+pub fn prompt_open_in_new_window(cx: &mut App) {
+    let settings_dir = cx
+        .try_global::<SettingsDir>()
+        .map_or_else(config_dir, |dir| dir.0.clone());
+    let chosen = cx.prompt_for_paths(folder_prompt());
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(paths))) = chosen.await else {
+            return;
+        };
+        let Some(path) = paths.into_iter().next() else {
+            return;
+        };
+        let _ = cx.update(|cx| open_workspace_window(settings_dir, Some(path), cx));
+    })
+    .detach();
+}
+
+fn folder_prompt() -> PathPromptOptions {
+    PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(t!("dialog.open").into_owned().into()),
+    }
+}
 
 /// Root of a window: the welcome screen, or one open repository.
 pub struct Workspace {
@@ -101,12 +153,7 @@ impl Workspace {
 
     /// Asks for a folder, then opens it here (welcome screen) or in a new window.
     pub fn prompt_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t!("dialog.open").into_owned().into()),
-        });
+        let chosen = cx.prompt_for_paths(folder_prompt());
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = chosen.await else {
                 return;
@@ -126,15 +173,7 @@ impl Workspace {
             self.open_recent(&path, window, cx);
             return;
         }
-        let settings_dir = self.settings_dir.clone();
-        let opened = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            cx.new(|cx| {
-                let mut workspace = Workspace::new(settings_dir, window, cx);
-                workspace.open_recent(&path, window, cx);
-                workspace
-            })
-        });
-        if let Err(err) = opened {
+        if let Err(err) = open_workspace_window(self.settings_dir.clone(), Some(path), cx) {
             self.error = Some(err.to_string());
         }
     }
