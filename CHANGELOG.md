@@ -3,6 +3,22 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.4.0] - 2026-12-06
+
+### Added
+
+- Side-by-side diff: a switch above the diff shows the old and new versions in two columns.
+  Facing lines mark the words that changed. The choice is remembered between launches.
+- Compare two commits: select one, then right click another and choose *Compare with …*. The
+  panel lists every file changed between them; ⇄ swaps the direction, ✕ or Esc closes it.
+- Compare a branch or tag with the current branch, from its right-click menu in the side panel.
+- A file of a comparison opens its diff between the two commits, unified or side by side.
+
+### Fixed
+
+- Moving to the next or previous hunk now brings its header to the top of the diff, instead of
+  only scrolling it into view.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added
@@ -65,6 +81,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.4.0]: https://github.com/suiXz/fluxio/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/suiXz/fluxio/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/suiXz/fluxio/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/suiXz/fluxio/compare/v0.1.0...v0.2.0
