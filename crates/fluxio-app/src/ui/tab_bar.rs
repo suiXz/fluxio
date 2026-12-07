@@ -2,10 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::component::ActiveTheme;
-use gpui_kit::{AnyElement, Context, ElementId, Entity, TestSupportExt, div, prelude::*, px};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme, Icon, Sizable};
+use gpui_kit::{
+    AnyElement, Context, ElementId, Entity, SharedString, TestSupportExt, div, prelude::*, px,
+};
 use rust_i18n::t;
 
+use super::icons;
 use super::repo_view::RepoView;
 use super::workspace::Workspace;
 
@@ -82,6 +86,27 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
         .border_b_1()
         .border_color(theme.border)
         .text_sm()
+        .child(
+            div()
+                .id("tab-open")
+                .test_support()
+                .aria_label(t!("tabs.open_repo"))
+                .flex_none()
+                .h_full()
+                .px_3()
+                .flex()
+                .items_center()
+                .border_r_1()
+                .border_color(theme.border)
+                .text_color(muted)
+                .cursor_pointer()
+                .hover(move |d| d.bg(hover))
+                .tooltip(|window, cx| {
+                    Tooltip::new(SharedString::from(t!("tabs.open_repo"))).build(window, cx)
+                })
+                .on_click(cx.listener(|workspace, _, window, cx| workspace.prompt_open(window, cx)))
+                .child(Icon::new(icons::OPEN_REPO).small()),
+        )
         .children(tabs)
         .when(shown.is_some(), |bar| {
             bar.child(

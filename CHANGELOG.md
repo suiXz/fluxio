@@ -3,6 +3,26 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.6.0] - 2026-12-07
+
+### Added
+
+- Several repositories in one window, one per tab. Each tab keeps its selection, its open diff and
+  its panels. The folder button at the left of the tabs opens a repository.
+- ⌘T, *File > New Tab* or the + button opens a tab with the recent repositories.
+- ⌃Tab and ⌃⇧Tab go through the tabs; ⌘1 to ⌘8 show a tab by its position, ⌘9 the last one.
+
+### Changed
+
+- ⌘O opens the repository in a new tab instead of a new window, or shows its tab when it is already
+  open.
+- ⌘W closes the tab, and the window with its last tab; ⇧⌘W closes the window.
+
+### Fixed
+
+- Long paths of recent repositories are cut at their start, so the name of the repository stays
+  visible.
+
 ## [0.5.0] - 2026-12-07
 
 ### Added
@@ -108,6 +128,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.6.0]: https://github.com/suiXz/fluxio/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/suiXz/fluxio/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/suiXz/fluxio/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/suiXz/fluxio/compare/v0.2.1...v0.3.0

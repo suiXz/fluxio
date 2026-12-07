@@ -360,9 +360,7 @@ impl Render for Workspace {
             Some(view) => view.clone().into_any_element(),
             None => welcome::render(self, window, cx),
         };
-        // A single repository needs no tab bar.
-        let tab_count = self.tabs.len() + usize::from(self.welcome);
-        let tab_bar = (tab_count > 1).then(|| tab_bar::render(self, cx));
+        let tab_bar = (!self.tabs.is_empty()).then(|| tab_bar::render(self, cx));
         div()
             .size_full()
             .bg(cx.theme().background)
