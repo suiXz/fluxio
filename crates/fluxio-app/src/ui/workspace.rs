@@ -13,8 +13,12 @@ use rust_i18n::t;
 /// Text size at 100 % zoom.
 const BASE_REM: f32 = 16.0;
 
-use super::actions::{CloseWindow, OpenRepo, ZoomIn, ZoomOut, ZoomReset};
+use super::actions::{
+    CloseTab, CloseWindow, LAST_TAB, NewTab, NextTab, OpenRepo, PreviousTab, SelectTab, ZoomIn,
+    ZoomOut, ZoomReset,
+};
 use super::repo_view::RepoView;
+use super::tab_bar::{self, RepoTab};
 use super::welcome;
 use crate::i18n::sync_placeholder;
 use crate::settings::{Settings, SettingsDir, WheelZoom, config_dir};
@@ -71,20 +75,19 @@ fn folder_prompt() -> PathPromptOptions {
     }
 }
 
-/// Root of a window: the welcome screen, or one open repository.
+/// Root of a window: its open repositories, one per tab, or the welcome screen.
 pub struct Workspace {
     pub(super) settings_dir: PathBuf,
     pub(super) settings: Settings,
     pub(super) welcome_filter: Entity<InputState>,
     pub(super) error: Option<String>,
     wheel: WheelZoom,
-    screen: Screen,
+    tabs: Vec<RepoTab>,
+    /// Tab shown, or shown again when the welcome screen closes.
+    active: usize,
+    /// The welcome screen is shown, over the tabs if there are any.
+    welcome: bool,
     _subscriptions: Vec<Subscription>,
-}
-
-enum Screen {
-    Welcome,
-    Repo(Entity<RepoView>),
 }
 
 impl Workspace {
@@ -104,7 +107,9 @@ impl Workspace {
             welcome_filter,
             error: None,
             wheel: WheelZoom::default(),
-            screen: Screen::Welcome,
+            tabs: Vec::new(),
+            active: 0,
+            welcome: true,
             _subscriptions: vec![
                 filter_changes,
                 cx.observe_window_appearance(window, |_, _, cx| super::theme::follow_system(cx)),
@@ -112,7 +117,7 @@ impl Workspace {
         }
     }
 
-    /// Replaces the welcome screen by the repository at `path` and remembers it.
+    /// Shows the repository at `path` in its tab, new unless it is already open, and remembers it.
     pub fn open_repo(
         &mut self,
         path: &Path,
@@ -124,6 +129,11 @@ impl Workspace {
         self.settings = Settings::load(&self.settings_dir);
         self.settings.remember(&path);
         let _ = self.settings.save(&self.settings_dir);
+        self.error = None;
+        if let Some(open) = self.tabs.iter().position(|tab| tab.path == path) {
+            self.show_tab(open, window, cx);
+            return Ok(());
+        }
 
         let (changes, feed) = futures::channel::mpsc::unbounded();
         let watcher = RepositoryWatcher::start(&repo, move || {
@@ -131,20 +141,121 @@ impl Workspace {
         })
         .ok();
         let settings_dir = self.settings_dir.clone();
-        let view = cx.new(|cx| RepoView::new(repo, path, &settings_dir, window, cx));
+        let view = cx.new(|cx| RepoView::new(repo, path.clone(), &settings_dir, window, cx));
         view.update(cx, |view, cx| view.watch_changes(feed, watcher, cx));
-        self.screen = Screen::Repo(view);
-        self.error = None;
-        cx.notify();
+        self.tabs.push(RepoTab { path, view });
+        self.show_tab(self.tabs.len() - 1, window, cx);
         Ok(())
     }
 
-    /// Opens a recent repository, showing the error on the welcome screen if it fails.
+    /// Opens a repository in a tab, showing the error on the welcome screen if it fails.
     pub fn open_recent(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(err) = self.open_repo(path, window, cx) {
+            self.show_welcome(window, cx);
             self.error = Some(err.to_string());
-            cx.notify();
         }
+    }
+
+    /// Repository on screen, if any.
+    pub fn active_repo(&self) -> Option<&Entity<RepoView>> {
+        Some(&self.tabs[self.shown_tab()?].view)
+    }
+
+    /// Position of the tab on screen; `None` on the welcome screen.
+    pub(super) fn shown_tab(&self) -> Option<usize> {
+        (!self.welcome).then_some(self.active)
+    }
+
+    pub(super) fn tab_names(&self) -> Vec<String> {
+        let paths: Vec<&Path> = self.tabs.iter().map(|tab| tab.path.as_path()).collect();
+        tab_bar::tab_names(&paths)
+    }
+
+    pub fn show_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(index) else {
+            return;
+        };
+        tab.view.update(cx, |view, cx| view.activate(window, cx));
+        self.active = index;
+        self.welcome = false;
+        window.set_window_title(&format!("Fluxio — {}", self.tab_names()[index]));
+        cx.notify();
+    }
+
+    /// Shows the recent repositories, as a blank tab when others are open.
+    pub fn show_welcome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.welcome = true;
+        self.error = None;
+        self.settings = Settings::load(&self.settings_dir);
+        self.welcome_filter.update(cx, |input, cx| {
+            input.set_value("", window, cx);
+            input.focus(window, cx);
+        });
+        window.set_window_title("Fluxio");
+        cx.notify();
+    }
+
+    /// Closes a repository; the last one closes the window, unless the welcome screen is shown.
+    pub fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        if self.tabs.len() == 1 && !self.welcome {
+            // The tab goes with the window, which may still be drawn once.
+            window.remove_window();
+            return;
+        }
+        self.tabs.remove(index);
+        if index < self.active || self.active == self.tabs.len() {
+            self.active = self.active.saturating_sub(1);
+        }
+        if self.welcome {
+            cx.notify();
+        } else {
+            self.show_tab(self.active, window, cx);
+        }
+    }
+
+    /// Closes what is on screen: a repository, or the welcome screen.
+    pub(super) fn close_shown_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.shown_tab() {
+            Some(index) => self.close_tab(index, window, cx),
+            None if self.tabs.is_empty() => window.remove_window(),
+            None => self.show_tab(self.active, window, cx),
+        }
+    }
+
+    /// Shows the tab `step` places further, going round.
+    fn step_tab(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.tabs.len() as isize;
+        if count > 0 {
+            let index = (self.active as isize + step).rem_euclid(count);
+            self.show_tab(index as usize, window, cx);
+        }
+    }
+
+    fn on_new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_welcome(window, cx);
+    }
+
+    fn on_close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_shown_tab(window, cx);
+    }
+
+    fn on_next_tab(&mut self, _: &NextTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.step_tab(1, window, cx);
+    }
+
+    fn on_previous_tab(&mut self, _: &PreviousTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.step_tab(-1, window, cx);
+    }
+
+    fn on_select_tab(&mut self, tab: &SelectTab, window: &mut Window, cx: &mut Context<Self>) {
+        let index = match tab.0 {
+            LAST_TAB => self.tabs.len().saturating_sub(1),
+            index => index,
+        };
+        self.show_tab(index, window, cx);
     }
 
     pub fn forget(&mut self, path: &Path, cx: &mut Context<Self>) {
@@ -154,7 +265,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Asks for a folder, then opens it here (welcome screen) or in a new window.
+    /// Asks for a folder, then opens it in a tab.
     pub fn prompt_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let chosen = cx.prompt_for_paths(folder_prompt());
         cx.spawn_in(window, async move |this, cx| {
@@ -165,20 +276,10 @@ impl Workspace {
                 return;
             };
             let _ = this.update_in(cx, |workspace, window, cx| {
-                workspace.open_chosen(path, window, cx)
+                workspace.open_recent(&path, window, cx)
             });
         })
         .detach();
-    }
-
-    fn open_chosen(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.screen, Screen::Welcome) {
-            self.open_recent(&path, window, cx);
-            return;
-        }
-        if let Err(err) = open_workspace_window(self.settings_dir.clone(), Some(path), cx) {
-            self.error = Some(err.to_string());
-        }
     }
 
     pub fn zoom(&self) -> f32 {
@@ -255,10 +356,13 @@ impl Render for Workspace {
         )
         .absolute()
         .size_full();
-        let content: AnyElement = match &self.screen {
-            Screen::Welcome => welcome::render(self, window, cx),
-            Screen::Repo(view) => view.clone().into_any_element(),
+        let content: AnyElement = match self.active_repo() {
+            Some(view) => view.clone().into_any_element(),
+            None => welcome::render(self, window, cx),
         };
+        // A single repository needs no tab bar.
+        let tab_count = self.tabs.len() + usize::from(self.welcome);
+        let tab_bar = (tab_count > 1).then(|| tab_bar::render(self, cx));
         div()
             .size_full()
             .bg(cx.theme().background)
@@ -268,8 +372,16 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_zoom_out))
             .on_action(cx.listener(Self::on_zoom_reset))
             .on_action(cx.listener(Self::on_close_window))
+            .on_action(cx.listener(Self::on_new_tab))
+            .on_action(cx.listener(Self::on_close_tab))
+            .on_action(cx.listener(Self::on_next_tab))
+            .on_action(cx.listener(Self::on_previous_tab))
+            .on_action(cx.listener(Self::on_select_tab))
             .relative()
-            .child(content)
+            .flex()
+            .flex_col()
+            .children(tab_bar)
+            .child(div().flex_1().min_h_0().w_full().child(content))
             .child(wheel_zoom)
     }
 }

@@ -142,12 +142,10 @@ fn no_french_text_left_in_views() {
     let mut left = Vec::new();
     for (path, text) in sources("src/ui").into_iter().chain(sources("src/model")) {
         for line in text.lines() {
-            if line.contains("KeyBinding::new(\"cmd-à\"") {
-                continue;
-            }
             for literal in literals(line) {
                 let french = literal.chars().any(|c| "éèêàùçÉÀ…".contains(c));
-                if french && literal != "…" {
+                // Shortcuts name the keys of an AZERTY keyboard.
+                if french && literal != "…" && !literal.starts_with("cmd-") {
                     left.push(format!("{}: {literal}", path.display()));
                 }
             }

@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::actions::CloseWindow;
+use super::actions::{CloseTab, CloseWindow};
 use super::theme::{CurrentAppearance, change_appearance};
 use crate::i18n::{change_language, current_language};
 use crate::settings::{Appearance, Language};
@@ -113,6 +113,7 @@ impl Render for SettingsView {
             .size_full()
             .track_focus(&self.focus)
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .on_action(|_: &CloseTab, window, _| window.remove_window())
             .child(
                 Settings::new("settings").sidebar_width(px(160.)).page(
                     SettingPage::new(t!("settings.general"))

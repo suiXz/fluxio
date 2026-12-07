@@ -1,4 +1,4 @@
-use gpui_kit::{App, KeyBinding, Menu, MenuItem, actions};
+use gpui_kit::{Action, App, KeyBinding, Menu, MenuItem, actions};
 use rust_i18n::t;
 
 actions!(
@@ -16,12 +16,37 @@ actions!(
         ZoomReset,
         Quit,
         CloseWindow,
+        NewTab,
+        CloseTab,
+        NextTab,
+        PreviousTab,
         ToggleAuthorColumn,
         ToggleDateColumn,
         ToggleShaColumn,
         OpenSettings
     ]
 );
+
+/// Shows the tab at this position, from 0; `LAST_TAB` is the last one.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = fluxio, no_json)]
+pub struct SelectTab(pub usize);
+
+/// Position meant by ⌘9, as in web browsers.
+pub const LAST_TAB: usize = usize::MAX;
+
+/// Keys of each tab: the digit, then what its key types on an AZERTY keyboard.
+const TAB_KEYS: [(&str, &str, usize); 9] = [
+    ("cmd-1", "cmd-&", 0),
+    ("cmd-2", "cmd-é", 1),
+    ("cmd-3", "cmd-\"", 2),
+    ("cmd-4", "cmd-'", 3),
+    ("cmd-5", "cmd-(", 4),
+    ("cmd-6", "cmd-§", 5),
+    ("cmd-7", "cmd-è", 6),
+    ("cmd-8", "cmd-!", 7),
+    ("cmd-9", "cmd-ç", LAST_TAB),
+];
 
 /// Key context of the focused commit list; letter keys only apply there, never in text inputs.
 pub const COMMIT_LIST: &str = "CommitList";
@@ -46,9 +71,19 @@ pub fn bind_keys(cx: &mut App) {
         // On an AZERTY keyboard the 0 key types "à".
         KeyBinding::new("cmd-à", ZoomReset, None),
         KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-w", CloseWindow, None),
+        KeyBinding::new("cmd-w", CloseTab, None),
+        KeyBinding::new("cmd-shift-w", CloseWindow, None),
+        KeyBinding::new("cmd-t", NewTab, None),
+        KeyBinding::new("ctrl-tab", NextTab, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
         KeyBinding::new("cmd-,", OpenSettings, None),
     ]);
+    for (digit, azerty, tab) in TAB_KEYS {
+        cx.bind_keys([
+            KeyBinding::new(digit, SelectTab(tab), None),
+            KeyBinding::new(azerty, SelectTab(tab), None),
+        ]);
+    }
 }
 
 /// Handlers that hold for the whole application; registered once, at launch.
@@ -68,7 +103,10 @@ pub fn install_menus(cx: &mut App) {
             MenuItem::action(t!("menu.app.quit"), Quit),
         ]),
         Menu::new(t!("menu.file.title")).items([
+            MenuItem::action(t!("menu.file.new_tab"), NewTab),
             MenuItem::action(t!("menu.file.open_repo"), OpenRepo),
+            MenuItem::separator(),
+            MenuItem::action(t!("menu.file.close_tab"), CloseTab),
             MenuItem::action(t!("menu.file.close_window"), CloseWindow),
         ]),
         Menu::new(t!("menu.view.title")).items([
