@@ -12,6 +12,7 @@ use rust_i18n::t;
 use super::actions::{CloseTab, CloseWindow};
 use super::theme::{CurrentAppearance, change_appearance};
 use crate::i18n::{change_language, current_language};
+use crate::open_with::{AppKind, change_app, current_app, installed_apps};
 use crate::settings::{Appearance, Language};
 
 /// The open settings window, if any.
@@ -105,9 +106,34 @@ fn appearance_field() -> SettingField<SharedString> {
     )
 }
 
+fn app_field(kind: AppKind, cx: &App) -> SettingField<SharedString> {
+    let options = installed_apps(kind, cx)
+        .into_iter()
+        .map(|app| (app.name.into(), app.name.into()))
+        .collect();
+    SettingField::dropdown(
+        options,
+        move |cx| current_app(kind, cx).map_or("", |app| app.name).into(),
+        move |name, cx| change_app(kind, &name, cx),
+    )
+}
+
 impl Render for SettingsView {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_window_title(&t!("settings.title"));
+        let apps = [
+            (AppKind::Editor, t!("settings.apps.editor")),
+            (AppKind::Terminal, t!("settings.apps.terminal")),
+        ]
+        .into_iter()
+        .filter(|(kind, _)| current_app(*kind, cx).is_some())
+        .map(|(kind, label)| SettingItem::new(label, app_field(kind, cx)))
+        .collect::<Vec<_>>();
+        let apps = (!apps.is_empty()).then(|| {
+            SettingGroup::new()
+                .title(t!("settings.apps.group"))
+                .items(apps)
+        });
         div()
             .id("settings-window")
             .size_full()
@@ -132,7 +158,8 @@ impl Render for SettingsView {
                                     t!("settings.appearance.label"),
                                     appearance_field(),
                                 )),
-                        ),
+                        )
+                        .groups(apps),
                 ),
             )
     }

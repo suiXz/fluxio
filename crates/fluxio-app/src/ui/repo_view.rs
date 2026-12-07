@@ -210,6 +210,11 @@ impl RepoView {
         view
     }
 
+    /// Folder of the repository.
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub(super) fn zoom(&self) -> f32 {
         self.zoom
     }

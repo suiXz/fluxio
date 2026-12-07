@@ -1,7 +1,8 @@
+use std::path::Path;
 use std::rc::Rc;
 
 use fluxio_core::{ChangeStatus, FileChange};
-use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
@@ -18,6 +19,7 @@ use super::file_history;
 use super::repo_view::{Comparison, RepoView};
 use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::model::format::{display_summary, full_date, initials};
+use crate::open_with::{AppKind, containing_folder, current_app, working_file};
 
 /// Summary of the changes in the current language, e.g. "1 added, 2 modified".
 pub fn changes_summary(changes: &[FileChange]) -> String {
@@ -288,6 +290,7 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
     let muted = cx.theme().muted_foreground;
     let path = change.path.clone();
     let (entity, menu_path) = (cx.entity().downgrade(), change.path.clone());
+    let root = view.path().to_path_buf();
     div()
         .id(("detail-file", i))
         .test_support()
@@ -316,7 +319,7 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
                     .child(format!("+{} −{}", change.additions, change.deletions)),
             )
         })
-        .context_menu(move |menu, _, _| {
+        .context_menu(move |menu, _, cx| {
             let (entity, history_path) = (entity.clone(), menu_path.clone());
             let (blame_entity, blame_path) = (entity.clone(), menu_path.clone());
             let copied = menu_path.clone();
@@ -336,6 +339,35 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
                     cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
                 },
             ))
+            .map(|menu| open_entries(menu, &root, &menu_path, cx))
         })
         .into_any_element()
+}
+
+/// Entries opening the file as it is on disk, for the applications found on this computer.
+fn open_entries(menu: PopupMenu, root: &Path, path: &str, cx: &App) -> PopupMenu {
+    let editor = current_app(AppKind::Editor, cx);
+    let terminal = current_app(AppKind::Terminal, cx);
+    if editor.is_none() && terminal.is_none() {
+        return menu;
+    }
+    let (file, folder) = (working_file(root, path), containing_folder(root, path));
+    menu.separator()
+        .when_some(editor, |menu, editor| {
+            menu.item(
+                PopupMenuItem::new(t!("file_menu.open_in", name = editor.name))
+                    .disabled(file.is_none())
+                    .on_click(move |_, _, cx: &mut App| {
+                        if let Some(file) = &file {
+                            editor.open(file, cx);
+                        }
+                    }),
+            )
+        })
+        .when_some(terminal, |menu, terminal| {
+            menu.item(
+                PopupMenuItem::new(t!("file_menu.open_folder_in", name = terminal.name))
+                    .on_click(move |_, _, cx: &mut App| terminal.open(&folder, cx)),
+            )
+        })
 }
