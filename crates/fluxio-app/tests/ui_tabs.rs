@@ -5,8 +5,10 @@ use std::path::{Path, PathBuf};
 use common::{git, open_test_window};
 use fluxio_app::settings::{Column, Settings};
 use fluxio_app::ui::workspace::Workspace;
-use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
+use gpui_kit::test::{TestEventExt, TestWindowExt};
+use gpui_kit::{
+    AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext, point, px,
+};
 
 /// A repository with the commits "<name> 1", "<name> 2" and "<name> 3".
 fn repository(parent: &Path, name: &str) -> PathBuf {
@@ -386,4 +388,75 @@ fn a_tab_that_no_longer_opens_is_removed_with_its_error(cx: &mut TestAppContext)
     assert_eq!(tabs.names(cx), ["beta"]);
     tabs.click(cx, ("tab", 0usize));
     assert_eq!(tabs.top_commit(cx), "beta 3");
+}
+
+impl Tabs {
+    /// Drags an element of the tab bar onto another one.
+    fn drag(&self, cx: &mut TestAppContext, from: impl Into<ElementId>, to: impl Into<ElementId>) {
+        let (from, to) = (from.into(), to.into());
+        let (start, end) = cx
+            .update_window(self.handle, |_, window, cx| {
+                window.render_frame(cx);
+                let start = window.find(from).bounds().center();
+                let end = window.find(to).bounds().center();
+                window.pointer_move(start, None, cx);
+                window.pointer_down(start, MouseButton::Left, cx);
+                window.pointer_move(start + point(px(8.), px(0.)), Some(MouseButton::Left), cx);
+                (start, end)
+            })
+            .unwrap();
+        assert_ne!(start, end);
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.pointer_move(end, Some(MouseButton::Left), cx);
+            window.render_frame(cx);
+            window.pointer_up(end, MouseButton::Left, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn a_tab_takes_the_place_of_the_one_it_is_dropped_on(cx: &mut TestAppContext) {
+    let tabs = open_tabs(cx, &["alpha", "beta", "gamma"]);
+    tabs.drag(cx, ("tab", 0usize), ("tab", 1usize));
+    assert_eq!(tabs.names(cx), ["beta", "alpha", "gamma"]);
+    assert_eq!(tabs.top_commit(cx), "gamma 3", "the tab shown stays");
+    tabs.drag(cx, ("tab", 2usize), ("tab", 0usize));
+    assert_eq!(tabs.names(cx), ["gamma", "beta", "alpha"]);
+    assert_eq!(tabs.top_commit(cx), "gamma 3");
+    tabs.press(cx, "cmd-2");
+    assert_eq!(tabs.top_commit(cx), "beta 3");
+}
+
+#[gpui_kit::test]
+fn a_tab_dropped_beside_the_others_goes_first_or_last(cx: &mut TestAppContext) {
+    let tabs = open_tabs(cx, &["alpha", "beta", "gamma"]);
+    tabs.drag(cx, ("tab", 0usize), "tab-new");
+    assert_eq!(tabs.names(cx), ["beta", "gamma", "alpha"]);
+    tabs.press(cx, "cmd-t");
+    tabs.drag(cx, ("tab", 0usize), "tab-blank");
+    assert_eq!(tabs.names(cx), ["gamma", "alpha", "beta"]);
+    assert!(tabs.shows(cx, "welcome"), "the new tab stays on screen");
+    tabs.drag(cx, ("tab", 2usize), "tab-open");
+    assert_eq!(tabs.names(cx), ["beta", "gamma", "alpha"]);
+}
+
+#[gpui_kit::test]
+fn the_order_of_the_tabs_comes_back_at_the_next_launch(cx: &mut TestAppContext) {
+    let mut tabs = open_session(cx, &["alpha", "beta", "gamma"]);
+    tabs.drag(cx, ("tab", 2usize), ("tab", 0usize));
+    tabs.relaunch(cx);
+    assert_eq!(tabs.names(cx), ["gamma", "alpha", "beta"]);
+    assert_eq!(tabs.top_commit(cx), "gamma 3");
+}
+
+#[gpui_kit::test]
+fn moving_a_tab_that_was_never_shown_does_not_read_it(cx: &mut TestAppContext) {
+    let mut tabs = open_session(cx, &["alpha", "beta", "gamma"]);
+    tabs.relaunch(cx);
+    tabs.drag(cx, ("tab", 0usize), ("tab", 1usize));
+    assert_eq!(tabs.names(cx), ["beta", "alpha", "gamma"]);
+    cx.update(|cx| assert_eq!(tabs.workspace.read(cx).loaded_tabs(), 1));
 }

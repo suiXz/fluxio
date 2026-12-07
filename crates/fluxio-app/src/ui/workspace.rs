@@ -223,6 +223,27 @@ impl Workspace {
         tab_bar::tab_names(&paths)
     }
 
+    pub(super) fn tab_path(&self, index: usize) -> &Path {
+        &self.tabs[index].path
+    }
+
+    /// Moves the tab of `path` to `index`, or last when there are fewer tabs; the one shown stays.
+    pub(super) fn move_tab(&mut self, path: &Path, index: usize, cx: &mut Context<Self>) {
+        let Some(from) = self.tabs.iter().position(|tab| tab.path == path) else {
+            return;
+        };
+        let active = self.tabs[self.active].path.clone();
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(index.min(self.tabs.len()), tab);
+        self.active = self
+            .tabs
+            .iter()
+            .position(|tab| tab.path == active)
+            .unwrap_or(0);
+        self.save_session();
+        cx.notify();
+    }
+
     pub fn show_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(index) else {
             return;
