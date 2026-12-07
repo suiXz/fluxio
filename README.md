@@ -3,7 +3,7 @@
 **A fast, visual, read-only Git history viewer — native on macOS, written in Rust.**
 
 <p>
-  <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, showing the commit graph and the history of a file">
+  <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, showing three repositories in tabs, the commit graph and the history of a file">
   <img src="docs/images/fluxio-light.jpg" width="49%" alt="Fluxio in the light theme, showing who last changed each line of a file">
 </p>
 
@@ -37,6 +37,7 @@
   navigation, unified or side by side with the changed words marked.
 - Compare two commits, or a branch with the current branch (right click), with the list of
   changed files and their diffs.
+- Several repositories in one window, one per tab.
 - File history, following renames, and blame: who last changed each line, and in which commit.
 - Search by message, author, email or hash; ↑ / ↓ move between matches.
 - Optional Author, Date and SHA columns (gear button, right click on the headers, or the
@@ -47,7 +48,7 @@
 
 ## Status
 
-Early days: **v0.5**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on macOS. The code also builds and passes its tests
+Early days: **v0.6**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on macOS. The code also builds and passes its tests
 on Linux, but the Linux app is not polished yet; Windows will come later.
 
 ## Install from source
@@ -82,7 +83,11 @@ Run `make install` again after pulling new changes.
 | ⌘F | Search commits (Enter or ↓: next match, ↑: previous) |
 | ⌘⌥F | Filter branches and tags |
 | ⌘J | Show or hide the branch panel |
-| ⌘O | Open a repository |
+| ⌘O | Open a repository in a tab |
+| ⌘T | New tab, with the recent repositories |
+| ⌘W / ⇧⌘W | Close the tab / the window |
+| ⌃Tab / ⌃⇧Tab | Next / previous tab |
+| ⌘1 to ⌘8, ⌘9 | Show a tab by its position, or the last one |
 | Esc | Close the search, the blame, the diff, the file history or the comparison |
 | ⌘= / ⌘− / ⌘0 | Zoom in / out / reset |
 | ⌘, | Settings (theme and interface language) |
