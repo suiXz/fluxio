@@ -37,6 +37,7 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
                         .flex_1()
                         .min_w_0()
                         .truncate()
+                        .text_ellipsis_start()
                         .px_2()
                         .py_1()
                         .rounded_sm()
