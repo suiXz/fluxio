@@ -19,7 +19,8 @@ const MAX_TAB_WIDTH: f32 = 220.0;
 /// A repository open in a window.
 pub struct RepoTab {
     pub path: PathBuf,
-    pub view: Entity<RepoView>,
+    /// `None` until the tab is first shown.
+    pub view: Option<Entity<RepoView>>,
 }
 
 /// Name of each repository: its folder, after its parent folder when another one has the same.

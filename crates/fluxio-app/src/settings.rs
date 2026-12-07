@@ -21,6 +21,16 @@ pub struct Settings {
     pub appearance: Appearance,
     #[serde(deserialize_with = "lenient_diff_layout")]
     pub diff_layout: DiffLayout,
+    pub session: Session,
+}
+
+/// Repositories open in tabs, to find them again at the next launch.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Session {
+    pub tabs: Vec<PathBuf>,
+    /// Position of the tab shown.
+    pub active: usize,
 }
 
 impl Default for Settings {
@@ -32,6 +42,7 @@ impl Default for Settings {
             language: Language::default(),
             appearance: Appearance::default(),
             diff_layout: DiffLayout::default(),
+            session: Session::default(),
         }
     }
 }

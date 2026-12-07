@@ -21,6 +21,20 @@ fn repository(parent: &Path, name: &str) -> PathBuf {
     path.canonicalize().unwrap()
 }
 
+/// A window as launched from the Dock, with the tabs of the last session.
+fn relaunch(cx: &mut TestAppContext, settings: &Path) -> (AnyWindowHandle, Entity<Workspace>) {
+    let dir = settings.to_path_buf();
+    let opened = open_test_window(cx, |window, cx| {
+        cx.new(|cx| {
+            let mut workspace = Workspace::new(dir, window, cx);
+            workspace.restore(window, cx);
+            workspace
+        })
+    });
+    cx.run_until_parked();
+    opened
+}
+
 struct Tabs {
     _dir: tempfile::TempDir,
     settings: PathBuf,
@@ -280,4 +294,92 @@ fn columns_are_the_same_in_every_tab(cx: &mut TestAppContext) {
 fn repositories_with_the_same_name_show_their_folder(cx: &mut TestAppContext) {
     let tabs = open_tabs(cx, &["one/api", "two/api", "web"]);
     assert_eq!(tabs.names(cx), ["one/api", "two/api", "web"]);
+}
+
+/// Tabs of a window launched from the Dock on an empty session, then one per name.
+fn open_session(cx: &mut TestAppContext, names: &[&str]) -> Tabs {
+    let mut tabs = open_tabs(cx, &[]);
+    (tabs.handle, tabs.workspace) = relaunch(cx, &tabs.settings);
+    tabs.repos = names
+        .iter()
+        .map(|name| repository(tabs._dir.path(), name))
+        .collect();
+    for repo in &tabs.repos {
+        tabs.open(cx, repo);
+    }
+    tabs
+}
+
+impl Tabs {
+    fn relaunch(&mut self, cx: &mut TestAppContext) {
+        (self.handle, self.workspace) = relaunch(cx, &self.settings);
+    }
+}
+
+#[gpui_kit::test]
+fn the_tabs_come_back_at_the_next_launch(cx: &mut TestAppContext) {
+    let mut tabs = open_session(cx, &["alpha", "beta", "gamma"]);
+    tabs.press(cx, "cmd-2");
+    tabs.press(cx, "cmd-shift-w");
+    tabs.relaunch(cx);
+    assert_eq!(tabs.names(cx), ["alpha", "beta", "gamma"]);
+    assert_eq!(tabs.top_commit(cx), "beta 3");
+    cx.update(|cx| assert_eq!(tabs.workspace.read(cx).loaded_tabs(), 1));
+    tabs.press(cx, "down");
+    assert_eq!(tabs.selected(cx), "beta 2", "the keyboard works at once");
+    tabs.click(cx, ("tab", 2usize));
+    assert_eq!(tabs.top_commit(cx), "gamma 3");
+    cx.update(|cx| assert_eq!(tabs.workspace.read(cx).loaded_tabs(), 2));
+}
+
+#[gpui_kit::test]
+fn closed_tabs_do_not_come_back(cx: &mut TestAppContext) {
+    let mut tabs = open_session(cx, &["alpha", "beta", "gamma"]);
+    tabs.click(cx, ("tab-close", 0usize));
+    tabs.relaunch(cx);
+    assert_eq!(tabs.names(cx), ["beta", "gamma"]);
+    assert_eq!(tabs.top_commit(cx), "gamma 3");
+    tabs.press(cx, "cmd-w");
+    tabs.press(cx, "cmd-w");
+    tabs.relaunch(cx);
+    assert!(tabs.shows(cx, "welcome"));
+    assert!(!tabs.shows(cx, "tab-bar"));
+}
+
+#[gpui_kit::test]
+fn a_window_opened_on_a_repository_leaves_the_session_alone(cx: &mut TestAppContext) {
+    let mut tabs = open_session(cx, &["alpha", "beta"]);
+    let gamma = repository(tabs._dir.path(), "gamma");
+    let settings = tabs.settings.clone();
+    (tabs.handle, tabs.workspace) = open_test_window(cx, |window, cx| {
+        cx.new(|cx| Workspace::new(settings, window, cx))
+    });
+    tabs.open(cx, &gamma);
+    assert_eq!(tabs.names(cx), ["gamma"]);
+    tabs.relaunch(cx);
+    assert_eq!(tabs.names(cx), ["alpha", "beta"]);
+}
+
+#[gpui_kit::test]
+fn a_repository_that_disappeared_is_skipped(cx: &mut TestAppContext) {
+    let mut tabs = open_session(cx, &["alpha", "beta", "gamma"]);
+    std::fs::remove_dir_all(&tabs.repos[0]).unwrap();
+    tabs.relaunch(cx);
+    assert_eq!(tabs.names(cx), ["beta", "gamma"]);
+    assert_eq!(tabs.top_commit(cx), "gamma 3");
+}
+
+#[gpui_kit::test]
+fn a_tab_that_no_longer_opens_is_removed_with_its_error(cx: &mut TestAppContext) {
+    let mut tabs = open_session(cx, &["alpha", "beta"]);
+    std::fs::remove_dir_all(tabs.repos[0].join(".git")).unwrap();
+    tabs.relaunch(cx);
+    tabs.click(cx, ("tab", 0usize));
+    assert!(
+        tabs.label(cx, "welcome-error")
+            .contains("no git repository")
+    );
+    assert_eq!(tabs.names(cx), ["beta"]);
+    tabs.click(cx, ("tab", 0usize));
+    assert_eq!(tabs.top_commit(cx), "beta 3");
 }

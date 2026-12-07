@@ -21,9 +21,9 @@ use super::repo_view::RepoView;
 use super::tab_bar::{self, RepoTab};
 use super::welcome;
 use crate::i18n::sync_placeholder;
-use crate::settings::{Settings, SettingsDir, WheelZoom, config_dir};
+use crate::settings::{Session, Settings, SettingsDir, WheelZoom, config_dir};
 
-/// Opens a window on the welcome screen, or on `repo` when given.
+/// Opens a window on the tabs of the last session, or only on `repo` when given.
 pub fn open_workspace_window(
     settings_dir: PathBuf,
     repo: Option<PathBuf>,
@@ -39,8 +39,9 @@ pub fn open_workspace_window(
     let (handle, _) = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
             let mut workspace = Workspace::new(settings_dir, window, cx);
-            if let Some(path) = &repo {
-                workspace.open_recent(path, window, cx);
+            match &repo {
+                Some(path) => workspace.open_recent(path, window, cx),
+                None => workspace.restore(window, cx),
             }
             workspace
         })
@@ -87,6 +88,8 @@ pub struct Workspace {
     active: usize,
     /// The welcome screen is shown, over the tabs if there are any.
     welcome: bool,
+    /// The tabs of this window are found again at the next launch.
+    keeps_session: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -110,11 +113,49 @@ impl Workspace {
             tabs: Vec::new(),
             active: 0,
             welcome: true,
+            keeps_session: false,
             _subscriptions: vec![
                 filter_changes,
                 cx.observe_window_appearance(window, |_, _, cx| super::theme::follow_system(cx)),
             ],
         }
+    }
+
+    /// Brings back the tabs of the last session, and keeps them for the next one from now on.
+    pub fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keeps_session = true;
+        let Session { tabs, active } = self.settings.session.clone();
+        let shown = tabs.get(active).cloned();
+        self.tabs = tabs
+            .into_iter()
+            .filter(|path| path.is_dir())
+            .map(|path| RepoTab { path, view: None })
+            .collect();
+        let active = self
+            .tabs
+            .iter()
+            .position(|tab| Some(&tab.path) == shown.as_ref());
+        self.show_tab(active.unwrap_or(0), window, cx);
+    }
+
+    fn save_session(&mut self) {
+        if !self.keeps_session {
+            return;
+        }
+        let session = Session {
+            tabs: self.tabs.iter().map(|tab| tab.path.clone()).collect(),
+            active: self.active,
+        };
+        self.settings = Settings::load(&self.settings_dir);
+        if self.settings.session != session {
+            self.settings.session = session;
+            let _ = self.settings.save(&self.settings_dir);
+        }
+    }
+
+    /// Number of tabs whose repository has been read.
+    pub fn loaded_tabs(&self) -> usize {
+        self.tabs.iter().filter(|tab| tab.view.is_some()).count()
     }
 
     /// Shows the repository at `path` in its tab, new unless it is already open, and remembers it.
@@ -124,7 +165,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), OpenError> {
-        let repo = Arc::new(GixRepository::open(path)?);
+        let repo = GixRepository::open(path)?;
         let path = repo.root();
         self.settings = Settings::load(&self.settings_dir);
         self.settings.remember(&path);
@@ -135,17 +176,30 @@ impl Workspace {
             return Ok(());
         }
 
+        let view = Some(self.load_repo(repo, window, cx));
+        self.tabs.push(RepoTab { path, view });
+        self.show_tab(self.tabs.len() - 1, window, cx);
+        Ok(())
+    }
+
+    /// Starts reading a repository and watching its changes.
+    fn load_repo(
+        &self,
+        repo: GixRepository,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<RepoView> {
+        let path = repo.root();
+        let repo = Arc::new(repo);
         let (changes, feed) = futures::channel::mpsc::unbounded();
         let watcher = RepositoryWatcher::start(&repo, move || {
             let _ = changes.unbounded_send(());
         })
         .ok();
         let settings_dir = self.settings_dir.clone();
-        let view = cx.new(|cx| RepoView::new(repo, path.clone(), &settings_dir, window, cx));
+        let view = cx.new(|cx| RepoView::new(repo, path, &settings_dir, window, cx));
         view.update(cx, |view, cx| view.watch_changes(feed, watcher, cx));
-        self.tabs.push(RepoTab { path, view });
-        self.show_tab(self.tabs.len() - 1, window, cx);
-        Ok(())
+        view
     }
 
     /// Opens a repository in a tab, showing the error on the welcome screen if it fails.
@@ -158,7 +212,7 @@ impl Workspace {
 
     /// Repository on screen, if any.
     pub fn active_repo(&self) -> Option<&Entity<RepoView>> {
-        Some(&self.tabs[self.shown_tab()?].view)
+        self.tabs[self.shown_tab()?].view.as_ref()
     }
 
     /// Position of the tab on screen; `None` on the welcome screen.
@@ -175,9 +229,23 @@ impl Workspace {
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
-        tab.view.update(cx, |view, cx| view.activate(window, cx));
+        let view = match &tab.view {
+            Some(view) => view.clone(),
+            None => match GixRepository::open(&tab.path) {
+                Ok(repo) => self.load_repo(repo, window, cx),
+                Err(err) => {
+                    self.remove_tab(index);
+                    self.show_welcome(window, cx);
+                    self.error = Some(err.to_string());
+                    return;
+                }
+            },
+        };
+        view.update(cx, |view, cx| view.activate(window, cx));
+        self.tabs[index].view = Some(view);
         self.active = index;
         self.welcome = false;
+        self.save_session();
         window.set_window_title(&format!("Fluxio — {}", self.tab_names()[index]));
         cx.notify();
     }
@@ -201,19 +269,26 @@ impl Workspace {
             return;
         }
         if self.tabs.len() == 1 && !self.welcome {
-            // The tab goes with the window, which may still be drawn once.
+            // The window may still be drawn once, on the welcome screen.
+            self.welcome = true;
+            self.remove_tab(index);
             window.remove_window();
             return;
         }
-        self.tabs.remove(index);
-        if index < self.active || self.active == self.tabs.len() {
-            self.active = self.active.saturating_sub(1);
-        }
+        self.remove_tab(index);
         if self.welcome {
             cx.notify();
         } else {
             self.show_tab(self.active, window, cx);
         }
+    }
+
+    fn remove_tab(&mut self, index: usize) {
+        self.tabs.remove(index);
+        if index < self.active || self.active == self.tabs.len() {
+            self.active = self.active.saturating_sub(1);
+        }
+        self.save_session();
     }
 
     /// Closes what is on screen: a repository, or the welcome screen.
