@@ -1,9 +1,10 @@
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::Input;
-use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*};
 use rust_i18n::t;
 
 use super::workspace::Workspace;
+use super::zoomed;
 
 pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let filter = workspace.welcome_filter.read(cx).value().to_lowercase();
@@ -85,7 +86,7 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
         .flex()
         .flex_col()
         .items_center()
-        .pt(px(80.))
+        .pt(zoomed(80.))
         .gap_4()
         .child(div().text_2xl().child("Fluxio"))
         .child(
@@ -112,7 +113,7 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
         })
         .child(
             div()
-                .w(px(560.))
+                .w(zoomed(560.))
                 .flex()
                 .flex_col()
                 .gap_2()

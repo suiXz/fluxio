@@ -20,7 +20,15 @@ pub mod workspace;
 
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{VirtualList, VirtualListScrollHandle};
-use gpui_kit::{Context, Pixels, TestSupportExt, Window, div, prelude::*};
+use gpui_kit::{Context, Pixels, Rems, TestSupportExt, Window, div, prelude::*, rems};
+
+/// Text size at 100 % zoom, in pixels; every other size is also given for this zoom.
+const BASE_REM: f32 = 16.0;
+
+/// A size that follows the zoom, from its pixels at 100 %.
+fn zoomed(size: f32) -> Rems {
+    rems(size / BASE_REM)
+}
 
 /// Padding of the right panel; the scrollbar of its lists goes over it, not over their text.
 const PANEL_PADDING: f32 = 12.0;

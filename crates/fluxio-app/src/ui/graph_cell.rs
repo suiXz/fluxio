@@ -79,7 +79,8 @@ pub fn graph_cell(
     let background = cx.theme().background;
 
     // Nodes keep a fixed size and do not shrink with narrow lanes.
-    let node_size = node.size();
+    let zoom = metrics.zoom;
+    let node_size = node.size() * zoom;
     let node_element = match &node {
         NodeStyle::Initials(initials) => div()
             .size(px(node_size))
@@ -90,7 +91,7 @@ pub fn graph_cell(
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(9.))
+            .text_size(px(9. * zoom))
             .child(initials.clone()),
         NodeStyle::MergeDot => div().size(px(node_size)).rounded_full().bg(color),
         NodeStyle::Stash => div()
@@ -105,7 +106,7 @@ pub fn graph_cell(
             .child(
                 div().id(("stash-icon", row_ix)).test_support().child(
                     Icon::new(icons::STASH)
-                        .size(px(STASH_ICON))
+                        .size(px(STASH_ICON * zoom))
                         .text_color(color),
                 ),
             ),
@@ -123,8 +124,8 @@ pub fn graph_cell(
             div()
                 .absolute()
                 .left(px(node_x))
-                .top(px(mid - AVATAR / 2.0 + 2.0))
-                .h(px(AVATAR - 4.0))
+                .top(px(mid - (AVATAR / 2.0 - 2.0) * zoom))
+                .h(px((AVATAR - 4.0) * zoom))
                 .right_0()
                 .bg(color.opacity(BAND_OPACITY)),
         )
@@ -146,7 +147,7 @@ pub fn graph_cell(
                 |_, _, _| {},
                 move |bounds, _, window, _| {
                     for stroke in &strokes {
-                        paint_stroke(window, bounds, stroke, metrics.corner_radius, dark);
+                        paint_stroke(window, bounds, stroke, &metrics, dark);
                     }
                 },
             )
@@ -171,18 +172,18 @@ fn paint_stroke(
     window: &mut Window,
     bounds: Bounds<Pixels>,
     stroke: &Stroke,
-    radius: f32,
+    metrics: &Metrics,
     dark: bool,
 ) {
     let at =
         |p: Pt| -> Point<Pixels> { point(bounds.origin.x + px(p.x), bounds.origin.y + px(p.y)) };
-    let mut path = PathBuilder::stroke(px(LINE_WIDTH));
+    let mut path = PathBuilder::stroke(px(LINE_WIDTH * metrics.zoom));
     if stroke.dotted {
-        path = path.dash_array(&DOTS.map(px));
+        path = path.dash_array(&DOTS.map(|length| px(length * metrics.zoom)));
     }
     match stroke.points.as_slice() {
         [from, bend, to] if stroke.rounded => {
-            let (before, after) = corner(*from, *bend, *to, radius);
+            let (before, after) = corner(*from, *bend, *to, metrics.corner_radius);
             path.move_to(at(*from));
             path.line_to(at(before));
             path.curve_to(at(after), at(*bend));

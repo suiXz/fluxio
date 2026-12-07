@@ -16,7 +16,7 @@ const MAX_MESSAGE_HEIGHT: f32 = 240.0;
 
 use super::file_history;
 use super::repo_view::{Comparison, RepoView};
-use super::{PANEL_PADDING, scrolling};
+use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::model::format::{display_summary, full_date, initials};
 
 /// Summary of the changes in the current language, e.g. "1 added, 2 modified".
@@ -58,11 +58,11 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .flex()
         .flex_col()
         .gap_2()
-        .p(px(PANEL_PADDING))
+        .p(zoomed(PANEL_PADDING))
         .bg(theme.sidebar)
         .text_sm();
     if let Some(history) = view.file_history() {
-        return file_history::render(history, &view.history_scroll, panel, cx);
+        return file_history::render(view, history, panel, cx);
     }
     if let Some(comparison) = view.comparison() {
         return render_comparison(view, comparison, panel, cx);
@@ -99,7 +99,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .items_center()
                 .child(
                     div()
-                        .size(px(28.))
+                        .size(zoomed(28.))
                         .rounded_full()
                         .border_1()
                         .border_color(theme.border)
@@ -169,7 +169,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                     // One scroll position per commit.
                     div()
                         .p_2()
-                        .max_h(px(MAX_MESSAGE_HEIGHT))
+                        .max_h(zoomed(MAX_MESSAGE_HEIGHT))
                         .child(message)
                         .overflow_y_scrollbar()
                         .id(("detail-message-scroll", row)),
@@ -190,11 +190,16 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
 }
 
 fn file_list(view: &RepoView, count: usize, cx: &mut Context<RepoView>) -> impl IntoElement {
-    let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW)); count]);
+    let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW * view.zoom())); count]);
     let list = v_virtual_list(cx.entity(), "detail-files", sizes, |view, range, _, cx| {
         range.map(|i| file_row(view, i, cx)).collect()
     });
-    scrolling("files-scroll", list, &view.files_scroll, px(PANEL_PADDING))
+    scrolling(
+        "files-scroll",
+        list,
+        &view.files_scroll,
+        px(PANEL_PADDING * view.zoom()),
+    )
 }
 
 /// Header "base → target" with swap and close, then the files changed between them.
@@ -287,14 +292,14 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
         .id(("detail-file", i))
         .test_support()
         .aria_label(change.path.clone())
-        .h(px(FILE_ROW))
+        .h(zoomed(FILE_ROW))
         .w_full()
         .cursor_pointer()
         .on_click(cx.listener(move |view, _, window, cx| view.open_diff(path.clone(), window, cx)))
         .flex()
         .gap_2()
         .items_center()
-        .child(div().w(px(12.)).child(status_mark(change.status)))
+        .child(div().w(zoomed(12.)).child(status_mark(change.status)))
         .child(
             div()
                 .flex_1()

@@ -1,10 +1,11 @@
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::Input;
-use gpui_kit::{AnyElement, Context, KeyDownEvent, TestSupportExt, Window, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, KeyDownEvent, TestSupportExt, Window, div, prelude::*};
 use rust_i18n::t;
 
 use super::commit_list::HEADER_HEIGHT;
 use super::repo_view::RepoView;
+use super::zoomed;
 
 /// "2/5", or "0 results" when nothing matches.
 pub fn count_label(current: Option<usize>, total: usize) -> String {
@@ -33,9 +34,9 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .id("search-bar")
         .test_support()
         .absolute()
-        .top(px(HEADER_HEIGHT + 8.))
+        .top(zoomed(HEADER_HEIGHT + 8.))
         .right_4()
-        .w(px(360.))
+        .w(zoomed(360.))
         .p_1()
         .flex()
         .items_center()

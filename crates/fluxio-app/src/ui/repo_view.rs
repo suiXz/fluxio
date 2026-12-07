@@ -9,7 +9,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, h_resizable, resizable_panel};
 use gpui_kit::{
     App, Context, Entity, FocusHandle, Pixels, ScrollStrategy, SharedString, Size, Subscription,
-    Task, TestSupportExt, Window, div, prelude::*, px, size,
+    Task, TestSupportExt, Window, div, point, prelude::*, px, size,
 };
 use rust_i18n::t;
 
@@ -24,7 +24,7 @@ use super::actions::{
 use super::blame_view::OpenBlame;
 use super::diff_view::{self, DiffDocument};
 use super::file_history::FileHistory;
-use super::{blame_view, commit_list, detail_panel, refs_panel, search_bar};
+use super::{BASE_REM, blame_view, commit_list, detail_panel, refs_panel, search_bar};
 use crate::i18n::sync_placeholder;
 use crate::model::ref_tree::{PanelRow, SectionKind, folder_key, panel_rows, ref_tree};
 use crate::model::search::SearchState;
@@ -63,6 +63,8 @@ pub struct RepoView {
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
     pub(super) row_sizes: Rc<Vec<Size<Pixels>>>,
+    /// Zoom of the window, followed at each render.
+    pub(super) zoom: f32,
     pub(super) refs_filter: Entity<InputState>,
     pub(super) refs_visible: bool,
     pub(super) expanded_folders: HashSet<String>,
@@ -125,6 +127,10 @@ struct OpenDiff {
     current_hunk: usize,
 }
 
+fn row_sizes(count: usize, zoom: f32) -> Rc<Vec<Size<Pixels>>> {
+    Rc::new(vec![size(px(1.), px(ROW_HEIGHT * zoom)); count])
+}
+
 impl RepoView {
     pub fn new(
         reader: Arc<dyn RepositoryReader>,
@@ -159,6 +165,7 @@ impl RepoView {
             list_focus,
             scroll: VirtualListScrollHandle::new(),
             row_sizes: Rc::new(Vec::new()),
+            zoom: 1.0,
             refs_filter,
             refs_visible: true,
             expanded_folders: HashSet::new(),
@@ -195,6 +202,33 @@ impl RepoView {
         };
         view.reload(cx);
         view
+    }
+
+    pub(super) fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    /// Adopts the zoom of the window; every list stays on the rows it was showing.
+    fn follow_zoom(&mut self, window: &Window) {
+        let zoom = f32::from(window.rem_size()) / BASE_REM;
+        if zoom == self.zoom {
+            return;
+        }
+        let ratio = zoom / self.zoom;
+        self.zoom = zoom;
+        self.row_sizes = row_sizes(self.row_sizes.len(), zoom);
+        for handle in [
+            &self.scroll,
+            &self.diff_scroll,
+            &self.blame_scroll,
+            &self.refs_scroll,
+            &self.files_scroll,
+            &self.history_scroll,
+        ] {
+            let base = handle.base_handle();
+            let offset = base.offset();
+            base.set_offset(point(offset.x, offset.y * ratio));
+        }
     }
 
     pub fn columns(&self) -> Columns {
@@ -242,7 +276,7 @@ impl RepoView {
                 .as_ref()
                 .and_then(|doc| doc.hunk_rows(layout).get(open.current_hunk).copied())
         {
-            diff_view::scroll_to_row(&self.diff_scroll, row);
+            diff_view::scroll_to_row(&self.diff_scroll, row, self.zoom);
         }
         cx.notify();
     }
@@ -501,7 +535,7 @@ impl RepoView {
         }
         let last = rows.len() - 1;
         open.current_hunk = open.current_hunk.saturating_add_signed(delta).min(last);
-        diff_view::scroll_to_row(&self.diff_scroll, rows[open.current_hunk]);
+        diff_view::scroll_to_row(&self.diff_scroll, rows[open.current_hunk], self.zoom);
         cx.notify();
     }
 
@@ -668,7 +702,7 @@ impl RepoView {
             .and_then(|id| filtered.row_of(id))
             .or_else(|| filtered.head_row())
             .or((!filtered.commits.is_empty()).then_some(0));
-        self.row_sizes = Rc::new(vec![size(px(1.), px(ROW_HEIGHT)); filtered.commits.len()]);
+        self.row_sizes = row_sizes(filtered.commits.len(), self.zoom);
         self.snapshot = Some(Arc::new(filtered));
         if let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) {
             search.state = SearchState::new(&snapshot.commits, &search.state.query);
@@ -698,8 +732,7 @@ impl RepoView {
                     .and_then(|id| snapshot.row_of(id))
                     .or_else(|| snapshot.head_row())
                     .or((!snapshot.commits.is_empty()).then_some(0));
-                self.row_sizes =
-                    Rc::new(vec![size(px(1.), px(ROW_HEIGHT)); snapshot.commits.len()]);
+                self.row_sizes = row_sizes(snapshot.commits.len(), self.zoom);
                 let head_moved = self
                     .snapshot
                     .as_ref()
@@ -975,6 +1008,7 @@ impl RepoView {
 
 impl Render for RepoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.follow_zoom(window);
         sync_placeholder(&self.refs_filter, "refs.filter_placeholder", window, cx);
         self.recolor_diff(cx.theme().is_dark(), cx);
         self.recolor_blame(cx.theme().is_dark(), cx);
@@ -1034,18 +1068,20 @@ impl Render for RepoView {
                         .child(search_bar::render(self, window, cx))
                         .into_any_element()
                 };
-                // Each layout keeps its own panel sizes.
+                // Each layout keeps its own panel sizes, for each zoom level.
                 let layout_id = match (diff_open, self.refs_visible) {
                     (true, _) => "layout-diff",
                     (false, true) => "layout-refs",
                     (false, false) => "layout-list",
                 };
-                let mut layout = h_resizable(layout_id);
+                let zoom = self.zoom;
+                let level = (zoom * 10.0).round() as usize;
+                let mut layout = h_resizable((layout_id, level));
                 if diff_open {
                     layout = layout.child(
                         resizable_panel()
-                            .size(px(RAIL_WIDTH))
-                            .size_range(px(RAIL_WIDTH)..px(RAIL_WIDTH + 1.))
+                            .size(px(RAIL_WIDTH * zoom))
+                            .size_range(px(RAIL_WIDTH * zoom)..px(RAIL_WIDTH * zoom + 1.))
                             .child(
                                 div()
                                     .id("refs-rail")
@@ -1057,13 +1093,13 @@ impl Render for RepoView {
                 } else if self.refs_visible {
                     layout = layout.child(
                         resizable_panel()
-                            .size(px(REFS_PANEL_WIDTH))
+                            .size(px(REFS_PANEL_WIDTH * zoom))
                             .child(refs_panel::render(self, window, cx)),
                     );
                 }
                 let layout = layout.child(resizable_panel().child(center)).child(
                     resizable_panel()
-                        .size(px(DETAIL_PANEL_WIDTH))
+                        .size(px(DETAIL_PANEL_WIDTH * zoom))
                         .child(detail_panel::render(self, window, cx)),
                 );
                 let hidden = self.snapshot.as_ref().map_or(0, |s| s.hidden_count());
