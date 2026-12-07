@@ -192,6 +192,18 @@ impl RepoView {
         self.columns
     }
 
+    /// Takes the keyboard when its tab is shown, with the choices made in other tabs meanwhile.
+    pub fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.columns = Settings::load(&self.settings_dir).columns;
+        self.set_diff_layout(Settings::load(&self.settings_dir).diff_layout, cx);
+        if self.diff.is_some() || self.blame.is_some() {
+            self.diff_focus.focus(window, cx);
+        } else {
+            self.list_focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
     /// Shows or hides an optional column and remembers it; other settings are reloaded first.
     pub fn toggle_column(&mut self, column: Column, cx: &mut Context<Self>) {
         let mut settings = Settings::load(&self.settings_dir);
