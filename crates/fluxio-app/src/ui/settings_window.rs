@@ -12,6 +12,7 @@ use rust_i18n::t;
 use super::actions::{CloseTab, CloseWindow};
 use super::theme::{CurrentAppearance, change_appearance};
 use crate::i18n::{change_language, current_language};
+use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
 use crate::settings::{Appearance, Language};
 
 /// The open settings window, if any.
@@ -36,7 +37,7 @@ pub fn open_settings(cx: &mut App) {
         }),
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
-            size(px(600.), px(400.)),
+            size(px(600.), px(580.)),
             cx,
         ))),
         ..Default::default()
@@ -105,9 +106,44 @@ fn appearance_field() -> SettingField<SharedString> {
     )
 }
 
+/// Value of the entry asking for an application that is not listed.
+const OTHER_APP: &str = "";
+
+fn app_field(kind: AppKind, cx: &App) -> SettingField<SharedString> {
+    let options = app_choices(kind, cx)
+        .into_iter()
+        .map(|app| (app.key.into(), app.name.into()))
+        .chain([(
+            OTHER_APP.into(),
+            t!("settings.apps.other").into_owned().into(),
+        )])
+        .collect();
+    SettingField::dropdown(
+        options,
+        move |cx| current_app(kind, cx).map_or_else(SharedString::default, |app| app.key.into()),
+        move |key, cx| match key.as_ref() {
+            OTHER_APP => pick_app(kind, cx),
+            key => change_app(kind, key, cx),
+        },
+    )
+}
+
 impl Render for SettingsView {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_window_title(&t!("settings.title"));
+        let apps = [
+            (AppKind::Editor, t!("settings.apps.editor")),
+            (AppKind::Terminal, t!("settings.apps.terminal")),
+        ]
+        .into_iter()
+        .filter(|(kind, _)| current_app(*kind, cx).is_some())
+        .map(|(kind, label)| SettingItem::new(label, app_field(kind, cx)))
+        .collect::<Vec<_>>();
+        let apps = (!apps.is_empty()).then(|| {
+            SettingGroup::new()
+                .title(t!("settings.apps.group"))
+                .items(apps)
+        });
         div()
             .id("settings-window")
             .size_full()
@@ -132,7 +168,8 @@ impl Render for SettingsView {
                                     t!("settings.appearance.label"),
                                     appearance_field(),
                                 )),
-                        ),
+                        )
+                        .groups(apps),
                 ),
             )
     }

@@ -22,6 +22,9 @@ pub struct Settings {
     pub appearance: Appearance,
     #[serde(deserialize_with = "lenient_diff_layout")]
     pub diff_layout: DiffLayout,
+    /// Applications files and folders are opened with; `None` until the user picks one.
+    pub editor: Option<String>,
+    pub terminal: Option<String>,
     pub session: Session,
     /// Refs hidden from the graph of each repository, as given by `RepoSnapshot::hidden_keys`.
     pub hidden_refs: BTreeMap<PathBuf, BTreeSet<String>>,
@@ -45,6 +48,8 @@ impl Default for Settings {
             language: Language::default(),
             appearance: Appearance::default(),
             diff_layout: DiffLayout::default(),
+            editor: None,
+            terminal: None,
             session: Session::default(),
             hidden_refs: BTreeMap::new(),
         }
