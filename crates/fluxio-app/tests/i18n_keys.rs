@@ -137,6 +137,60 @@ fn literals(line: &str) -> Vec<String> {
     found
 }
 
+/// File names written like keys in the code.
+const FILE_NAMES: [&str; 4] = [
+    "cargo.lock",
+    "cmakelists.txt",
+    "composer.lock",
+    "settings.json",
+];
+
+/// Whether `key` fits `pattern`, where a `{…}` segment stands for any segment.
+fn fits(key: &str, pattern: &str) -> bool {
+    let (key, pattern): (Vec<_>, Vec<_>) = (key.split('.').collect(), pattern.split('.').collect());
+    key.len() == pattern.len()
+        && key
+            .iter()
+            .zip(pattern)
+            .all(|(part, wanted)| wanted.starts_with('{') || *part == wanted)
+}
+
+/// Whether a literal is written like a key, such as `date.day` or `date.month.{month}`.
+fn looks_like_a_key(literal: &str) -> bool {
+    let word = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    };
+    let mut parts = literal.split('.');
+    parts.next().is_some_and(word)
+        && literal.contains('.')
+        && parts.all(|part| word(part) || (part.starts_with('{') && part.ends_with('}')))
+}
+
+#[test]
+fn every_literal_written_like_a_key_exists() {
+    let en = key_set(EN);
+    let (mut checked, mut unknown) = (BTreeSet::new(), Vec::new());
+    for (path, text) in sources("src") {
+        for literal in text.lines().flat_map(literals) {
+            if !looks_like_a_key(&literal) || FILE_NAMES.contains(&literal.as_str()) {
+                continue;
+            }
+            if !en.iter().any(|key| fits(key, &literal)) {
+                unknown.push(format!("{}: {literal}", path.display()));
+            }
+            checked.insert(literal);
+        }
+    }
+    assert_eq!(unknown, Vec::<String>::new());
+    // Passed through a field, a function and a format.
+    for key in ["columns.author", "date.day", "date.month.{month}"] {
+        assert!(checked.contains(key), "{key} is not checked");
+    }
+}
+
 #[test]
 fn no_french_text_left_in_views() {
     let mut left = Vec::new();
