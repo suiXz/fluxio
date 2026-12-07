@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use common::{git, open_repo};
 use fluxio_app::open_with::{AppKind, OpenWith, change_app, containing_folder, working_file};
+use fluxio_app::ui::settings_window::open_settings;
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
 use gpui_kit::{AnyWindowHandle, AppContext, MouseButton, TestAppContext};
 
@@ -146,6 +147,77 @@ fn the_applications_chosen_in_settings_are_used_while_installed(cx: &mut TestApp
 fn nothing_is_offered_without_a_known_application(cx: &mut TestAppContext) {
     let fixture = open(cx, &["Calculator"]);
     assert!(fixture.menu(cx, None).is_empty());
+}
+
+/// Clicks the centre of the element whose accessible name is `label`.
+fn click_label(cx: &mut TestAppContext, handle: AnyWindowHandle, label: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let centre = window.find_by_label(label).bounds().center();
+        window.pointer_move(centre, None, cx);
+        window.pointer_down(centre, MouseButton::Left, cx);
+        window.pointer_up(centre, MouseButton::Left, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+impl Fixture {
+    /// Picks `path` with "Other…" in the Editor setting, which shows `current`; gives its window.
+    fn pick_other_editor(
+        &self,
+        cx: &mut TestAppContext,
+        current: &str,
+        path: Option<PathBuf>,
+    ) -> AnyWindowHandle {
+        cx.update(open_settings);
+        cx.run_until_parked();
+        let settings = cx
+            .update(|cx| cx.windows())
+            .into_iter()
+            .find(|window| *window != self.handle)
+            .expect("settings window");
+        click_label(cx, settings, &format!("Editor: {current}"));
+        click_label(cx, settings, "Other…");
+        assert!(cx.did_prompt_for_paths());
+        cx.simulate_path_prompt_response(|options| {
+            assert!(options.files && !options.directories && !options.multiple);
+            path.map(|path| vec![path])
+        });
+        cx.run_until_parked();
+        settings
+    }
+}
+
+#[gpui_kit::test]
+fn any_application_can_be_picked_as_the_editor(cx: &mut TestAppContext) {
+    let fixture = open(cx, &["Zed"]);
+    let custom = fixture._dir.path().join("Tools/My Editor.app");
+    std::fs::create_dir_all(&custom).unwrap();
+    let settings = fixture.pick_other_editor(cx, "Zed", Some(custom.clone()));
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find_by_label("Editor: My Editor").is_some());
+    })
+    .unwrap();
+    fixture.menu(cx, Some("Open in My Editor"));
+    assert_eq!(
+        *fixture.opened.borrow(),
+        [opened("My Editor", fixture.repo.join("src/app.sh"))]
+    );
+    std::fs::remove_dir(custom).unwrap();
+    assert_eq!(fixture.menu(cx, None), ["Open in Zed"]);
+}
+
+#[gpui_kit::test]
+fn cancelling_or_picking_something_else_keeps_the_editor(cx: &mut TestAppContext) {
+    let fixture = open(cx, &["PhpStorm", "Zed"]);
+    cx.update(|cx| change_app(AppKind::Editor, "Zed", cx));
+    let script = fixture.repo.join("src/app.sh");
+    for picked in [None, Some(script)] {
+        fixture.pick_other_editor(cx, "Zed", picked);
+    }
+    assert_eq!(fixture.menu(cx, None), ["Open in Zed"]);
 }
 
 #[test]

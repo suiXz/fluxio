@@ -3,7 +3,8 @@
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
-use gpui_kit::{App, AppContext, Global};
+use gpui_kit::{App, AppContext, Global, PathPromptOptions};
+use rust_i18n::t;
 
 use crate::settings::{Settings, SettingsDir, config_dir};
 
@@ -96,27 +97,44 @@ fn settings_dir(cx: &App) -> PathBuf {
 /// An application of this computer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExternalApp {
-    pub name: &'static str,
+    /// What Settings keeps: the name of a known application, the path of another one.
+    pub key: String,
+    pub name: String,
     path: PathBuf,
 }
 
 impl ExternalApp {
+    /// An application picked by the user, if it is still there.
+    fn at(path: &Path) -> Option<Self> {
+        let is_app = path.is_absolute() && path.extension()? == "app" && path.is_dir();
+        is_app.then_some(Self {
+            key: path.to_str()?.to_owned(),
+            name: path.file_stem()?.to_str()?.to_owned(),
+            path: path.to_path_buf(),
+        })
+    }
+
     pub fn open(&self, target: &Path, cx: &mut App) {
         let open = open_with(cx).open;
         open(&self.path, target, cx);
     }
 }
 
-pub fn installed_apps(kind: AppKind, cx: &App) -> Vec<ExternalApp> {
+/// Known applications found on this computer.
+fn known_apps(kind: AppKind, cx: &App) -> Vec<ExternalApp> {
     let folders = open_with(cx).folders;
     kind.known()
         .iter()
-        .filter_map(|name| {
+        .filter_map(|&name| {
             let path = folders
                 .iter()
                 .map(|folder| folder.join(format!("{name}.app")))
                 .find(|path| path.is_dir())?;
-            Some(ExternalApp { name, path })
+            Some(ExternalApp {
+                key: name.to_owned(),
+                name: name.to_owned(),
+                path,
+            })
         })
         .collect()
 }
@@ -124,22 +142,51 @@ pub fn installed_apps(kind: AppKind, cx: &App) -> Vec<ExternalApp> {
 /// The application chosen in Settings, or the first known one when it is not installed.
 pub fn current_app(kind: AppKind, cx: &App) -> Option<ExternalApp> {
     let mut settings = Settings::load(&settings_dir(cx));
-    let chosen = kind.chosen(&mut settings).take();
-    let mut apps = installed_apps(kind, cx);
-    let index = apps
+    let chosen = kind.chosen(&mut settings).take().unwrap_or_default();
+    let mut known = known_apps(kind, cx);
+    let index = known
         .iter()
-        .position(|app| Some(app.name) == chosen.as_deref())
-        .unwrap_or(0);
-    (index < apps.len()).then(|| apps.swap_remove(index))
+        .position(|app| app.key == chosen || app.path == Path::new(&chosen));
+    match index {
+        Some(index) => Some(known.swap_remove(index)),
+        None => ExternalApp::at(Path::new(&chosen)).or_else(|| known.into_iter().next()),
+    }
 }
 
-/// Saves the application to use from now on.
-pub fn change_app(kind: AppKind, name: &str, cx: &mut App) {
+/// The known applications, and the current one when it is another.
+pub fn app_choices(kind: AppKind, cx: &App) -> Vec<ExternalApp> {
+    let mut apps = known_apps(kind, cx);
+    apps.extend(current_app(kind, cx).filter(|current| !apps.contains(current)));
+    apps
+}
+
+/// Saves the application to use from now on, given by its key.
+pub fn change_app(kind: AppKind, key: &str, cx: &mut App) {
     let dir = settings_dir(cx);
     let mut settings = Settings::load(&dir);
-    *kind.chosen(&mut settings) = Some(name.to_owned());
+    *kind.chosen(&mut settings) = Some(key.to_owned());
     let _ = settings.save(&dir);
     cx.refresh_windows();
+}
+
+/// Asks for any application of this computer; anything else is ignored.
+pub fn pick_app(kind: AppKind, cx: &mut App) {
+    // macOS shows an application as a file.
+    let picked = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some(t!("settings.apps.choose").into_owned().into()),
+    });
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(paths))) = picked.await else {
+            return;
+        };
+        if let Some(app) = paths.first().and_then(|path| ExternalApp::at(path)) {
+            cx.update(|cx| change_app(kind, &app.key, cx));
+        }
+    })
+    .detach();
 }
 
 /// Whether a path read from git stays inside the repository.

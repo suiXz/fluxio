@@ -12,7 +12,7 @@ use rust_i18n::t;
 use super::actions::{CloseTab, CloseWindow};
 use super::theme::{CurrentAppearance, change_appearance};
 use crate::i18n::{change_language, current_language};
-use crate::open_with::{AppKind, change_app, current_app, installed_apps};
+use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
 use crate::settings::{Appearance, Language};
 
 /// The open settings window, if any.
@@ -106,15 +106,25 @@ fn appearance_field() -> SettingField<SharedString> {
     )
 }
 
+/// Value of the entry asking for an application that is not listed.
+const OTHER_APP: &str = "";
+
 fn app_field(kind: AppKind, cx: &App) -> SettingField<SharedString> {
-    let options = installed_apps(kind, cx)
+    let options = app_choices(kind, cx)
         .into_iter()
-        .map(|app| (app.name.into(), app.name.into()))
+        .map(|app| (app.key.into(), app.name.into()))
+        .chain([(
+            OTHER_APP.into(),
+            t!("settings.apps.other").into_owned().into(),
+        )])
         .collect();
     SettingField::dropdown(
         options,
-        move |cx| current_app(kind, cx).map_or("", |app| app.name).into(),
-        move |name, cx| change_app(kind, &name, cx),
+        move |cx| current_app(kind, cx).map_or_else(SharedString::default, |app| app.key.into()),
+        move |key, cx| match key.as_ref() {
+            OTHER_APP => pick_app(kind, cx),
+            key => change_app(kind, key, cx),
+        },
     )
 }
 
