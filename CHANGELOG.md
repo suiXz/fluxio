@@ -3,6 +3,21 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.8.0] - 2026-12-07
+
+### Added
+
+- Right click on a changed file to open it, as it is on disk, in an editor, or to open its folder in
+  a terminal. Settings lists the known applications installed on the Mac, and *Other…* picks any
+  other one.
+- Tabs can be moved with the mouse; their order comes back at the next launch.
+- The branches, tags and stashes hidden from the graph stay hidden the next time the repository is
+  opened. New ones are shown.
+
+### Fixed
+
+- After `git stash`, a hidden stash stays hidden instead of the new one.
+
 ## [0.7.0] - 2026-12-07
 
 ### Added
@@ -149,6 +164,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.8.0]: https://github.com/suiXz/fluxio/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/suiXz/fluxio/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/suiXz/fluxio/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/suiXz/fluxio/compare/v0.4.0...v0.5.0
