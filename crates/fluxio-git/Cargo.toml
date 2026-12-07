@@ -10,7 +10,7 @@ repository.workspace = true
 
 [dependencies]
 fluxio-core.workspace = true
-gix = { version = "0.91", default-features = false, features = ["sha1", "parallel", "blob-diff"] }
+gix = { version = "0.91", default-features = false, features = ["sha1", "parallel", "blob-diff", "status"] }
 notify-debouncer-mini = "0.8.0"
 thiserror = "2"
 

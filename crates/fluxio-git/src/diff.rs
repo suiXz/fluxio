@@ -13,9 +13,9 @@ const BINARY_PROBE_BYTES: usize = 8000;
 
 /// One side of a change: a blob, or a submodule commit (git mode 160000).
 #[derive(Clone, Copy)]
-struct Side {
-    id: gix::ObjectId,
-    is_submodule: bool,
+pub(crate) struct Side {
+    pub(crate) id: gix::ObjectId,
+    pub(crate) is_submodule: bool,
 }
 
 impl Side {
@@ -104,19 +104,8 @@ fn commit_tree<'r>(repo: &'r gix::Repository, id: &CommitId) -> Result<gix::Tree
 }
 
 fn raw_diff(repo: &gix::Repository, raw: RawChange) -> Result<FileDiff, ReadError> {
-    let (old, new) = (content(repo, raw.old)?, content(repo, raw.new)?);
-    let is_binary = is_binary(&old) || is_binary(&new);
-    let hunks = if is_binary {
-        Vec::new()
-    } else {
-        hunks(&text(&old), &text(&new))
-    };
-    Ok(FileDiff {
-        path: raw.path,
-        old_path: raw.old_path,
-        is_binary,
-        hunks,
-    })
+    let contents = Contents::new(content(repo, raw.old)?, content(repo, raw.new)?);
+    Ok(contents.diff(raw.path, raw.old_path))
 }
 
 pub(crate) fn find_commit_id(
@@ -234,36 +223,70 @@ pub(crate) fn tree_changes(
 }
 
 fn file_change(repo: &gix::Repository, raw: RawChange) -> Result<FileChange, ReadError> {
-    let (old, new) = (content(repo, raw.old)?, content(repo, raw.new)?);
-    let is_binary = is_binary(&old) || is_binary(&new);
-    let (additions, deletions) = if is_binary {
-        (0, 0)
-    } else {
-        let (old, new) = (text(&old), text(&new));
-        let input = InternedInput::new(old.as_str(), new.as_str());
-        let diff = line_diff(&input);
-        (diff.count_additions(), diff.count_removals())
-    };
-    Ok(FileChange {
-        path: raw.path,
-        old_path: raw.old_path,
-        status: raw.status,
-        additions,
-        deletions,
-        is_binary,
-    })
+    let contents = Contents::new(content(repo, raw.old)?, content(repo, raw.new)?);
+    Ok(contents.change(raw.path, raw.old_path, raw.status))
+}
+
+/// Both versions of a file, as text; nothing for a binary file.
+pub(crate) struct Contents(Option<(String, String)>);
+
+impl Contents {
+    pub(crate) fn new(old: Vec<u8>, new: Vec<u8>) -> Self {
+        let is_binary = is_binary(&old) || is_binary(&new);
+        Self((!is_binary).then(|| (text(&old), text(&new))))
+    }
+
+    /// A file that is not read, shown like a binary one.
+    pub(crate) fn unreadable() -> Self {
+        Self(None)
+    }
+
+    pub(crate) fn change(
+        &self,
+        path: String,
+        old_path: Option<String>,
+        status: ChangeStatus,
+    ) -> FileChange {
+        let (additions, deletions) = self.0.as_ref().map_or((0, 0), |(old, new)| {
+            let input = InternedInput::new(old.as_str(), new.as_str());
+            let diff = line_diff(&input);
+            (diff.count_additions(), diff.count_removals())
+        });
+        FileChange {
+            path,
+            old_path,
+            status,
+            additions,
+            deletions,
+            is_binary: self.0.is_none(),
+        }
+    }
+
+    pub(crate) fn diff(&self, path: String, old_path: Option<String>) -> FileDiff {
+        let hunks = self.0.as_ref().map(|(old, new)| hunks(old, new));
+        FileDiff {
+            path,
+            old_path,
+            is_binary: hunks.is_none(),
+            hunks: hunks.unwrap_or_default(),
+        }
+    }
 }
 
 /// File content of one side; a submodule shows as git does: `Subproject commit <id>`.
-fn content(repo: &gix::Repository, side: Option<Side>) -> Result<Vec<u8>, ReadError> {
+pub(crate) fn content(repo: &gix::Repository, side: Option<Side>) -> Result<Vec<u8>, ReadError> {
     match side {
         None => Ok(Vec::new()),
         Some(Side {
             id,
             is_submodule: true,
-        }) => Ok(format!("Subproject commit {}\n", id.to_hex()).into_bytes()),
+        }) => Ok(submodule_content(id)),
         Some(Side { id, .. }) => Ok(repo.find_blob(id).map_err(backend)?.take_data()),
     }
+}
+
+pub(crate) fn submodule_content(id: gix::ObjectId) -> Vec<u8> {
+    format!("Subproject commit {}\n", id.to_hex()).into_bytes()
 }
 
 pub(crate) fn is_binary(data: &[u8]) -> bool {
