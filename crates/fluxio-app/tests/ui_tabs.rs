@@ -69,6 +69,10 @@ impl Tabs {
         })
         .unwrap();
         cx.run_until_parked();
+        // A pause between two keys, so that each selected commit is read.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(200));
+        cx.run_until_parked();
     }
 
     fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {

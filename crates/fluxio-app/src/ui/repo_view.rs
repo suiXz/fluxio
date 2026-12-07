@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use fluxio_core::{CommitDetails, CommitId, FileChange, GitRef, Head, ReadError, RepositoryReader};
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -37,6 +37,9 @@ const RAIL_WIDTH: f32 = 40.0;
 
 /// Height of a commit row, in pixels.
 pub const ROW_HEIGHT: f32 = 30.0;
+
+/// Pause after which commits passed with a held arrow have settled on one; longer than a key repeat.
+const SETTLE_DELAY: Duration = Duration::from_millis(150);
 
 /// Moment the app started; used by `FLUXIO_TIMING`.
 pub static LAUNCHED_AT: OnceLock<Instant> = OnceLock::new();
@@ -83,6 +86,10 @@ pub struct RepoView {
     timing_reported: bool,
     _load: Option<Task<()>>,
     _detail_load: Option<Task<()>>,
+    /// Commit whose details were last asked for.
+    detail_wanted: Option<CommitId>,
+    /// Running while commits are passed quickly, one after the other.
+    _settling: Option<Task<()>>,
     pub(super) comparison: Option<Comparison>,
     compare_base: Option<usize>,
     _compare_load: Option<Task<()>>,
@@ -174,6 +181,8 @@ impl RepoView {
             timing_reported: false,
             _load: None,
             _detail_load: None,
+            detail_wanted: None,
+            _settling: None,
             comparison: None,
             compare_base: None,
             _compare_load: None,
@@ -319,7 +328,7 @@ impl RepoView {
             search.state.next();
         }
         if let Some(row) = search.state.current_row() {
-            self.select_row(row, cx);
+            self.pass_row(row, cx);
         }
         cx.notify();
     }
@@ -560,13 +569,39 @@ impl RepoView {
         self.refs_rows.clone()
     }
 
-    /// Selects a row and scrolls it into view.
+    /// Selects a row, scrolls it into view and reads its details.
     pub fn select_row(&mut self, row: usize, cx: &mut Context<Self>) {
-        let Some(snapshot) = &self.snapshot else {
+        if self.move_selection(row, cx) {
+            self.load_detail(cx);
+        }
+    }
+
+    /// Selects a row as an arrow key does: while it is held, only the first and last commits are read.
+    fn pass_row(&mut self, row: usize, cx: &mut Context<Self>) {
+        if !self.move_selection(row, cx) {
             return;
+        }
+        if self._settling.is_none() {
+            self.load_detail(cx);
+        }
+        self._settling = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SETTLE_DELAY).await;
+            let _ = this.update(cx, |view, cx| {
+                view._settling = None;
+                if view.detail_wanted != view.selected_commit_id() {
+                    view.load_detail(cx);
+                }
+            });
+        }));
+    }
+
+    /// Selects a row and scrolls it into view; returns whether the selection changed.
+    fn move_selection(&mut self, row: usize, cx: &mut Context<Self>) -> bool {
+        let Some(snapshot) = &self.snapshot else {
+            return false;
         };
         if row >= snapshot.commits.len() {
-            return;
+            return false;
         }
         let changed = self.selected != Some(row);
         self.selected = Some(row);
@@ -575,10 +610,8 @@ impl RepoView {
             self.history = None;
         }
         self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
-        if changed {
-            self.load_detail(cx);
-        }
         cx.notify();
+        changed
     }
 
     /// Reads the repository again in the background, keeping the selected commit when it still exists.
@@ -709,6 +742,7 @@ impl RepoView {
         let Some(id) = self.selected_commit_id() else {
             return;
         };
+        self.detail_wanted = Some(id.clone());
         let reader = self.reader.clone();
         let wanted = id.clone();
         let task = cx.background_spawn(async move { reader.commit_details(&wanted) });
@@ -918,13 +952,13 @@ impl RepoView {
 
     fn on_select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(row) = self.selected {
-            self.select_row(row + 1, cx);
+            self.pass_row(row + 1, cx);
         }
     }
 
     fn on_select_previous(&mut self, _: &SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(row) = self.selected.filter(|row| *row > 0) {
-            self.select_row(row - 1, cx);
+            self.pass_row(row - 1, cx);
         }
     }
 
