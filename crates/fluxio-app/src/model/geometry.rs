@@ -6,6 +6,8 @@ pub struct Metrics {
     pub row_height: f32,
     pub lane_width: f32,
     pub corner_radius: f32,
+    /// Space on both sides of the lanes, so that a node wider than its lane is not cut.
+    pub margin: f32,
     /// What the fixed sizes, such as nodes and lines, are multiplied by.
     pub zoom: f32,
 }
@@ -16,6 +18,7 @@ impl Metrics {
             row_height: self.row_height * zoom,
             lane_width: self.lane_width * zoom,
             corner_radius: self.corner_radius * zoom,
+            margin: self.margin * zoom,
             zoom: self.zoom * zoom,
         }
     }
@@ -27,6 +30,7 @@ impl Default for Metrics {
             row_height: 30.0,
             lane_width: 18.0,
             corner_radius: 10.0,
+            margin: 0.0,
             zoom: 1.0,
         }
     }
@@ -57,7 +61,7 @@ pub struct Dotted {
 }
 
 pub fn lane_x(lane: usize, m: &Metrics) -> f32 {
-    m.lane_width * lane as f32 + m.lane_width / 2.0
+    m.margin + m.lane_width * lane as f32 + m.lane_width / 2.0
 }
 
 /// Where a rounded corner starts and ends on its two legs; the shorter leg caps the radius.

@@ -21,6 +21,8 @@ while Fluxio is in 0.x, a minor version brings new features and a patch version 
 
 - Holding ↑ or ↓ reads the details of the first and last commits only, instead of every commit
   passed ([#7](https://github.com/suiXz/fluxio/issues/7)).
+- Commit circles of the first lane stay centered on their line when the graph has many lanes
+  ([#41](https://github.com/suiXz/fluxio/issues/41)).
 
 ## [0.6.0] - 2026-12-07
 

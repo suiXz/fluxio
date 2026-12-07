@@ -8,7 +8,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
-use super::graph_cell::{CellContent, NodeStyle, graph_cell, lane_hsla};
+use super::graph_cell::{AVATAR, CellContent, NodeStyle, graph_cell, lane_hsla};
 use super::icons;
 use super::repo_view::{ROW_HEIGHT, RepoView};
 use super::{scrolling, zoomed};
@@ -68,11 +68,14 @@ const OPTIONAL_COLUMNS: [OptionalColumn; 3] = [
 pub fn graph_metrics(lanes: usize) -> (Metrics, f32) {
     let lanes = lanes.max(1) as f32;
     let lane_width = (MAX_GRAPH_WIDTH / lanes).clamp(MIN_LANE_WIDTH, LANE_WIDTH);
+    let margin = ((AVATAR - lane_width) / 2.0).max(0.0);
     let metrics = Metrics {
         lane_width,
+        margin,
         ..Metrics::default()
     };
-    (metrics, (lanes * lane_width).max(MIN_GRAPH_WIDTH))
+    let width = lanes * lane_width + 2.0 * margin;
+    (metrics, width.max(MIN_GRAPH_WIDTH))
 }
 
 /// Column headers, then the virtualized commit rows.

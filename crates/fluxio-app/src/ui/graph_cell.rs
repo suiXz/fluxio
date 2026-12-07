@@ -11,7 +11,8 @@ use crate::model::geometry::{Dotted, Metrics, Pt, Stroke, corner, lane_x, row_st
 use crate::model::palette::lane_color;
 
 const LINE_WIDTH: f32 = 2.0;
-const AVATAR: f32 = 22.0;
+/// Widest node.
+pub(super) const AVATAR: f32 = 22.0;
 const MERGE_DOT: f32 = 10.0;
 const STASH_BOX: f32 = 18.0;
 const STASH_ICON: f32 = 12.0;
@@ -160,9 +161,7 @@ pub fn graph_cell(
                 .test_support()
                 .aria_label(node.label())
                 .absolute()
-                .left(px(
-                    (node_x - node_size / 2.0).clamp(0.0, (width - node_size).max(0.0))
-                ))
+                .left(px(node_x - node_size / 2.0))
                 .top(px(mid - node_size / 2.0))
                 .child(node_element),
         )
