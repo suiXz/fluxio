@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use fluxio_core::{
-    Commit, CommitId, GitRef, GraphRow, Head, ReadError, RefKind, RepositoryReader, layout,
+    Commit, CommitId, GitRef, GraphBuilder, GraphRow, Head, ReadError, RefKind, RepositoryReader,
     order_commits,
 };
 
@@ -27,6 +27,7 @@ pub struct RefLabel {
 }
 
 /// Everything the window shows about a repository, computed off the UI thread.
+#[derive(Clone)]
 pub struct RepoSnapshot {
     pub head: Head,
     pub refs: Vec<GitRef>,
@@ -42,6 +43,8 @@ pub struct RepoSnapshot {
     hidden: HashSet<String>,
     /// The whole ordered history, kept only while some refs are hidden.
     all: Option<Arc<Vec<Commit>>>,
+    /// Row of the uncommitted changes, above the first commit; `rows` does not count it.
+    working: Option<GraphRow>,
 }
 
 impl RepoSnapshot {
@@ -49,7 +52,14 @@ impl RepoSnapshot {
         let head = reader.head()?;
         let refs = reader.refs()?;
         let commits = order_commits(reader.commits()?);
-        Ok(Self::build(head, refs, commits, HashSet::new(), None))
+        Ok(Self::build(
+            head,
+            refs,
+            commits,
+            HashSet::new(),
+            None,
+            false,
+        ))
     }
 
     /// The same history without the commits that only hidden refs reach.
@@ -65,7 +75,14 @@ impl RepoSnapshot {
             .unwrap_or_else(|| Arc::new(self.commits.clone()));
         if hidden.is_empty() {
             let commits = all.as_ref().clone();
-            return Self::build(self.head.clone(), self.refs.clone(), commits, hidden, None);
+            return Self::build(
+                self.head.clone(),
+                self.refs.clone(),
+                commits,
+                hidden,
+                None,
+                self.has_working(),
+            );
         }
         let commits = reachable(&all, &self.refs, &hidden, &self.head);
         Self::build(
@@ -74,7 +91,38 @@ impl RepoSnapshot {
             commits,
             hidden,
             Some(all),
+            self.has_working(),
         )
+    }
+
+    /// The same history with or without the row of the uncommitted changes.
+    pub fn with_working(self, working: bool) -> Self {
+        if working == self.has_working() {
+            return self;
+        }
+        Self::build(
+            self.head,
+            self.refs,
+            self.commits,
+            self.hidden,
+            self.all,
+            working,
+        )
+    }
+
+    pub fn has_working(&self) -> bool {
+        self.working.is_some()
+    }
+
+    pub fn working_row(&self) -> Option<&GraphRow> {
+        self.working.as_ref()
+    }
+
+    pub fn working_dotted(&self) -> Dotted {
+        Dotted {
+            outgoing: true,
+            lanes: Vec::new(),
+        }
     }
 
     pub fn hidden_count(&self) -> usize {
@@ -127,13 +175,28 @@ impl RepoSnapshot {
         commits: Vec<Commit>,
         hidden: HashSet<String>,
         all: Option<Arc<Vec<Commit>>>,
+        working: bool,
     ) -> Self {
         let visible: Vec<GitRef> = refs
             .iter()
             .filter(|r| !hidden.contains(&r.name))
             .cloned()
             .collect();
-        let rows = layout(&commits, head.target());
+        let mut graph = GraphBuilder::new(head.target());
+        // Laid out first, on HEAD's commit: it takes the lane kept for HEAD.
+        let working = working.then(|| {
+            let parent = head
+                .target()
+                .filter(|id| commits.iter().any(|c| c.id == **id));
+            graph.push(
+                &CommitId::new(""),
+                parent.map(std::slice::from_ref).unwrap_or_default(),
+            )
+        });
+        let rows: Vec<GraphRow> = commits
+            .iter()
+            .map(|c| graph.push(&c.id, &c.parents))
+            .collect();
         let index: HashMap<CommitId, usize> = commits
             .iter()
             .enumerate()
@@ -146,7 +209,8 @@ impl RepoSnapshot {
             .collect();
         let stash_links = stash_links(&stash_rows, &commits, &rows, &index);
         let labels = labels_by_row(&visible, &head, &index, commits.len());
-        let max_lanes = rows.iter().map(GraphRow::width).max().unwrap_or(0);
+        let widths = rows.iter().chain(&working).map(GraphRow::width);
+        let max_lanes = widths.max().unwrap_or(0);
         Self {
             head,
             refs,
@@ -159,6 +223,7 @@ impl RepoSnapshot {
             stash_links,
             hidden,
             all,
+            working,
         }
     }
 
@@ -175,9 +240,12 @@ impl RepoSnapshot {
     }
 
     pub fn dotted(&self, row: usize) -> Dotted {
+        let mut lanes = self.stash_links.get(&row).cloned().unwrap_or_default();
+        let above_head = self.head_row().is_some_and(|head| row <= head);
+        lanes.extend(self.working.iter().filter(|_| above_head).map(|w| w.lane));
         Dotted {
             outgoing: self.is_stash(row),
-            lanes: self.stash_links.get(&row).cloned().unwrap_or_default(),
+            lanes,
         }
     }
 }

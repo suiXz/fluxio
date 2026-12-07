@@ -26,6 +26,8 @@ pub enum NodeStyle {
     Initials(String),
     MergeDot,
     Stash,
+    /// Uncommitted changes.
+    Working,
 }
 
 impl NodeStyle {
@@ -34,12 +36,13 @@ impl NodeStyle {
             NodeStyle::Initials(initials) => initials.clone(),
             NodeStyle::MergeDot => "merge".into(),
             NodeStyle::Stash => "stash".into(),
+            NodeStyle::Working => "working".into(),
         }
     }
 
     fn size(&self) -> f32 {
         match self {
-            NodeStyle::Initials(_) => AVATAR,
+            NodeStyle::Initials(_) | NodeStyle::Working => AVATAR,
             NodeStyle::MergeDot => MERGE_DOT,
             NodeStyle::Stash => STASH_BOX,
         }
@@ -95,6 +98,13 @@ pub fn graph_cell(
             .text_size(px(9. * zoom))
             .child(initials.clone()),
         NodeStyle::MergeDot => div().size(px(node_size)).rounded_full().bg(color),
+        NodeStyle::Working => div()
+            .size(px(node_size))
+            .rounded_full()
+            .border_2()
+            .border_dashed()
+            .border_color(color)
+            .bg(background),
         NodeStyle::Stash => div()
             .size(px(node_size))
             .border_1()

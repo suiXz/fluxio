@@ -131,6 +131,16 @@ impl RepositoryReader for FailingReader {
     fn blame(&self, _: &CommitId, _: &str) -> Result<fluxio_core::FileBlame, ReadError> {
         Err(failure())
     }
+    fn working_changes(&self) -> Result<fluxio_core::WorkingChanges, ReadError> {
+        Err(failure())
+    }
+    fn working_file_diff(
+        &self,
+        _: fluxio_core::ChangeArea,
+        _: &str,
+    ) -> Result<FileDiff, ReadError> {
+        Err(failure())
+    }
 }
 
 #[gpui_kit::test]

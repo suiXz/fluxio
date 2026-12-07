@@ -4,7 +4,9 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use fluxio_core::{CommitDetails, CommitId, FileChange, GitRef, Head, ReadError, RepositoryReader};
+use fluxio_core::{
+    ChangeArea, CommitDetails, CommitId, FileChange, GitRef, Head, ReadError, RepositoryReader,
+};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, h_resizable, resizable_panel};
 use gpui_kit::{
@@ -13,7 +15,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use fluxio_git::RepositoryWatcher;
+use fluxio_git::{RepoChange, RepositoryWatcher};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 
@@ -24,6 +26,7 @@ use super::actions::{
 use super::blame_view::OpenBlame;
 use super::diff_view::{self, DiffDocument};
 use super::file_history::FileHistory;
+use super::working::Working;
 use super::{BASE_REM, blame_view, commit_list, detail_panel, refs_panel, search_bar};
 use crate::i18n::sync_placeholder;
 use crate::model::ref_tree::{PanelRow, SectionKind, folder_key, panel_rows, ref_tree};
@@ -63,6 +66,7 @@ pub struct RepoView {
     refresh_error: Option<String>,
     snapshot: Option<Arc<RepoSnapshot>>,
     pub(super) selected: Option<usize>,
+    pub(super) working: Working,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
     pub(super) row_sizes: Rc<Vec<Size<Pixels>>>,
@@ -123,9 +127,21 @@ pub struct Comparison {
     pub changes: Option<Vec<FileChange>>,
 }
 
+/// The two versions of a file that a diff compares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum DiffSource {
+    /// A commit and its first parent.
+    Commit(CommitId),
+    /// A first commit, then a second one.
+    Between(CommitId, CommitId),
+    /// What is not committed yet.
+    Working(ChangeArea),
+}
+
 /// The file diff shown in place of the commit list.
 struct OpenDiff {
     path: String,
+    source: DiffSource,
     document: Option<DiffDocument>,
     current_hunk: usize,
 }
@@ -156,6 +172,12 @@ impl RepoView {
                 cx.notify();
             }
         });
+        // Some changes are only noticed here: outside macOS, the files are not watched.
+        let window_shown = cx.observe_window_activation(window, |view, window, cx| {
+            if window.is_window_active() {
+                view.files_changed(cx);
+            }
+        });
         let settings = Settings::load(settings_dir);
         let mut view = Self {
             reader,
@@ -168,6 +190,7 @@ impl RepoView {
             refresh_error: None,
             snapshot: None,
             selected: None,
+            working: Working::default(),
             list_focus,
             scroll: VirtualListScrollHandle::new(),
             row_sizes: Rc::new(Vec::new()),
@@ -204,7 +227,7 @@ impl RepoView {
             _diff_load: None,
             _changes: None,
             _watcher: None,
-            _subscriptions: vec![filter_changes],
+            _subscriptions: vec![filter_changes, window_shown],
         };
         view.reload(cx);
         view
@@ -345,17 +368,21 @@ impl RepoView {
         self.search.as_ref().map(|s| (&s.input, &s.state))
     }
 
-    /// Reloads on each message of `changes`; `watcher` is kept alive with the view.
+    /// Reads again what each message of `changes` reports; `watcher` is kept alive with the view.
     pub fn watch_changes(
         &mut self,
-        mut changes: UnboundedReceiver<()>,
+        mut changes: UnboundedReceiver<RepoChange>,
         watcher: Option<RepositoryWatcher>,
         cx: &mut Context<Self>,
     ) {
         self._watcher = watcher;
         self._changes = Some(cx.spawn(async move |this, cx| {
-            while changes.next().await.is_some() {
-                if this.update(cx, |view, cx| view.reload(cx)).is_err() {
+            while let Some(change) = changes.next().await {
+                let updated = this.update(cx, |view, cx| match change {
+                    RepoChange::History => view.reload(cx),
+                    RepoChange::Files => view.files_changed(cx),
+                });
+                if updated.is_err() {
                     break;
                 }
             }
@@ -453,62 +480,93 @@ impl RepoView {
         }));
     }
 
-    pub(super) fn diff_document(&self) -> Option<&DiffDocument> {
+    pub fn diff_document(&self) -> Option<&DiffDocument> {
         self.diff.as_ref().and_then(|d| d.document.as_ref())
     }
 
     /// Shows the diff of one file of the selected commit in place of the commit list.
     pub fn open_diff(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
         let source = match &self.comparison {
-            Some(c) => (c.base.clone(), Some(c.target.clone())),
+            Some(c) => DiffSource::Between(c.base.clone(), c.target.clone()),
             None => match self.selected_commit_id() {
-                Some(id) => (id, None),
+                Some(id) => DiffSource::Commit(id),
                 None => return,
             },
         };
         self.show_diff(path, source, window, cx);
     }
 
-    /// Shows one file's diff: of a commit, or from a first commit to a second one.
+    /// Shows one file's diff in place of the commit list.
     pub(super) fn show_diff(
         &mut self,
         path: String,
-        source: (CommitId, Option<CommitId>),
+        source: DiffSource,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.blame = None;
         self.diff = Some(OpenDiff {
-            path: path.clone(),
+            path,
+            source,
             document: None,
             current_hunk: 0,
         });
         self.diff_scroll = VirtualListScrollHandle::new();
         self.diff_focus.focus(window, cx);
+        self.load_diff(cx);
+        cx.notify();
+    }
+
+    /// Reads the open diff in the background; the one on screen stays until then.
+    fn load_diff(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = &self.diff else {
+            return;
+        };
+        let (path, source) = (open.path.clone(), open.source.clone());
         let reader = self.reader.clone();
-        let wanted = path.clone();
+        let wanted = (path.clone(), source.clone());
         let dark = cx.theme().is_dark();
         let task = cx.background_spawn(async move {
             let diff = match &source {
-                (base, Some(target)) => reader.compare_file_diff(base, target, &wanted),
-                (id, None) => reader.file_diff(id, &wanted),
+                DiffSource::Commit(id) => reader.file_diff(id, &path),
+                DiffSource::Between(base, target) => reader.compare_file_diff(base, target, &path),
+                DiffSource::Working(area) => reader.working_file_diff(*area, &path),
             };
             diff.map(|diff| DiffDocument::new(diff, dark))
         });
         self._diff_load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |view, cx| {
-                match (&mut view.diff, result) {
-                    (Some(open), Ok(document)) if open.path == path => {
-                        open.document = Some(document)
+                let open = view.diff.as_mut();
+                let Some(open) = open.filter(|o| o.path == wanted.0 && o.source == wanted.1) else {
+                    return;
+                };
+                match result {
+                    Ok(document) => {
+                        let last = document.diff.hunks.len().saturating_sub(1);
+                        open.current_hunk = open.current_hunk.min(last);
+                        open.document = Some(document);
                     }
-                    (Some(open), Err(_)) if open.path == path => view.diff = None,
-                    _ => {}
+                    Err(_) if view.blame.is_some() => view.diff = None,
+                    Err(_) => view.close_diff(cx),
                 }
                 cx.notify();
             });
         }));
-        cx.notify();
+    }
+
+    /// Whether the open diff is the one of an uncommitted file named `path`.
+    pub(super) fn shows_working_diff(&self, path: &str) -> bool {
+        let open = self.diff.as_ref().filter(|open| open.path == path);
+        open.is_some_and(|open| matches!(open.source, DiffSource::Working(_)))
+    }
+
+    /// Follows the file on disk; the diff closes once the file has no change left.
+    pub(super) fn refresh_working_diff(&mut self, cx: &mut Context<Self>) {
+        let open = self.diff.as_ref();
+        if open.is_some_and(|open| matches!(open.source, DiffSource::Working(_))) {
+            self.load_diff(cx);
+        }
     }
 
     /// Closes the diff, and the blame opened over it.
@@ -650,21 +708,50 @@ impl RepoView {
         }
         let changed = self.selected != Some(row);
         self.selected = Some(row);
+        self.working.deselect();
         if changed {
             self.comparison = None;
             self.history = None;
         }
-        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        self.scroll_to_row(row);
         cx.notify();
         changed
     }
 
+    /// Rows of the list above the first commit.
+    pub(super) fn rows_above(&self) -> usize {
+        usize::from(self.snapshot().is_some_and(|s| s.has_working()))
+    }
+
+    pub(super) fn scroll_to_row(&self, row: usize) {
+        let item = row + self.rows_above();
+        self.scroll.scroll_to_item(item, ScrollStrategy::Nearest);
+    }
+
+    /// Takes the snapshot out if it must be replaced.
+    pub(super) fn take_snapshot_if(
+        &mut self,
+        replace: impl FnOnce(&RepoSnapshot) -> bool,
+    ) -> Option<RepoSnapshot> {
+        let snapshot = self.snapshot.take_if(|snapshot| replace(snapshot))?;
+        Some(Arc::unwrap_or_clone(snapshot))
+    }
+
+    pub(super) fn set_snapshot(&mut self, snapshot: RepoSnapshot) {
+        let rows = snapshot.commits.len() + usize::from(snapshot.has_working());
+        self.row_sizes = row_sizes(rows, self.zoom);
+        self.snapshot = Some(Arc::new(snapshot));
+    }
+
     /// Reads the repository again in the background, keeping the selected commit when it still exists.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.files_changed(cx);
         let reader = self.reader.clone();
         let hidden = self.hidden_keys.clone();
+        let working = self.snapshot().is_some_and(|s| s.has_working());
         let task = cx.background_spawn(async move {
-            RepoSnapshot::load(reader.as_ref()).map(|snapshot| snapshot.with_hidden_keys(&hidden))
+            let snapshot = RepoSnapshot::load(reader.as_ref())?;
+            Ok(snapshot.with_hidden_keys(&hidden).with_working(working))
         });
         self._load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -716,11 +803,14 @@ impl RepoView {
             .and_then(|id| filtered.row_of(id))
             .or_else(|| filtered.head_row())
             .or((!filtered.commits.is_empty()).then_some(0));
-        self.row_sizes = row_sizes(filtered.commits.len(), self.zoom);
         self.keep_hidden_keys(filtered.hidden_keys());
-        self.snapshot = Some(Arc::new(filtered));
+        self.set_snapshot(filtered);
         if let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) {
             search.state = SearchState::new(&snapshot.commits, &search.state.query);
+        }
+        if self.on_working() {
+            cx.notify();
+            return;
         }
         self.selected = row;
         if self.selected_commit_id() != previous {
@@ -728,7 +818,7 @@ impl RepoView {
             self.load_detail(cx);
         }
         if let Some(row) = row {
-            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+            self.scroll_to_row(row);
         }
         cx.notify();
     }
@@ -748,23 +838,25 @@ impl RepoView {
         match result {
             Ok(snapshot) => {
                 // The filter may have changed during the reading; refs gone from git leave it.
-                let snapshot = snapshot.with_hidden_keys(&self.hidden_keys);
+                let snapshot = snapshot
+                    .with_hidden_keys(&self.hidden_keys)
+                    .with_working(!self.working.is_empty());
                 self.keep_hidden_keys(snapshot.hidden_keys());
-                let previous: Option<CommitId> = self.selected_commit_id();
+                let head_moved = self
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|old| old.head.target() != snapshot.head.target());
+                let follows_head = head_moved && self.working.take_left_on_head();
+                let previous = self.selected_commit_id().filter(|_| !follows_head);
                 let row = previous
                     .as_ref()
                     .and_then(|id| snapshot.row_of(id))
                     .or_else(|| snapshot.head_row())
                     .or((!snapshot.commits.is_empty()).then_some(0));
-                self.row_sizes = row_sizes(snapshot.commits.len(), self.zoom);
-                let head_moved = self
-                    .snapshot
-                    .as_ref()
-                    .is_some_and(|old| old.head.target() != snapshot.head.target());
                 if self.snapshot.is_none() {
                     self.expand_head_folder(&snapshot.head);
                 }
-                self.snapshot = Some(Arc::new(snapshot));
+                self.set_snapshot(snapshot);
                 if let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) {
                     search.state = SearchState::new(&snapshot.commits, &search.state.query);
                 }
@@ -773,7 +865,9 @@ impl RepoView {
                 if head_moved {
                     self.load_history(cx);
                 }
-                if previous.is_none() {
+                if self.on_working() {
+                    self.selected = None;
+                } else if previous.is_none() {
                     self.selected = None;
                     if let Some(row) = row {
                         self.select_row(row, cx);
@@ -1008,14 +1102,18 @@ impl RepoView {
     }
 
     fn on_select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(row) = self.selected {
+        if self.on_working() {
+            self.pass_row(0, cx);
+        } else if let Some(row) = self.selected {
             self.pass_row(row + 1, cx);
         }
     }
 
     fn on_select_previous(&mut self, _: &SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(row) = self.selected.filter(|row| *row > 0) {
-            self.pass_row(row - 1, cx);
+        match self.selected {
+            Some(0) => self.select_working(cx),
+            Some(row) => self.pass_row(row - 1, cx),
+            None => {}
         }
     }
 
@@ -1033,6 +1131,7 @@ impl RepoView {
 impl Render for RepoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_zoom(window);
+        self.read_files(cx);
         sync_placeholder(&self.refs_filter, "refs.filter_placeholder", window, cx);
         self.recolor_diff(cx.theme().is_dark(), cx);
         self.recolor_blame(cx.theme().is_dark(), cx);
@@ -1061,7 +1160,9 @@ impl Render for RepoView {
                 t!("status.load_error", error = err).into_owned(),
             )
             .into_any_element(),
-            (LoadState::Ready, Some(snapshot)) if snapshot.commits.is_empty() => {
+            (LoadState::Ready, Some(snapshot))
+                if snapshot.commits.is_empty() && !snapshot.has_working() =>
+            {
                 message("empty-repo", t!("status.empty_repo").into_owned()).into_any_element()
             }
             (LoadState::Ready, _) => {
@@ -1158,7 +1259,8 @@ impl Render for RepoView {
                         )
                 });
                 let danger = cx.theme().danger;
-                let banner = self.refresh_error.as_ref().map(|err| {
+                let error = self.refresh_error.as_ref().or(self.working.error.as_ref());
+                let banner = error.map(|err| {
                     let text = t!("status.refresh_error", error = err).into_owned();
                     div()
                         .id("refresh-error")

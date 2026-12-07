@@ -1,8 +1,9 @@
+use fluxio_core::GraphRow;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Sizable, v_virtual_list};
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, FocusHandle, MouseButton, SharedString,
+    AnyElement, App, ClipboardItem, Context, Div, FocusHandle, MouseButton, SharedString,
     TestSupportExt, WeakEntity, Window, div, prelude::*, px,
 };
 use rust_i18n::t;
@@ -11,7 +12,7 @@ use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
 use super::graph_cell::{AVATAR, CellContent, NodeStyle, graph_cell, lane_hsla};
 use super::icons;
 use super::repo_view::{ROW_HEIGHT, RepoView};
-use super::{scrolling, zoomed};
+use super::{scrolling, working, zoomed};
 use crate::model::format::{display_summary, initials, now_seconds, relative_date};
 use crate::model::geometry::Metrics;
 use crate::model::snapshot::{LabelKind, RefLabel};
@@ -98,7 +99,15 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
                 cx.entity(),
                 "commit-rows",
                 view.row_sizes.clone(),
-                |view, range, _, cx| range.map(|row| render_row(view, row, cx)).collect(),
+                |view, range, _, cx| {
+                    let above = view.rows_above();
+                    range
+                        .map(|i| match i.checked_sub(above) {
+                            Some(row) => render_row(view, row, cx),
+                            None => working::render_row(view, cx),
+                        })
+                        .collect()
+                },
             ),
             &view.scroll,
             px(0.),
@@ -258,6 +267,54 @@ fn commit_menu(
     menu
 }
 
+/// Start of a row that is not a commit: its graph cell, then its text.
+pub(super) fn row_frame(
+    view: &RepoView,
+    row: &GraphRow,
+    content: CellContent,
+    text: SharedString,
+    cx: &App,
+) -> Div {
+    let dark = cx.theme().is_dark();
+    let lanes = view.snapshot().map_or(0, |s| s.max_lanes);
+    let (metrics, width) = graph_metrics(lanes);
+    div()
+        .h(zoomed(ROW_HEIGHT))
+        .w_full()
+        .flex()
+        .items_center()
+        .pr(zoomed(COLUMN_GAP))
+        .text_sm()
+        .child(refs_cell(usize::MAX, &[], row.lane, dark))
+        .child(graph_cell(
+            usize::MAX,
+            row,
+            content,
+            metrics.scaled(view.zoom()),
+            width * view.zoom(),
+            cx,
+        ))
+        .child(message_cell(row.lane, text, dark))
+}
+
+/// Lane bar, then the text on one line.
+fn message_cell(lane: usize, text: SharedString, dark: bool) -> Div {
+    div()
+        .flex_1()
+        .min_w(zoomed(MIN_MESSAGE_WIDTH))
+        .h_full()
+        .flex()
+        .items_center()
+        .gap(zoomed(MESSAGE_INSET - 2.))
+        .child(
+            div()
+                .w(zoomed(2.))
+                .h(zoomed(ROW_HEIGHT - 8.))
+                .bg(lane_hsla(lane, dark)),
+        )
+        .child(div().flex_1().min_w_0().truncate().child(text))
+}
+
 fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyElement {
     let Some(snapshot) = view.snapshot() else {
         return div().into_any_element();
@@ -335,22 +392,9 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             )
         })
         .child(
-            div()
+            message_cell(lane, summary, dark)
                 .id(("commit-message", row))
-                .test_support()
-                .flex_1()
-                .min_w(zoomed(MIN_MESSAGE_WIDTH))
-                .h_full()
-                .flex()
-                .items_center()
-                .gap(zoomed(MESSAGE_INSET - 2.))
-                .child(
-                    div()
-                        .w(zoomed(2.))
-                        .h(zoomed(ROW_HEIGHT - 8.))
-                        .bg(lane_hsla(lane, dark)),
-                )
-                .child(div().flex_1().min_w_0().truncate().child(summary)),
+                .test_support(),
         )
         .children(
             OPTIONAL_COLUMNS

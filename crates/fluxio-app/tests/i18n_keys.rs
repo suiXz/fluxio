@@ -103,6 +103,7 @@ fn runtime_keys_exist() {
     }
     for form in ["one", "other"] {
         assert!(en.contains(&format!("filter.hidden.{form}")));
+        assert!(en.contains(&format!("working.files.{form}")));
     }
     for status in ["added", "modified", "deleted", "renamed"] {
         for form in ["one", "other"] {

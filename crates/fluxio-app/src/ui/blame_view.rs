@@ -75,18 +75,18 @@ impl RepoView {
 
     /// Shows who last changed each line of a file, as of the commit it is listed for.
     pub fn open_blame(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(commit) = self.file_origin(path) else {
+        let Some((commit, committed)) = self.file_origin(path) else {
             return;
         };
         self.blame = Some(OpenBlame {
             commit: commit.clone(),
-            path: path.to_owned(),
+            path: committed.clone(),
             line: self.current_hunk_line(path).unwrap_or(0),
             document: None,
         });
         self.blame_scroll = VirtualListScrollHandle::new();
         self.diff_focus.focus(window, cx);
-        let (reader, path) = (self.reader.clone(), path.to_owned());
+        let (reader, path) = (self.reader.clone(), committed);
         let dark = cx.theme().is_dark();
         let task = cx.background_spawn(async move {
             reader
