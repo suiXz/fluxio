@@ -1,11 +1,12 @@
 //! Tabs of a window: one per open repository, plus a blank one while the welcome screen is shown.
 
+use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
-    AnyElement, Context, ElementId, Entity, SharedString, TestSupportExt, div, prelude::*,
+    AnyElement, Context, ElementId, Entity, SharedString, TestSupportExt, Window, div, prelude::*,
 };
 use rust_i18n::t;
 
@@ -22,6 +23,32 @@ pub struct RepoTab {
     pub path: PathBuf,
     /// `None` until the tab is first shown.
     pub view: Option<Entity<RepoView>>,
+}
+
+/// A tab being moved with the mouse; also what follows the pointer.
+#[derive(Clone)]
+struct DraggedTab {
+    path: PathBuf,
+    name: String,
+    from: usize,
+}
+
+impl Render for DraggedTab {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div()
+            .max_w(zoomed(MAX_TAB_WIDTH))
+            .px_3()
+            .py_1()
+            .rounded_sm()
+            .border_1()
+            .border_color(theme.drag_border)
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .text_sm()
+            .truncate()
+            .child(self.name.clone())
+    }
 }
 
 /// Name of each repository: its folder, after its parent folder when another one has the same.
@@ -47,6 +74,7 @@ pub fn tab_names(paths: &[&Path]) -> Vec<String> {
 pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let names = workspace.tab_names();
     let shown = workspace.shown_tab();
+    let (drop_target, drag_border) = (cx.theme().drop_target, cx.theme().drag_border);
     let mut tabs: Vec<AnyElement> = names
         .into_iter()
         .enumerate()
@@ -57,7 +85,25 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
                     workspace.close_tab(i, window, cx)
                 }))
                 .into_any_element();
+            let dragged = DraggedTab {
+                path: workspace.tab_path(i).to_path_buf(),
+                name: name.clone(),
+                from: i,
+            };
             tab(("tab", i).into(), name, shown == Some(i), close, cx)
+                .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                // The line shows on which side of this tab the other one will land.
+                .drag_over::<DraggedTab>(move |tab, dragged, _, _| {
+                    let tab = tab.bg(drop_target).border_color(drag_border);
+                    match dragged.from.cmp(&i) {
+                        Ordering::Less => tab.border_r_2(),
+                        Ordering::Equal => tab,
+                        Ordering::Greater => tab.border_r_0().border_l_2(),
+                    }
+                })
+                .on_drop(cx.listener(move |workspace, dragged: &DraggedTab, _, cx| {
+                    workspace.move_tab(&dragged.path, i, cx)
+                }))
                 .on_click(
                     cx.listener(move |workspace, _, window, cx| workspace.show_tab(i, window, cx)),
                 )
@@ -88,6 +134,10 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
         .border_b_1()
         .border_color(theme.border)
         .text_sm()
+        // Anywhere else in the bar: after the other tabs.
+        .on_drop(cx.listener(|workspace, dragged: &DraggedTab, _, cx| {
+            workspace.move_tab(&dragged.path, usize::MAX, cx)
+        }))
         .child(
             div()
                 .id("tab-open")
@@ -107,6 +157,9 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
                     Tooltip::new(SharedString::from(t!("tabs.open_repo"))).build(window, cx)
                 })
                 .on_click(cx.listener(|workspace, _, window, cx| workspace.prompt_open(window, cx)))
+                .on_drop(cx.listener(|workspace, dragged: &DraggedTab, _, cx| {
+                    workspace.move_tab(&dragged.path, 0, cx)
+                }))
                 .child(Icon::new(icons::OPEN_REPO).small()),
         )
         .children(tabs)
