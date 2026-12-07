@@ -37,7 +37,7 @@ pub fn open_settings(cx: &mut App) {
         }),
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
-            size(px(600.), px(400.)),
+            size(px(600.), px(580.)),
             cx,
         ))),
         ..Default::default()
