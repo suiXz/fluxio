@@ -186,3 +186,21 @@ fn diff_layout_is_saved() {
     let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
     assert!(text.contains(r#""diff_layout": "split""#), "{text}");
 }
+
+#[test]
+fn hidden_refs_are_kept_by_repository_until_it_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (PathBuf::from("/repos/a"), PathBuf::from("/repos/b"));
+    let mut settings = Settings::default();
+    settings.hide_refs(&a, ["topic".to_owned()].into());
+    settings.hide_refs(&b, ["wip".to_owned()].into());
+    settings.remember(&a);
+    settings.save(dir.path()).unwrap();
+
+    let mut settings = Settings::load(dir.path());
+    assert_eq!(settings.hidden_refs[&a], ["topic".to_owned()].into());
+    settings.hide_refs(&b, Default::default());
+    assert!(!settings.hidden_refs.contains_key(&b));
+    settings.forget(&a);
+    assert!(settings.hidden_refs.is_empty());
+}

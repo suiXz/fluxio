@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
@@ -53,7 +53,10 @@ pub enum LoadState {
 /// One open repository: its snapshot, the selection and the panels around the commit list.
 pub struct RepoView {
     pub(super) reader: Arc<dyn RepositoryReader>,
+    path: PathBuf,
     settings_dir: PathBuf,
+    /// Refs hidden from the graph, found again at the next opening.
+    hidden_keys: BTreeSet<String>,
     columns: Columns,
     state: LoadState,
     /// Last refresh error while an older snapshot stays on screen.
@@ -153,11 +156,14 @@ impl RepoView {
                 cx.notify();
             }
         });
+        let settings = Settings::load(settings_dir);
         let mut view = Self {
             reader,
+            hidden_keys: settings.hidden_refs.get(&path).cloned().unwrap_or_default(),
+            path,
             settings_dir: settings_dir.to_path_buf(),
-            columns: Settings::load(settings_dir).columns,
-            diff_layout: Settings::load(settings_dir).diff_layout,
+            columns: settings.columns,
+            diff_layout: settings.diff_layout,
             state: LoadState::Loading,
             refresh_error: None,
             snapshot: None,
@@ -651,7 +657,10 @@ impl RepoView {
     /// Reads the repository again in the background, keeping the selected commit when it still exists.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         let reader = self.reader.clone();
-        let task = cx.background_spawn(async move { RepoSnapshot::load(reader.as_ref()) });
+        let hidden = self.hidden_keys.clone();
+        let task = cx.background_spawn(async move {
+            RepoSnapshot::load(reader.as_ref()).map(|snapshot| snapshot.with_hidden_keys(&hidden))
+        });
         self._load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |view, cx| view.apply(result, cx));
@@ -703,6 +712,7 @@ impl RepoView {
             .or_else(|| filtered.head_row())
             .or((!filtered.commits.is_empty()).then_some(0));
         self.row_sizes = row_sizes(filtered.commits.len(), self.zoom);
+        self.keep_hidden_keys(filtered.hidden_keys());
         self.snapshot = Some(Arc::new(filtered));
         if let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) {
             search.state = SearchState::new(&snapshot.commits, &search.state.query);
@@ -718,14 +728,23 @@ impl RepoView {
         cx.notify();
     }
 
+    /// Remembers the refs hidden from this repository's graph; other settings are reloaded first.
+    fn keep_hidden_keys(&mut self, keys: BTreeSet<String>) {
+        if keys == self.hidden_keys {
+            return;
+        }
+        let mut settings = Settings::load(&self.settings_dir);
+        settings.hide_refs(&self.path, keys.clone());
+        let _ = settings.save(&self.settings_dir);
+        self.hidden_keys = keys;
+    }
+
     fn apply(&mut self, result: Result<RepoSnapshot, ReadError>, cx: &mut Context<Self>) {
         match result {
             Ok(snapshot) => {
-                // A refresh keeps the refs the user hid.
-                let snapshot = match self.snapshot.as_ref().filter(|s| s.hidden_count() > 0) {
-                    Some(old) => snapshot.filtered(old.hidden_names()),
-                    None => snapshot,
-                };
+                // The filter may have changed during the reading; refs gone from git leave it.
+                let snapshot = snapshot.with_hidden_keys(&self.hidden_keys);
+                self.keep_hidden_keys(snapshot.hidden_keys());
                 let previous: Option<CommitId> = self.selected_commit_id();
                 let row = previous
                     .as_ref()

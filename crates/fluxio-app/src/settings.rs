@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 const FILE: &str = "settings.json";
@@ -22,6 +23,8 @@ pub struct Settings {
     #[serde(deserialize_with = "lenient_diff_layout")]
     pub diff_layout: DiffLayout,
     pub session: Session,
+    /// Refs hidden from the graph of each repository, as given by `RepoSnapshot::hidden_keys`.
+    pub hidden_refs: BTreeMap<PathBuf, BTreeSet<String>>,
 }
 
 /// Repositories open in tabs, to find them again at the next launch.
@@ -43,6 +46,7 @@ impl Default for Settings {
             appearance: Appearance::default(),
             diff_layout: DiffLayout::default(),
             session: Session::default(),
+            hidden_refs: BTreeMap::new(),
         }
     }
 }
@@ -215,13 +219,23 @@ impl Settings {
     }
 
     pub fn remember(&mut self, repo: &Path) {
-        self.forget(repo);
+        self.recent.retain(|path| path != repo);
         self.recent.insert(0, repo.to_path_buf());
         self.recent.truncate(MAX_RECENT);
     }
 
     pub fn forget(&mut self, repo: &Path) {
         self.recent.retain(|path| path != repo);
+        self.hidden_refs.remove(repo);
+    }
+
+    /// Replaces the refs hidden from the graph of `repo`.
+    pub fn hide_refs(&mut self, repo: &Path, hidden: BTreeSet<String>) {
+        if hidden.is_empty() {
+            self.hidden_refs.remove(repo);
+        } else {
+            self.hidden_refs.insert(repo.to_path_buf(), hidden);
+        }
     }
 
     pub fn zoom_in(&mut self) {
