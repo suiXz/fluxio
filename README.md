@@ -30,15 +30,18 @@
 - Branch and tag column, each label linked to its commit; local and remote branches marked.
 - Stashes drawn as dashed boxes, linked to the commit they were made on.
 - Side panel with local branches grouped in folders, remotes, stashes and tags, plus a filter.
-- Hide branches or tags from the graph, or show only one (right click in the side panel).
+- Hide branches or tags from the graph, or show only one (right click in the side panel);
+  remembered for each repository.
 - Right click on a commit to copy its SHA, its summary or the name of its branches and tags.
 - Commit details: author, committer, parents and changed files.
 - Diff viewer with syntax highlighting for more than 30 languages (tree-sitter) and hunk-by-hunk
   navigation, unified or side by side with the changed words marked.
 - Compare two commits, or a branch with the current branch (right click), with the list of
   changed files and their diffs.
-- Several repositories in one window, one per tab; the tabs come back at the next launch.
+- Several repositories in one window, one per tab; drag the tabs to reorder them, and find them
+  again at the next launch.
 - File history, following renames, and blame: who last changed each line, and in which commit.
+- Open a changed file in your editor, or its folder in your terminal (right click).
 - Search by message, author, email or hash; ↑ / ↓ move between matches.
 - Optional Author, Date and SHA columns (gear button, right click on the headers, or the
   *View* menu), remembered between launches.
@@ -48,7 +51,7 @@
 
 ## Status
 
-Early days: **v0.7**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on macOS. The code also builds and passes its tests
+Early days: **v0.8**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on macOS. The code also builds and passes its tests
 on Linux, but the Linux app is not polished yet; Windows will come later.
 
 ## Install from source
@@ -90,7 +93,7 @@ Run `make install` again after pulling new changes.
 | ⌘1 to ⌘8, ⌘9 | Show a tab by its position, or the last one |
 | Esc | Close the search, the blame, the diff, the file history or the comparison |
 | ⌘= / ⌘− / ⌘0 | Zoom in / out / reset |
-| ⌘, | Settings (theme and interface language) |
+| ⌘, | Settings (theme, language, editor and terminal) |
 
 ## Development
 
