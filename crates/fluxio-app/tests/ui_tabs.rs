@@ -124,7 +124,7 @@ impl Tabs {
 fn a_second_repository_opens_in_a_new_tab(cx: &mut TestAppContext) {
     let tabs = open_tabs(cx, &["alpha"]);
     assert_eq!(tabs.top_commit(cx), "alpha 3");
-    assert!(!tabs.shows(cx, "tab-bar"), "one repository needs no bar");
+    assert_eq!(tabs.names(cx), ["alpha"], "one repository has its tab too");
     let beta = repository(tabs._dir.path(), "beta");
     tabs.open(cx, &beta);
     assert_eq!(tabs.names(cx), ["alpha", "beta"]);
@@ -133,6 +133,26 @@ fn a_second_repository_opens_in_a_new_tab(cx: &mut TestAppContext) {
         Settings::load(&tabs.settings).recent,
         [beta, tabs.repos[0].clone()]
     );
+}
+
+#[gpui_kit::test]
+fn the_folder_button_opens_a_repository_in_a_tab(cx: &mut TestAppContext) {
+    let tabs = open_tabs(cx, &["alpha"]);
+    let beta = repository(tabs._dir.path(), "beta");
+    assert!(!cx.did_prompt_for_paths());
+    tabs.click(cx, "tab-open");
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|_| Some(vec![beta]));
+    cx.run_until_parked();
+    assert_eq!(tabs.names(cx), ["alpha", "beta"]);
+    assert_eq!(tabs.top_commit(cx), "beta 3");
+}
+
+#[gpui_kit::test]
+fn the_welcome_screen_alone_has_no_tab_bar(cx: &mut TestAppContext) {
+    let tabs = open_tabs(cx, &[]);
+    assert!(tabs.shows(cx, "welcome"));
+    assert!(!tabs.shows(cx, "tab-bar"));
 }
 
 #[gpui_kit::test]
@@ -186,7 +206,7 @@ fn closing_a_tab_shows_its_neighbour(cx: &mut TestAppContext) {
     tabs.press(cx, "cmd-1");
     tabs.press(cx, "cmd-w");
     assert_eq!(tabs.top_commit(cx), "gamma 3");
-    assert!(!tabs.shows(cx, "tab-bar"));
+    assert_eq!(tabs.names(cx), ["gamma"]);
     tabs.press(cx, "down");
     assert_eq!(tabs.selected(cx), "gamma 2", "the keyboard follows");
     tabs.press(cx, "cmd-w");

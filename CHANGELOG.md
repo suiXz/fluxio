@@ -8,7 +8,7 @@ while Fluxio is in 0.x, a minor version brings new features and a patch version 
 ### Added
 
 - Several repositories in one window, one per tab. Each tab keeps its selection, its open diff and
-  its panels. The tab bar appears from two tabs on.
+  its panels. The folder button at the left of the tabs opens a repository.
 - ⌘T, *File > New Tab* or the + button opens a tab with the recent repositories.
 - ⌃Tab and ⌃⇧Tab go through the tabs; ⌘1 to ⌘8 show a tab by its position, ⌘9 the last one.
 
