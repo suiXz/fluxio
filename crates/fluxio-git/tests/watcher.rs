@@ -1,10 +1,10 @@
 mod common;
 
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{git, make_demo};
-use fluxio_git::{GixRepository, RepositoryWatcher};
+use fluxio_git::{GixRepository, RepoChange, RepositoryWatcher};
 
 fn repo_with_one_commit() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -16,14 +16,25 @@ fn repo_with_one_commit() -> tempfile::TempDir {
     dir
 }
 
-fn watch(repo: &GixRepository) -> (RepositoryWatcher, mpsc::Receiver<()>) {
+fn watch(repo: &GixRepository) -> (RepositoryWatcher, mpsc::Receiver<RepoChange>) {
     let (tx, rx) = mpsc::channel();
-    let watcher = RepositoryWatcher::start(repo, move || {
-        let _ = tx.send(());
+    let watcher = RepositoryWatcher::start(repo, move |change| {
+        let _ = tx.send(change);
     })
     .unwrap();
     std::thread::sleep(Duration::from_millis(200));
     (watcher, rx)
+}
+
+/// Whether the history is reported within 5 seconds, whatever comes before it.
+fn history_changed(rx: &mpsc::Receiver<RepoChange>) -> bool {
+    let end = Instant::now() + Duration::from_secs(5);
+    while let Ok(change) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+        if change == RepoChange::History {
+            return true;
+        }
+    }
+    false
 }
 
 #[test]
@@ -35,16 +46,45 @@ fn fires_after_a_commit() {
         dir.path(),
         &["commit", "-q", "--allow-empty", "-m", "second"],
     );
-    assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
+    assert!(history_changed(&rx));
 }
 
 #[test]
-fn ignores_index_and_working_tree_changes() {
+fn staging_a_file_changes_the_files_not_the_history() {
     let dir = repo_with_one_commit();
+    std::fs::write(dir.path().join("file.txt"), "hello\n").unwrap();
     let repo = GixRepository::open(dir.path()).unwrap();
     let (_watcher, rx) = watch(&repo);
-    std::fs::write(dir.path().join("file.txt"), "hello\n").unwrap();
     git(dir.path(), &["add", "file.txt"]);
+    let first = rx.recv_timeout(Duration::from_secs(5));
+    assert_eq!(first, Ok(RepoChange::Files));
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(rx.try_iter().all(|change| change == RepoChange::Files));
+}
+
+// Elsewhere, following every folder costs too much: the files are read when the window comes back.
+#[cfg(target_os = "macos")]
+#[test]
+fn saving_a_file_in_a_folder_changes_the_files() {
+    let dir = repo_with_one_commit();
+    std::fs::create_dir_all(dir.path().join("src/deep")).unwrap();
+    let repo = GixRepository::open(dir.path()).unwrap();
+    let (_watcher, rx) = watch(&repo);
+    while rx.recv_timeout(Duration::from_millis(800)).is_ok() {}
+    std::fs::write(dir.path().join("src/deep/file.txt"), "hello\n").unwrap();
+    let change = rx.recv_timeout(Duration::from_secs(5));
+    assert_eq!(change, Ok(RepoChange::Files));
+}
+
+#[test]
+fn objects_written_by_git_change_nothing() {
+    let dir = repo_with_one_commit();
+    std::fs::create_dir_all(dir.path().join(".git/objects/ab")).unwrap();
+    let repo = GixRepository::open(dir.path()).unwrap();
+    let (_watcher, rx) = watch(&repo);
+    while rx.recv_timeout(Duration::from_millis(800)).is_ok() {}
+    std::fs::write(dir.path().join(".git/objects/ab/cdef"), "x").unwrap();
+    std::fs::write(dir.path().join(".git/index.lock"), "x").unwrap();
     assert_eq!(
         rx.recv_timeout(Duration::from_millis(1500)),
         Err(RecvTimeoutError::Timeout)
@@ -70,7 +110,7 @@ fn fires_for_a_commit_made_from_the_main_repo_when_watching_a_worktree() {
     let repo = GixRepository::open(&worktree).unwrap();
     let (_watcher, rx) = watch(&repo);
     git(&demo, &["commit", "-q", "--allow-empty", "-m", "from main"]);
-    assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
+    assert!(history_changed(&rx));
 }
 
 #[test]
@@ -95,7 +135,7 @@ fn fires_after_a_checkout() {
     let repo = GixRepository::open(dir.path()).unwrap();
     let (_watcher, rx) = watch(&repo);
     git(dir.path(), &["checkout", "-q", "-b", "other"]);
-    assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
+    assert!(history_changed(&rx));
 }
 
 #[test]
@@ -104,5 +144,5 @@ fn fires_after_pack_refs() {
     let repo = GixRepository::open(dir.path()).unwrap();
     let (_watcher, rx) = watch(&repo);
     git(dir.path(), &["pack-refs", "--all"]);
-    assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
+    assert!(history_changed(&rx));
 }
