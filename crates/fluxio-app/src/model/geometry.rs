@@ -6,6 +6,19 @@ pub struct Metrics {
     pub row_height: f32,
     pub lane_width: f32,
     pub corner_radius: f32,
+    /// What the fixed sizes, such as nodes and lines, are multiplied by.
+    pub zoom: f32,
+}
+
+impl Metrics {
+    pub fn scaled(self, zoom: f32) -> Self {
+        Self {
+            row_height: self.row_height * zoom,
+            lane_width: self.lane_width * zoom,
+            corner_radius: self.corner_radius * zoom,
+            zoom: self.zoom * zoom,
+        }
+    }
 }
 
 impl Default for Metrics {
@@ -14,6 +27,7 @@ impl Default for Metrics {
             row_height: 30.0,
             lane_width: 18.0,
             corner_radius: 10.0,
+            zoom: 1.0,
         }
     }
 }

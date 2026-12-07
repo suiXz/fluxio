@@ -14,7 +14,7 @@ use rust_i18n::t;
 use super::diff_view::{LINE_HEIGHT, MAX_HIGHLIGHTED_LINES, button, line_number, scroll_to_row};
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::repo_view::RepoView;
-use super::scrolling;
+use super::{scrolling, zoomed};
 use crate::model::format::{now_seconds, relative_date};
 
 const MARGIN_WIDTH: f32 = 290.0;
@@ -99,7 +99,11 @@ impl RepoView {
             let _ = this.update(cx, |view, cx| {
                 if let Some(open) = &mut view.blame {
                     open.document = Some(document);
-                    scroll_to_row(&view.blame_scroll, open.line.saturating_sub(LINES_ABOVE));
+                    scroll_to_row(
+                        &view.blame_scroll,
+                        open.line.saturating_sub(LINES_ABOVE),
+                        view.zoom,
+                    );
                 }
                 cx.notify();
             });
@@ -154,7 +158,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         (theme.border, theme.muted_foreground)
     };
     let header = div()
-        .h(px(32.))
+        .h(zoomed(32.))
         .px_2()
         .flex()
         .items_center()
@@ -193,7 +197,10 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         Some(Err(err)) => message(t!("blame.error", error = err).into_owned()),
         Some(Ok(doc)) if doc.blame.is_binary => message(t!("blame.binary").into_owned()),
         Some(Ok(doc)) => {
-            let sizes = Rc::new(vec![size(px(1.), px(LINE_HEIGHT)); doc.blame.lines.len()]);
+            let sizes = Rc::new(vec![
+                size(px(1.), px(LINE_HEIGHT * view.zoom()));
+                doc.blame.lines.len()
+            ]);
             let list = v_virtual_list(cx.entity(), "blame-lines", sizes, |view, range, _, cx| {
                 range.map(|i| blame_row(view, i, cx)).collect()
             });
@@ -236,12 +243,12 @@ fn blame_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> AnyEl
         .map(|origin| origin.commit.summary.clone())
         .unwrap_or_default()
         .into();
-    let cell = |width: f32| div().w(px(width)).flex_none().truncate();
+    let cell = |width: f32| div().w(zoomed(width)).flex_none().truncate();
     let margin = div()
         .id(("blame-origin", index))
         .test_support()
         .aria_label(summary.clone())
-        .w(px(MARGIN_WIDTH))
+        .w(zoomed(MARGIN_WIDTH))
         .h_full()
         .flex_none()
         .flex()
@@ -275,7 +282,7 @@ fn blame_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> AnyEl
         .id(("blame-line", index))
         .test_support()
         .aria_label(text.clone())
-        .h(px(LINE_HEIGHT))
+        .h(zoomed(LINE_HEIGHT))
         .w_full()
         .flex()
         .items_center()

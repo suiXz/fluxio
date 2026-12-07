@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
-    AnyElement, Context, ElementId, Entity, SharedString, TestSupportExt, div, prelude::*, px,
+    AnyElement, Context, ElementId, Entity, SharedString, TestSupportExt, div, prelude::*,
 };
 use rust_i18n::t;
 
 use super::icons;
 use super::repo_view::RepoView;
 use super::workspace::Workspace;
+use super::zoomed;
 
 const TAB_BAR_HEIGHT: f32 = 32.0;
 const MAX_TAB_WIDTH: f32 = 220.0;
@@ -78,7 +79,7 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
         .id("tab-bar")
         .test_support()
         .flex_none()
-        .h(px(TAB_BAR_HEIGHT))
+        .h(zoomed(TAB_BAR_HEIGHT))
         .w_full()
         .flex()
         .items_center()
@@ -146,7 +147,7 @@ fn tab(
         .h_full()
         .flex_1()
         .min_w_0()
-        .max_w(px(MAX_TAB_WIDTH))
+        .max_w(zoomed(MAX_TAB_WIDTH))
         .pl_3()
         .pr_1()
         .flex()

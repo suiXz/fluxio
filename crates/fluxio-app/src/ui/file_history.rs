@@ -11,7 +11,7 @@ use rust_i18n::t;
 
 use super::detail_panel::status_mark;
 use super::repo_view::RepoView;
-use super::{PANEL_PADDING, scrolling};
+use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::model::format::{display_summary, now_seconds, relative_date};
 
 const REVISION_ROW: f32 = 44.0;
@@ -124,8 +124,8 @@ impl RepoView {
 
 /// Header with the file's path, then one row per commit.
 pub fn render(
+    view: &RepoView,
     history: &FileHistory,
-    scroll: &VirtualListScrollHandle,
     panel: impl ParentElement + IntoElement,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
@@ -181,7 +181,10 @@ pub fn render(
         count => t!("history.count.other", count = count),
     }
     .into_owned();
-    let sizes = Rc::new(vec![size(px(1.), px(REVISION_ROW)); revisions.len()]);
+    let sizes = Rc::new(vec![
+        size(px(1.), px(REVISION_ROW * view.zoom()));
+        revisions.len()
+    ]);
     panel
         .child(
             div()
@@ -200,8 +203,8 @@ pub fn render(
                 sizes,
                 |view, range, _, cx| range.map(|i| revision_row(view, i, cx)).collect(),
             ),
-            scroll,
-            px(PANEL_PADDING),
+            &view.history_scroll,
+            px(PANEL_PADDING * view.zoom()),
         ))
         .into_any_element()
 }
@@ -231,7 +234,7 @@ fn revision_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> An
         .id(("history-commit", index))
         .test_support()
         .aria_label(summary.clone())
-        .h(px(REVISION_ROW))
+        .h(zoomed(REVISION_ROW))
         .w_full()
         .px_1()
         .rounded_sm()
@@ -242,7 +245,7 @@ fn revision_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> An
         .flex()
         .gap_2()
         .items_center()
-        .child(div().w(px(12.)).child(status_mark(revision.status)))
+        .child(div().w(zoomed(12.)).child(status_mark(revision.status)))
         .child(
             div()
                 .flex_1()

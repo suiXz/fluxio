@@ -10,9 +10,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-/// Text size at 100 % zoom.
-const BASE_REM: f32 = 16.0;
-
+use super::BASE_REM;
 use super::actions::{
     CloseTab, CloseWindow, LAST_TAB, NewTab, NextTab, OpenRepo, PreviousTab, SelectTab, ZoomIn,
     ZoomOut, ZoomReset,

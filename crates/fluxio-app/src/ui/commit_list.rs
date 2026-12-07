@@ -11,7 +11,7 @@ use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
 use super::graph_cell::{CellContent, NodeStyle, graph_cell, lane_hsla};
 use super::icons;
 use super::repo_view::{ROW_HEIGHT, RepoView};
-use super::scrolling;
+use super::{scrolling, zoomed};
 use crate::model::format::{display_summary, initials, now_seconds, relative_date};
 use crate::model::geometry::Metrics;
 use crate::model::snapshot::{LabelKind, RefLabel};
@@ -24,6 +24,8 @@ const MIN_LANE_WIDTH: f32 = 12.0;
 const MAX_GRAPH_WIDTH: f32 = 330.0;
 /// Narrowest graph column: room for its header in every language.
 const MIN_GRAPH_WIDTH: f32 = 56.0;
+/// Narrowest commit message: the optional columns are cut first.
+const MIN_MESSAGE_WIDTH: f32 = 160.0;
 /// Lane bar then gap before the commit message.
 const MESSAGE_INSET: f32 = 10.0;
 /// Space before each optional column and at the end of a row.
@@ -125,32 +127,32 @@ fn header(
         .id("commit-header")
         .test_support()
         .relative()
-        .h(px(HEADER_HEIGHT))
+        .h(zoomed(HEADER_HEIGHT))
         .w_full()
         .flex_none()
         .flex()
         .items_center()
-        .pr(px(COLUMN_GAP))
+        .pr(zoomed(COLUMN_GAP))
         .border_b_1()
         .border_color(theme.border)
         .text_xs()
         .text_color(theme.muted_foreground)
         .child(
             title("header-refs", "columns.refs")
-                .w(px(REFS_WIDTH))
+                .w(zoomed(REFS_WIDTH))
                 .flex_none()
                 .pl_2(),
         )
         .child(
             title("header-graph", "columns.graph")
-                .w(px(graph_width))
+                .w(zoomed(graph_width))
                 .flex_none(),
         )
         .child(
             title("header-message", "columns.message")
                 .flex_1()
-                .min_w_0()
-                .pl(px(MESSAGE_INSET)),
+                .min_w(zoomed(MIN_MESSAGE_WIDTH))
+                .pl(zoomed(MESSAGE_INSET)),
         )
         .children(
             OPTIONAL_COLUMNS
@@ -158,9 +160,9 @@ fn header(
                 .filter(|c| columns.shows(c.column))
                 .map(|c| {
                     title(c.header_id, c.title_key)
-                        .w(px(c.width))
+                        .w(zoomed(c.width))
                         .flex_none()
-                        .ml(px(COLUMN_GAP))
+                        .ml(zoomed(COLUMN_GAP))
                 }),
         )
         .child(
@@ -298,11 +300,11 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         .id(("commit-row", row))
         .test_support()
         .aria_label(summary.clone())
-        .h(px(ROW_HEIGHT))
+        .h(zoomed(ROW_HEIGHT))
         .w_full()
         .flex()
         .items_center()
-        .pr(px(COLUMN_GAP))
+        .pr(zoomed(COLUMN_GAP))
         .text_sm()
         .when(!selected && matched, |row| {
             row.bg(theme.warning.opacity(0.15))
@@ -320,22 +322,29 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 dotted: snapshot.dotted(row),
                 labelled: !snapshot.labels[row].is_empty(),
             };
-            graph_cell(row, &snapshot.rows[row], content, metrics, width, cx)
+            graph_cell(
+                row,
+                &snapshot.rows[row],
+                content,
+                metrics.scaled(view.zoom()),
+                width * view.zoom(),
+                cx,
+            )
         })
         .child(
             div()
                 .id(("commit-message", row))
                 .test_support()
                 .flex_1()
-                .min_w_0()
+                .min_w(zoomed(MIN_MESSAGE_WIDTH))
                 .h_full()
                 .flex()
                 .items_center()
-                .gap(px(MESSAGE_INSET - 2.))
+                .gap(zoomed(MESSAGE_INSET - 2.))
                 .child(
                     div()
-                        .w(px(2.))
-                        .h(px(ROW_HEIGHT - 8.))
+                        .w(zoomed(2.))
+                        .h(zoomed(ROW_HEIGHT - 8.))
                         .bg(lane_hsla(lane, dark)),
                 )
                 .child(div().flex_1().min_w_0().truncate().child(summary)),
@@ -348,9 +357,9 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                     div()
                         .id((c.cell_id, row))
                         .test_support()
-                        .w(px(c.width))
+                        .w(zoomed(c.width))
                         .flex_none()
-                        .ml(px(COLUMN_GAP))
+                        .ml(zoomed(COLUMN_GAP))
                         .truncate()
                         .text_color(muted)
                         .child(optional_text(c.column))
@@ -377,7 +386,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
 /// First ref of the row, then "+N" for the others, linked to the node by a thin line.
 fn refs_cell(row: usize, labels: &[RefLabel], lane: usize, dark: bool) -> AnyElement {
     let cell = div()
-        .w(px(REFS_WIDTH))
+        .w(zoomed(REFS_WIDTH))
         .h_full()
         .flex_none()
         .flex()
@@ -410,7 +419,7 @@ fn refs_cell(row: usize, labels: &[RefLabel], lane: usize, dark: bool) -> AnyEle
                 .id(("ref-label", row))
                 .test_support()
                 .aria_label(text.clone())
-                .max_w(px(REFS_WIDTH - 16.))
+                .max_w(zoomed(REFS_WIDTH - 16.))
                 .truncate()
                 .px_1()
                 .rounded_sm()

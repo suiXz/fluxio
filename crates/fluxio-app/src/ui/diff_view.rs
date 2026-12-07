@@ -11,8 +11,8 @@ use rust_i18n::t;
 
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::repo_view::RepoView;
-use super::scrolling;
 use super::theme::rgb_hex;
+use super::{scrolling, zoomed};
 use crate::model::diff_rows::{changed_words, pair_lines};
 use crate::settings::DiffLayout;
 
@@ -173,7 +173,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         return div().into_any_element();
     };
     let header = div()
-        .h(px(32.))
+        .h(zoomed(32.))
         .px_2()
         .flex()
         .items_center()
@@ -233,7 +233,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         Some(doc) => {
             let layout = view.diff_layout();
             let rows = doc.row_count(layout);
-            let sizes = Rc::new(vec![size(px(1.), px(LINE_HEIGHT)); rows]);
+            let sizes = Rc::new(vec![size(px(1.), px(LINE_HEIGHT * view.zoom())); rows]);
             let list = v_virtual_list(
                 cx.entity(),
                 "diff-lines",
@@ -304,7 +304,7 @@ fn render_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> Any
         return div().into_any_element();
     };
     let theme = cx.theme();
-    let row = div().h(px(LINE_HEIGHT)).w_full().flex().items_center();
+    let row = div().h(zoomed(LINE_HEIGHT)).w_full().flex().items_center();
     match doc.items[index] {
         DiffItem::Header(h) => {
             let hunk = &doc.diff.hunks[h];
@@ -334,10 +334,10 @@ fn render_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> Any
 }
 
 /// Puts a row at the top of the diff; `ScrollStrategy::Top` only scrolls it into view.
-pub(super) fn scroll_to_row(handle: &VirtualListScrollHandle, row: usize) {
+pub(super) fn scroll_to_row(handle: &VirtualListScrollHandle, row: usize, zoom: f32) {
     let base = handle.base_handle();
     let x = base.offset().x;
-    base.set_offset(point(x, -px(row as f32 * LINE_HEIGHT)));
+    base.set_offset(point(x, -px(row as f32 * LINE_HEIGHT * zoom)));
 }
 
 fn layout_switch(current: DiffLayout, cx: &mut Context<RepoView>) -> impl IntoElement {
@@ -386,7 +386,7 @@ fn kind_background(kind: LineKind, opacity: f32) -> Option<Hsla> {
 
 pub(super) fn line_number(n: Option<u32>, color: Hsla) -> impl IntoElement {
     div()
-        .w(px(NUMBER_WIDTH))
+        .w(zoomed(NUMBER_WIDTH))
         .flex_none()
         .text_right()
         .pr_2()
@@ -425,7 +425,11 @@ fn line_body(
     let note_id =
         |name: &str| ElementId::NamedInteger(format!("{name}{}", marker.0).into(), marker.1 as u64);
     let mut body = vec![
-        div().w(px(14.)).flex_none().child(mark).into_any_element(),
+        div()
+            .w(zoomed(14.))
+            .flex_none()
+            .child(mark)
+            .into_any_element(),
         div()
             .flex_1()
             .min_w_0()
@@ -465,7 +469,7 @@ fn render_split_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) 
         return div().into_any_element();
     };
     let theme = cx.theme();
-    let row = div().h(px(LINE_HEIGHT)).w_full().flex().items_center();
+    let row = div().h(zoomed(LINE_HEIGHT)).w_full().flex().items_center();
     match doc.split_items[index] {
         SplitItem::Header(h) => {
             let hunk = &doc.diff.hunks[h];

@@ -10,7 +10,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::repo_view::RepoView;
-use super::scrolling;
+use super::{scrolling, zoomed};
 use crate::model::ref_tree::{PanelRow, section_label, section_title};
 
 const INDENT: f32 = 12.0;
@@ -18,7 +18,7 @@ const ROW: f32 = 24.0;
 
 pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> AnyElement {
     let rows = view.refs_rows(cx);
-    let sizes = Rc::new(vec![size(px(1.), px(ROW)); rows.len()]);
+    let sizes = Rc::new(vec![size(px(1.), px(ROW * view.zoom())); rows.len()]);
     let list = v_virtual_list(
         cx.entity(),
         "refs-rows",
@@ -65,7 +65,7 @@ fn render_row(row: &PanelRow, hidden: &HashSet<String>, cx: &mut Context<RepoVie
                 ))
                 .test_support()
                 .aria_label(format!("{label} {count}"))
-                .h(px(ROW))
+                .h(zoomed(ROW))
                 .w_full()
                 .px_2()
                 .flex()
@@ -152,8 +152,8 @@ fn render_row(row: &PanelRow, hidden: &HashSet<String>, cx: &mut Context<RepoVie
 fn line(id: ElementId, depth: usize) -> gpui_kit::Stateful<gpui_kit::Div> {
     div()
         .id(id)
-        .h(px(ROW))
-        .pl(px(8.0 + INDENT * depth as f32))
+        .h(zoomed(ROW))
+        .pl(zoomed(8.0 + INDENT * depth as f32))
         .pr_2()
         .flex()
         .items_center()
