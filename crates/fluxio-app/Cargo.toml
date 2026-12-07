@@ -1,6 +1,6 @@
 [package]
 name = "fluxio-app"
-version = "0.6.0"
+version = "0.7.0"
 description = "Fluxio desktop app: a fast, visual, read-only Git history viewer built with GPUI."
 edition.workspace = true
 rust-version.workspace = true
