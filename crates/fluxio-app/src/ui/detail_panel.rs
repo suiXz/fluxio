@@ -6,18 +6,18 @@ use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, SharedString, TestSupportExt, Window, div, prelude::*,
-    px, size,
+    AnyElement, App, ClipboardItem, Context, ElementId, SharedString, TestSupportExt, Window, div,
+    prelude::*, px, size,
 };
 use rust_i18n::t;
 
-const FILE_ROW: f32 = 24.0;
+pub(super) const FILE_ROW: f32 = 24.0;
 /// A longer message scrolls, to leave room for the files.
 const MAX_MESSAGE_HEIGHT: f32 = 240.0;
 
 use super::file_history;
 use super::repo_view::{Comparison, RepoView};
-use super::{PANEL_PADDING, scrolling, zoomed};
+use super::{PANEL_PADDING, scrolling, working, zoomed};
 use crate::model::format::{display_summary, full_date, initials};
 use crate::open_with::{AppKind, containing_folder, current_app, working_file};
 
@@ -48,6 +48,7 @@ pub(super) fn status_mark(status: ChangeStatus) -> &'static str {
         ChangeStatus::Modified => "~",
         ChangeStatus::Deleted => "−",
         ChangeStatus::Renamed => "→",
+        ChangeStatus::Conflicted => "!",
     }
 }
 
@@ -68,6 +69,9 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
     }
     if let Some(comparison) = view.comparison() {
         return render_comparison(view, comparison, panel, cx);
+    }
+    if view.on_working() {
+        return working::render_panel(view, panel, cx);
     }
     let (Some(snapshot), Some(row)) = (view.snapshot(), view.selected_row()) else {
         return panel.into_any_element();
@@ -287,22 +291,56 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
     let Some(change) = view.listed_changes().and_then(|changes| changes.get(i)) else {
         return div().into_any_element();
     };
-    let muted = cx.theme().muted_foreground;
     let path = change.path.clone();
+    let row = FileRow {
+        id: ("detail-file", i).into(),
+        has_history: true,
+    };
+    change_row(view, row, change, cx, move |view, window, cx| {
+        view.open_diff(path.clone(), window, cx)
+    })
+}
+
+pub(super) struct FileRow {
+    pub id: ElementId,
+    /// The file was committed at least once: its history and its blame can be read.
+    pub has_history: bool,
+}
+
+/// A changed file: its status, its path and its counts; a click runs `open`.
+pub(super) fn change_row(
+    view: &RepoView,
+    row: FileRow,
+    change: &FileChange,
+    cx: &mut Context<RepoView>,
+    open: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
+) -> AnyElement {
+    let (muted, danger) = (cx.theme().muted_foreground, cx.theme().danger);
+    let conflict = change.status == ChangeStatus::Conflicted;
+    let label = match conflict {
+        true => format!("{}, {}", change.path, t!("working.conflict")),
+        false => change.path.clone(),
+    };
+    let has_history = row.has_history;
     let (entity, menu_path) = (cx.entity().downgrade(), change.path.clone());
     let root = view.path().to_path_buf();
     div()
-        .id(("detail-file", i))
+        .id(row.id)
         .test_support()
-        .aria_label(change.path.clone())
+        .aria_label(label)
         .h(zoomed(FILE_ROW))
         .w_full()
         .cursor_pointer()
-        .on_click(cx.listener(move |view, _, window, cx| view.open_diff(path.clone(), window, cx)))
+        .on_click(cx.listener(move |view, _, window, cx| open(view, window, cx)))
         .flex()
         .gap_2()
         .items_center()
-        .child(div().w(zoomed(12.)).child(status_mark(change.status)))
+        .child(
+            div()
+                .w(zoomed(12.))
+                .when(conflict, |mark| mark.text_color(danger))
+                .child(status_mark(change.status)),
+        )
         .child(
             div()
                 .flex_1()
@@ -311,7 +349,15 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
                 .text_ellipsis_start()
                 .child(change.path.clone()),
         )
-        .when(!change.is_binary, |row| {
+        .when(conflict, |row| {
+            row.child(
+                div()
+                    .text_xs()
+                    .text_color(danger)
+                    .child(t!("working.conflict")),
+            )
+        })
+        .when(!change.is_binary && !conflict, |row| {
             row.child(
                 div()
                     .text_xs()
@@ -323,17 +369,21 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
             let (entity, history_path) = (entity.clone(), menu_path.clone());
             let (blame_entity, blame_path) = (entity.clone(), menu_path.clone());
             let copied = menu_path.clone();
-            menu.item(PopupMenuItem::new(t!("file_menu.history")).on_click(
-                move |_, _, cx: &mut App| {
-                    let _ = entity.update(cx, |view, cx| view.open_history(&history_path, cx));
-                },
-            ))
-            .item(PopupMenuItem::new(t!("file_menu.blame")).on_click(
-                move |_, window, cx: &mut App| {
-                    let _ = blame_entity
-                        .update(cx, |view, cx| view.open_blame(&blame_path, window, cx));
-                },
-            ))
+            menu.item(
+                PopupMenuItem::new(t!("file_menu.history"))
+                    .disabled(!has_history)
+                    .on_click(move |_, _, cx: &mut App| {
+                        let _ = entity.update(cx, |view, cx| view.open_history(&history_path, cx));
+                    }),
+            )
+            .item(
+                PopupMenuItem::new(t!("file_menu.blame"))
+                    .disabled(!has_history)
+                    .on_click(move |_, window, cx: &mut App| {
+                        let _ = blame_entity
+                            .update(cx, |view, cx| view.open_blame(&blame_path, window, cx));
+                    }),
+            )
             .item(PopupMenuItem::new(t!("file_menu.copy_path")).on_click(
                 move |_, _, cx: &mut App| {
                     cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));

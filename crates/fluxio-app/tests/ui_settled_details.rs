@@ -54,6 +54,16 @@ impl RepositoryReader for CountingReader {
     fn blame(&self, id: &CommitId, path: &str) -> Result<FileBlame, ReadError> {
         self.inner.blame(id, path)
     }
+    fn working_changes(&self) -> Result<fluxio_core::WorkingChanges, ReadError> {
+        self.inner.working_changes()
+    }
+    fn working_file_diff(
+        &self,
+        area: fluxio_core::ChangeArea,
+        path: &str,
+    ) -> Result<FileDiff, ReadError> {
+        self.inner.working_file_diff(area, path)
+    }
 }
 
 /// Commits c29 (newest) to c0, with c29 selected and its details read.

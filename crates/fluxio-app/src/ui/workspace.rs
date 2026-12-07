@@ -190,8 +190,8 @@ impl Workspace {
         let path = repo.root();
         let repo = Arc::new(repo);
         let (changes, feed) = futures::channel::mpsc::unbounded();
-        let watcher = RepositoryWatcher::start(&repo, move || {
-            let _ = changes.unbounded_send(());
+        let watcher = RepositoryWatcher::start(&repo, move |change| {
+            let _ = changes.unbounded_send(change);
         })
         .ok();
         let settings_dir = self.settings_dir.clone();

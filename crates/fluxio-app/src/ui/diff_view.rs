@@ -172,6 +172,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
     let Some(path) = view.diff_path() else {
         return div().into_any_element();
     };
+    let has_history = view.file_origin(path).is_some();
     let header = div()
         .h(zoomed(32.))
         .px_2()
@@ -188,7 +189,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .text_ellipsis_start()
                 .child(path.to_owned()),
         )
-        .when(view.file_history().is_none(), |header| {
+        .when(has_history && view.file_history().is_none(), |header| {
             let path = path.to_owned();
             header.child(button(
                 "diff-history",
@@ -197,14 +198,14 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 move |view, _, cx| view.open_history(&path, cx),
             ))
         })
-        .child({
+        .when(has_history, |header| {
             let path = path.to_owned();
-            button(
+            header.child(button(
                 "diff-blame",
                 t!("blame.open"),
                 cx,
                 move |view, window, cx| view.open_blame(&path, window, cx),
-            )
+            ))
         })
         .child(layout_switch(view.diff_layout(), cx))
         .child(button("diff-prev-hunk", "↑", cx, |view, _, cx| {

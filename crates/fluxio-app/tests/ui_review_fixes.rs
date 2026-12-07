@@ -112,7 +112,7 @@ fn refresh_keeps_the_scroll_position(cx: &mut TestAppContext) {
     })
     .unwrap();
     git(d, &["tag", "unrelated"]);
-    tx.unbounded_send(()).unwrap();
+    tx.unbounded_send(fluxio_git::RepoChange::History).unwrap();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);

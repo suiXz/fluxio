@@ -194,3 +194,24 @@ fn no_hidden_ref_gives_the_full_history() {
     assert_eq!(summaries(&filtered), summaries(&s));
     assert_eq!(filtered.hidden_count(), 0);
 }
+
+#[test]
+fn uncommitted_changes_sit_on_head_without_renumbering_the_commits() {
+    let (_dir, plain) = demo_snapshot();
+    let (_dir, s) = demo_snapshot();
+    let s = s.with_working(true);
+    assert!(s.has_working() && !plain.has_working());
+    let ids = |s: &RepoSnapshot| s.commits.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&s), ids(&plain));
+    assert_eq!((s.rows.len(), s.labels.len()), (24, 24));
+
+    let (working, head) = (s.working_row().unwrap(), s.head_row().unwrap());
+    assert_eq!(working.lane, s.rows[head].lane);
+    assert!(working.has_outgoing && !working.has_incoming);
+    // Dotted from the working row down to HEAD, and no further.
+    for row in 0..=head {
+        assert!(s.dotted(row).lanes.contains(&working.lane), "row {row}");
+    }
+    assert!(!s.dotted(head + 1).lanes.contains(&working.lane));
+    assert_eq!(s.with_working(false).rows, plain.rows);
+}
