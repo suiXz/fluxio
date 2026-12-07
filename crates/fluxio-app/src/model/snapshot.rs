@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use fluxio_core::{
@@ -89,6 +89,29 @@ impl RepoSnapshot {
         &self.hidden
     }
 
+    /// What identifies the hidden refs from one reading of the repository to the next.
+    pub fn hidden_keys(&self) -> BTreeSet<String> {
+        self.refs
+            .iter()
+            .filter(|r| self.hidden.contains(&r.name))
+            .map(filter_key)
+            .collect()
+    }
+
+    /// Hides the refs identified by `keys`; the ones that no longer exist are ignored.
+    pub fn with_hidden_keys(self, keys: &BTreeSet<String>) -> Self {
+        let hidden: HashSet<String> = self
+            .refs
+            .iter()
+            .filter(|r| keys.contains(&filter_key(r)))
+            .map(|r| r.name.clone())
+            .collect();
+        if hidden == self.hidden {
+            return self;
+        }
+        self.filtered(&hidden)
+    }
+
     /// Every ref name but `kept`: hiding them shows only `kept`.
     pub fn all_ref_names_except(&self, kept: &str) -> HashSet<String> {
         self.refs
@@ -156,6 +179,14 @@ impl RepoSnapshot {
             outgoing: self.is_stash(row),
             lanes: self.stash_links.get(&row).cloned().unwrap_or_default(),
         }
+    }
+}
+
+/// A ref's name, or the commit of a stash: git renumbers stashes.
+fn filter_key(git_ref: &GitRef) -> String {
+    match git_ref.kind {
+        RefKind::Stash => git_ref.target.to_string(),
+        _ => git_ref.name.clone(),
     }
 }
 
