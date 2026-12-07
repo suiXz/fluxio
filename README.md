@@ -37,18 +37,18 @@
   navigation, unified or side by side with the changed words marked.
 - Compare two commits, or a branch with the current branch (right click), with the list of
   changed files and their diffs.
-- Several repositories in one window, one per tab.
+- Several repositories in one window, one per tab; the tabs come back at the next launch.
 - File history, following renames, and blame: who last changed each line, and in which commit.
 - Search by message, author, email or hash; ↑ / ↓ move between matches.
 - Optional Author, Date and SHA columns (gear button, right click on the headers, or the
   *View* menu), remembered between launches.
-- Zoom with ⌘= / ⌘− / ⌘0 or ⌘ + scroll wheel.
+- Zoom of the whole window with ⌘= / ⌘− / ⌘0 or ⌘ + scroll wheel.
 - Light, dark or system theme, and English or French interface, in Settings (⌘,); changes apply
   at once.
 
 ## Status
 
-Early days: **v0.6**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on macOS. The code also builds and passes its tests
+Early days: **v0.7**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on macOS. The code also builds and passes its tests
 on Linux, but the Linux app is not polished yet; Windows will come later.
 
 ## Install from source
@@ -73,7 +73,7 @@ Run `make install` again after pulling new changes.
 |---|---|
 | `fluxio` | The repository of the current folder, in a new window |
 | `fluxio <path>` | That repository |
-| Fluxio from the Dock or Finder | A welcome screen with recent repositories |
+| Fluxio from the Dock or Finder | The tabs of the last session, or a welcome screen with recent repositories |
 
 ### Keyboard shortcuts
 

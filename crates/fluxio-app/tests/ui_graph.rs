@@ -3,8 +3,10 @@ mod common;
 use std::sync::Arc;
 
 use common::{git, make_demo, open_demo, open_repo};
+use fluxio_app::model::geometry::lane_x;
+use fluxio_app::ui::commit_list::graph_metrics;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AppContext, TestAppContext};
+use gpui_kit::{AppContext, TestAppContext, px};
 
 fn row_of(
     cx: &mut TestAppContext,
@@ -104,6 +106,48 @@ fn ref_label_is_linked_to_its_node(cx: &mut TestAppContext) {
             "link ends {gap:?} away from the node"
         );
         assert!(window.try_find(("label-link", plain)).is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn nodes_are_centered_on_their_line_however_many_lanes(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("wide");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "root"]);
+    for i in 0..20 {
+        let branch = format!("b{i}");
+        git(&repo, &["switch", "-q", "-c", &branch, "main"]);
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", &branch]);
+    }
+    let reader = Arc::new(fluxio_git::GixRepository::open(&repo).unwrap());
+    let (handle, view) = open_repo(cx, reader, &repo, &dir.path().join("settings"));
+    let lanes: Vec<usize> = cx.update(|cx| {
+        let view = view.read(cx);
+        let rows = &view.snapshot().unwrap().rows;
+        rows.iter().map(|row| row.lane).collect()
+    });
+    let count = lanes.iter().max().unwrap() + 1;
+    assert!(count >= 20, "{count} lanes");
+    let (metrics, _) = graph_metrics(count);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        for (row, lane) in lanes.into_iter().enumerate() {
+            let cell = window.find(("graph-cell", row)).bounds();
+            let node = window.find(("graph-node", row)).bounds();
+            let line = cell.left() + px(lane_x(lane, &metrics));
+            assert!(
+                (node.center().x - line).abs() <= px(0.6),
+                "lane {lane}: node at {:?}, line at {line:?}",
+                node.center().x
+            );
+            assert!(
+                node.left() >= cell.left() - px(0.6) && node.right() <= cell.right() + px(0.6),
+                "lane {lane}: {node:?} is cut by {cell:?}"
+            );
+        }
     })
     .unwrap();
 }

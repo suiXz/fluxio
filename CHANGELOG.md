@@ -3,6 +3,27 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.7.0] - 2026-12-07
+
+### Added
+
+- Launched from the Dock or the Finder, Fluxio brings back the tabs of the last session. Only the
+  one on screen is read at launch; the others are read when they are first shown.
+
+### Changed
+
+- The zoom scales the whole layout, not only the text: rows, columns, graph, panels, tabs, diff and
+  blame. Lists stay on the same rows ([#5](https://github.com/suiXz/fluxio/issues/5)).
+- The commit message keeps a minimum width; when space runs out, the Author, Date and SHA columns
+  are cut first.
+
+### Fixed
+
+- Holding ↑ or ↓ reads the details of the first and last commits only, instead of every commit
+  passed ([#7](https://github.com/suiXz/fluxio/issues/7)).
+- Commit circles of the first lane stay centered on their line when the graph has many lanes
+  ([#41](https://github.com/suiXz/fluxio/issues/41)).
+
 ## [0.6.0] - 2026-12-07
 
 ### Added
@@ -128,6 +149,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.7.0]: https://github.com/suiXz/fluxio/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/suiXz/fluxio/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/suiXz/fluxio/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/suiXz/fluxio/compare/v0.3.0...v0.4.0
