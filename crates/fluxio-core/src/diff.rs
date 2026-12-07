@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::commit::Commit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6,6 +8,8 @@ pub enum ChangeStatus {
     Modified,
     Deleted,
     Renamed,
+    /// Left by a merge for the user to resolve; only in uncommitted changes.
+    Conflicted,
 }
 
 /// A file changed by a commit, compared to its first parent.
@@ -17,6 +21,34 @@ pub struct FileChange {
     pub additions: u32,
     pub deletions: u32,
     pub is_binary: bool,
+}
+
+/// Where an uncommitted change is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ChangeArea {
+    /// On disk, not in the index yet.
+    Unstaged,
+    /// In the index: part of the next commit.
+    Staged,
+}
+
+/// Uncommitted changes, each list sorted by path; a file can be in both.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkingChanges {
+    pub unstaged: Vec<FileChange>,
+    pub staged: Vec<FileChange>,
+}
+
+impl WorkingChanges {
+    pub fn is_empty(&self) -> bool {
+        self.unstaged.is_empty() && self.staged.is_empty()
+    }
+
+    /// Number of files; one in both lists counts once.
+    pub fn file_count(&self) -> usize {
+        let files = self.unstaged.iter().chain(&self.staged);
+        files.map(|f| &f.path).collect::<HashSet<_>>().len()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
