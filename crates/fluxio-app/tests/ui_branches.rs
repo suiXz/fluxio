@@ -90,7 +90,11 @@ impl Fixture {
 
     /// Types a name in the open question, over the one that is there.
     fn type_name(&self, cx: &mut TestAppContext, name: &str) {
-        self.press(cx, "cmd-a");
+        let select_all = match cfg!(target_os = "macos") {
+            true => "cmd-a",
+            false => "ctrl-a",
+        };
+        self.press(cx, select_all);
         cx.update_window(self.handle, |_, window, cx| {
             window.render_frame(cx);
             window.input(name, cx);
