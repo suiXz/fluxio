@@ -21,8 +21,7 @@ step; see the [roadmap](#roadmap).
 - **Fast and light.** A native, GPU-rendered interface: about 0.4 s from launch to the first
   frame and under 100 MB of memory on the author's day-to-day repositories (measured on a Mac).
   Only the visible rows are drawn, so long histories stay smooth.
-- **Safe.** This version never writes to your repository: no commit, checkout, merge or push. When
-  actions arrive, they will be off until you turn them on in Settings.
+- **Safe.** This version never writes to your repository: no commit, checkout, merge or push.
 - **Live.** The graph refreshes by itself when the repository changes (a commit from your
   editor, a fetch or a checkout in your terminal).
 - **Private.** No account, no telemetry, and no network access in this version. Later, only the
@@ -75,7 +74,7 @@ dates.
 6. Tags, worktrees, submodules and the reflog.
 
 Actions will run your own `git`, so your hooks, configuration, keys and signatures apply as they do
-in a terminal. There is one Fluxio: with actions turned off, it stays a read-only viewer.
+in a terminal. You will choose which `git` at the first launch, and can change it in Settings.
 
 ## Install from source
 
