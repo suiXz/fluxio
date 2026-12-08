@@ -15,6 +15,7 @@ use super::diff_view::{LINE_HEIGHT, MAX_HIGHLIGHTED_LINES, button, line_number, 
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::repo_view::RepoView;
 use super::{scrolling, zoomed};
+use crate::i18n::explain_read_error;
 use crate::model::format::{now_seconds, relative_date};
 
 const MARGIN_WIDTH: f32 = 290.0;
@@ -92,7 +93,7 @@ impl RepoView {
             reader
                 .blame(&commit, &path)
                 .map(|blame| BlameDocument::new(blame, dark))
-                .map_err(|err| err.to_string())
+                .map_err(|err| explain_read_error(&err))
         });
         self._blame_load = Some(cx.spawn(async move |this, cx| {
             let document = task.await;

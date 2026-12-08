@@ -13,7 +13,7 @@ use rust_i18n::t;
 
 use super::repo_view::RepoView;
 use super::working::files_label;
-use crate::i18n::sync_placeholder;
+use crate::i18n::{edit_menu, sync_placeholder};
 use crate::settings::{Draft, Settings};
 
 /// Pause in the typing after which the draft is saved.
@@ -297,8 +297,16 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement 
         .gap_2()
         .border_t_1()
         .border_color(border)
-        .child(Input::new(&view.form.title).id("commit-title"))
-        .child(Textarea::new(&view.form.body).aria_label(t!("commit.body")))
+        .child(
+            Input::new(&view.form.title)
+                .id("commit-title")
+                .context_menu(edit_menu),
+        )
+        .child(
+            Textarea::new(&view.form.body)
+                .aria_label(t!("commit.body"))
+                .context_menu(edit_menu),
+        )
         .when(has_commit, |form| {
             let text = t!("commit.amend.choice");
             form.child(

@@ -18,7 +18,7 @@ use super::actions::{
 use super::repo_view::RepoView;
 use super::tab_bar::{self, RepoTab};
 use super::{setup, welcome};
-use crate::i18n::sync_placeholder;
+use crate::i18n::{explain_open_error, sync_placeholder};
 use crate::settings::{Session, Settings, WheelZoom, settings_dir};
 
 /// Opens a window on the tabs of the last session, or only on `repo` when given.
@@ -206,7 +206,7 @@ impl Workspace {
     pub fn open_recent(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(err) = self.open_repo(path, window, cx) {
             self.show_welcome(window, cx);
-            self.error = Some(err.to_string());
+            self.error = Some(explain_open_error(&err));
         }
     }
 
@@ -257,7 +257,7 @@ impl Workspace {
                 Err(err) => {
                     self.remove_tab(index);
                     self.show_welcome(window, cx);
-                    self.error = Some(err.to_string());
+                    self.error = Some(explain_open_error(&err));
                     return;
                 }
             },

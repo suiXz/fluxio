@@ -59,6 +59,7 @@ fn a_refused_switch_changes_nothing_and_names_the_files() {
         message,
         mut files,
         done,
+        ..
     } = user.run(&switch("gh-pages")).unwrap_err();
     files.sort();
     assert_eq!(files, ["README.md"], "{message}");

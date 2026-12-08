@@ -20,6 +20,7 @@ use super::detail_panel::{FILE_ROW, FileRow, change_row};
 use super::graph_cell::{CellContent, NodeStyle};
 use super::repo_view::{DiffSource, ROW_HEIGHT, RepoView};
 use super::{scrolling, zoomed};
+use crate::i18n::explain_read_error;
 
 /// After a reading, the files rest this many times as long, however often they change.
 const REST: u32 = 10;
@@ -156,7 +157,7 @@ impl RepoView {
         let changes = match result {
             Ok(changes) => changes,
             Err(err) => {
-                self.working.error = Some(err.to_string());
+                self.working.error = Some(explain_read_error(&err));
                 return;
             }
         };
@@ -443,12 +444,14 @@ fn group(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyEl
                 .id(header)
                 .test_support()
                 .aria_label(format!("{title}, {count}"))
-                .h(zoomed(FILE_ROW))
+                .min_h(zoomed(FILE_ROW))
                 .flex_none()
                 .flex()
+                // In a narrow panel the buttons go below: the name is never cut.
+                .flex_wrap()
                 .items_center()
-                .gap_2()
-                .child(div().min_w_0().truncate().child(title))
+                .gap_1()
+                .child(div().flex_none().child(title))
                 .child(
                     div()
                         .px_1p5()
@@ -458,9 +461,15 @@ fn group(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyEl
                         .text_color(theme.muted_foreground)
                         .child(count.to_string()),
                 )
-                .child(div().flex_1())
-                .children(discard)
-                .children(button),
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .justify_end()
+                        .gap_1()
+                        .children(discard)
+                        .children(button),
+                ),
         )
         .child(
             div()

@@ -33,14 +33,15 @@ use super::file_history::FileHistory;
 use super::line_staging::LineSelection;
 use super::working::Working;
 use super::{BASE_REM, blame_view, commit_list, detail_panel, refs_panel, search_bar};
-use crate::i18n::sync_placeholder;
+use crate::i18n::{explain_read_error, sync_placeholder};
 use crate::model::ref_tree::{PanelRow, SectionKind, folder_key, panel_rows, ref_tree};
 use crate::model::search::SearchState;
 use crate::model::snapshot::RepoSnapshot;
 use crate::settings::{Column, Columns, DiffLayout, Draft, Settings};
 
 const REFS_PANEL_WIDTH: f32 = 240.0;
-const DETAIL_PANEL_WIDTH: f32 = 300.0;
+/// Room for both buttons of the unstaged files in every language.
+const DETAIL_PANEL_WIDTH: f32 = 340.0;
 const RAIL_WIDTH: f32 = 40.0;
 
 /// Height of a commit row, in pixels.
@@ -944,8 +945,10 @@ impl RepoView {
                 }
             }
             // Once a history is shown, a failed refresh keeps it and reports the error above it.
-            Err(err) if self.snapshot.is_some() => self.refresh_error = Some(err.to_string()),
-            Err(err) => self.state = LoadState::Failed(err.to_string()),
+            Err(err) if self.snapshot.is_some() => {
+                self.refresh_error = Some(explain_read_error(&err))
+            }
+            Err(err) => self.state = LoadState::Failed(explain_read_error(&err)),
         }
         cx.notify();
     }
