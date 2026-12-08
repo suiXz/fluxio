@@ -19,10 +19,13 @@ use super::commit_list::row_frame;
 use super::detail_panel::{FILE_ROW, FileRow, change_row};
 use super::graph_cell::{CellContent, NodeStyle};
 use super::repo_view::{DiffSource, ROW_HEIGHT, RepoView};
-use super::{PANEL_PADDING, scrolling, zoomed};
+use super::{scrolling, zoomed};
 
 /// After a reading, the files rest this many times as long, however often they change.
 const REST: u32 = 10;
+
+/// A group always shows its name and at least one file.
+const MIN_GROUP_HEIGHT: f32 = 64.0;
 
 const AREAS: [ChangeArea; 2] = [ChangeArea::Unstaged, ChangeArea::Staged];
 
@@ -256,25 +259,6 @@ pub(super) fn render_row(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElem
         .into_any_element()
 }
 
-/// A line of the side panel.
-#[derive(Clone, Copy)]
-enum PanelLine {
-    Header(ChangeArea),
-    File(ChangeArea, usize),
-}
-
-fn panel_lines(working: &Working) -> Vec<PanelLine> {
-    AREAS
-        .into_iter()
-        .filter(|area| !working.files(*area).is_empty())
-        .flat_map(|area| {
-            let files = 0..working.files(area).len();
-            std::iter::once(PanelLine::Header(area))
-                .chain(files.map(move |i| PanelLine::File(area, i)))
-        })
-        .collect()
-}
-
 /// Files to commit, in two groups: not in the index yet, then in the index.
 pub(super) fn render_panel(
     view: &RepoView,
@@ -288,11 +272,6 @@ pub(super) fn render_panel(
         Head::Detached { target } => target.short().to_owned(),
     });
     let can_stash = !view.working.is_empty() && head.is_some_and(|head| head.target().is_some());
-    let lines = Rc::new(panel_lines(&view.working));
-    let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW * view.zoom())); lines.len()]);
-    let list = v_virtual_list(cx.entity(), "working-files", sizes, {
-        move |view, range, _, cx| range.map(|i| panel_line(view, lines[i], cx)).collect()
-    });
     panel
         .child(
             div()
@@ -322,18 +301,13 @@ pub(super) fn render_panel(
                     ))
                 }),
         )
-        .child(scrolling(
-            "working-scroll",
-            list,
-            &view.files_scroll,
-            px(PANEL_PADDING * view.zoom()),
-        ))
+        .children(AREAS.map(|area| group(view, area, cx)))
         .child(commit_form::render(view, cx))
         .into_any_element()
 }
 
 /// A small button that does not open the row it is in.
-fn small_button(
+pub(super) fn small_button(
     id: ElementId,
     label: String,
     text: impl Into<SharedString>,
@@ -362,11 +336,12 @@ fn small_button(
         .into_any_element()
 }
 
-fn panel_line(view: &RepoView, line: PanelLine, cx: &mut Context<RepoView>) -> AnyElement {
-    let (area, index) = match line {
-        PanelLine::Header(area) => return header(view, area, cx),
-        PanelLine::File(area, index) => (area, index),
-    };
+fn file_row(
+    view: &RepoView,
+    area: ChangeArea,
+    index: usize,
+    cx: &mut Context<RepoView>,
+) -> AnyElement {
     let Some(change) = view.working.files(area).get(index) else {
         return div().into_any_element();
     };
@@ -391,6 +366,7 @@ fn panel_line(view: &RepoView, line: PanelLine, cx: &mut Context<RepoView>) -> A
         id: (id, index).into(),
         has_history: view.working_file_origin(&change.path).is_some(),
         button: Some(button),
+        can_discard: area == ChangeArea::Unstaged && change.status != ChangeStatus::Conflicted,
     };
     change_row(view, row, change, cx, move |view, window, cx| {
         let source = DiffSource::Working(area);
@@ -398,40 +374,106 @@ fn panel_line(view: &RepoView, line: PanelLine, cx: &mut Context<RepoView>) -> A
     })
 }
 
-fn header(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyElement {
-    let (id, title, button, verb) = match area {
+/// One group: its name and its button, then its files in a frame that scrolls on its own.
+fn group(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyElement {
+    let (ids, title, verb, scroll) = match area {
         ChangeArea::Unstaged => (
-            "unstaged-header",
+            [
+                "unstaged-header",
+                "stage-all",
+                "unstaged-files",
+                "unstaged-scroll",
+            ],
             t!("working.unstaged"),
-            "stage-all",
             t!("stage.all"),
+            &view.files_scroll,
         ),
         ChangeArea::Staged => (
-            "staged-header",
+            [
+                "staged-header",
+                "unstage-all",
+                "staged-files",
+                "staged-scroll",
+            ],
             t!("working.staged"),
-            "unstage-all",
             t!("unstage.all"),
+            &view.staged_scroll,
         ),
     };
+    let [header, all, files, scrolled] = ids;
     let count = view.working.files(area).len();
-    div()
-        .id(id)
-        .test_support()
-        .aria_label(format!("{title}, {count}"))
-        .h(zoomed(FILE_ROW))
-        .w_full()
-        .flex()
-        .items_center()
-        .justify_between()
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .child(format!("{title} {count}"))
-        .child(small_button(
-            button.into(),
-            verb.to_string(),
-            verb.into_owned(),
+    let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW * view.zoom())); count]);
+    let list = v_virtual_list(cx.entity(), files, sizes, move |view, range, _, cx| {
+        range.map(|i| file_row(view, area, i, cx)).collect()
+    });
+    let button = (count > 0).then(|| {
+        let action = move |view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>| {
+            view.toggle_all_staged(area, cx)
+        };
+        small_button(all.into(), verb.to_string(), verb.into_owned(), cx, action)
+    });
+    let files = view.working.files(area).iter();
+    let can_discard = area == ChangeArea::Unstaged
+        && files
+            .into_iter()
+            .any(|f| f.status != ChangeStatus::Conflicted);
+    let discard = can_discard.then(|| {
+        let text = t!("discard.all.button");
+        let ask = |view: &mut RepoView, window: &mut Window, cx: &mut Context<RepoView>| {
+            view.ask_discard(None, window, cx)
+        };
+        let button = small_button(
+            "discard-all".into(),
+            text.to_string(),
+            text.into_owned(),
             cx,
-            move |view, _, cx| view.toggle_all_staged(area, cx),
-        ))
+            ask,
+        );
+        div().text_color(cx.theme().danger).child(button)
+    });
+    let theme = cx.theme();
+    div()
+        .flex_1()
+        .min_h(zoomed(MIN_GROUP_HEIGHT))
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .id(header)
+                .test_support()
+                .aria_label(format!("{title}, {count}"))
+                .h(zoomed(FILE_ROW))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().min_w_0().truncate().child(title))
+                .child(
+                    div()
+                        .px_1p5()
+                        .rounded_full()
+                        .bg(theme.muted)
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(count.to_string()),
+                )
+                .child(div().flex_1())
+                .children(discard)
+                .children(button),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .p_1p5()
+                .rounded_md()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.background)
+                .child(scrolling(scrolled, list, scroll, px(0.))),
+        )
         .into_any_element()
 }

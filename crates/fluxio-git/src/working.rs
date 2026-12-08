@@ -3,7 +3,10 @@
 use std::io::Read;
 use std::path::Path;
 
-use fluxio_core::{ChangeArea, ChangeStatus, FileChange, FileDiff, ReadError, WorkingChanges};
+use fluxio_core::{
+    ChangeArea, ChangeStatus, DiffLine, FileChange, FileDiff, Hunk, LineEnding, LineKind,
+    ReadError, WorkingChanges,
+};
 use gix::bstr::{BStr, BString, ByteSlice};
 use gix::config::Source;
 use gix::diff::index::Change as Staged;
@@ -15,7 +18,7 @@ use gix::status::{Item, Submodule, UntrackedFiles, tree_index::TrackRenames};
 use gix::submodule::config::Ignore;
 
 use crate::convert::{backend, text};
-use crate::diff::{Contents, Side, content, submodule_content};
+use crate::diff::{Contents, Side, content, hunks, is_binary, submodule_content};
 
 /// A larger file on disk is not read: it is shown like a binary one.
 const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024;
@@ -259,16 +262,28 @@ fn contents(
     disk: &mut Disk<'_>,
     found: &Found,
 ) -> Result<Contents, ReadError> {
+    Ok(match raw_contents(repo, disk, found)? {
+        (Some(old), Some(new)) => Contents::new(old, new),
+        _ => Contents::unreadable(),
+    })
+}
+
+/// Content of a file; nothing for one that is too large.
+type FileBytes = Option<Vec<u8>>;
+
+/// Both versions of a file.
+fn raw_contents(
+    repo: &gix::Repository,
+    disk: &mut Disk<'_>,
+    found: &Found,
+) -> Result<(FileBytes, FileBytes), ReadError> {
     let mut read = |place: &Place| match place {
         Place::Nowhere => Ok(Some(Vec::new())),
         Place::Git(side) => content(repo, Some(*side)).map(Some),
         Place::Submodule(id) => Ok(Some(submodule_content(*id))),
         Place::Disk => disk.read(found.path.as_ref()),
     };
-    Ok(match (read(&found.old)?, read(&found.new)?) {
-        (Some(old), Some(new)) => Contents::new(old, new),
-        _ => Contents::unreadable(),
-    })
+    Ok((read(&found.old)?, read(&found.new)?))
 }
 
 /// Reads files of the work tree the way git would store them.
@@ -322,4 +337,184 @@ impl<'r> Disk<'r> {
         .map_err(backend)?;
         Ok(Some(data))
     }
+}
+
+/// Patch that moves only the `selected` lines of a file out of `area`, to apply to the index: as it
+/// is to stage them, in reverse to unstage them. `None` when they are the whole change.
+pub fn partial_patch(
+    mut repo: gix::Repository,
+    area: ChangeArea,
+    path: &str,
+    selected: &[DiffLine],
+) -> Result<Option<Vec<u8>>, ReadError> {
+    make_safe(&mut repo)?;
+    let found = find(&repo)?
+        .into_iter()
+        .find(|found| found.area == area && text(&found.path) == path)
+        .ok_or_else(|| ReadError::FileUnchanged(path.to_owned()))?;
+    let whole_only = || ReadError::NotSplittable(path.to_owned());
+    let mode = file_mode(&repo, &found).ok_or_else(whole_only)?;
+    // Unstaging part of a deletion would have to create the file again in the index.
+    let deleted_in_index = area == ChangeArea::Staged && found.status == ChangeStatus::Deleted;
+    if found.status == ChangeStatus::Conflicted || deleted_in_index {
+        return Err(whole_only());
+    }
+    let (old, new) = raw_contents(&repo, &mut Disk::new(&repo)?, &found)?;
+    let as_text = |data: Option<Vec<u8>>| {
+        let data = data.filter(|data| !is_binary(data))?;
+        String::from_utf8(data).ok()
+    };
+    let (Some(old), Some(new)) = (as_text(old), as_text(new)) else {
+        return Err(whole_only());
+    };
+    let hunks = hunks(&old, &new);
+    let changed = |line: &&DiffLine| line.kind != LineKind::Context;
+    let lines = || hunks.iter().flat_map(|hunk| &hunk.lines).filter(changed);
+    let selected: Vec<&DiffLine> = selected.iter().filter(changed).collect();
+    // What was on screen must still be there: otherwise other lines would be taken.
+    if selected.is_empty() || !selected.iter().all(|line| lines().any(|l| l == *line)) {
+        return Err(ReadError::FileChanged(path.to_owned()));
+    }
+    if lines().all(|line| selected.contains(&line)) {
+        return Ok(None);
+    }
+    let reverse = area == ChangeArea::Staged;
+    let created = !reverse && matches!(found.old, Place::Nowhere);
+    let mut patch = header(found.path.as_ref(), created.then_some(mode));
+    let mut shift = 0;
+    for hunk in &hunks {
+        let part = partial_hunk(hunk, &selected, reverse, &mut shift);
+        patch.extend(part.ok_or_else(whole_only)?);
+    }
+    Ok(Some(patch))
+}
+
+/// Mode of an ordinary file; none for a link or a submodule.
+fn file_mode(repo: &gix::Repository, found: &Found) -> Option<&'static str> {
+    let index = repo.index_or_empty().ok()?;
+    let executable = match index.entry_by_path(found.path.as_ref()) {
+        Some(entry) if entry.mode == Mode::FILE => false,
+        Some(entry) if entry.mode == Mode::FILE_EXECUTABLE => true,
+        Some(_) => return None,
+        None => {
+            let file = repo
+                .workdir()?
+                .join(gix::path::from_bstr(&found.path).ok()?);
+            let metadata = file.symlink_metadata().ok().filter(|m| m.is_file())?;
+            is_executable(&metadata)
+        }
+    };
+    Some(if executable { "100755" } else { "100644" })
+}
+
+#[cfg(unix)]
+fn is_executable(metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    metadata.permissions().mode() & 0o100 != 0
+}
+
+#[cfg(not(unix))]
+fn is_executable(_: &std::fs::Metadata) -> bool {
+    false
+}
+
+/// Names the file, quoted as git does, so that any name is read back as it is.
+fn header(path: &BStr, created: Option<&str>) -> Vec<u8> {
+    let quoted = |prefix: &str| {
+        let mut name = format!("\"{prefix}").into_bytes();
+        for &byte in path.as_bytes() {
+            match byte {
+                b'"' | b'\\' => name.extend([b'\\', byte]),
+                0..0x20 | 0x7f.. => name.extend(format!("\\{byte:03o}").bytes()),
+                _ => name.push(byte),
+            }
+        }
+        name.push(b'"');
+        name
+    };
+    let (old, new) = (quoted("a/"), quoted("b/"));
+    let mut lines = vec![[b"diff --git ".as_slice(), &old, b" ", &new].concat()];
+    match created {
+        Some(mode) => {
+            lines.push(format!("new file mode {mode}").into_bytes());
+            lines.push(b"--- /dev/null".to_vec());
+        }
+        None => lines.push([b"--- ".as_slice(), &old].concat()),
+    }
+    lines.push([b"+++ ".as_slice(), &new].concat());
+    lines.push(Vec::new());
+    lines.join(&b'\n')
+}
+
+/// The part of a hunk with only the selected changes: empty without any, `None` when a last line
+/// without newline would end up in the middle.
+fn partial_hunk(
+    hunk: &Hunk,
+    selected: &[&DiffLine],
+    reverse: bool,
+    shift: &mut i64,
+) -> Option<Vec<u8>> {
+    // The side the patch is applied to keeps all its lines: those not selected become context.
+    let (kept, dropped) = match reverse {
+        false => (LineKind::Removed, LineKind::Added),
+        true => (LineKind::Added, LineKind::Removed),
+    };
+    let lines: Vec<(LineKind, &DiffLine)> = hunk
+        .lines
+        .iter()
+        .filter_map(|line| match line.kind {
+            LineKind::Context => Some((LineKind::Context, line)),
+            kind if selected.contains(&line) => Some((kind, line)),
+            kind if kind == kept => Some((LineKind::Context, line)),
+            kind => {
+                debug_assert_eq!(kind, dropped);
+                None
+            }
+        })
+        .collect();
+    if lines.iter().all(|(kind, _)| *kind == LineKind::Context) {
+        return Some(Vec::new());
+    }
+    for other_side in [LineKind::Added, LineKind::Removed] {
+        let mut side = lines.iter().filter(|(kind, _)| *kind != other_side).rev();
+        side.next();
+        if side.any(|(_, line)| line.ending == LineEnding::None) {
+            return None;
+        }
+    }
+    let count = |other_side| lines.iter().filter(|(kind, _)| *kind != other_side).count() as i64;
+    let (old_lines, new_lines) = (count(LineKind::Added), count(LineKind::Removed));
+    // Line before which the hunk starts, on the side it is applied to.
+    let before = |start: u32, lines: u32| i64::from(start) - i64::from(lines > 0);
+    let (old_before, new_before) = match reverse {
+        false => {
+            let old = before(hunk.old_start, hunk.old_lines);
+            (old, old + *shift)
+        }
+        true => {
+            let new = before(hunk.new_start, hunk.new_lines);
+            (new - *shift, new)
+        }
+    };
+    *shift += new_lines - old_lines;
+    let start = |before: i64, lines: i64| before + i64::from(lines > 0);
+    let mut part = format!(
+        "@@ -{},{old_lines} +{},{new_lines} @@\n",
+        start(old_before, old_lines),
+        start(new_before, new_lines)
+    );
+    for (kind, line) in lines {
+        part.push(match kind {
+            LineKind::Context => ' ',
+            LineKind::Added => '+',
+            LineKind::Removed => '-',
+        });
+        part.push_str(&line.content);
+        part.push_str(match line.ending {
+            LineEnding::Lf => "\n",
+            LineEnding::CrLf => "\r\n",
+            LineEnding::None => "\n\\ No newline at end of file\n",
+        });
+    }
+    Some(part.into_bytes())
 }

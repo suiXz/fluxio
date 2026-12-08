@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use fluxio_core::{CommitId, GitRef, RefKind};
+use fluxio_core::{ChangeArea, ChangeStatus, CommitId, FileChange, GitRef, RefKind};
 use fluxio_git::actions::{Git, GitAction, GitFailure, is_branch_name};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -15,10 +15,12 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::repo_view::RepoView;
+use super::working::files_label;
 use super::zoomed;
 use crate::git_choice::ready_git;
 
 const CARD_WIDTH: f32 = 440.0;
+const NAMES_AT_ONCE: usize = 500;
 /// An action shorter than this is not announced.
 const SLOW: Duration = Duration::from_millis(400);
 /// More files than this are counted, not listed.
@@ -36,7 +38,8 @@ pub struct Confirm {
     title: String,
     text: String,
     button: String,
-    action: GitAction,
+    /// Done one after the other; a failure stops them.
+    actions: Vec<GitAction>,
 }
 
 /// Asks for the name of a branch, new or renamed.
@@ -78,8 +81,9 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Rename { from, .. } => t!("branch.failed.rename", name = from),
         GitAction::Delete { branch } => t!("branch.failed.delete", name = branch),
         GitAction::Fetch => t!("fetch.failed"),
-        GitAction::Stage { .. } => t!("stage.failed"),
-        GitAction::Unstage { .. } => t!("unstage.failed"),
+        GitAction::Stage { .. } | GitAction::Patch { reverse: false, .. } => t!("stage.failed"),
+        GitAction::Unstage { .. } | GitAction::Patch { .. } => t!("unstage.failed"),
+        GitAction::Restore { .. } | GitAction::Clean { .. } => t!("discard.failed"),
         GitAction::Commit { .. } => t!("commit.failed"),
         GitAction::Amend { .. } => t!("commit.amend.failed"),
         GitAction::StashPush { .. } => t!("stash.push.failed"),
@@ -179,9 +183,9 @@ impl RepoView {
             title: t!("branch.delete.title", name = branch).into_owned(),
             text: t!("branch.delete.text").into_owned(),
             button: t!("branch.delete.confirm").into_owned(),
-            action: GitAction::Delete {
+            actions: vec![GitAction::Delete {
                 branch: branch.to_owned(),
-            },
+            }],
         };
         self.ask(confirm, window, cx);
     }
@@ -191,9 +195,53 @@ impl RepoView {
             title: t!("stash.drop.title", name = stash.name).into_owned(),
             text: t!("stash.drop.text").into_owned(),
             button: t!("stash.drop.confirm").into_owned(),
-            action: GitAction::StashDrop {
+            actions: vec![GitAction::StashDrop {
                 stash: stash.target.clone(),
-            },
+            }],
+        };
+        self.ask(confirm, window, cx);
+    }
+
+    /// Asks before losing the unstaged changes of a file, or of all of them.
+    pub fn ask_discard(&mut self, path: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let files = self.working.files(ChangeArea::Unstaged).iter();
+        let files: Vec<&FileChange> = files
+            .filter(|file| path.is_none_or(|path| file.path == path))
+            .filter(|file| file.status != ChangeStatus::Conflicted)
+            .collect();
+        let (title, text) = match (path, files.as_slice()) {
+            (_, []) => return,
+            (Some(path), [file]) if file.status == ChangeStatus::Added => (
+                t!("discard.file.title", path = path),
+                t!("discard.file.new"),
+            ),
+            (Some(path), _) => (
+                t!("discard.file.title", path = path),
+                t!("discard.file.changed"),
+            ),
+            (None, files) => (
+                t!("discard.all.title"),
+                t!("discard.all.text", files = files_label(files.len())),
+            ),
+        };
+        let paths = |new: bool| -> Vec<String> {
+            let files = files
+                .iter()
+                .filter(|f| (f.status == ChangeStatus::Added) == new);
+            files.map(|f| f.path.clone()).collect()
+        };
+        let restored = paths(false);
+        let restore = (!restored.is_empty()).then_some(GitAction::Restore { paths: restored });
+        let new = paths(true);
+        // Names are arguments there: a command line only holds so many.
+        let clean = new.chunks(NAMES_AT_ONCE).map(|paths| GitAction::Clean {
+            paths: paths.to_vec(),
+        });
+        let confirm = Confirm {
+            title: title.into_owned(),
+            text: text.into_owned(),
+            button: t!("discard.confirm").into_owned(),
+            actions: restore.into_iter().chain(clean).collect(),
         };
         self.ask(confirm, window, cx);
     }
@@ -225,7 +273,7 @@ impl RepoView {
     /// What the open question would do; nothing while its answer is not usable.
     fn prompted_action(&self, cx: &App) -> Option<GitAction> {
         match self.prompt.as_ref()? {
-            Prompt::Confirm(confirm) => Some(confirm.action.clone()),
+            Prompt::Confirm(confirm) => confirm.actions.first().cloned(),
             Prompt::Name(prompt) => {
                 let name = prompt.input.read(cx).value().trim().to_owned();
                 if matches!(prompt.purpose, Purpose::Stash) {
@@ -254,6 +302,12 @@ impl RepoView {
         if matches!(self.prompt, Some(Prompt::Failed(_))) {
             self.close_prompt(cx);
         } else if let Some(action) = self.prompted_action(cx) {
+            if self.is_acting() {
+                return;
+            }
+            if let Some(Prompt::Confirm(confirm)) = &mut self.prompt {
+                self.queue = confirm.actions.drain(..).skip(1).collect();
+            }
             self.close_prompt(cx);
             self.list_focus.focus(window, cx);
             self.run_action(action, cx);
@@ -265,6 +319,19 @@ impl RepoView {
             self.refocus_list = self.diff_path().is_none() && self.blame_path().is_none();
             cx.notify();
         }
+    }
+
+    pub(super) fn show_failure(&mut self, title: String, message: String, cx: &mut Context<Self>) {
+        self.prompt = Some(Prompt::Failed(Failed {
+            title,
+            files_text: String::new(),
+            failure: Some(GitFailure {
+                message,
+                ..Default::default()
+            }),
+            details: false,
+        }));
+        cx.notify();
     }
 
     pub fn is_fetching(&self) -> bool {
@@ -499,7 +566,8 @@ fn button(
             Look::Danger => button
                 .cursor_pointer()
                 .bg(theme.danger)
-                .text_color(theme.danger_foreground),
+                // The theme gives danger buttons a text of nearly the same red.
+                .text_color(theme.background),
             Look::Off => button.text_color(theme.muted_foreground),
         })
         .when(look != Look::Off, |button| {

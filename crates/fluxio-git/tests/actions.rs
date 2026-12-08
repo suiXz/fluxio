@@ -578,3 +578,70 @@ fn a_stash_never_overwrites_a_modified_file() {
     assert_eq!(kept, "mine\n");
     assert_eq!(stashes(&demo).len(), 1);
 }
+
+#[test]
+fn a_restore_loses_only_the_unstaged_changes_of_the_given_files() {
+    let (_dir, demo, user) = demo();
+    std::fs::write(demo.join("README.md"), "staged\n").unwrap();
+    git(&demo, &["add", "README.md"]);
+    for name in ["README.md", "NOTES.md"] {
+        std::fs::write(demo.join(name), "unstaged\n").unwrap();
+    }
+    std::fs::remove_file(demo.join("src/login.php")).unwrap();
+    user.run(&GitAction::Restore {
+        paths: paths(&["README.md", "src/login.php"]),
+    })
+    .unwrap();
+    assert_eq!(status(&demo), [" M NOTES.md", "M  README.md"]);
+    let kept = std::fs::read_to_string(demo.join("README.md")).unwrap();
+    assert_eq!(kept, "staged\n");
+    assert!(demo.join("src/login.php").exists());
+}
+
+#[test]
+fn a_clean_deletes_only_the_given_new_files() {
+    let (_dir, demo, user) = demo();
+    std::fs::write(demo.join(".git/info/exclude"), "*.log\n").unwrap();
+    std::fs::create_dir(demo.join("new")).unwrap();
+    for name in [
+        "*.txt",
+        "a.txt",
+        "new/b.txt",
+        "new/c.txt",
+        "keep.log",
+        "--all",
+    ] {
+        std::fs::write(demo.join(name), "x\n").unwrap();
+    }
+    user.run(&GitAction::Clean {
+        paths: paths(&["*.txt", "new/b.txt", "keep.log", "README.md", "--all"]),
+    })
+    .unwrap();
+    for (name, kept) in [
+        ("*.txt", false),
+        ("new/b.txt", false),
+        ("--all", false),
+        ("a.txt", true),
+        ("new/c.txt", true),
+        // Ignored, then followed by git.
+        ("keep.log", true),
+        ("README.md", true),
+    ] {
+        assert_eq!(demo.join(name).exists(), kept, "{name}");
+    }
+}
+
+#[test]
+fn nothing_is_lost_when_no_file_is_given() {
+    let (_dir, demo, user) = demo();
+    edit_and_add(&demo);
+    let before = status(&demo);
+    user.run(&GitAction::Restore { paths: Vec::new() }).unwrap();
+    user.run(&GitAction::Clean { paths: Vec::new() }).unwrap();
+    assert_eq!(status(&demo), before);
+}
+
+fn edit_and_add(demo: &Path) {
+    std::fs::write(demo.join("README.md"), "changed\n").unwrap();
+    std::fs::write(demo.join("new.txt"), "new\n").unwrap();
+}

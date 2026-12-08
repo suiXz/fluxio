@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
-    ChangeArea, Commit, CommitDetails, CommitId, FileBlame, FileChange, FileDiff, FileRevision,
-    GitRef, Head, ReadError, RepositoryReader, WorkingChanges,
+    ChangeArea, Commit, CommitDetails, CommitId, DiffLine, FileBlame, FileChange, FileDiff,
+    FileRevision, GitRef, Head, ReadError, RepositoryReader, WorkingChanges,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -121,5 +121,14 @@ impl RepositoryReader for GixRepository {
 
     fn working_file_diff(&self, area: ChangeArea, path: &str) -> Result<FileDiff, ReadError> {
         working::file_diff(self.local(), area, path)
+    }
+
+    fn partial_patch(
+        &self,
+        area: ChangeArea,
+        path: &str,
+        selected: &[DiffLine],
+    ) -> Result<Option<Vec<u8>>, ReadError> {
+        working::partial_patch(self.local(), area, path, selected)
     }
 }

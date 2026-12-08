@@ -57,6 +57,19 @@ pub enum GitAction {
     Unstage {
         paths: Vec<String>,
     },
+    /// Puts files on disk back as they are in the index: their unstaged changes are lost.
+    Restore {
+        paths: Vec<String>,
+    },
+    /// Deletes new files; git leaves the ones it already follows, and the ignored ones.
+    Clean {
+        paths: Vec<String>,
+    },
+    /// Applies a patch to the index alone; git refuses one that does not match.
+    Patch {
+        patch: Vec<u8>,
+        reverse: bool,
+    },
     /// Commits the index.
     Commit {
         message: String,
@@ -98,18 +111,22 @@ impl GitAction {
 
     /// Whether the action only changes the index.
     pub fn is_index_only(&self) -> bool {
-        matches!(self, GitAction::Stage { .. } | GitAction::Unstage { .. })
+        matches!(
+            self,
+            GitAction::Stage { .. } | GitAction::Unstage { .. } | GitAction::Patch { .. }
+        )
     }
 
     /// What git reads on its input: names and messages of any length, never read as options.
     fn input(&self) -> Option<Vec<u8>> {
         match self {
-            GitAction::Stage { paths } | GitAction::Unstage { paths } => {
-                Some(paths.join("\0").into_bytes())
-            }
+            GitAction::Stage { paths }
+            | GitAction::Unstage { paths }
+            | GitAction::Restore { paths } => Some(paths.join("\0").into_bytes()),
             GitAction::Commit { message } | GitAction::Amend { message, .. } => {
                 Some(message.clone().into_bytes())
             }
+            GitAction::Patch { patch, .. } => Some(patch.clone()),
             _ => None,
         }
     }
@@ -177,6 +194,25 @@ impl GitAction {
                 "--pathspec-from-file=-",
                 "--pathspec-file-nul",
             ],
+            GitAction::Restore { .. } => vec![
+                "--literal-pathspecs",
+                "restore",
+                "--worktree",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+            ],
+            GitAction::Clean { paths } => {
+                let mut args = vec!["--literal-pathspecs", "clean", "--force", "--quiet", "--"];
+                args.extend(paths.iter().map(String::as_str));
+                args
+            }
+            GitAction::Patch { reverse, .. } => {
+                // Exactly these lines, whatever the user's settings on spaces.
+                let mut args = vec!["-c", "apply.ignoreWhitespace=no", "apply", "--cached"];
+                args.push("--whitespace=nowarn");
+                args.extend(reverse.then_some("--reverse"));
+                args
+            }
             GitAction::Commit { .. } => vec!["commit", "--file=-"],
             GitAction::Amend { .. } => vec!["commit", "--amend", "--file=-"],
             GitAction::StashPush { message } if message.is_empty() => {
@@ -226,7 +262,7 @@ impl Git {
                 ..Default::default()
             });
         }
-        if matches!(action, GitAction::Stage { paths } | GitAction::Unstage { paths } if paths.is_empty())
+        if matches!(action, GitAction::Stage { paths } | GitAction::Unstage { paths } | GitAction::Restore { paths } | GitAction::Clean { paths } if paths.is_empty())
         {
             return Ok(());
         }

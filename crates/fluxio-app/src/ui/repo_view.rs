@@ -30,6 +30,7 @@ use super::branch_actions::{self, Prompt};
 use super::commit_form::CommitForm;
 use super::diff_view::{self, DiffDocument};
 use super::file_history::FileHistory;
+use super::line_staging::LineSelection;
 use super::working::Working;
 use super::{BASE_REM, blame_view, commit_list, detail_panel, refs_panel, search_bar};
 use crate::i18n::sync_placeholder;
@@ -80,6 +81,8 @@ pub struct RepoView {
     pub(super) prompt_focus: FocusHandle,
     /// Git acting on the repository.
     pub(super) _action: Option<Task<()>>,
+    pub(super) line_selection: LineSelection,
+    pub(super) _patch: Option<Task<()>>,
     /// Actions asked while the index was being changed.
     pub(super) queue: VecDeque<GitAction>,
     /// Set once git has been running long enough to be worth saying.
@@ -109,6 +112,7 @@ pub struct RepoView {
     pub(super) blame_scroll: VirtualListScrollHandle,
     pub(super) refs_scroll: VirtualListScrollHandle,
     pub(super) files_scroll: VirtualListScrollHandle,
+    pub(super) staged_scroll: VirtualListScrollHandle,
     pub(super) history_scroll: VirtualListScrollHandle,
     pub(super) diff_focus: FocusHandle,
     pub(super) refocus_list: bool,
@@ -219,6 +223,8 @@ impl RepoView {
             prompt: None,
             prompt_focus: cx.focus_handle(),
             _action: None,
+            line_selection: LineSelection::default(),
+            _patch: None,
             queue: VecDeque::new(),
             acting_slowly: false,
             _slow: None,
@@ -243,6 +249,7 @@ impl RepoView {
             blame_scroll: VirtualListScrollHandle::new(),
             refs_scroll: VirtualListScrollHandle::new(),
             files_scroll: VirtualListScrollHandle::new(),
+            staged_scroll: VirtualListScrollHandle::new(),
             history_scroll: VirtualListScrollHandle::new(),
             diff_focus: cx.focus_handle(),
             refocus_list: false,
@@ -294,6 +301,7 @@ impl RepoView {
             &self.blame_scroll,
             &self.refs_scroll,
             &self.files_scroll,
+            &self.staged_scroll,
             &self.history_scroll,
         ] {
             let base = handle.base_handle();
@@ -550,6 +558,7 @@ impl RepoView {
             document: None,
             current_hunk: 0,
         });
+        self.line_selection.clear();
         self.diff_scroll = VirtualListScrollHandle::new();
         self.diff_focus.focus(window, cx);
         self.load_diff(cx);
@@ -582,6 +591,11 @@ impl RepoView {
                 };
                 match result {
                     Ok(document) => {
+                        let shown = open.document.as_ref().map(|shown| &shown.diff);
+                        if shown != Some(&document.diff) {
+                            // Its lines are not where they were.
+                            view.line_selection.clear();
+                        }
                         let last = document.diff.hunks.len().saturating_sub(1);
                         open.current_hunk = open.current_hunk.min(last);
                         open.document = Some(document);
@@ -592,6 +606,12 @@ impl RepoView {
                 cx.notify();
             });
         }));
+    }
+
+    /// File and versions of the open diff.
+    pub(super) fn open_diff_source(&self) -> Option<(&str, &DiffSource)> {
+        let open = self.diff.as_ref()?;
+        Some((&open.path, &open.source))
     }
 
     /// Whether the open diff is the one of an uncommitted file named `path`.
@@ -970,6 +990,8 @@ impl RepoView {
             self.close_search(cx);
         } else if self.blame.is_some() {
             self.close_blame(cx);
+        } else if self.diff.is_some() && !self.line_selection.is_empty() {
+            self.clear_line_selection(cx);
         } else if self.diff.is_some() {
             self.close_diff(cx);
         } else if self.history.is_some() {

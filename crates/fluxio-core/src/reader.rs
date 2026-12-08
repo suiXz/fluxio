@@ -1,5 +1,7 @@
 use crate::commit::{Commit, CommitDetails, CommitId};
-use crate::diff::{ChangeArea, FileBlame, FileChange, FileDiff, FileRevision, WorkingChanges};
+use crate::diff::{
+    ChangeArea, DiffLine, FileBlame, FileChange, FileDiff, FileRevision, WorkingChanges,
+};
 use crate::refs::{GitRef, Head};
 
 #[derive(Debug, thiserror::Error)]
@@ -10,6 +12,10 @@ pub enum ReadError {
     FileNotInCommit { commit: CommitId, path: String },
     #[error("{0} has no uncommitted change")]
     FileUnchanged(String),
+    #[error("{0} has changed since it was shown")]
+    FileChanged(String),
+    #[error("{0} can only be taken as a whole")]
+    NotSplittable(String),
     #[error("git backend error: {0}")]
     Backend(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -43,4 +49,12 @@ pub trait RepositoryReader: Send + Sync {
     fn working_changes(&self) -> Result<WorkingChanges, ReadError>;
     /// Diff of one uncommitted file: from the index to the disk, or from HEAD to the index.
     fn working_file_diff(&self, area: ChangeArea, path: &str) -> Result<FileDiff, ReadError>;
+    /// Patch for the index that moves only some lines of a file out of `area`, given as its diff
+    /// shows them: as it is to stage them, in reverse to unstage them. `None` for the whole change.
+    fn partial_patch(
+        &self,
+        area: ChangeArea,
+        path: &str,
+        selected: &[DiffLine],
+    ) -> Result<Option<Vec<u8>>, ReadError>;
 }

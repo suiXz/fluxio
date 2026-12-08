@@ -145,6 +145,14 @@ impl fluxio_core::RepositoryReader for FlakyReader {
         self.check()?;
         self.inner.working_changes()
     }
+    fn partial_patch(
+        &self,
+        area: fluxio_core::ChangeArea,
+        path: &str,
+        selected: &[fluxio_core::DiffLine],
+    ) -> Result<Option<Vec<u8>>, fluxio_core::ReadError> {
+        self.inner.partial_patch(area, path, selected)
+    }
     fn working_file_diff(
         &self,
         area: fluxio_core::ChangeArea,

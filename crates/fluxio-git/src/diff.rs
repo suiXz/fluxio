@@ -317,7 +317,7 @@ fn diff_line(kind: LineKind, old: Option<u32>, new: Option<u32>, raw: &str) -> D
 }
 
 /// Unified hunks with `CONTEXT_LINES` of context, merging changes whose contexts touch.
-fn hunks(old: &str, new: &str) -> Vec<Hunk> {
+pub(crate) fn hunks(old: &str, new: &str) -> Vec<Hunk> {
     let input = InternedInput::new(old, new);
     let diff = line_diff(&input);
     let before = |i: u32| input.interner[input.before[i as usize]];

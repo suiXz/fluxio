@@ -407,3 +407,151 @@ fn a_stash_in_conflict_names_the_files_and_stays(cx: &mut TestAppContext) {
     assert_eq!(files.as_deref(), Some("README.md"));
     assert_eq!(fixture.stashes().len(), 1);
 }
+
+/// Opens the diff of `README.md`, changed in two places far apart, one after the other.
+fn open_two_hunks(cx: &mut TestAppContext) -> Fixture {
+    let text = |first: &str, last: &str| {
+        let middle: String = (0..30).map(|i| format!("{i}\n")).collect();
+        format!("{first}\n{middle}{last}\n")
+    };
+    let fixture = open(cx, |demo| {
+        std::fs::write(demo.join("README.md"), text("first", "last")).unwrap();
+        git(demo, &["commit", "-q", "-am", "Long file"]);
+        std::fs::write(demo.join("README.md"), text("FIRST", "LAST\nEND")).unwrap();
+    });
+    fixture.click(cx, ("unstaged-file", 0usize));
+    fixture
+}
+
+impl Fixture {
+    /// Changed lines of the index, as `+text` or `-text`.
+    fn staged_lines(&self) -> Vec<String> {
+        let diff = git(&self.demo, &["diff", "--cached", "--unified=0"]);
+        let lines = diff.lines().skip_while(|line| !line.starts_with("@@"));
+        let lines = lines.filter(|line| line.starts_with(['+', '-']));
+        lines.map(str::to_owned).collect()
+    }
+}
+
+#[gpui_kit::test]
+fn a_hunk_is_staged_then_unstaged_from_the_diff(cx: &mut TestAppContext) {
+    let fixture = open_two_hunks(cx);
+    let button = fixture.label(cx, ("take-hunk", 0usize));
+    assert_eq!(button.as_deref(), Some("Stage hunk"));
+    fixture.click(cx, ("take-hunk", 0usize));
+    assert_eq!(fixture.staged_lines(), ["-first", "+FIRST"]);
+    // The other hunk is still there to take; the file leaves the group with it.
+    assert_eq!(fixture.label(cx, ("take-hunk", 1usize)), None);
+    fixture.click(cx, ("take-hunk", 0usize));
+    assert_eq!(fixture.status(), ["M  README.md"]);
+    assert_eq!(fixture.label(cx, "diff-view"), None);
+
+    fixture.click(cx, ("staged-file", 0usize));
+    let button = fixture.label(cx, ("take-hunk", 1usize));
+    assert_eq!(button.as_deref(), Some("Unstage hunk"));
+    fixture.click(cx, ("take-hunk", 0usize));
+    assert_eq!(fixture.staged_lines(), ["-last", "+LAST", "+END"]);
+}
+
+#[gpui_kit::test]
+fn selected_lines_are_staged_in_both_layouts(cx: &mut TestAppContext) {
+    let fixture = open_two_hunks(cx);
+    let rows = |cx: &mut TestAppContext, id: &'static str, text: &str| {
+        (0..40usize)
+            .find(|row| fixture.label(cx, (id, *row)).as_deref() == Some(text))
+            .unwrap()
+    };
+    let end = rows(cx, "diff-line", "END");
+    fixture.click(cx, ("diff-line", end));
+    let bar = fixture.label(cx, "line-selection");
+    assert_eq!(bar.as_deref(), Some("1 line selected"));
+    // Escape gives the selection up, not the diff.
+    fixture.press(cx, "escape");
+    assert_eq!(fixture.label(cx, "line-selection"), None);
+    assert!(fixture.label(cx, "diff-view").is_some());
+    fixture.click(cx, ("diff-line", end));
+    fixture.click(cx, "take-lines");
+    assert_eq!(fixture.staged_lines(), ["+END"]);
+
+    fixture.click(cx, "diff-layout-split");
+    let first = rows(cx, "diff-old", "first");
+    fixture.click(cx, ("diff-old", first));
+    fixture.click(cx, ("diff-new", first));
+    fixture.click(cx, "take-lines");
+    assert_eq!(fixture.staged_lines(), ["-first", "+FIRST", "+END"]);
+}
+
+#[gpui_kit::test]
+fn shift_selects_every_changed_line_in_between(cx: &mut TestAppContext) {
+    let fixture = open_two_hunks(cx);
+    cx.update(|cx| {
+        fixture.view.update(cx, |view, cx| {
+            let last = view.diff_document().unwrap().diff.hunks[1].lines.len() - 1;
+            view.select_line((0, 0), false, cx);
+            view.select_line((1, last), true, cx);
+        })
+    });
+    let bar = fixture.label(cx, "line-selection");
+    assert_eq!(bar.as_deref(), Some("5 lines selected"));
+}
+
+#[gpui_kit::test]
+fn a_commit_has_nothing_to_stage(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.click(cx, ("detail-file", 0usize));
+    assert!(fixture.label(cx, ("diff-hunk", 0usize)).is_some());
+    assert_eq!(fixture.label(cx, ("take-hunk", 0usize)), None);
+    fixture.click(cx, ("diff-line", 1usize));
+    assert_eq!(fixture.label(cx, "line-selection"), None);
+}
+
+#[gpui_kit::test]
+fn a_file_saved_meanwhile_is_not_staged_by_mistake(cx: &mut TestAppContext) {
+    let fixture = open_two_hunks(cx);
+    // Not read again yet: the diff on screen is the old one.
+    std::fs::write(fixture.demo.join("README.md"), "all new\n").unwrap();
+    fixture.click(cx, ("take-hunk", 0usize));
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("The stage failed"));
+    assert!(fixture.staged_lines().is_empty());
+}
+
+#[gpui_kit::test]
+fn one_file_is_discarded_after_a_confirmation(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    fixture.choose(cx, ("unstaged-file", 0usize), "Discard…");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("Discard README.md?"));
+    fixture.press(cx, "escape");
+    assert_eq!(fixture.status(), [" M README.md", "?? new.txt"]);
+    fixture.choose(cx, ("unstaged-file", 0usize), "Discard…");
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.status(), ["?? new.txt"]);
+    fixture.choose(cx, ("unstaged-file", 0usize), "Discard…");
+    fixture.click(cx, "prompt-confirm");
+    assert!(fixture.status().is_empty());
+    assert!(!fixture.demo.join("new.txt").exists());
+}
+
+#[gpui_kit::test]
+fn discarding_everything_keeps_what_is_staged(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        edit(demo);
+        git(demo, &["add", "-A"]);
+        std::fs::write(demo.join("README.md"), "later\n").unwrap();
+        std::fs::write(demo.join("other.txt"), "other\n").unwrap();
+    });
+    fixture.click(cx, "discard-all");
+    fixture.click(cx, "prompt-cancel");
+    assert_eq!(
+        fixture.status(),
+        ["MM README.md", "A  new.txt", "?? other.txt"]
+    );
+    fixture.click(cx, "discard-all");
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.status(), ["M  README.md", "A  new.txt"]);
+    let kept = std::fs::read_to_string(fixture.demo.join("README.md")).unwrap();
+    assert_eq!(kept, "changed\n");
+    // Nothing is left to discard, and a staged file has no such entry.
+    assert_eq!(fixture.label(cx, "discard-all"), None);
+}
