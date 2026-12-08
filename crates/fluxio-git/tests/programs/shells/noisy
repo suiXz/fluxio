@@ -1,0 +1,8 @@
+#!/bin/sh
+# Prints a greeting, as a profile may, then runs the command it was given.
+echo "Welcome! PATH is great"
+PATH=/from/profile:/usr/bin
+export PATH
+while [ "$1" != "-c" ]; do shift; done
+eval "$2"
+echo "Bye"

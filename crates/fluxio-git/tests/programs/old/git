@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "git version 2.54.0 (Apple Git-157)"
