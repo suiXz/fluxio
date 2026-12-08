@@ -3,6 +3,21 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.9.0] - 2026-12-08
+
+### Added
+
+- Uncommitted changes: a dotted row above the commits, linked to the checked-out one. The side panel
+  lists the files in two groups, unstaged and staged for the next commit; a click opens the diff,
+  which follows the file while it is being edited.
+- The row updates when a file is saved or staged. On Linux, saved files are read when the window
+  comes back to the front.
+
+### Changed
+
+- The README describes where Fluxio is going: a complete Git GUI, step by step. This version still
+  never writes to a repository.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added
@@ -164,6 +179,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.9.0]: https://github.com/suiXz/fluxio/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/suiXz/fluxio/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/suiXz/fluxio/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/suiXz/fluxio/compare/v0.5.0...v0.6.0
