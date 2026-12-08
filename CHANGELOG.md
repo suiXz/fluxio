@@ -3,6 +3,20 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.10.0] - 2026-12-08
+
+Fluxio now acts on repositories, with your own `git`.
+
+### Added
+
+- Switch to a branch with a double click in the side panel, or from its menu; a remote branch gives a
+  local one that follows it. When git refuses, nothing changes and the files in the way are listed.
+- Create a branch on a commit, a branch or a tag; rename a local branch; delete a merged one (right
+  click).
+- *Fetch* button above the branches. Nothing is fetched unless you ask.
+- First launch screen: language, theme, and which `git` to use. All of it is in Settings too. It is
+  also shown once after an update.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added
@@ -179,6 +193,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.10.0]: https://github.com/suiXz/fluxio/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/suiXz/fluxio/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/suiXz/fluxio/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/suiXz/fluxio/compare/v0.6.0...v0.7.0

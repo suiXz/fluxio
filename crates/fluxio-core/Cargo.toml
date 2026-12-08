@@ -1,6 +1,6 @@
 [package]
 name = "fluxio-core"
-version = "0.9.0"
+version = "0.10.0"
 description = "Fluxio domain model: commits, refs and commit graph layout, without I/O."
 edition.workspace = true
 rust-version.workspace = true

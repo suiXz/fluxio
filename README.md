@@ -2,8 +2,8 @@
 
 **A fast, visual Git GUI — free, native on macOS, written in Rust.**
 
-Today Fluxio reads: graph, uncommitted changes, diffs, file history, blame. Acting on the repository comes next, step by
-step; see the [roadmap](#roadmap).
+Today Fluxio shows a repository (graph, uncommitted changes, diffs, file history, blame) and acts on
+its branches. Commits, merges and the rest come next, step by step; see the [roadmap](#roadmap).
 
 <p>
   <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, showing three repositories in tabs, the commit graph and the uncommitted changes">
@@ -21,11 +21,11 @@ step; see the [roadmap](#roadmap).
 - **Fast and light.** A native, GPU-rendered interface: about 0.4 s from launch to the first
   frame and under 100 MB of memory on the author's day-to-day repositories (measured on a Mac).
   Only the visible rows are drawn, so long histories stay smooth.
-- **Safe.** This version never writes to your repository: no commit, checkout, merge or push.
+- **Safe.** Fluxio acts only when you ask, and never forces anything: when git refuses, nothing
+  changes and you see why. Opening a repository writes nothing to it and runs none of its programs.
 - **Live.** The graph refreshes by itself when the repository changes (a commit from your
   editor, a fetch or a checkout in your terminal).
-- **Private.** No account, no telemetry, and no network access in this version. Later, only the
-  fetch, pull and push you ask for will use the network.
+- **Private.** No account and no telemetry. Only the fetch you ask for uses the network.
 - **Just Git.** No issue tracker, no hosting service, no AI features: a tool for Git itself.
 
 ## Features
@@ -36,6 +36,8 @@ step; see the [roadmap](#roadmap).
 - Uncommitted changes in a row above the commits: unstaged and staged files, with their diffs,
   updated as you save.
 - Side panel with local branches grouped in folders, remotes, stashes and tags, plus a filter.
+- Switch to a branch (double click), create, rename or delete one (right click), and fetch from the
+  remotes.
 - Hide branches or tags from the graph, or show only one (right click in the side panel);
   remembered for each repository.
 - Right click on a commit to copy its SHA, its summary or the name of its branches and tags.
@@ -52,12 +54,12 @@ step; see the [roadmap](#roadmap).
 - Optional Author, Date and SHA columns (gear button, right click on the headers, or the
   *View* menu), remembered between launches.
 - Zoom of the whole window with ⌘= / ⌘− / ⌘0 or ⌘ + scroll wheel.
-- Light, dark or system theme, and English or French interface, in Settings (⌘,); changes apply
-  at once.
+- Light, dark or system theme, and English or French interface, chosen at the first launch and in
+  Settings (⌘,); changes apply at once.
 
 ## Status
 
-Early days: **v0.9**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+Early days: **v0.10**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
 macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
 Windows will come later.
 
@@ -66,15 +68,14 @@ Windows will come later.
 The goal is a complete Git GUI. None of this exists yet; the order may change, and there are no
 dates.
 
-1. Branches: switch, create, rename and delete; fetch.
-2. Commits: stage files, hunks or lines, commit, amend; stash.
-3. Pull and push.
-4. Cherry-pick, revert and merge, always with a way to abort.
-5. Rebase, interactive rebase and a conflict editor.
-6. Tags, worktrees, submodules and the reflog.
+1. Commits: stage files, hunks or lines, commit, amend; stash.
+2. Pull and push.
+3. Cherry-pick, revert and merge, always with a way to abort.
+4. Rebase, interactive rebase and a conflict editor.
+5. Tags, worktrees, submodules and the reflog.
 
-Actions will run your own `git`, so your hooks, configuration, keys and signatures apply as they do
-in a terminal. You will choose which `git` at the first launch, and can change it in Settings.
+Actions run your own `git`, so your hooks, configuration, keys and signatures apply as they do in a
+terminal. You choose which `git` at the first launch, and can change it in Settings.
 
 ## Install from source
 
@@ -115,7 +116,7 @@ Run `make install` again after pulling new changes.
 | ⌘1 to ⌘8, ⌘9 | Show a tab by its position, or the last one |
 | Esc | Close the search, the blame, the diff, the file history or the comparison |
 | ⌘= / ⌘− / ⌘0 | Zoom in / out / reset |
-| ⌘, | Settings (theme, language, editor and terminal) |
+| ⌘, | Settings (theme, language, git, editor and terminal) |
 
 ## Development
 
@@ -139,7 +140,7 @@ drawings that are right.
 | Crate | Role |
 |---|---|
 | `fluxio-core` | Pure domain: commits, refs, commit ordering and lane layout. No I/O. |
-| `fluxio-git` | Reads repositories with [gitoxide](https://github.com/GitoxideLabs/gitoxide) and watches them for changes. |
+| `fluxio-git` | Reads repositories with [gitoxide](https://github.com/GitoxideLabs/gitoxide), watches them for changes, and acts on them with the user's `git`. |
 | `fluxio-app` | The desktop app, built with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) and [GPUI Kit](https://github.com/longbridge/gpui-kit). |
 
 How the graph is laid out and drawn is explained in [docs/architecture/graphe.md](docs/architecture/graphe.md)
