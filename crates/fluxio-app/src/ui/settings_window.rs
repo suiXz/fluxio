@@ -24,22 +24,34 @@ struct SettingsWindow(AnyWindowHandle);
 
 impl Global for SettingsWindow {}
 
-/// Brings the settings window forward, opening it first if needed.
+/// Brings the settings window forward on the screen in use, opening it first if needed.
 pub fn open_settings(cx: &mut App) {
+    let screen = cx.active_display().map(|display| display.id());
     // The handle may be busy (the command came from that window): only its existence counts.
     if let Some(&SettingsWindow(handle)) = cx.try_global::<SettingsWindow>()
         && cx.windows().contains(&handle)
     {
-        let _ = handle.update(cx, |_, window, _| window.activate_window());
-        return;
+        let stays = handle.update(cx, |_, window, cx| {
+            let shown_on = window.display(cx).map(|display| display.id());
+            if screen.is_some() && shown_on != screen {
+                window.remove_window();
+                return false;
+            }
+            window.activate_window();
+            true
+        });
+        if stays.unwrap_or(true) {
+            return;
+        }
     }
     let options = WindowOptions {
         titlebar: Some(TitlebarOptions {
             title: Some(t!("settings.title").into_owned().into()),
             ..Default::default()
         }),
+        display_id: screen,
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
+            screen,
             size(px(600.), px(700.)),
             cx,
         ))),
