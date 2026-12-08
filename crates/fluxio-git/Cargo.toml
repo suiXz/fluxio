@@ -1,7 +1,7 @@
 [package]
 name = "fluxio-git"
-version = "0.9.0"
-description = "Fluxio Git adapter: reads repositories with gitoxide and watches them for changes."
+version = "0.10.0"
+description = "Fluxio Git adapter: reads repositories with gitoxide, watches them, and acts on them with the user's git."
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
