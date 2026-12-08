@@ -333,7 +333,7 @@ pub(super) fn render_panel(
 }
 
 /// A small button that does not open the row it is in.
-fn small_button(
+pub(super) fn small_button(
     id: ElementId,
     label: String,
     text: impl Into<SharedString>,

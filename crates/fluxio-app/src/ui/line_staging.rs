@@ -1,0 +1,209 @@
+//! Stages or unstages part of a file, from its diff: a hunk, or the lines the user selects.
+
+use std::collections::BTreeSet;
+
+use fluxio_core::{ChangeArea, ChangeStatus, DiffLine, LineKind, ReadError};
+use fluxio_git::actions::GitAction;
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::{AnyElement, App, Context, TestSupportExt, div, prelude::*};
+use rust_i18n::t;
+
+use super::repo_view::{DiffSource, RepoView};
+use super::working::small_button;
+
+/// Position of a line: its hunk, then its place in the hunk.
+pub type LinePosition = (usize, usize);
+
+/// Lines selected in the open diff.
+#[derive(Default)]
+pub(super) struct LineSelection {
+    lines: BTreeSet<LinePosition>,
+    /// Where a click with ⇧ starts from.
+    anchor: Option<LinePosition>,
+}
+
+impl LineSelection {
+    pub(super) fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+}
+
+impl RepoView {
+    /// Group of the file whose diff is open, when parts of it can be staged or unstaged.
+    pub(super) fn splittable_area(&self) -> Option<ChangeArea> {
+        let (path, source) = self.open_diff_source()?;
+        let DiffSource::Working(area) = *source else {
+            return None;
+        };
+        let change = self.working.files(area).iter().find(|c| c.path == path)?;
+        let whole_only = match change.status {
+            ChangeStatus::Conflicted => true,
+            ChangeStatus::Deleted => area == ChangeArea::Staged,
+            _ => change.is_binary,
+        };
+        (!whole_only).then_some(area)
+    }
+
+    pub fn is_line_selected(&self, line: LinePosition) -> bool {
+        self.line_selection.lines.contains(&line)
+    }
+
+    /// Selects a changed line or not; with ⇧, selects every changed line from the last one clicked.
+    pub fn select_line(&mut self, line: LinePosition, extend: bool, cx: &mut Context<Self>) {
+        if self.splittable_area().is_none() {
+            return;
+        }
+        let Some(doc) = self.diff_document() else {
+            return;
+        };
+        let anchor = self.line_selection.anchor.filter(|_| extend);
+        let Some(anchor) = anchor else {
+            if !self.line_selection.lines.remove(&line) {
+                self.line_selection.lines.insert(line);
+            }
+            self.line_selection.anchor = Some(line);
+            cx.notify();
+            return;
+        };
+        let range = anchor.min(line)..=anchor.max(line);
+        let positions = doc.diff.hunks.iter().enumerate().flat_map(|(h, hunk)| {
+            let lines = hunk.lines.iter().enumerate();
+            lines.filter_map(move |(l, line)| (line.kind != LineKind::Context).then_some((h, l)))
+        });
+        let added: Vec<_> = positions
+            .filter(|position| range.contains(position))
+            .collect();
+        self.line_selection.lines.extend(added);
+        cx.notify();
+    }
+
+    pub(super) fn clear_line_selection(&mut self, cx: &mut Context<Self>) {
+        self.line_selection.clear();
+        cx.notify();
+    }
+
+    /// Stages a hunk of the open diff, or unstages it.
+    pub fn take_hunk(&mut self, hunk: usize, cx: &mut Context<Self>) {
+        let doc = self.diff_document();
+        if let Some(hunk) = doc.and_then(|doc| doc.diff.hunks.get(hunk)) {
+            self.take_lines(hunk.lines.clone(), cx);
+        }
+    }
+
+    /// Stages the selected lines of the open diff, or unstages them.
+    pub fn take_selected_lines(&mut self, cx: &mut Context<Self>) {
+        let Some(doc) = self.diff_document() else {
+            return;
+        };
+        let lines = self.line_selection.lines.iter();
+        let lines = lines.filter_map(|&(h, l)| doc.diff.hunks.get(h)?.lines.get(l).cloned());
+        self.take_lines(lines.collect(), cx);
+    }
+
+    fn take_lines(&mut self, lines: Vec<DiffLine>, cx: &mut Context<Self>) {
+        let Some(area) = self.splittable_area() else {
+            return;
+        };
+        let Some(path) = self.diff_path().map(str::to_owned) else {
+            return;
+        };
+        self.line_selection.clear();
+        let reader = self.reader.clone();
+        let file = path.clone();
+        let task = cx.background_spawn(async move { reader.partial_patch(area, &file, &lines) });
+        self._patch = Some(cx.spawn(async move |this, cx| {
+            let patch = task.await;
+            let _ = this.update(cx, |view, cx| match patch {
+                Ok(Some(patch)) => {
+                    let reverse = area == ChangeArea::Staged;
+                    view.run_action(GitAction::Patch { patch, reverse }, cx)
+                }
+                Ok(None) => view.toggle_staged(area, &path, cx),
+                Err(err) => view.show_failure(area_failure(area), explain(&err), cx),
+            });
+        }));
+        cx.notify();
+    }
+}
+
+fn area_failure(area: ChangeArea) -> String {
+    match area {
+        ChangeArea::Unstaged => t!("stage.failed"),
+        ChangeArea::Staged => t!("unstage.failed"),
+    }
+    .into_owned()
+}
+
+fn explain(error: &ReadError) -> String {
+    match error {
+        ReadError::FileChanged(_) | ReadError::FileUnchanged(_) => t!("lines.changed").into_owned(),
+        ReadError::NotSplittable(_) => t!("lines.whole_only").into_owned(),
+        other => other.to_string(),
+    }
+}
+
+/// Button at the end of a hunk header.
+pub(super) fn hunk_button(
+    view: &RepoView,
+    hunk: usize,
+    cx: &Context<RepoView>,
+) -> Option<AnyElement> {
+    let text = match view.splittable_area()? {
+        ChangeArea::Unstaged => t!("lines.stage_hunk"),
+        ChangeArea::Staged => t!("lines.unstage_hunk"),
+    };
+    Some(small_button(
+        ("take-hunk", hunk).into(),
+        text.to_string(),
+        text.into_owned(),
+        cx,
+        move |view, _, cx| view.take_hunk(hunk, cx),
+    ))
+}
+
+/// Bar under the diff while lines are selected.
+pub(super) fn selection_bar(view: &RepoView, cx: &Context<RepoView>) -> Option<AnyElement> {
+    let area = view.splittable_area()?;
+    let count = view.line_selection.lines.len();
+    if count == 0 {
+        return None;
+    }
+    let text = match area {
+        ChangeArea::Unstaged => t!("lines.stage"),
+        ChangeArea::Staged => t!("lines.unstage"),
+    };
+    let form = if count == 1 { "one" } else { "other" };
+    let selected = t!(format!("lines.selected.{form}"), count = count).into_owned();
+    let button = small_button(
+        "take-lines".into(),
+        text.to_string(),
+        text.into_owned(),
+        cx,
+        |view, _, cx| view.take_selected_lines(cx),
+    );
+    Some(
+        div()
+            .id("line-selection")
+            .test_support()
+            .aria_label(selected.clone())
+            .flex_none()
+            .px_2()
+            .py_1()
+            .flex()
+            .items_center()
+            .justify_between()
+            .border_t_1()
+            .border_color(border(cx))
+            .child(selected)
+            .child(button)
+            .into_any_element(),
+    )
+}
+
+fn border(cx: &App) -> gpui_kit::Hsla {
+    cx.theme().border
+}

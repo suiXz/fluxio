@@ -78,8 +78,8 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Rename { from, .. } => t!("branch.failed.rename", name = from),
         GitAction::Delete { branch } => t!("branch.failed.delete", name = branch),
         GitAction::Fetch => t!("fetch.failed"),
-        GitAction::Stage { .. } => t!("stage.failed"),
-        GitAction::Unstage { .. } => t!("unstage.failed"),
+        GitAction::Stage { .. } | GitAction::Patch { reverse: false, .. } => t!("stage.failed"),
+        GitAction::Unstage { .. } | GitAction::Patch { .. } => t!("unstage.failed"),
         GitAction::Commit { .. } => t!("commit.failed"),
         GitAction::Amend { .. } => t!("commit.amend.failed"),
         GitAction::StashPush { .. } => t!("stash.push.failed"),
@@ -265,6 +265,19 @@ impl RepoView {
             self.refocus_list = self.diff_path().is_none() && self.blame_path().is_none();
             cx.notify();
         }
+    }
+
+    pub(super) fn show_failure(&mut self, title: String, message: String, cx: &mut Context<Self>) {
+        self.prompt = Some(Prompt::Failed(Failed {
+            title,
+            files_text: String::new(),
+            failure: Some(GitFailure {
+                message,
+                ..Default::default()
+            }),
+            details: false,
+        }));
+        cx.notify();
     }
 
     pub fn is_fetching(&self) -> bool {

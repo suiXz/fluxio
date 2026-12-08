@@ -4,12 +4,13 @@ use std::rc::Rc;
 use fluxio_core::{DiffLine, FileDiff, LineEnding, LineKind};
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, v_virtual_list};
 use gpui_kit::{
-    AnyElement, Context, ElementId, HighlightStyle, Hsla, SharedString, StyledText, TestSupportExt,
-    Window, combine_highlights, div, point, prelude::*, px, size,
+    AnyElement, ClickEvent, Context, ElementId, HighlightStyle, Hsla, SharedString, StyledText,
+    TestSupportExt, Window, combine_highlights, div, point, prelude::*, px, size,
 };
 use rust_i18n::t;
 
 use super::highlight::{LineHighlights, highlight_lines, language_for};
+use super::line_staging::{LinePosition, hunk_button, selection_bar};
 use super::repo_view::RepoView;
 use super::theme::rgb_hex;
 use super::{scrolling, zoomed};
@@ -279,6 +280,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .text_sm()
         .child(header)
         .child(body)
+        .children(selection_bar(view, cx))
         .into_any_element()
 }
 
@@ -317,15 +319,22 @@ fn render_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> Any
                 .test_support()
                 .aria_label(text.clone())
                 .px_2()
+                .justify_between()
                 .bg(theme.muted)
                 .text_color(theme.muted_foreground)
                 .child(text)
+                .children(hunk_button(view, h, cx))
                 .into_any_element()
         }
         DiffItem::Line(h, l) => {
             let line = &doc.diff.hunks[h].lines[l];
             let number = |n: Option<u32>| line_number(n, theme.muted_foreground);
-            row.when_some(kind_background(line.kind, 0.25), |row, bg| row.bg(bg))
+            let selected = view.is_line_selected((h, l));
+            row.id(("diff-line", index))
+                .test_support()
+                .aria_label(line.content.clone())
+                .map(|row| selectable(row, view, (h, l), line.kind, cx))
+                .when_some(line_background(line.kind, selected), |row, bg| row.bg(bg))
                 .child(number(line.old_line))
                 .child(number(line.new_line))
                 .children(line_body(doc, h, l, ("", index), theme.muted_foreground))
@@ -375,6 +384,28 @@ fn layout_switch(current: DiffLayout, cx: &mut Context<RepoView>) -> impl IntoEl
             DiffLayout::Split,
             t!("diff.split").into(),
         ))
+}
+
+/// A selected line stands out from the other changed ones.
+fn line_background(kind: LineKind, selected: bool) -> Option<Hsla> {
+    kind_background(kind, if selected { 0.6 } else { 0.25 })
+}
+
+/// Makes a changed line selectable when it can be staged or unstaged alone.
+fn selectable<E: StatefulInteractiveElement + Styled>(
+    line: E,
+    view: &RepoView,
+    position: LinePosition,
+    kind: LineKind,
+    cx: &Context<RepoView>,
+) -> E {
+    if kind == LineKind::Context || view.splittable_area().is_none() {
+        return line;
+    }
+    line.cursor_pointer()
+        .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
+            view.select_line(position, event.modifiers().shift, cx)
+        }))
 }
 
 fn kind_background(kind: LineKind, opacity: f32) -> Option<Hsla> {
@@ -482,9 +513,11 @@ fn render_split_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) 
                 .test_support()
                 .aria_label(text.clone())
                 .px_2()
+                .justify_between()
                 .bg(theme.muted)
                 .text_color(theme.muted_foreground)
                 .child(text)
+                .children(hunk_button(view, h, cx))
                 .into_any_element()
         }
         SplitItem::Pair(h, old, new) => {
@@ -509,7 +542,11 @@ fn render_split_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) 
                         };
                         let marker = if new_side { "-new" } else { "-old" };
                         cell.aria_label(line.content.clone())
-                            .when_some(kind_background(line.kind, 0.25), |c, bg| c.bg(bg))
+                            .map(|cell| selectable(cell, view, (h, l), line.kind, cx))
+                            .when_some(
+                                line_background(line.kind, view.is_line_selected((h, l))),
+                                |c, bg| c.bg(bg),
+                            )
                             .child(line_number(number, theme.muted_foreground))
                             .children(line_body(
                                 doc,

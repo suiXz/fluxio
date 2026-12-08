@@ -57,6 +57,14 @@ impl RepositoryReader for CountingReader {
     fn working_changes(&self) -> Result<fluxio_core::WorkingChanges, ReadError> {
         self.inner.working_changes()
     }
+    fn partial_patch(
+        &self,
+        area: fluxio_core::ChangeArea,
+        path: &str,
+        selected: &[fluxio_core::DiffLine],
+    ) -> Result<Option<Vec<u8>>, fluxio_core::ReadError> {
+        self.inner.partial_patch(area, path, selected)
+    }
     fn working_file_diff(
         &self,
         area: fluxio_core::ChangeArea,

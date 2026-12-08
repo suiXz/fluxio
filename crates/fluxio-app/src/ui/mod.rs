@@ -11,6 +11,7 @@ pub mod file_history;
 pub mod graph_cell;
 pub mod highlight;
 pub mod icons;
+pub mod line_staging;
 pub mod refs_panel;
 pub mod repo_view;
 pub mod search_bar;
