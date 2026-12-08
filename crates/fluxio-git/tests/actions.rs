@@ -518,7 +518,7 @@ fn a_stash_takes_every_file_but_the_ignored_ones_and_gives_them_back() {
     })
     .unwrap();
     assert_eq!(status(&demo), [" M README.md", "?? new.txt"]);
-    assert_eq!(stashes(&demo), [stash.clone()]);
+    assert_eq!(stashes(&demo), std::slice::from_ref(&stash));
     git(&demo, &["checkout", "-q", "README.md"]);
     std::fs::remove_file(demo.join("new.txt")).unwrap();
     user.run(&GitAction::StashPop { stash }).unwrap();
