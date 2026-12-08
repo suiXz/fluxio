@@ -25,6 +25,10 @@ pub struct Settings {
     /// Applications files and folders are opened with; `None` until the user picks one.
     pub editor: Option<String>,
     pub terminal: Option<String>,
+    /// Program that acts on repositories; `None` until the user picks one.
+    pub git: Option<PathBuf>,
+    /// The first launch screen was shown and left.
+    pub welcomed: bool,
     pub session: Session,
     /// Refs hidden from the graph of each repository, as given by `RepoSnapshot::hidden_keys`.
     pub hidden_refs: BTreeMap<PathBuf, BTreeSet<String>>,
@@ -50,6 +54,8 @@ impl Default for Settings {
             diff_layout: DiffLayout::default(),
             editor: None,
             terminal: None,
+            git: None,
+            welcomed: false,
             session: Session::default(),
             hidden_refs: BTreeMap::new(),
         }
@@ -264,6 +270,11 @@ impl Settings {
 pub struct SettingsDir(pub PathBuf);
 
 impl gpui_kit::Global for SettingsDir {}
+
+pub fn settings_dir(cx: &gpui_kit::App) -> PathBuf {
+    cx.try_global::<SettingsDir>()
+        .map_or_else(config_dir, |dir| dir.0.clone())
+}
 
 /// Where Fluxio keeps its settings.
 pub fn config_dir() -> PathBuf {

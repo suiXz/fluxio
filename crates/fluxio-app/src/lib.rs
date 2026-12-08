@@ -2,6 +2,7 @@
 
 rust_i18n::i18n!("locales", fallback = "en");
 
+pub mod git_choice;
 pub mod i18n;
 pub mod model;
 pub mod open_with;

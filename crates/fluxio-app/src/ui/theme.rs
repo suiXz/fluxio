@@ -1,12 +1,17 @@
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, Global, Hsla, WindowAppearance};
 
-use crate::settings::{Appearance, Settings, SettingsDir, config_dir};
+use crate::settings::{Appearance, Settings, settings_dir};
 
 /// The appearance chosen in Settings, kept so that windows know whether to follow macOS.
 pub struct CurrentAppearance(pub Appearance);
 
 impl Global for CurrentAppearance {}
+
+pub fn current_appearance(cx: &App) -> Appearance {
+    cx.try_global::<CurrentAppearance>()
+        .map_or(Appearance::default(), |current| current.0)
+}
 
 /// Applies an appearance to every window; System reads the current macOS appearance.
 pub fn apply_appearance(appearance: Appearance, cx: &mut App) {
@@ -31,9 +36,7 @@ pub fn apply_dark(cx: &mut App) {
 
 /// Saves `appearance` then shows it at once in every window.
 pub fn change_appearance(appearance: Appearance, cx: &mut App) {
-    let dir = cx
-        .try_global::<SettingsDir>()
-        .map_or_else(config_dir, |dir| dir.0.clone());
+    let dir = settings_dir(cx);
     let mut settings = Settings::load(&dir);
     settings.appearance = appearance;
     let _ = settings.save(&dir);
