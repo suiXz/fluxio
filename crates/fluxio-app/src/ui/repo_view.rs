@@ -1,6 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -74,6 +75,8 @@ pub struct RepoView {
     pub(super) prompt_focus: FocusHandle,
     /// Git acting on the repository.
     pub(super) _action: Option<Task<()>>,
+    /// Set to stop the fetch that is running.
+    pub(super) fetching: Option<Arc<AtomicBool>>,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
     pub(super) row_sizes: Rc<Vec<Size<Pixels>>>,
@@ -202,6 +205,7 @@ impl RepoView {
             prompt: None,
             prompt_focus: cx.focus_handle(),
             _action: None,
+            fetching: None,
             list_focus,
             scroll: VirtualListScrollHandle::new(),
             row_sizes: Rc::new(Vec::new()),

@@ -1,5 +1,8 @@
 //! Actions on branches: the questions they ask, their running, and what git answers when it refuses.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use fluxio_core::{CommitId, GitRef, RefKind};
 use fluxio_git::actions::{Git, GitAction, GitFailure, is_branch_name};
 use gpui_kit::component::ActiveTheme;
@@ -60,6 +63,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Create { branch, .. } => t!("branch.failed.create", name = branch),
         GitAction::Rename { from, .. } => t!("branch.failed.rename", name = from),
         GitAction::Delete { branch } => t!("branch.failed.delete", name = branch),
+        GitAction::Fetch => t!("fetch.failed"),
     }
     .into_owned()
 }
@@ -210,6 +214,18 @@ impl RepoView {
         }
     }
 
+    pub fn is_fetching(&self) -> bool {
+        self.fetching.is_some()
+    }
+
+    /// Fetches from every remote, or stops the fetch that is running.
+    pub fn toggle_fetch(&mut self, cx: &mut Context<Self>) {
+        match &self.fetching {
+            Some(cancelled) => cancelled.store(true, Ordering::Relaxed),
+            None => self.run_action(GitAction::Fetch, cx),
+        }
+    }
+
     /// Runs git in the background, one action at a time.
     pub fn run_action(&mut self, action: GitAction, cx: &mut Context<Self>) {
         if self.is_acting() {
@@ -222,25 +238,30 @@ impl RepoView {
             .checks_out()
             .map(|branch| t!("branch.failed.hook", name = branch).into_owned());
         let root = self.path().to_path_buf();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.fetching = (action == GitAction::Fetch).then(|| cancelled.clone());
+        let stop = cancelled.clone();
         let git = ready_git(cx);
         self._action = Some(cx.spawn(async move |this, cx| {
             let result = match git.await {
-                Some((program, search_path)) => {
+                Some((program, env)) => {
                     let git = Git {
                         program: program.path,
-                        search_path,
+                        env,
                         root,
                     };
-                    let run = cx.background_spawn(async move { git.run(&action) });
+                    let run = cx.background_spawn(async move { git.run_until(&action, &stop) });
                     run.await.map_err(Some)
                 }
                 None => Err(None),
             };
             let _ = this.update(cx, |view, cx| {
                 view._action = None;
+                view.fetching = None;
                 view.reload(cx);
                 match result {
                     Ok(()) => {}
+                    Err(_) if cancelled.load(Ordering::Relaxed) => {}
                     Err(failure) => {
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
                         view.follow_head &= done;

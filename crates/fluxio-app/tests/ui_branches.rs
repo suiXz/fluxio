@@ -288,6 +288,51 @@ fn a_remote_branch_gives_its_local_branch(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_button_fetches_from_the_remote(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let parent = fixture.demo.parent().unwrap();
+    let (origin, other) = (parent.join("origin.git"), parent.join("other"));
+    git(
+        parent,
+        &[
+            "clone",
+            "-q",
+            origin.to_str().unwrap(),
+            other.to_str().unwrap(),
+        ],
+    );
+    git(
+        &other,
+        &["commit", "-q", "--allow-empty", "-m", "From elsewhere"],
+    );
+    git(&other, &["push", "-q", "origin", "HEAD"]);
+    assert_eq!(fixture.label(cx, "fetch").as_deref(), Some("Fetch"));
+    fixture.click(cx, "fetch");
+    cx.update(|cx| {
+        let view = fixture.view.read(cx);
+        assert!(!view.is_fetching() && !view.is_acting());
+        let commits = &view.snapshot().unwrap().commits;
+        assert!(commits.iter().any(|c| c.summary == "From elsewhere"));
+    });
+    assert_eq!(fixture.label(cx, "prompt"), None);
+    assert_eq!(current(&fixture.demo), "main");
+}
+
+#[gpui_kit::test]
+fn a_fetch_that_fails_shows_what_git_says(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    git(
+        &fixture.demo,
+        &["remote", "set-url", "origin", "/gone/origin.git"],
+    );
+    fixture.click(cx, "fetch");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("The fetch failed"));
+    let message = fixture.label(cx, "prompt-message").unwrap();
+    assert!(message.contains("/gone/origin.git"), "{message}");
+}
+
+#[gpui_kit::test]
 fn without_git_the_message_leads_to_settings(cx: &mut TestAppContext) {
     let fixture = open(cx, false);
     fixture.choose(cx, "ref:gh-pages", "Switch to This Branch");

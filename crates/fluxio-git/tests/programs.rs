@@ -1,10 +1,9 @@
 #![cfg(unix)]
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use fluxio_git::programs::{GitProgram, check_program, find_programs, shell_path};
+use fluxio_git::programs::{GitProgram, TerminalEnv, check_program, find_programs, shell_env};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -12,9 +11,12 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-fn search_path(folders: &[&str]) -> Option<OsString> {
+fn search_path(folders: &[&str]) -> TerminalEnv {
     let folders = folders.iter().map(|name| fixture(name));
-    Some(std::env::join_paths(folders).unwrap())
+    TerminalEnv {
+        path: Some(std::env::join_paths(folders).unwrap()),
+        ssh_agent: None,
+    }
 }
 
 fn program(folder: &str, version: &str) -> GitProgram {
@@ -59,7 +61,7 @@ fn the_git_picked_by_hand_is_listed_too() {
 
 #[test]
 fn nothing_is_found_without_git() {
-    let found = find_programs(None, None, &[fixture("missing/git")]);
+    let found = find_programs(TerminalEnv::default(), None, &[fixture("missing/git")]);
     assert!(found.programs.is_empty());
     assert_eq!(found.terminal, None);
 }
@@ -69,22 +71,30 @@ fn one_git_reached_by_two_paths_is_listed_once() {
     let dir = tempfile::tempdir().unwrap();
     let link = dir.path().join("git");
     std::os::unix::fs::symlink(fixture("new/git"), &link).unwrap();
-    let found = find_programs(Some(dir.path().into()), None, &[fixture("new/git")]);
+    let found = find_programs(
+        TerminalEnv {
+            path: Some(dir.path().into()),
+            ssh_agent: None,
+        },
+        None,
+        &[fixture("new/git")],
+    );
     assert_eq!(found.programs.len(), 1);
     // The path of the terminal is kept: the file behind it changes at each update.
     assert_eq!(found.programs[0].path, link);
 }
 
 #[test]
-fn the_search_path_is_read_among_what_the_profile_prints() {
-    let path = shell_path(&fixture("shells/noisy"), Duration::from_secs(10));
-    assert_eq!(path, Some("/from/profile:/usr/bin".into()));
+fn the_environment_is_read_among_what_the_profile_prints() {
+    let env = shell_env(&fixture("shells/noisy"), Duration::from_secs(10));
+    assert_eq!(env.path, Some("/from/profile:/usr/bin".into()));
+    assert_eq!(env.ssh_agent, Some("/agent/socket".into()));
 }
 
 #[test]
 fn a_shell_that_never_answers_is_given_up() {
     let start = Instant::now();
-    let path = shell_path(&fixture("shells/hangs"), Duration::from_millis(300));
-    assert_eq!(path, None);
+    let env = shell_env(&fixture("shells/hangs"), Duration::from_millis(300));
+    assert_eq!(env, TerminalEnv::default());
     assert!(start.elapsed() < Duration::from_secs(5));
 }

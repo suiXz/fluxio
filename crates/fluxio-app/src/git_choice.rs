@@ -1,10 +1,9 @@
 //! The git program that acts on repositories: those found on this computer, and the chosen one.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fluxio_git::programs::{self, GitProgram, GitPrograms};
+use fluxio_git::programs::{self, GitProgram, GitPrograms, TerminalEnv};
 use gpui_kit::{App, AppContext, Global, PathPromptOptions, Task};
 use rust_i18n::t;
 
@@ -101,11 +100,11 @@ pub fn current_git(cx: &App) -> Option<GitProgram> {
     current.or(programs.first()).cloned()
 }
 
-/// The git to run and the search path to give it, after a first search if there was none.
-pub fn ready_git(cx: &mut App) -> Task<Option<(GitProgram, Option<OsString>)>> {
+/// The git to run and the environment to give it, after a first search if there was none.
+pub fn ready_git(cx: &mut App) -> Task<Option<(GitProgram, TerminalEnv)>> {
     let ready = |cx: &App| {
-        let path = known_gits(cx).found.and_then(|found| found.search_path);
-        Some((current_git(cx)?, path))
+        let env = known_gits(cx).found.map(|found| found.env);
+        Some((current_git(cx)?, env?))
     };
     if known_gits(cx).found.is_some() {
         return Task::ready(ready(cx));
