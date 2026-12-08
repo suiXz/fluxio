@@ -4,13 +4,11 @@ use std::rc::Rc;
 
 use fluxio_core::{ChangeStatus, CommitId, FileRevision};
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, v_virtual_list};
-use gpui_kit::{
-    AnyElement, Context, ScrollStrategy, TestSupportExt, Window, div, prelude::*, px, size,
-};
+use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px, size};
 use rust_i18n::t;
 
 use super::detail_panel::status_mark;
-use super::repo_view::RepoView;
+use super::repo_view::{DiffSource, RepoView};
 use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::model::format::{display_summary, now_seconds, relative_date};
 
@@ -32,8 +30,17 @@ impl RepoView {
         self.history.as_ref()
     }
 
-    /// Commit where a listed file has its name: a file deleted by a comparison only exists in its base.
-    pub(super) fn file_origin(&self, path: &str) -> Option<CommitId> {
+    /// Commit to read a listed file from, and its name there; none if it was never committed.
+    pub(super) fn file_origin(&self, path: &str) -> Option<(CommitId, String)> {
+        let listed_as_working = self.history.is_none() && self.on_working();
+        if listed_as_working || self.shows_working_diff(path) {
+            return self.working_file_origin(path);
+        }
+        Some((self.commit_with_file(path)?, path.to_owned()))
+    }
+
+    /// A file deleted by a comparison only exists in its base.
+    fn commit_with_file(&self, path: &str) -> Option<CommitId> {
         if let Some(history) = &self.history {
             return Some(history.current.clone());
         }
@@ -55,7 +62,7 @@ impl RepoView {
 
     /// Lists the commits that changed a file of the side panel; an open comparison ends.
     pub fn open_history(&mut self, path: &str, cx: &mut Context<Self>) {
-        let Some(from) = self.file_origin(path) else {
+        let Some((from, path)) = self.file_origin(path) else {
             return;
         };
         if self.comparison.take().is_some() {
@@ -65,7 +72,7 @@ impl RepoView {
         self.history = Some(FileHistory {
             current: from.clone(),
             from,
-            path: path.to_owned(),
+            path,
             revisions: None,
         });
         self.load_history(cx);
@@ -113,12 +120,13 @@ impl RepoView {
         if let Some(row) = row {
             let changed = self.selected != Some(row);
             self.selected = Some(row);
-            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+            self.working.deselect();
+            self.scroll_to_row(row);
             if changed {
                 self.load_detail(cx);
             }
         }
-        self.show_diff(path, (id, None), window, cx);
+        self.show_diff(path, DiffSource::Commit(id), window, cx);
     }
 }
 

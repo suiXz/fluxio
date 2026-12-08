@@ -1,5 +1,5 @@
 use crate::commit::{Commit, CommitDetails, CommitId};
-use crate::diff::{FileBlame, FileChange, FileDiff, FileRevision};
+use crate::diff::{ChangeArea, FileBlame, FileChange, FileDiff, FileRevision, WorkingChanges};
 use crate::refs::{GitRef, Head};
 
 #[derive(Debug, thiserror::Error)]
@@ -8,6 +8,8 @@ pub enum ReadError {
     CommitNotFound(CommitId),
     #[error("{path} is not changed in commit {commit}")]
     FileNotInCommit { commit: CommitId, path: String },
+    #[error("{0} has no uncommitted change")]
+    FileUnchanged(String),
     #[error("git backend error: {0}")]
     Backend(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -37,4 +39,8 @@ pub trait RepositoryReader: Send + Sync {
     /// Who last changed each line of a file, as of commit `id`; a file that `id` deletes is read
     /// as it was just before.
     fn blame(&self, id: &CommitId, path: &str) -> Result<FileBlame, ReadError>;
+    /// What is not committed yet; nothing in a bare repository.
+    fn working_changes(&self) -> Result<WorkingChanges, ReadError>;
+    /// Diff of one uncommitted file: from the index to the disk, or from HEAD to the index.
+    fn working_file_diff(&self, area: ChangeArea, path: &str) -> Result<FileDiff, ReadError>;
 }

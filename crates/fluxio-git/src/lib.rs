@@ -8,14 +8,15 @@ mod refs;
 mod track;
 mod walk;
 mod watcher;
+mod working;
 
 use std::path::{Path, PathBuf};
 
-pub use watcher::{RepositoryWatcher, WatchError};
+pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
-    Commit, CommitDetails, CommitId, FileBlame, FileChange, FileDiff, FileRevision, GitRef, Head,
-    ReadError, RepositoryReader,
+    ChangeArea, Commit, CommitDetails, CommitId, FileBlame, FileChange, FileDiff, FileRevision,
+    GitRef, Head, ReadError, RepositoryReader, WorkingChanges,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -47,6 +48,11 @@ impl GixRepository {
     pub fn root(&self) -> PathBuf {
         let root = self.repo.work_dir().unwrap_or_else(|| self.repo.git_dir());
         root.canonicalize().unwrap_or_else(|_| root.to_path_buf())
+    }
+
+    /// Folder of the files; none in a bare repository.
+    pub fn work_tree(&self) -> Option<PathBuf> {
+        self.repo.work_dir().map(Path::to_path_buf)
     }
 
     /// Per-worktree git directory (holds HEAD).
@@ -105,5 +111,13 @@ impl RepositoryReader for GixRepository {
 
     fn blame(&self, id: &CommitId, path: &str) -> Result<FileBlame, ReadError> {
         blame::blame(&self.local(), id, path)
+    }
+
+    fn working_changes(&self) -> Result<WorkingChanges, ReadError> {
+        working::changes(self.local())
+    }
+
+    fn working_file_diff(&self, area: ChangeArea, path: &str) -> Result<FileDiff, ReadError> {
+        working::file_diff(self.local(), area, path)
     }
 }

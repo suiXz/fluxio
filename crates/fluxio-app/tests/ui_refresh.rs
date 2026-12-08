@@ -16,7 +16,10 @@ fn selected_summary(cx: &mut TestAppContext, view: &Entity<RepoView>) -> String 
     })
 }
 
-fn feed(cx: &mut TestAppContext, view: &Entity<RepoView>) -> mpsc::UnboundedSender<()> {
+fn feed(
+    cx: &mut TestAppContext,
+    view: &Entity<RepoView>,
+) -> mpsc::UnboundedSender<fluxio_git::RepoChange> {
     let (tx, rx) = mpsc::unbounded();
     cx.update(|cx| view.update(cx, |view, cx| view.watch_changes(rx, None, cx)));
     tx
@@ -37,7 +40,7 @@ fn refresh_keeps_the_selected_commit(cx: &mut TestAppContext) {
     });
     cx.update(|cx| view.update(cx, |view, cx| view.select_row(row, cx)));
     git(&demo, &["commit", "-q", "--allow-empty", "-m", "New work"]);
-    tx.unbounded_send(()).unwrap();
+    tx.unbounded_send(fluxio_git::RepoChange::History).unwrap();
     cx.run_until_parked();
     cx.update(|cx| assert_eq!(view.read(cx).snapshot().unwrap().commits.len(), 25));
     assert_eq!(selected_summary(cx, &view), "Fix date format");
@@ -63,7 +66,7 @@ fn refresh_falls_back_to_head_when_the_commit_is_gone(cx: &mut TestAppContext) {
         dir.path(),
         &["commit", "-q", "--amend", "--allow-empty", "-m", "Amended"],
     );
-    tx.unbounded_send(()).unwrap();
+    tx.unbounded_send(fluxio_git::RepoChange::History).unwrap();
     cx.run_until_parked();
     assert_eq!(selected_summary(cx, &view), "Amended");
 }
@@ -138,6 +141,17 @@ impl fluxio_core::RepositoryReader for FlakyReader {
     ) -> Result<fluxio_core::FileBlame, fluxio_core::ReadError> {
         self.inner.blame(id, path)
     }
+    fn working_changes(&self) -> Result<fluxio_core::WorkingChanges, fluxio_core::ReadError> {
+        self.check()?;
+        self.inner.working_changes()
+    }
+    fn working_file_diff(
+        &self,
+        area: fluxio_core::ChangeArea,
+        path: &str,
+    ) -> Result<fluxio_core::FileDiff, fluxio_core::ReadError> {
+        self.inner.working_file_diff(area, path)
+    }
 }
 
 #[gpui_kit::test]
@@ -156,7 +170,7 @@ fn failed_refresh_keeps_the_history_and_shows_a_banner(cx: &mut TestAppContext) 
     let tx = feed(cx, &view);
 
     reader.failing.store(true, Ordering::SeqCst);
-    tx.unbounded_send(()).unwrap();
+    tx.unbounded_send(fluxio_git::RepoChange::History).unwrap();
     cx.run_until_parked();
     cx.update(|cx| assert_eq!(view.read(cx).snapshot().unwrap().commits.len(), 24));
     cx.update_window(handle, |_, window, cx| {
@@ -168,7 +182,7 @@ fn failed_refresh_keeps_the_history_and_shows_a_banner(cx: &mut TestAppContext) 
     .unwrap();
 
     reader.failing.store(false, Ordering::SeqCst);
-    tx.unbounded_send(()).unwrap();
+    tx.unbounded_send(fluxio_git::RepoChange::History).unwrap();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);

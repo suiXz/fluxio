@@ -1,0 +1,325 @@
+//! Uncommitted changes, read without writing anything: not even the index, as `git status` does.
+
+use std::io::Read;
+use std::path::Path;
+
+use fluxio_core::{ChangeArea, ChangeStatus, FileChange, FileDiff, ReadError, WorkingChanges};
+use gix::bstr::{BStr, BString, ByteSlice};
+use gix::config::Source;
+use gix::diff::index::Change as Staged;
+use gix::filter::plumbing::pipeline::convert::ToGitOutcome;
+use gix::index::entry::{Mode, Stage};
+use gix::status::index_worktree::Item as Unstaged;
+use gix::status::plumbing::index_as_worktree::{Change, EntryStatus};
+use gix::status::{Item, Submodule, UntrackedFiles, tree_index::TrackRenames};
+use gix::submodule::config::Ignore;
+
+use crate::convert::{backend, text};
+use crate::diff::{Contents, Side, content, submodule_content};
+
+/// A larger file on disk is not read: it is shown like a binary one.
+const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024;
+
+/// Where the content of one side of a change is.
+enum Place {
+    Nowhere,
+    Git(Side),
+    Disk,
+    Submodule(gix::ObjectId),
+}
+
+struct Found {
+    area: ChangeArea,
+    path: BString,
+    old_path: Option<BString>,
+    status: ChangeStatus,
+    old: Place,
+    new: Place,
+}
+
+pub fn changes(mut repo: gix::Repository) -> Result<WorkingChanges, ReadError> {
+    make_safe(&mut repo)?;
+    let mut changes = WorkingChanges::default();
+    let found = find(&repo)?;
+    if found.is_empty() {
+        return Ok(changes);
+    }
+    let mut disk = Disk::new(&repo)?;
+    for found in found {
+        let area = found.area;
+        let change = file_change(&repo, &mut disk, found)?;
+        match area {
+            ChangeArea::Unstaged => changes.unstaged.push(change),
+            ChangeArea::Staged => changes.staged.push(change),
+        }
+    }
+    Ok(changes)
+}
+
+pub fn file_diff(
+    mut repo: gix::Repository,
+    area: ChangeArea,
+    path: &str,
+) -> Result<FileDiff, ReadError> {
+    make_safe(&mut repo)?;
+    let found = find(&repo)?
+        .into_iter()
+        .find(|found| found.area == area && text(&found.path) == path)
+        .ok_or_else(|| ReadError::FileUnchanged(path.to_owned()))?;
+    let contents = contents(&repo, &mut Disk::new(&repo)?, &found)?;
+    Ok(contents.diff(text(&found.path), found.old_path.map(|p| text(&p))))
+}
+
+fn file_change(
+    repo: &gix::Repository,
+    disk: &mut Disk<'_>,
+    found: Found,
+) -> Result<FileChange, ReadError> {
+    let contents = contents(repo, disk, &found)?;
+    let old_path = found.old_path.map(|p| text(&p));
+    Ok(contents.change(text(&found.path), old_path, found.status))
+}
+
+/// Changes the configuration in memory, so that opening a repository stays harmless.
+fn make_safe(repo: &mut gix::Repository) -> Result<(), ReadError> {
+    let mut config = repo.config_snapshot_mut();
+    // A filter is a program: only those the user set up for all repositories may run.
+    let from_repository: Vec<_> = config
+        .sections_and_ids()
+        .filter(|(section, _)| {
+            section.header().name().eq_ignore_ascii_case(b"filter")
+                && matches!(section.meta().source, Source::Local | Source::Worktree)
+        })
+        .map(|(_, id)| id)
+        .collect();
+    for id in from_repository {
+        config.remove_section_by_id(id);
+    }
+    // Without an answer, gix may create a link in the work tree to find out.
+    let links = config.boolean("core.symlinks").ok().flatten();
+    let links = links.unwrap_or(cfg!(unix));
+    config
+        .append_config([format!("core.symlinks={links}").as_str()], Source::Api)
+        .map_err(backend)?;
+    config.commit().map_err(backend)?;
+    Ok(())
+}
+
+/// Every uncommitted change, sorted by path.
+fn find(repo: &gix::Repository) -> Result<Vec<Found>, ReadError> {
+    if repo.workdir().is_none() {
+        return Ok(Vec::new());
+    }
+    let index = repo.index_or_empty().map_err(backend)?;
+    let is_conflict = |path: &BStr| {
+        let stages = [Stage::Base, Stage::Ours, Stage::Theirs];
+        stages
+            .iter()
+            .any(|stage| index.entry_by_path_and_stage(path, *stage).is_some())
+    };
+    let items = repo
+        .status(gix::progress::Discard)
+        .map_err(backend)?
+        .untracked_files(UntrackedFiles::Files)
+        .tree_index_track_renames(TrackRenames::Given(gix::diff::Rewrites::default()))
+        // What is not committed inside a submodule belongs to the submodule.
+        .index_worktree_submodules(Submodule::Given {
+            ignore: Ignore::Dirty,
+            check_dirty: true,
+        })
+        .into_iter(None)
+        .map_err(backend)?;
+    let mut found = Vec::new();
+    for item in items {
+        let change = match item.map_err(backend)? {
+            Item::IndexWorktree(item) => unstaged(item),
+            // A conflict is listed once, with the files to work on.
+            Item::TreeIndex(change) if is_conflict(change.location()) => None,
+            Item::TreeIndex(change) => Some(staged(change)),
+        };
+        found.extend(change);
+    }
+    found.sort_by(|a, b| (a.area, &a.path).cmp(&(b.area, &b.path)));
+    Ok(found)
+}
+
+fn git_side(id: gix::ObjectId, mode: Mode) -> Place {
+    Place::Git(Side {
+        id,
+        is_submodule: mode.is_submodule(),
+    })
+}
+
+fn unstaged(item: Unstaged) -> Option<Found> {
+    let (path, status, old, new) = match item {
+        Unstaged::Modification {
+            entry,
+            rela_path,
+            status,
+            ..
+        } => {
+            let indexed = git_side(entry.id, entry.mode);
+            let (status, old, new) = match status {
+                EntryStatus::Conflict { entries, .. } => {
+                    let [_, ours, _] = *entries;
+                    let ours = ours.map_or(Place::Nowhere, |ours| git_side(ours.id, ours.mode));
+                    (ChangeStatus::Conflicted, ours, Place::Disk)
+                }
+                EntryStatus::Change(Change::Removed) => {
+                    (ChangeStatus::Deleted, indexed, Place::Nowhere)
+                }
+                EntryStatus::Change(Change::SubmoduleModification(submodule)) => {
+                    let new = submodule.checked_out_head_id;
+                    let new = new.map_or(Place::Nowhere, Place::Submodule);
+                    (ChangeStatus::Modified, indexed, new)
+                }
+                EntryStatus::Change(_) => (ChangeStatus::Modified, indexed, Place::Disk),
+                EntryStatus::IntentToAdd => (ChangeStatus::Added, Place::Nowhere, Place::Disk),
+                EntryStatus::NeedsUpdate(_) => return None,
+            };
+            (rela_path, status, old, new)
+        }
+        Unstaged::DirectoryContents { entry, .. } => {
+            if !matches!(entry.status, gix::dir::entry::Status::Untracked) {
+                return None;
+            }
+            let path = entry.rela_path;
+            (path, ChangeStatus::Added, Place::Nowhere, Place::Disk)
+        }
+        // Not asked for: git only follows the renames that are staged.
+        Unstaged::Rewrite { .. } => return None,
+    };
+    Some(Found {
+        area: ChangeArea::Unstaged,
+        path,
+        old_path: None,
+        status,
+        old,
+        new,
+    })
+}
+
+fn staged(change: Staged) -> Found {
+    let path = change.location().to_owned();
+    let (old_path, status, old, new) = match change {
+        Staged::Addition { entry_mode, id, .. } => {
+            let new = git_side(id.into_owned(), entry_mode);
+            (None, ChangeStatus::Added, Place::Nowhere, new)
+        }
+        Staged::Deletion { entry_mode, id, .. } => {
+            let old = git_side(id.into_owned(), entry_mode);
+            (None, ChangeStatus::Deleted, old, Place::Nowhere)
+        }
+        Staged::Modification {
+            previous_entry_mode,
+            previous_id,
+            entry_mode,
+            id,
+            ..
+        } => {
+            let old = git_side(previous_id.into_owned(), previous_entry_mode);
+            let new = git_side(id.into_owned(), entry_mode);
+            (None, ChangeStatus::Modified, old, new)
+        }
+        Staged::Rewrite {
+            entry_mode,
+            id,
+            copy: true,
+            ..
+        } => {
+            let new = git_side(id.into_owned(), entry_mode);
+            (None, ChangeStatus::Added, Place::Nowhere, new)
+        }
+        Staged::Rewrite {
+            source_location,
+            source_entry_mode,
+            source_id,
+            entry_mode,
+            id,
+            ..
+        } => {
+            let old = git_side(source_id.into_owned(), source_entry_mode);
+            let new = git_side(id.into_owned(), entry_mode);
+            let old_path = Some(source_location.into_owned());
+            (old_path, ChangeStatus::Renamed, old, new)
+        }
+    };
+    Found {
+        area: ChangeArea::Staged,
+        path,
+        old_path,
+        status,
+        old,
+        new,
+    }
+}
+
+fn contents(
+    repo: &gix::Repository,
+    disk: &mut Disk<'_>,
+    found: &Found,
+) -> Result<Contents, ReadError> {
+    let mut read = |place: &Place| match place {
+        Place::Nowhere => Ok(Some(Vec::new())),
+        Place::Git(side) => content(repo, Some(*side)).map(Some),
+        Place::Submodule(id) => Ok(Some(submodule_content(*id))),
+        Place::Disk => disk.read(found.path.as_ref()),
+    };
+    Ok(match (read(&found.old)?, read(&found.new)?) {
+        (Some(old), Some(new)) => Contents::new(old, new),
+        _ => Contents::unreadable(),
+    })
+}
+
+/// Reads files of the work tree the way git would store them.
+struct Disk<'r> {
+    filters: gix::filter::Pipeline<'r>,
+    index: gix::worktree::IndexPersistedOrInMemory,
+    root: &'r Path,
+}
+
+impl<'r> Disk<'r> {
+    fn new(repo: &'r gix::Repository) -> Result<Self, ReadError> {
+        let (filters, index) = repo.filter_pipeline(None).map_err(backend)?;
+        Ok(Self {
+            filters,
+            index,
+            root: repo.workdir().unwrap_or_else(|| repo.git_dir()),
+        })
+    }
+
+    /// Nothing for a file that is too large; empty for one that has just gone, or a folder.
+    fn read(&mut self, path: &BStr) -> Result<Option<Vec<u8>>, ReadError> {
+        let relative = gix::path::from_bstr(path);
+        let relative = relative.map_err(backend)?;
+        let file = self.root.join(&relative);
+        let Ok(metadata) = file.symlink_metadata() else {
+            return Ok(Some(Vec::new()));
+        };
+        if metadata.is_symlink() {
+            let target = std::fs::read_link(&file).unwrap_or_default();
+            return Ok(Some(target.as_os_str().as_encoded_bytes().to_vec()));
+        }
+        if !metadata.is_file() {
+            return Ok(Some(Vec::new()));
+        }
+        if metadata.len() > MAX_FILE_SIZE {
+            return Ok(None);
+        }
+        let Ok(source) = std::fs::File::open(&file) else {
+            return Ok(None);
+        };
+        let converted = self.filters.convert_to_git(source, &relative, &self.index);
+        let mut data = Vec::new();
+        match converted.map_err(backend)? {
+            ToGitOutcome::Unchanged(mut file) => file.read_to_end(&mut data),
+            ToGitOutcome::Process(mut output) => output.read_to_end(&mut data),
+            ToGitOutcome::Buffer(buffer) => {
+                data.extend_from_slice(buffer.as_bytes());
+                Ok(data.len())
+            }
+        }
+        .map_err(backend)?;
+        Ok(Some(data))
+    }
+}
