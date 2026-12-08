@@ -5,11 +5,14 @@ use std::collections::BTreeSet;
 use fluxio_core::{ChangeArea, ChangeStatus, DiffLine, LineKind, ReadError};
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::ActiveTheme;
-use gpui_kit::{AnyElement, App, Context, TestSupportExt, div, prelude::*};
+use gpui_kit::{
+    AnyElement, App, Context, ElementId, SharedString, TestSupportExt, div, prelude::*,
+};
 use rust_i18n::t;
 
 use super::repo_view::{DiffSource, RepoView};
 use super::working::small_button;
+use super::zoomed;
 
 /// Position of a line: its hunk, then its place in the hunk.
 pub type LinePosition = (usize, usize);
@@ -104,6 +107,20 @@ impl RepoView {
         self.take_lines(lines.collect(), cx);
     }
 
+    /// Stages or unstages one line; a selected line takes the whole selection along.
+    pub fn take_line(&mut self, position: LinePosition, cx: &mut Context<Self>) {
+        if self.is_line_selected(position) {
+            self.take_selected_lines(cx);
+            return;
+        }
+        let (h, l) = position;
+        let hunks = self.diff_document().map(|doc| &doc.diff.hunks);
+        let line = hunks.and_then(|hunks| hunks.get(h)?.lines.get(l));
+        if let Some(line) = line.cloned() {
+            self.take_lines(vec![line], cx);
+        }
+    }
+
     fn take_lines(&mut self, lines: Vec<DiffLine>, cx: &mut Context<Self>) {
         let Some(area) = self.splittable_area() else {
             return;
@@ -146,6 +163,50 @@ fn explain(error: &ReadError) -> String {
     }
 }
 
+/// Button in the margin of a changed line, shown while the pointer is over the line.
+pub(super) fn margin_button(
+    view: &RepoView,
+    position: LinePosition,
+    kind: LineKind,
+    group: SharedString,
+    cx: &Context<RepoView>,
+) -> Option<AnyElement> {
+    let area = view
+        .splittable_area()
+        .filter(|_| kind != LineKind::Context)?;
+    let (sign, label) = match area {
+        ChangeArea::Unstaged => ("+", t!("lines.stage_line")),
+        ChangeArea::Staged => ("−", t!("lines.unstage_line")),
+    };
+    let theme = cx.theme();
+    Some(
+        div()
+            .id(ElementId::Name(format!("take-{group}").into()))
+            .test_support()
+            .aria_label(label)
+            .absolute()
+            .left(zoomed(2.))
+            .top(zoomed(2.))
+            .size(zoomed(16.))
+            .rounded_sm()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_xs()
+            .bg(theme.primary)
+            .text_color(theme.primary_foreground)
+            .cursor_pointer()
+            .opacity(0.)
+            .group_hover(group, |button| button.opacity(1.))
+            .on_click(cx.listener(move |view, _, _, cx| {
+                cx.stop_propagation();
+                view.take_line(position, cx)
+            }))
+            .child(sign)
+            .into_any_element(),
+    )
+}
+
 /// Button at the end of a hunk header.
 pub(super) fn hunk_button(
     view: &RepoView,
@@ -156,13 +217,22 @@ pub(super) fn hunk_button(
         ChangeArea::Unstaged => t!("lines.stage_hunk"),
         ChangeArea::Staged => t!("lines.unstage_hunk"),
     };
-    Some(small_button(
+    let button = small_button(
         ("take-hunk", hunk).into(),
         text.to_string(),
         text.into_owned(),
         cx,
         move |view, _, cx| view.take_hunk(hunk, cx),
-    ))
+    );
+    let theme = cx.theme();
+    // Stands out on the gray of the header.
+    let frame = div().rounded_sm().bg(theme.background);
+    Some(
+        frame
+            .text_color(theme.foreground)
+            .child(button)
+            .into_any_element(),
+    )
 }
 
 /// Bar under the diff while lines are selected.

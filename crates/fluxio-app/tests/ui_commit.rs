@@ -555,3 +555,61 @@ fn discarding_everything_keeps_what_is_staged(cx: &mut TestAppContext) {
     // Nothing is left to discard, and a staged file has no such entry.
     assert_eq!(fixture.label(cx, "discard-all"), None);
 }
+
+impl Fixture {
+    /// Moves the pointer over a line, which shows the button of its margin, then clicks it.
+    fn click_margin(&self, cx: &mut TestAppContext, line: &'static str, row: usize) {
+        let button = ElementId::Name(format!("take-{line}-{row}").into());
+        cx.update_window(self.handle, |_, window, cx| {
+            window.pointer_move(gpui_kit::Point::default(), None, cx);
+            window.render_frame(cx);
+            assert!(!window.find(button.clone()).visible());
+            let over = window.find((line, row)).bounds().center();
+            window.pointer_move(over, None, cx);
+            window.render_frame(cx);
+            assert!(window.find(button.clone()).visible());
+            window.click(button, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn the_margin_stages_and_unstages_one_line(cx: &mut TestAppContext) {
+    let fixture = open_two_hunks(cx);
+    let row = |cx: &mut TestAppContext, id: &'static str, text: &str| {
+        (0..40usize)
+            .find(|row| fixture.label(cx, (id, *row)).as_deref() == Some(text))
+            .unwrap()
+    };
+    let margin = |row: usize, id: &str| ElementId::Name(format!("take-{id}-{row}").into());
+    let end = row(cx, "diff-line", "END");
+    assert_eq!(
+        fixture.label(cx, margin(end, "diff-line")).as_deref(),
+        Some("Stage line")
+    );
+    fixture.click_margin(cx, "diff-line", end);
+    assert_eq!(fixture.staged_lines(), ["+END"]);
+    assert_eq!(fixture.label(cx, "line-selection"), None, "not selected");
+    // A line that did not change has nothing in its margin.
+    let same = row(cx, "diff-line", "1");
+    assert_eq!(fixture.label(cx, margin(same, "diff-line")), None);
+
+    // Side by side, each side has its own; a selected line takes the others along.
+    fixture.click(cx, "diff-layout-split");
+    let first = row(cx, "diff-old", "first");
+    fixture.click(cx, ("diff-old", first));
+    fixture.click(cx, ("diff-new", first));
+    fixture.click_margin(cx, "diff-new", first);
+    assert_eq!(fixture.staged_lines(), ["-first", "+FIRST", "+END"]);
+
+    fixture.press(cx, "escape");
+    fixture.click(cx, ("staged-file", 0usize));
+    fixture.click(cx, "diff-layout-unified");
+    let end = row(cx, "diff-line", "END");
+    let label = fixture.label(cx, margin(end, "diff-line"));
+    assert_eq!(label.as_deref(), Some("Unstage line"));
+    fixture.click_margin(cx, "diff-line", end);
+    assert_eq!(fixture.staged_lines(), ["-first", "+FIRST"]);
+}

@@ -10,7 +10,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::highlight::{LineHighlights, highlight_lines, language_for};
-use super::line_staging::{LinePosition, hunk_button, selection_bar};
+use super::line_staging::{LinePosition, hunk_button, margin_button, selection_bar};
 use super::repo_view::RepoView;
 use super::theme::rgb_hex;
 use super::{scrolling, zoomed};
@@ -330,7 +330,10 @@ fn render_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> Any
             let line = &doc.diff.hunks[h].lines[l];
             let number = |n: Option<u32>| line_number(n, theme.muted_foreground);
             let selected = view.is_line_selected((h, l));
-            row.id(("diff-line", index))
+            let group = SharedString::from(format!("diff-line-{index}"));
+            row.relative()
+                .group(group.clone())
+                .id(("diff-line", index))
                 .test_support()
                 .aria_label(line.content.clone())
                 .map(|row| selectable(row, view, (h, l), line.kind, cx))
@@ -338,6 +341,7 @@ fn render_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> Any
                 .child(number(line.old_line))
                 .child(number(line.new_line))
                 .children(line_body(doc, h, l, ("", index), theme.muted_foreground))
+                .children(margin_button(view, (h, l), line.kind, group, cx))
                 .into_any_element()
         }
     }
@@ -522,7 +526,10 @@ fn render_split_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) 
         }
         SplitItem::Pair(h, old, new) => {
             let side = |id: &'static str, line: Option<usize>, new_side: bool| {
+                let group = SharedString::from(format!("{id}-{index}"));
                 let cell = div()
+                    .relative()
+                    .group(group.clone())
                     .id((id, index))
                     .test_support()
                     .h_full()
@@ -555,6 +562,7 @@ fn render_split_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) 
                                 (marker, index),
                                 theme.muted_foreground,
                             ))
+                            .children(margin_button(view, (h, l), line.kind, group, cx))
                     }
                 }
             };
