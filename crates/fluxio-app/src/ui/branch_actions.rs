@@ -27,8 +27,16 @@ const MAX_FILES: usize = 12;
 /// What is shown over the repository, waiting for the user.
 pub enum Prompt {
     Name(NamePrompt),
-    Delete(String),
+    Confirm(Confirm),
     Failed(Failed),
+}
+
+/// Asks before something that is hard to undo.
+pub struct Confirm {
+    title: String,
+    text: String,
+    button: String,
+    action: GitAction,
 }
 
 /// Asks for the name of a branch, new or renamed.
@@ -48,10 +56,13 @@ impl NamePrompt {
 enum Purpose {
     Create { at: CommitId, switch: bool },
     Rename { from: String },
+    Stash,
 }
 
 pub struct Failed {
     title: String,
+    /// What is said of the files git names.
+    files_text: String,
     /// `None` when there is no git to run.
     failure: Option<GitFailure>,
     details: bool,
@@ -71,6 +82,10 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Unstage { .. } => t!("unstage.failed"),
         GitAction::Commit { .. } => t!("commit.failed"),
         GitAction::Amend { .. } => t!("commit.amend.failed"),
+        GitAction::StashPush { .. } => t!("stash.push.failed"),
+        GitAction::StashApply { .. } => t!("stash.apply.failed"),
+        GitAction::StashPop { .. } => t!("stash.pop.failed"),
+        GitAction::StashDrop { .. } => t!("stash.drop.failed"),
     }
     .into_owned()
 }
@@ -160,15 +175,44 @@ impl RepoView {
     }
 
     pub fn ask_delete(&mut self, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.prompt = Some(Prompt::Delete(branch.to_owned()));
+        let confirm = Confirm {
+            title: t!("branch.delete.title", name = branch).into_owned(),
+            text: t!("branch.delete.text").into_owned(),
+            button: t!("branch.delete.confirm").into_owned(),
+            action: GitAction::Delete {
+                branch: branch.to_owned(),
+            },
+        };
+        self.ask(confirm, window, cx);
+    }
+
+    pub fn ask_drop(&mut self, stash: &GitRef, window: &mut Window, cx: &mut Context<Self>) {
+        let confirm = Confirm {
+            title: t!("stash.drop.title", name = stash.name).into_owned(),
+            text: t!("stash.drop.text").into_owned(),
+            button: t!("stash.drop.confirm").into_owned(),
+            action: GitAction::StashDrop {
+                stash: stash.target.clone(),
+            },
+        };
+        self.ask(confirm, window, cx);
+    }
+
+    fn ask(&mut self, confirm: Confirm, window: &mut Window, cx: &mut Context<Self>) {
+        self.prompt = Some(Prompt::Confirm(confirm));
         self.prompt_focus.focus(window, cx);
         cx.notify();
+    }
+
+    /// Asks for a name, which may be empty, then puts the uncommitted files aside.
+    pub fn ask_stash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask_name(Purpose::Stash, "", window, cx);
     }
 
     /// Why the name typed cannot be used; nothing while there is none.
     fn name_error(&self, name: &str, purpose: &Purpose) -> Option<String> {
         let unchanged = matches!(purpose, Purpose::Rename { from } if from == name);
-        if name.is_empty() || unchanged {
+        if name.is_empty() || unchanged || matches!(purpose, Purpose::Stash) {
             return None;
         }
         if !is_branch_name(name) {
@@ -181,11 +225,12 @@ impl RepoView {
     /// What the open question would do; nothing while its answer is not usable.
     fn prompted_action(&self, cx: &App) -> Option<GitAction> {
         match self.prompt.as_ref()? {
-            Prompt::Delete(branch) => Some(GitAction::Delete {
-                branch: branch.clone(),
-            }),
+            Prompt::Confirm(confirm) => Some(confirm.action.clone()),
             Prompt::Name(prompt) => {
                 let name = prompt.input.read(cx).value().trim().to_owned();
+                if matches!(prompt.purpose, Purpose::Stash) {
+                    return Some(GitAction::StashPush { message: name });
+                }
                 if name.is_empty() || self.name_error(&name, &prompt.purpose).is_some() {
                     return None;
                 }
@@ -198,6 +243,7 @@ impl RepoView {
                     Purpose::Rename { from } => {
                         (from != name).then_some(GitAction::Rename { from, to: name })
                     }
+                    Purpose::Stash => None,
                 }
             }
             Prompt::Failed(_) => None,
@@ -254,9 +300,16 @@ impl RepoView {
         // Asked before git runs: the new HEAD may be read before git has ended.
         self.follow_head = action.checks_out().is_some();
         let title = failure_title(&action);
-        let done_title = action
-            .checks_out()
-            .map(|branch| t!("branch.failed.hook", name = branch).into_owned());
+        let done_title = match action.checks_out() {
+            Some(branch) => t!("branch.failed.hook", name = branch),
+            None => t!("stash.conflict.title"),
+        }
+        .into_owned();
+        let files_text = match action.may_conflict() {
+            true => t!("stash.conflict.text"),
+            false => t!("branch.failed.files"),
+        }
+        .into_owned();
         let root = self.path().to_path_buf();
         let asked = action.clone();
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -301,9 +354,12 @@ impl RepoView {
                         view.queue.clear();
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
                         view.follow_head &= done;
-                        let title = done_title.filter(|_| done).unwrap_or(title);
+                        let title = if done { done_title } else { title };
+                        let overwritten = t!("branch.failed.files").into_owned();
+                        let files_text = if done { files_text } else { overwritten };
                         view.prompt = Some(Prompt::Failed(Failed {
                             title,
+                            files_text,
                             failure,
                             details: false,
                         }));
@@ -352,9 +408,9 @@ pub(super) fn render_prompt(
         );
     let card = match prompt {
         Prompt::Name(prompt) => name_card(view, prompt, card, cx).into_any_element(),
-        Prompt::Delete(branch) => card
-            .child(title(t!("branch.delete.title", name = branch)))
-            .child(t!("branch.delete.text"))
+        Prompt::Confirm(confirm) => card
+            .child(title(confirm.title.clone()))
+            .child(confirm.text.clone())
             .child(buttons([
                 button(
                     "prompt-cancel",
@@ -365,7 +421,7 @@ pub(super) fn render_prompt(
                 ),
                 button(
                     "prompt-confirm",
-                    t!("branch.delete.confirm"),
+                    confirm.button.clone(),
                     Look::Danger,
                     cx,
                     |view, window, cx| view.confirm_prompt(window, cx),
@@ -475,6 +531,7 @@ fn name_card(
             t!("branch.rename.title", name = from),
             t!("branch.rename.confirm"),
         ),
+        Purpose::Stash => (t!("stash.push.title"), t!("stash.push.confirm")),
     };
     let danger = cx.theme().danger;
     card.child(title(heading))
@@ -594,7 +651,7 @@ fn failed_card(
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
-    if failure.files.is_empty() || failure.done {
+    if failure.files.is_empty() {
         return card
             .child(code("prompt-message", said()))
             .child(buttons([close]));
@@ -604,7 +661,7 @@ fn failed_card(
         files.push(format!("+{}", failure.files.len() - MAX_FILES));
     }
     let card = card
-        .child(t!("branch.failed.files"))
+        .child(failed.files_text.clone())
         .child(code("prompt-files", files));
     if failed.details {
         return card

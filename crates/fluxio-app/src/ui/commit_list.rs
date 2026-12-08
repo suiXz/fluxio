@@ -1,4 +1,4 @@
-use fluxio_core::{CommitId, GraphRow};
+use fluxio_core::{CommitId, GitRef, GraphRow, RefKind};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Sizable, v_virtual_list};
@@ -11,6 +11,7 @@ use rust_i18n::t;
 use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
 use super::graph_cell::{AVATAR, CellContent, NodeStyle, graph_cell, lane_hsla};
 use super::icons;
+use super::refs_panel::stash_entries;
 use super::repo_view::{ROW_HEIGHT, RepoView};
 use super::{scrolling, working, zoomed};
 use crate::model::format::{display_summary, initials, now_seconds, relative_date};
@@ -236,6 +237,7 @@ fn commit_menu(
     copies: &CommitCopies,
     create_branch: (WeakEntity<RepoView>, CommitId),
     is_head: bool,
+    stash: Option<GitRef>,
     compare: Option<(String, WeakEntity<RepoView>, usize)>,
 ) -> PopupMenu {
     let copy = |label: SharedString, text: &str| {
@@ -268,13 +270,16 @@ fn commit_menu(
                 }),
             );
     }
-    menu = menu
-        .separator()
-        .item(
-            PopupMenuItem::new(t!("branch.create.menu")).on_click(move |_, window, cx| {
-                let _ = view.update(cx, |view, cx| view.ask_new_branch(at.clone(), window, cx));
-            }),
-        );
+    menu = match stash {
+        Some(stash) => stash_entries(menu.separator(), &stash, &view),
+        None => menu
+            .separator()
+            .item(
+                PopupMenuItem::new(t!("branch.create.menu")).on_click(move |_, window, cx| {
+                    let _ = view.update(cx, |view, cx| view.ask_new_branch(at.clone(), window, cx));
+                }),
+            ),
+    };
     if let Some((name, entity, row)) = compare {
         menu = menu.separator().item(
             PopupMenuItem::new(t!("commit_menu.compare_with", name = name)).on_click(
@@ -366,6 +371,8 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
     };
     let id = commit.id.clone();
     let is_head = snapshot.head.target() == Some(&commit.id);
+    let mut stashes = snapshot.refs.iter().filter(|r| r.kind == RefKind::Stash);
+    let stash = stashes.find(|r| r.target == commit.id).cloned();
     let columns = view.columns();
     let entity = cx.entity().downgrade();
     let theme = cx.theme();
@@ -452,6 +459,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 &copies,
                 (entity.clone(), id.clone()),
                 is_head,
+                stash.clone(),
                 compare,
             )
         })
