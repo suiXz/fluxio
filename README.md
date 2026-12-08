@@ -2,12 +2,12 @@
 
 **A fast, visual Git GUI — free, native on macOS, written in Rust.**
 
-Today Fluxio reads: graph, diffs, file history, blame. Acting on the repository comes next, step by
+Today Fluxio reads: graph, uncommitted changes, diffs, file history, blame. Acting on the repository comes next, step by
 step; see the [roadmap](#roadmap).
 
 <p>
-  <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, showing three repositories in tabs, the commit graph and the history of a file">
-  <img src="docs/images/fluxio-light.jpg" width="49%" alt="Fluxio in the light theme, showing who last changed each line of a file">
+  <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, showing three repositories in tabs, the commit graph and the uncommitted changes">
+  <img src="docs/images/fluxio-light.jpg" width="49%" alt="Fluxio in the light theme, showing the diff of an uncommitted file side by side">
 </p>
 
 > **Openly vibe-coded.** Fluxio is built by a web developer working hand in hand with an AI
@@ -34,6 +34,8 @@ step; see the [roadmap](#roadmap).
 - Commit graph with colored lanes, merges, octopus merges and orphan branches.
 - Branch and tag column, each label linked to its commit; local and remote branches marked.
 - Stashes drawn as dashed boxes, linked to the commit they were made on.
+- Uncommitted changes in a row above the commits: unstaged and staged files, with their diffs,
+  updated as you save.
 - Side panel with local branches grouped in folders, remotes, stashes and tags, plus a filter.
 - Hide branches or tags from the graph, or show only one (right click in the side panel);
   remembered for each repository.
@@ -56,7 +58,7 @@ step; see the [roadmap](#roadmap).
 
 ## Status
 
-Early days: **v0.8**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+Early days: **v0.9**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
 macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
 Windows will come later.
 
@@ -65,13 +67,12 @@ Windows will come later.
 The goal is a complete Git GUI. None of this exists yet; the order may change, and there are no
 dates.
 
-1. Uncommitted changes: see the modified files and their diffs (still read-only).
-2. Branches: switch, create, rename and delete; fetch.
-3. Commits: stage files, hunks or lines, commit, amend; stash.
-4. Pull and push.
-5. Cherry-pick, revert and merge, always with a way to abort.
-6. Rebase, interactive rebase and a conflict editor.
-7. Tags, worktrees, submodules and the reflog.
+1. Branches: switch, create, rename and delete; fetch.
+2. Commits: stage files, hunks or lines, commit, amend; stash.
+3. Pull and push.
+4. Cherry-pick, revert and merge, always with a way to abort.
+5. Rebase, interactive rebase and a conflict editor.
+6. Tags, worktrees, submodules and the reflog.
 
 Actions will run your own `git`, so your hooks, configuration, keys and signatures apply as they do
 in a terminal. There is one Fluxio: with actions turned off, it stays a read-only viewer.
