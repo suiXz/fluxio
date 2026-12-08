@@ -1,0 +1,572 @@
+//! Actions on branches: the questions they ask, their running, and what git answers when it refuses.
+
+use fluxio_core::{CommitId, GitRef, RefKind};
+use fluxio_git::actions::{Git, GitAction, GitFailure, is_branch_name};
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::{
+    AnyElement, App, Context, Entity, SharedString, Subscription, TestSupportExt, Window, div,
+    prelude::*,
+};
+use rust_i18n::t;
+
+use super::repo_view::RepoView;
+use super::zoomed;
+use crate::git_choice::ready_git;
+
+const CARD_WIDTH: f32 = 440.0;
+/// More files than this are counted, not listed.
+const MAX_FILES: usize = 12;
+
+/// What is shown over the repository, waiting for the user.
+pub enum Prompt {
+    Name(NamePrompt),
+    Delete(String),
+    Failed(Failed),
+}
+
+/// Asks for the name of a branch, new or renamed.
+pub struct NamePrompt {
+    purpose: Purpose,
+    input: Entity<InputState>,
+    _events: Subscription,
+}
+
+impl NamePrompt {
+    pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
+        self.input.update(cx, |input, cx| input.focus(window, cx));
+    }
+}
+
+#[derive(Clone)]
+enum Purpose {
+    Create { at: CommitId, switch: bool },
+    Rename { from: String },
+}
+
+pub struct Failed {
+    title: String,
+    /// `None` when there is no git to run.
+    failure: Option<GitFailure>,
+    details: bool,
+}
+
+/// Title of the message shown when git refuses an action.
+fn failure_title(action: &GitAction) -> String {
+    match action {
+        GitAction::Switch { branch } | GitAction::Track { branch, .. } => {
+            t!("branch.failed.switch", name = branch)
+        }
+        GitAction::Create { branch, .. } => t!("branch.failed.create", name = branch),
+        GitAction::Rename { from, .. } => t!("branch.failed.rename", name = from),
+        GitAction::Delete { branch } => t!("branch.failed.delete", name = branch),
+    }
+    .into_owned()
+}
+
+impl RepoView {
+    pub fn prompt(&self) -> Option<&Prompt> {
+        self.prompt.as_ref()
+    }
+
+    /// Whether git is running for this repository.
+    pub fn is_acting(&self) -> bool {
+        self._action.is_some()
+    }
+
+    /// Checks out a branch; a remote one gives a local branch that follows it.
+    pub fn switch_to(&mut self, git_ref: &GitRef, cx: &mut Context<Self>) {
+        if let Some(action) = self.switch_action(git_ref) {
+            self.run_action(action, cx);
+        }
+    }
+
+    fn switch_action(&self, git_ref: &GitRef) -> Option<GitAction> {
+        let branch = match &git_ref.kind {
+            RefKind::LocalBranch => git_ref.name.clone(),
+            RefKind::RemoteBranch { remote } => {
+                let name = git_ref.name.strip_prefix(remote.as_str())?;
+                name.strip_prefix('/')?.to_owned()
+            }
+            _ => return None,
+        };
+        if git_ref.kind == RefKind::LocalBranch || self.has_local_branch(&branch) {
+            return (!self.is_current(&branch)).then_some(GitAction::Switch { branch });
+        }
+        Some(GitAction::Track {
+            branch,
+            remote_ref: git_ref.full_name.clone(),
+        })
+    }
+
+    fn has_local_branch(&self, name: &str) -> bool {
+        let refs = self.snapshot().map(|s| s.refs.as_slice());
+        let mut refs = refs.unwrap_or_default().iter();
+        refs.any(|r| r.kind == RefKind::LocalBranch && r.name == name)
+    }
+
+    fn is_current(&self, branch: &str) -> bool {
+        let head = self.snapshot().map(|s| &s.head);
+        matches!(head, Some(fluxio_core::Head::Branch { name, .. }) if name == branch)
+    }
+
+    /// Asks for the name of a branch to create on a commit.
+    pub fn ask_new_branch(&mut self, at: CommitId, window: &mut Window, cx: &mut Context<Self>) {
+        let purpose = Purpose::Create { at, switch: true };
+        self.ask_name(purpose, "", window, cx);
+    }
+
+    pub fn ask_rename(&mut self, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let from = branch.to_owned();
+        self.ask_name(Purpose::Rename { from }, branch, window, cx);
+    }
+
+    fn ask_name(
+        &mut self,
+        purpose: Purpose,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(value.to_owned()));
+        input.update(cx, |input, cx| input.focus(window, cx));
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                |view, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::PressEnter { .. } => view.confirm_prompt(window, cx),
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
+                },
+            );
+        self.prompt = Some(Prompt::Name(NamePrompt {
+            purpose,
+            input,
+            _events: events,
+        }));
+        cx.notify();
+    }
+
+    pub fn ask_delete(&mut self, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.prompt = Some(Prompt::Delete(branch.to_owned()));
+        self.prompt_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Why the name typed cannot be used; nothing while there is none.
+    fn name_error(&self, name: &str, purpose: &Purpose) -> Option<String> {
+        let unchanged = matches!(purpose, Purpose::Rename { from } if from == name);
+        if name.is_empty() || unchanged {
+            return None;
+        }
+        if !is_branch_name(name) {
+            return Some(t!("branch.invalid_name").into_owned());
+        }
+        let taken = self.has_local_branch(name);
+        taken.then(|| t!("branch.name_taken", name = name).into_owned())
+    }
+
+    /// What the open question would do; nothing while its answer is not usable.
+    fn prompted_action(&self, cx: &App) -> Option<GitAction> {
+        match self.prompt.as_ref()? {
+            Prompt::Delete(branch) => Some(GitAction::Delete {
+                branch: branch.clone(),
+            }),
+            Prompt::Name(prompt) => {
+                let name = prompt.input.read(cx).value().trim().to_owned();
+                if name.is_empty() || self.name_error(&name, &prompt.purpose).is_some() {
+                    return None;
+                }
+                match prompt.purpose.clone() {
+                    Purpose::Create { at, switch } => Some(GitAction::Create {
+                        branch: name,
+                        at,
+                        switch,
+                    }),
+                    Purpose::Rename { from } => {
+                        (from != name).then_some(GitAction::Rename { from, to: name })
+                    }
+                }
+            }
+            Prompt::Failed(_) => None,
+        }
+    }
+
+    pub fn confirm_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.prompt, Some(Prompt::Failed(_))) {
+            self.close_prompt(cx);
+        } else if let Some(action) = self.prompted_action(cx) {
+            self.close_prompt(cx);
+            self.list_focus.focus(window, cx);
+            self.run_action(action, cx);
+        }
+    }
+
+    pub fn close_prompt(&mut self, cx: &mut Context<Self>) {
+        if self.prompt.take().is_some() {
+            self.refocus_list = self.diff_path().is_none() && self.blame_path().is_none();
+            cx.notify();
+        }
+    }
+
+    /// Runs git in the background, one action at a time.
+    pub fn run_action(&mut self, action: GitAction, cx: &mut Context<Self>) {
+        if self.is_acting() {
+            return;
+        }
+        // Asked before git runs: the new HEAD may be read before git has ended.
+        self.follow_head = action.checks_out().is_some();
+        let title = failure_title(&action);
+        let done_title = action
+            .checks_out()
+            .map(|branch| t!("branch.failed.hook", name = branch).into_owned());
+        let root = self.path().to_path_buf();
+        let git = ready_git(cx);
+        self._action = Some(cx.spawn(async move |this, cx| {
+            let result = match git.await {
+                Some((program, search_path)) => {
+                    let git = Git {
+                        program: program.path,
+                        search_path,
+                        root,
+                    };
+                    let run = cx.background_spawn(async move { git.run(&action) });
+                    run.await.map_err(Some)
+                }
+                None => Err(None),
+            };
+            let _ = this.update(cx, |view, cx| {
+                view._action = None;
+                view.reload(cx);
+                match result {
+                    Ok(()) => {}
+                    Err(failure) => {
+                        let done = failure.as_ref().is_some_and(|failure| failure.done);
+                        view.follow_head &= done;
+                        let title = done_title.filter(|_| done).unwrap_or(title);
+                        view.prompt = Some(Prompt::Failed(Failed {
+                            title,
+                            failure,
+                            details: false,
+                        }));
+                    }
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+}
+
+/// The open question or message, over everything else.
+pub(super) fn render_prompt(
+    view: &RepoView,
+    window: &mut Window,
+    cx: &mut Context<RepoView>,
+) -> Option<AnyElement> {
+    let prompt = view.prompt.as_ref()?;
+    // A message comes by itself: it takes the keyboard when it is first shown.
+    if !matches!(prompt, Prompt::Name(_)) && !view.prompt_focus.is_focused(window) {
+        view.prompt_focus.focus(window, cx);
+    }
+    let theme = cx.theme();
+    let card = div()
+        .id("prompt")
+        .test_support()
+        .track_focus(&view.prompt_focus)
+        .w(zoomed(CARD_WIDTH))
+        .max_h_full()
+        .p_4()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .rounded_lg()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.popover)
+        .text_sm()
+        .on_key_down(
+            cx.listener(|view, event: &gpui_kit::KeyDownEvent, window, cx| {
+                if event.keystroke.key == "enter" && !matches!(view.prompt, Some(Prompt::Name(_))) {
+                    view.confirm_prompt(window, cx);
+                }
+            }),
+        );
+    let card = match prompt {
+        Prompt::Name(prompt) => name_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Delete(branch) => card
+            .child(title(t!("branch.delete.title", name = branch)))
+            .child(t!("branch.delete.text"))
+            .child(buttons([
+                button(
+                    "prompt-cancel",
+                    t!("branch.cancel"),
+                    Look::Plain,
+                    cx,
+                    |view, _, cx| view.close_prompt(cx),
+                ),
+                button(
+                    "prompt-confirm",
+                    t!("branch.delete.confirm"),
+                    Look::Danger,
+                    cx,
+                    |view, window, cx| view.confirm_prompt(window, cx),
+                ),
+            ]))
+            .into_any_element(),
+        Prompt::Failed(failed) => failed_card(failed, card, cx).into_any_element(),
+    };
+    Some(
+        div()
+            .id("prompt-backdrop")
+            .absolute()
+            .size_full()
+            .top_0()
+            .left_0()
+            .occlude()
+            .p_4()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme_backdrop(cx))
+            .child(card)
+            .into_any_element(),
+    )
+}
+
+fn theme_backdrop(cx: &App) -> gpui_kit::Hsla {
+    gpui_kit::black().opacity(if cx.theme().is_dark() { 0.5 } else { 0.25 })
+}
+
+fn title(text: impl Into<SharedString>) -> impl IntoElement {
+    let text = text.into();
+    div()
+        .id("prompt-title")
+        .test_support()
+        .aria_label(text.clone())
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .child(text)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    Plain,
+    Main,
+    Danger,
+    /// Cannot be used yet.
+    Off,
+}
+
+fn button(
+    id: &'static str,
+    text: impl Into<SharedString>,
+    look: Look,
+    cx: &Context<RepoView>,
+    action: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
+) -> AnyElement {
+    let theme = cx.theme();
+    let hover = theme.list_hover;
+    let text = text.into();
+    div()
+        .id(id)
+        .test_support()
+        .aria_label(text.clone())
+        .px_3()
+        .py_1()
+        .rounded_md()
+        .border_1()
+        .border_color(theme.border)
+        .map(|button| match look {
+            Look::Plain => button.cursor_pointer().hover(move |d| d.bg(hover)),
+            Look::Main => button
+                .cursor_pointer()
+                .bg(theme.primary)
+                .text_color(theme.primary_foreground),
+            Look::Danger => button
+                .cursor_pointer()
+                .bg(theme.danger)
+                .text_color(theme.danger_foreground),
+            Look::Off => button.text_color(theme.muted_foreground),
+        })
+        .when(look != Look::Off, |button| {
+            button.on_click(cx.listener(move |view, _, window, cx| action(view, window, cx)))
+        })
+        .child(text)
+        .into_any_element()
+}
+
+fn buttons(buttons: impl IntoIterator<Item = AnyElement>) -> impl IntoElement {
+    div().pt_1().flex().justify_end().gap_2().children(buttons)
+}
+
+fn name_card(
+    view: &RepoView,
+    prompt: &NamePrompt,
+    card: impl ParentElement + IntoElement + FluentBuilder,
+    cx: &mut Context<RepoView>,
+) -> impl IntoElement {
+    let name = prompt.input.read(cx).value().trim().to_owned();
+    let error = view.name_error(&name, &prompt.purpose);
+    let ready = view.prompted_action(cx).is_some();
+    let (heading, confirm) = match &prompt.purpose {
+        Purpose::Create { at, .. } => (
+            t!("branch.create.title", sha = at.short()),
+            t!("branch.create.confirm"),
+        ),
+        Purpose::Rename { from } => (
+            t!("branch.rename.title", name = from),
+            t!("branch.rename.confirm"),
+        ),
+    };
+    let danger = cx.theme().danger;
+    card.child(title(heading))
+        .child(Input::new(&prompt.input).id("branch-name"))
+        .children(error.map(|error| {
+            div()
+                .id("branch-name-error")
+                .test_support()
+                .aria_label(error.clone())
+                .text_xs()
+                .text_color(danger)
+                .child(error)
+        }))
+        .when_some(switch_choice(prompt, cx), |card, choice| card.child(choice))
+        .child(buttons([
+            button(
+                "prompt-cancel",
+                t!("branch.cancel"),
+                Look::Plain,
+                cx,
+                |view, _, cx| view.close_prompt(cx),
+            ),
+            button(
+                "prompt-confirm",
+                confirm,
+                if ready { Look::Main } else { Look::Off },
+                cx,
+                |view, window, cx| view.confirm_prompt(window, cx),
+            ),
+        ]))
+}
+
+/// Whether to check out the new branch at once.
+fn switch_choice(prompt: &NamePrompt, cx: &mut Context<RepoView>) -> Option<impl IntoElement> {
+    let Purpose::Create { switch, .. } = prompt.purpose else {
+        return None;
+    };
+    let mark = if switch { "☑" } else { "☐" };
+    let text = t!("branch.create.switch");
+    Some(
+        div()
+            .id("branch-switch")
+            .test_support()
+            .aria_label(format!("{mark} {text}"))
+            .flex()
+            .gap_2()
+            .cursor_pointer()
+            .on_click(cx.listener(|view, _, _, cx| {
+                if let Some(Prompt::Name(prompt)) = &mut view.prompt
+                    && let Purpose::Create { switch, .. } = &mut prompt.purpose
+                {
+                    *switch = !*switch;
+                    cx.notify();
+                }
+            }))
+            .child(mark)
+            .child(text),
+    )
+}
+
+fn failed_card(
+    failed: &Failed,
+    card: impl ParentElement + IntoElement + FluentBuilder,
+    cx: &mut Context<RepoView>,
+) -> impl IntoElement {
+    let muted = cx.theme().muted;
+    let close = button(
+        "prompt-close",
+        t!("branch.close"),
+        Look::Main,
+        cx,
+        |view, _, cx| view.close_prompt(cx),
+    );
+    let card = card.child(title(failed.title.clone()));
+    let code = |id: &'static str, lines: Vec<String>| {
+        div()
+            .id(id)
+            .test_support()
+            .aria_label(lines.join("\n"))
+            .max_h(zoomed(240.))
+            .overflow_y_scroll()
+            .p_2()
+            .rounded_md()
+            .bg(muted)
+            .font_family("Monaco")
+            .text_xs()
+            .children(lines)
+    };
+    let Some(failure) = &failed.failure else {
+        return card
+            .child(
+                div()
+                    .id("prompt-no-git")
+                    .test_support()
+                    .child(t!("branch.failed.no_git")),
+            )
+            .child(buttons([
+                button(
+                    "prompt-settings",
+                    t!("branch.open_settings"),
+                    Look::Plain,
+                    cx,
+                    {
+                        |view, _, cx| {
+                            view.close_prompt(cx);
+                            cx.defer(super::settings_window::open_settings);
+                        }
+                    },
+                ),
+                close,
+            ]));
+    };
+    let said = || {
+        failure
+            .message
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    if failure.files.is_empty() || failure.done {
+        return card
+            .child(code("prompt-message", said()))
+            .child(buttons([close]));
+    }
+    let mut files: Vec<String> = failure.files.iter().take(MAX_FILES).cloned().collect();
+    if failure.files.len() > MAX_FILES {
+        files.push(format!("+{}", failure.files.len() - MAX_FILES));
+    }
+    let card = card
+        .child(t!("branch.failed.files"))
+        .child(code("prompt-files", files));
+    if failed.details {
+        return card
+            .child(code("prompt-message", said()))
+            .child(buttons([close]));
+    }
+    card.child(buttons([
+        button(
+            "prompt-details",
+            t!("branch.failed.details"),
+            Look::Plain,
+            cx,
+            |view, _, cx| {
+                if let Some(Prompt::Failed(failed)) = &mut view.prompt {
+                    failed.details = true;
+                    cx.notify();
+                }
+            },
+        ),
+        close,
+    ]))
+}

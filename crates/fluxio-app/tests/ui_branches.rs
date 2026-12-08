@@ -1,0 +1,298 @@
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use common::{git, open_demo};
+use fluxio_app::git_choice::GitSearch;
+use fluxio_app::ui::repo_view::RepoView;
+use fluxio_git::programs::{GitProgram, GitPrograms};
+use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
+use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext};
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    demo: PathBuf,
+    handle: AnyWindowHandle,
+    view: Entity<RepoView>,
+}
+
+/// Opens the demo repository with the git of this computer, or without any.
+fn open(cx: &mut TestAppContext, with_git: bool) -> Fixture {
+    let (dir, demo, handle, view) = open_demo(cx);
+    let programs = with_git.then(|| GitProgram {
+        path: "git".into(),
+        version: "test".into(),
+    });
+    let programs: Vec<_> = programs.into_iter().collect();
+    cx.update(|cx| {
+        cx.set_global(GitSearch {
+            find: Arc::new(move |_| GitPrograms {
+                programs: programs.clone(),
+                ..Default::default()
+            }),
+            check: Arc::new(|_| None),
+        })
+    });
+    Fixture {
+        _dir: dir,
+        demo,
+        handle,
+        view,
+    }
+}
+
+fn current(demo: &Path) -> String {
+    git(demo, &["branch", "--show-current"])
+}
+
+fn branches(demo: &Path) -> Vec<String> {
+    let list = git(demo, &["branch", "--format=%(refname:short)"]);
+    list.lines().map(str::to_owned).collect()
+}
+
+impl Fixture {
+    fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    /// Chooses an entry of the menu opened by a right click.
+    fn choose(&self, cx: &mut TestAppContext, target: impl Into<ElementId>, entry: &str) {
+        let target = target.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.right_click(target, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let centre = window.find_by_label(entry).bounds().center();
+            window.pointer_move(centre, None, cx);
+            window.pointer_down(centre, MouseButton::Left, cx);
+            window.pointer_up(centre, MouseButton::Left, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn press(&self, cx: &mut TestAppContext, keys: &str) {
+        cx.update_window(self.handle, |_, window, cx| window.press(keys, cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    /// Types a name in the open question, over the one that is there.
+    fn type_name(&self, cx: &mut TestAppContext, name: &str) {
+        let select_all = match cfg!(target_os = "macos") {
+            true => "cmd-a",
+            false => "ctrl-a",
+        };
+        self.press(cx, select_all);
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.input(name, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn label(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> Option<String> {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let element = window.try_find(id)?;
+            Some(element.label().unwrap_or_default().to_owned())
+        })
+        .unwrap()
+    }
+
+    fn selected_summary(&self, cx: &mut TestAppContext) -> String {
+        cx.update(|cx| {
+            let view = self.view.read(cx);
+            let row = view.selected_row().unwrap();
+            view.snapshot().unwrap().commits[row].summary.clone()
+        })
+    }
+}
+
+#[gpui_kit::test]
+fn the_menu_switches_to_a_branch_and_selects_its_commit(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    fixture.choose(cx, "ref:gh-pages", "Switch to This Branch");
+    assert_eq!(current(&fixture.demo), "gh-pages");
+    assert_eq!(fixture.selected_summary(cx), "Publish docs");
+    assert_eq!(fixture.label(cx, "prompt"), None);
+    cx.update(|cx| assert!(!fixture.view.read(cx).is_acting()));
+}
+
+#[gpui_kit::test]
+fn a_double_click_switches_too(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    cx.update_window(fixture.handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.double_click("ref:gh-pages", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(current(&fixture.demo), "gh-pages");
+}
+
+#[gpui_kit::test]
+fn one_click_only_shows_the_branch(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    fixture.click(cx, "ref:gh-pages");
+    assert_eq!(current(&fixture.demo), "main");
+    assert_eq!(fixture.selected_summary(cx), "Publish docs");
+}
+
+#[gpui_kit::test]
+fn a_refused_switch_says_which_files_are_in_the_way(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    std::fs::write(fixture.demo.join("README.md"), "mine\n").unwrap();
+    fixture.choose(cx, "ref:gh-pages", "Switch to This Branch");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("Cannot switch to gh-pages"));
+    let files = fixture.label(cx, "prompt-files");
+    assert_eq!(files.as_deref(), Some("README.md"));
+    assert_eq!(fixture.label(cx, "prompt-message"), None);
+    fixture.click(cx, "prompt-details");
+    let message = fixture.label(cx, "prompt-message").unwrap();
+    assert!(message.contains("README.md"), "{message}");
+    fixture.press(cx, "escape");
+    assert_eq!(fixture.label(cx, "prompt"), None);
+    assert_eq!(current(&fixture.demo), "main");
+    let kept = std::fs::read_to_string(fixture.demo.join("README.md")).unwrap();
+    assert_eq!(kept, "mine\n");
+}
+
+#[gpui_kit::test]
+fn a_branch_is_created_on_a_commit(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let row = cx.update(|cx| {
+        let commits = &fixture.view.read(cx).snapshot().unwrap().commits;
+        commits
+            .iter()
+            .position(|c| c.summary == "Add config")
+            .unwrap()
+    });
+    fixture.choose(cx, ("commit-row", row), "Create a Branch Here…");
+    fixture.type_name(cx, "fix/config");
+    fixture.click(cx, "branch-switch");
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(current(&fixture.demo), "main");
+    let summary = git(&fixture.demo, &["log", "-1", "--format=%s", "fix/config"]);
+    assert_eq!(summary, "Add config");
+
+    fixture.choose(cx, "ref:gh-pages", "Create a Branch Here…");
+    fixture.type_name(cx, "pages-2");
+    fixture.press(cx, "enter");
+    assert_eq!(current(&fixture.demo), "pages-2");
+    assert_eq!(fixture.label(cx, "prompt"), None);
+}
+
+#[gpui_kit::test]
+fn a_name_that_cannot_be_used_is_refused_before_git_runs(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let before = branches(&fixture.demo);
+    fixture.choose(cx, "ref:gh-pages", "Create a Branch Here…");
+    assert_eq!(fixture.label(cx, "branch-name-error"), None);
+    for (name, error) in [
+        ("two words", "Git does not accept this name."),
+        ("main", "There is already a branch named main."),
+    ] {
+        fixture.type_name(cx, name);
+        let shown = fixture.label(cx, "branch-name-error");
+        assert_eq!(shown.as_deref(), Some(error));
+        fixture.press(cx, "enter");
+        assert!(fixture.label(cx, "prompt").is_some());
+    }
+    fixture.press(cx, "escape");
+    assert_eq!(fixture.label(cx, "prompt"), None);
+    assert_eq!(branches(&fixture.demo), before);
+}
+
+#[gpui_kit::test]
+fn a_branch_is_renamed(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    fixture.choose(cx, "ref:gh-pages", "Rename…");
+    fixture.type_name(cx, "pages");
+    fixture.press(cx, "enter");
+    let left = branches(&fixture.demo);
+    assert!(left.contains(&"pages".into()) && !left.contains(&"gh-pages".into()));
+    assert!(fixture.label(cx, "ref:pages").is_some());
+}
+
+#[gpui_kit::test]
+fn a_deletion_is_confirmed_and_refused_when_not_merged(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    git(&fixture.demo, &["branch", "merged", "main~1"]);
+    cx.update(|cx| fixture.view.update(cx, |view, cx| view.reload(cx)));
+    cx.run_until_parked();
+    fixture.choose(cx, "ref:merged", "Delete…");
+    fixture.click(cx, "prompt-cancel");
+    assert!(branches(&fixture.demo).contains(&"merged".into()));
+    fixture.choose(cx, "ref:merged", "Delete…");
+    fixture.click(cx, "prompt-confirm");
+    assert!(!branches(&fixture.demo).contains(&"merged".into()));
+
+    fixture.choose(cx, "ref:gh-pages", "Delete…");
+    fixture.press(cx, "enter");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("Cannot delete gh-pages"));
+    assert!(branches(&fixture.demo).contains(&"gh-pages".into()));
+}
+
+#[gpui_kit::test]
+fn the_current_branch_is_neither_switched_to_nor_deleted(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    fixture.choose(cx, "ref:main", "Delete…");
+    assert_eq!(fixture.label(cx, "prompt"), None);
+    assert!(branches(&fixture.demo).contains(&"main".into()));
+}
+
+#[gpui_kit::test]
+fn a_remote_branch_gives_its_local_branch(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let switch = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            fixture.view.update(cx, |view, cx| {
+                let refs = &view.snapshot().unwrap().refs;
+                let remote = refs.iter().find(|r| r.name == "origin/feature/export");
+                let remote = remote.unwrap().clone();
+                view.switch_to(&remote, cx);
+            })
+        });
+        cx.run_until_parked();
+    };
+    // The local branch that has its name is used as it is.
+    let local = git(&fixture.demo, &["rev-parse", "feature/export"]);
+    switch(cx);
+    assert_eq!(current(&fixture.demo), "feature/export");
+    assert_eq!(git(&fixture.demo, &["rev-parse", "HEAD"]), local);
+
+    git(&fixture.demo, &["switch", "-q", "main"]);
+    git(&fixture.demo, &["branch", "-D", "feature/export"]);
+    cx.update(|cx| fixture.view.update(cx, |view, cx| view.reload(cx)));
+    cx.run_until_parked();
+    switch(cx);
+    assert_eq!(current(&fixture.demo), "feature/export");
+    let remote = git(&fixture.demo, &["rev-parse", "origin/feature/export"]);
+    assert_eq!(git(&fixture.demo, &["rev-parse", "HEAD"]), remote);
+}
+
+#[gpui_kit::test]
+fn without_git_the_message_leads_to_settings(cx: &mut TestAppContext) {
+    let fixture = open(cx, false);
+    fixture.choose(cx, "ref:gh-pages", "Switch to This Branch");
+    assert!(fixture.label(cx, "prompt-no-git").is_some());
+    fixture.click(cx, "prompt-settings");
+    assert_eq!(cx.update(|cx| cx.windows().len()), 2);
+    assert_eq!(current(&fixture.demo), "main");
+}

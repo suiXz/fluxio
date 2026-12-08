@@ -1,4 +1,4 @@
-use fluxio_core::GraphRow;
+use fluxio_core::{CommitId, GraphRow};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Sizable, v_virtual_list};
@@ -234,6 +234,7 @@ struct CommitCopies {
 fn commit_menu(
     menu: PopupMenu,
     copies: &CommitCopies,
+    create_branch: (WeakEntity<RepoView>, CommitId),
     compare: Option<(String, WeakEntity<RepoView>, usize)>,
 ) -> PopupMenu {
     let copy = |label: SharedString, text: &str| {
@@ -255,6 +256,14 @@ fn commit_menu(
             menu = menu.item(copy(t!("commit_menu.copy_ref", name = name).into(), name));
         }
     }
+    let (view, at) = create_branch;
+    menu = menu
+        .separator()
+        .item(
+            PopupMenuItem::new(t!("branch.create.menu")).on_click(move |_, window, cx| {
+                let _ = view.update(cx, |view, cx| view.ask_new_branch(at.clone(), window, cx));
+            }),
+        );
     if let Some((name, entity, row)) = compare {
         menu = menu.separator().item(
             PopupMenuItem::new(t!("commit_menu.compare_with", name = name)).on_click(
@@ -344,6 +353,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             .map(|l| l.text.clone())
             .collect(),
     };
+    let id = commit.id.clone();
     let columns = view.columns();
     let entity = cx.entity().downgrade();
     let theme = cx.theme();
@@ -425,7 +435,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 let name = view.read(cx).compare_base_label()?;
                 Some((name, entity.clone(), row))
             });
-            commit_menu(menu, &copies, compare)
+            commit_menu(menu, &copies, (entity.clone(), id.clone()), compare)
         })
         .into_any_element()
 }

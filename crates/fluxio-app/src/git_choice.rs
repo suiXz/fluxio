@@ -1,10 +1,11 @@
 //! The git program that acts on repositories: those found on this computer, and the chosen one.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fluxio_git::programs::{self, GitProgram, GitPrograms};
-use gpui_kit::{App, AppContext, Global, PathPromptOptions};
+use gpui_kit::{App, AppContext, Global, PathPromptOptions, Task};
 use rust_i18n::t;
 
 use crate::settings::{Settings, settings_dir};
@@ -98,6 +99,27 @@ pub fn current_git(cx: &App) -> Option<GitProgram> {
     let programs = known.programs()?;
     let current = programs.iter().find(|p| Some(&p.path) == chosen.as_ref());
     current.or(programs.first()).cloned()
+}
+
+/// The git to run and the search path to give it, after a first search if there was none.
+pub fn ready_git(cx: &mut App) -> Task<Option<(GitProgram, Option<OsString>)>> {
+    let ready = |cx: &App| {
+        let path = known_gits(cx).found.and_then(|found| found.search_path);
+        Some((current_git(cx)?, path))
+    };
+    if known_gits(cx).found.is_some() {
+        return Task::ready(ready(cx));
+    }
+    let search = cx.try_global::<GitSearch>().cloned().unwrap_or_default();
+    let picked = Settings::load(&settings_dir(cx)).git;
+    let task = cx.background_spawn(async move { (search.find)(picked.as_deref()) });
+    cx.spawn(async move |cx| {
+        let found = task.await;
+        cx.update(|cx| {
+            update(cx, |known| known.found = Some(found));
+            ready(cx)
+        })
+    })
 }
 
 /// Saves the git to use from now on.

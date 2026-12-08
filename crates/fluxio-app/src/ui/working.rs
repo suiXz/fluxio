@@ -30,8 +30,6 @@ pub struct Working {
     changes: WorkingChanges,
     /// Their row is selected, instead of a commit.
     selected: bool,
-    /// The row has just gone and left the selection on HEAD, which a commit may be moving.
-    left_on_head: bool,
     /// The files may have changed since the last reading.
     stale: bool,
     pub(super) error: Option<String>,
@@ -45,12 +43,6 @@ impl Working {
 
     pub(super) fn deselect(&mut self) {
         self.selected = false;
-        self.left_on_head = false;
-    }
-
-    /// Whether the selection must follow HEAD, asked once when it moves.
-    pub(super) fn take_left_on_head(&mut self) -> bool {
-        std::mem::take(&mut self.left_on_head)
     }
 
     fn files(&self, area: ChangeArea) -> &[FileChange] {
@@ -148,7 +140,8 @@ impl RepoView {
             let head = self.snapshot().and_then(|s| s.head_row());
             if let Some(row) = head {
                 self.select_row(row, cx);
-                self.working.left_on_head = true;
+                // A commit may be moving HEAD.
+                self.follow_head = true;
             }
         }
     }
