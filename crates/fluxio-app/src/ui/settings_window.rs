@@ -5,7 +5,8 @@ use gpui_kit::component::setting::{
 };
 use gpui_kit::{
     AnyWindowHandle, App, AppContext, Bounds, Context, FocusHandle, Global, SharedString,
-    TitlebarOptions, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
+    StyleRefinement, TitlebarOptions, Window, WindowBounds, WindowOptions, div, prelude::*, px,
+    size,
 };
 use rust_i18n::t;
 
@@ -179,29 +180,33 @@ impl Render for SettingsView {
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
             .on_action(|_: &CloseTab, window, _| window.remove_window())
             .child(
-                Settings::new("settings").sidebar_width(px(160.)).page(
-                    SettingPage::new(t!("settings.general"))
-                        .group(
-                            SettingGroup::new()
-                                .title(t!("settings.language.group"))
-                                .item(SettingItem::new(
-                                    t!("settings.language.label"),
-                                    language_field(),
-                                )),
-                        )
-                        .group(
-                            SettingGroup::new()
-                                .title(t!("settings.appearance.group"))
-                                .item(SettingItem::new(
-                                    t!("settings.appearance.label"),
-                                    appearance_field(),
-                                )),
-                        )
-                        .group(SettingGroup::new().title(t!("settings.git.group")).item(
-                            SettingItem::new(t!("settings.git.label"), git_field(&known)),
-                        ))
-                        .groups(apps),
-                ),
+                Settings::new("settings")
+                    .sidebar_width(px(160.))
+                    // One page needs no search box, and GPUI Kit has it in a few languages only.
+                    .header_style(&StyleRefinement::default().hidden())
+                    .page(
+                        SettingPage::new(t!("settings.general"))
+                            .group(
+                                SettingGroup::new()
+                                    .title(t!("settings.language.group"))
+                                    .item(SettingItem::new(
+                                        t!("settings.language.label"),
+                                        language_field(),
+                                    )),
+                            )
+                            .group(
+                                SettingGroup::new()
+                                    .title(t!("settings.appearance.group"))
+                                    .item(SettingItem::new(
+                                        t!("settings.appearance.label"),
+                                        appearance_field(),
+                                    )),
+                            )
+                            .group(SettingGroup::new().title(t!("settings.git.group")).item(
+                                SettingItem::new(t!("settings.git.label"), git_field(&known)),
+                            ))
+                            .groups(apps),
+                    ),
             )
             .children(
                 setup::refused(&known, cx)

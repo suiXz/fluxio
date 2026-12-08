@@ -2,7 +2,11 @@
 
 use std::path::Path;
 
-use gpui_kit::component::input::InputState;
+use fluxio_core::ReadError;
+use fluxio_git::OpenError;
+use fluxio_git::actions::GitProblem;
+use gpui_kit::component::input::{Copy, Cut, InputState, Paste, SelectAll};
+use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{App, Entity, Window};
 use rust_i18n::t;
 
@@ -33,6 +37,55 @@ pub fn change_language(language: Language, cx: &mut App) {
     apply_language(language);
     install_menus(cx);
     cx.refresh_windows();
+}
+
+/// What an error of the reading says, in the current language.
+pub fn explain_read_error(error: &ReadError) -> String {
+    match error {
+        ReadError::CommitNotFound(id) => t!("error.commit_not_found", sha = id.short()),
+        ReadError::FileNotInCommit { path, commit } => {
+            t!(
+                "error.file_not_in_commit",
+                path = path,
+                sha = commit.short()
+            )
+        }
+        ReadError::FileUnchanged(_) | ReadError::FileChanged(_) => t!("lines.changed"),
+        ReadError::NotSplittable(_) => t!("lines.whole_only"),
+        ReadError::Backend(cause) => t!("error.read", error = cause),
+    }
+    .into_owned()
+}
+
+pub fn explain_open_error(error: &OpenError) -> String {
+    match error {
+        OpenError::NotARepository(path) => {
+            t!("error.not_a_repository", path = path.display()).into_owned()
+        }
+        OpenError::Other(cause) => t!("error.read", error = cause).into_owned(),
+    }
+}
+
+/// What Fluxio refuses to do, in the current language.
+pub fn explain_git_problem(problem: &GitProblem) -> String {
+    match problem {
+        GitProblem::InvalidName(_) => t!("branch.invalid_name"),
+        GitProblem::HeadMoved => t!("commit.amend.head_moved"),
+        GitProblem::StashGone => t!("stash.gone"),
+        GitProblem::CannotRun(program, cause) => {
+            t!("error.cannot_run", program = program, error = cause)
+        }
+    }
+    .into_owned()
+}
+
+/// Right-click menu of the text fields: GPUI Kit has its own, but not in every language.
+pub fn edit_menu(menu: NativeMenu, _: &mut Window, _: &mut App) -> NativeMenu {
+    menu.menu(t!("edit_menu.cut"), Box::new(Cut))
+        .menu(t!("edit_menu.copy"), Box::new(Copy))
+        .menu(t!("edit_menu.paste"), Box::new(Paste))
+        .separator()
+        .menu(t!("edit_menu.select_all"), Box::new(SelectAll))
 }
 
 /// Keeps an input's placeholder in the current language; touches it only when the text changes.

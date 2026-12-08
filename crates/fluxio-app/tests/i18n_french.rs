@@ -161,3 +161,32 @@ fn choosing_french_in_the_settings_window(cx: &mut TestAppContext) {
     .unwrap();
     cx.update(|cx| change_language(Language::En, cx));
 }
+
+#[gpui_kit::test]
+fn the_unstaged_header_fits_in_french(cx: &mut TestAppContext) {
+    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let (_dir, demo, handle, view) = open_demo(cx);
+    std::fs::write(demo.join("new.txt"), "x\n").unwrap();
+    // The files rest for a while after each reading.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(60));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        change_language(Language::Fr, cx);
+        view.update(cx, |view, cx| view.reload(cx));
+    });
+    cx.run_until_parked();
+    cx.update(|cx| view.update(cx, |view, cx| view.select_working(cx)));
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let [header, discard, stage] =
+            ["unstaged-header", "discard-all", "stage-all"].map(|id| window.find(id).bounds());
+        assert_eq!(window.find("stage-all").label(), Some("Tout indexer"));
+        assert!(stage.right() <= header.right() && discard.right() <= stage.left());
+        // Beside the name, or below it when there is no room.
+        assert!(discard.left() >= header.left() && stage.bottom() <= header.bottom());
+    })
+    .unwrap();
+    cx.update(|cx| change_language(Language::En, cx));
+}

@@ -229,6 +229,27 @@ impl GitAction {
     }
 }
 
+/// A problem seen by Fluxio itself, for the interface to say in its language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GitProblem {
+    InvalidName(String),
+    /// The commit to amend is not the last one any more.
+    HeadMoved,
+    StashGone,
+    /// The program, and why it does not run.
+    CannotRun(String, String),
+}
+
+impl From<GitProblem> for GitFailure {
+    fn from(problem: GitProblem) -> Self {
+        Self {
+            message: format!("{problem:?}"),
+            problem: Some(problem),
+            ..Default::default()
+        }
+    }
+}
+
 /// What went wrong.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitFailure {
@@ -238,6 +259,8 @@ pub struct GitFailure {
     pub files: Vec<String>,
     /// The action was done all the same: a hook failed after a checkout, or files are in conflict.
     pub done: bool,
+    /// Set when git is not the one that refused.
+    pub problem: Option<GitProblem>,
 }
 
 /// The user's git, in one repository.
@@ -257,10 +280,7 @@ impl Git {
     pub fn run_until(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
         // A repository can hold any name: one like an option must not reach git.
         if let Some(name) = action.names().iter().find(|name| !is_branch_name(name)) {
-            return Err(GitFailure {
-                message: format!("invalid branch name: {name}"),
-                ..Default::default()
-            });
+            return Err(GitProblem::InvalidName(name.to_string()).into());
         }
         if matches!(action, GitAction::Stage { paths } | GitAction::Unstage { paths } | GitAction::Restore { paths } | GitAction::Clean { paths } if paths.is_empty())
         {
@@ -269,23 +289,17 @@ impl Git {
         if let GitAction::Amend { head, .. } = action
             && self.read(&["rev-parse", "HEAD"]).as_deref() != Some(head.as_str())
         {
-            return Err(GitFailure {
-                message: "HEAD has moved: the last commit is not the one shown any more.".into(),
-                ..Default::default()
-            });
+            return Err(GitProblem::HeadMoved.into());
         }
-        let unusable = |err: std::io::Error| GitFailure {
-            message: format!("{}: {err}", self.program.display()),
-            ..Default::default()
+        let unusable = |err: std::io::Error| {
+            let program = self.program.display().to_string();
+            GitFailure::from(GitProblem::CannotRun(program, err.to_string()))
         };
         let mut command = self.command();
         command.args(action.args());
         if let Some(stash) = action.stash() {
             let Some(number) = self.stash_number(stash) else {
-                return Err(GitFailure {
-                    message: "This stash does not exist any more.".into(),
-                    ..Default::default()
-                });
+                return Err(GitProblem::StashGone.into());
             };
             command.arg(format!("stash@{{{number}}}"));
         }
@@ -415,7 +429,7 @@ fn failure(said: &[String; 2]) -> GitFailure {
     GitFailure {
         message,
         files,
-        done: false,
+        ..Default::default()
     }
 }
 

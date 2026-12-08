@@ -14,6 +14,7 @@ use rust_i18n::t;
 
 use super::repo_view::RepoView;
 use super::{scrolling, zoomed};
+use crate::i18n::edit_menu;
 use crate::model::ref_tree::{PanelRow, section_label, section_title};
 
 const INDENT: f32 = 12.0;
@@ -50,10 +51,11 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                 .items_center()
                 .gap_2()
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(Input::new(&view.refs_filter).id("refs-filter")),
+                    div().flex_1().min_w_0().child(
+                        Input::new(&view.refs_filter)
+                            .id("refs-filter")
+                            .context_menu(edit_menu),
+                    ),
                 )
                 .child(fetch_button(view, cx)),
         )

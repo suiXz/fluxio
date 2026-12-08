@@ -6,6 +6,7 @@ use rust_i18n::t;
 use super::commit_list::HEADER_HEIGHT;
 use super::repo_view::RepoView;
 use super::zoomed;
+use crate::i18n::edit_menu;
 
 /// "2/5", or "0 results" when nothing matches.
 pub fn count_label(current: Option<usize>, total: usize) -> String {
@@ -59,7 +60,11 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
             view.step_search(delta, cx);
             cx.stop_propagation();
         }))
-        .child(div().flex_1().child(Input::new(input).id("search-input")))
+        .child(
+            div()
+                .flex_1()
+                .child(Input::new(input).id("search-input").context_menu(edit_menu)),
+        )
         .child(
             div()
                 .id("search-count")

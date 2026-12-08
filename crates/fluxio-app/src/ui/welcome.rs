@@ -5,6 +5,7 @@ use rust_i18n::t;
 
 use super::workspace::Workspace;
 use super::zoomed;
+use crate::i18n::edit_menu;
 
 pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let filter = workspace.welcome_filter.read(cx).value().to_lowercase();
@@ -123,7 +124,11 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
                         .text_color(muted)
                         .child(t!("welcome.recent")),
                 )
-                .child(Input::new(&workspace.welcome_filter).id("welcome-search"))
+                .child(
+                    Input::new(&workspace.welcome_filter)
+                        .id("welcome-search")
+                        .context_menu(edit_menu),
+                )
                 .children(recent),
         )
         .into_any_element()

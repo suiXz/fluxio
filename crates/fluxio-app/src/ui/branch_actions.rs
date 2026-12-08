@@ -18,6 +18,7 @@ use super::repo_view::RepoView;
 use super::working::files_label;
 use super::zoomed;
 use crate::git_choice::ready_git;
+use crate::i18n::{edit_menu, explain_git_problem};
 
 const CARD_WIDTH: f32 = 440.0;
 const NAMES_AT_ONCE: usize = 500;
@@ -417,7 +418,12 @@ impl RepoView {
                         }
                     }
                     Err(_) if cancelled.load(Ordering::Relaxed) => {}
-                    Err(failure) => {
+                    Err(mut failure) => {
+                        if let Some(failure) = &mut failure
+                            && let Some(problem) = &failure.problem
+                        {
+                            failure.message = explain_git_problem(problem);
+                        }
                         view.queue.clear();
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
                         view.follow_head &= done;
@@ -603,7 +609,11 @@ fn name_card(
     };
     let danger = cx.theme().danger;
     card.child(title(heading))
-        .child(Input::new(&prompt.input).id("branch-name"))
+        .child(
+            Input::new(&prompt.input)
+                .id("branch-name")
+                .context_menu(edit_menu),
+        )
         .children(error.map(|error| {
             div()
                 .id("branch-name-error")

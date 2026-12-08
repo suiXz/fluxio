@@ -4,6 +4,7 @@ use std::path::Path;
 use fluxio_app::settings::Language;
 
 const EN: &str = include_str!("../locales/en.yml");
+const FR: &str = include_str!("../locales/fr.yml");
 
 /// Keys of a flat language file, in file order: one `key: "value"` per line.
 fn keys(file: &str) -> Vec<String> {
@@ -208,4 +209,52 @@ fn no_french_text_left_in_views() {
         }
     }
     assert_eq!(left, Vec::<String>::new());
+}
+
+/// Texts written the same in French: git's own words, and a few that both languages share.
+const SAME_IN_FRENCH: [&str; 27] = [
+    "blame.open",
+    "columns.date",
+    "columns.menu.date",
+    "columns.menu.sha",
+    "columns.sha",
+    "commit.amend.button",
+    "commit.amend.menu",
+    "commit.button",
+    "detail.commit",
+    "fetch.button",
+    "file_menu.blame",
+    "history.count.one",
+    "history.count.other",
+    "refs.section.local",
+    "refs.section.remote",
+    "refs.section.stashes",
+    "refs.section.tags",
+    "refs_menu.switch",
+    "settings.apps.group",
+    "settings.apps.terminal",
+    "settings.git.group",
+    "stash.apply.menu",
+    "stash.drop.confirm",
+    "stash.drop.menu",
+    "stash.pop.menu",
+    "stash.push.button",
+    "stash.push.confirm",
+];
+
+#[test]
+fn every_text_is_translated_into_french() {
+    let values = |file: &str| -> std::collections::BTreeMap<String, String> {
+        let lines = file.lines().filter_map(|line| line.split_once(": "));
+        lines
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .collect()
+    };
+    let (en, fr) = (values(EN), values(FR));
+    let same: Vec<&str> = en
+        .iter()
+        .filter(|(key, value)| fr.get(*key) == Some(value))
+        .map(|(key, _)| key.as_str())
+        .collect();
+    assert_eq!(same, SAME_IN_FRENCH);
 }

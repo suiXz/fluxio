@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use fluxio_core::{ChangeArea, ChangeStatus, DiffLine, LineKind, ReadError};
+use fluxio_core::{ChangeArea, ChangeStatus, DiffLine, LineKind};
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
@@ -13,6 +13,7 @@ use rust_i18n::t;
 use super::repo_view::{DiffSource, RepoView};
 use super::working::small_button;
 use super::zoomed;
+use crate::i18n::explain_read_error;
 
 /// Position of a line: its hunk, then its place in the hunk.
 pub type LinePosition = (usize, usize);
@@ -140,7 +141,7 @@ impl RepoView {
                     view.run_action(GitAction::Patch { patch, reverse }, cx)
                 }
                 Ok(None) => view.toggle_staged(area, &path, cx),
-                Err(err) => view.show_failure(area_failure(area), explain(&err), cx),
+                Err(err) => view.show_failure(area_failure(area), explain_read_error(&err), cx),
             });
         }));
         cx.notify();
@@ -153,14 +154,6 @@ fn area_failure(area: ChangeArea) -> String {
         ChangeArea::Staged => t!("unstage.failed"),
     }
     .into_owned()
-}
-
-fn explain(error: &ReadError) -> String {
-    match error {
-        ReadError::FileChanged(_) | ReadError::FileUnchanged(_) => t!("lines.changed").into_owned(),
-        ReadError::NotSplittable(_) => t!("lines.whole_only").into_owned(),
-        other => other.to_string(),
-    }
 }
 
 /// Button in the margin of a changed line, shown while the pointer is over the line.

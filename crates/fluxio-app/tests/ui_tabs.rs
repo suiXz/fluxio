@@ -274,7 +274,7 @@ fn a_folder_that_does_not_open_keeps_the_tabs(cx: &mut TestAppContext) {
     tabs.open(cx, plain.path());
     assert!(
         tabs.label(cx, "welcome-error")
-            .contains("no git repository")
+            .contains("No git repository")
     );
     tabs.click(cx, ("tab", 0usize));
     assert_eq!(tabs.top_commit(cx), "alpha 3");
@@ -383,7 +383,7 @@ fn a_tab_that_no_longer_opens_is_removed_with_its_error(cx: &mut TestAppContext)
     tabs.click(cx, ("tab", 0usize));
     assert!(
         tabs.label(cx, "welcome-error")
-            .contains("no git repository")
+            .contains("No git repository")
     );
     assert_eq!(tabs.names(cx), ["beta"]);
     tabs.click(cx, ("tab", 0usize));
