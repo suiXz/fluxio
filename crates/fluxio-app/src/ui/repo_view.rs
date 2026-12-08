@@ -24,6 +24,7 @@ use super::actions::{
     ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn,
 };
 use super::blame_view::OpenBlame;
+use super::branch_actions::{self, Prompt};
 use super::diff_view::{self, DiffDocument};
 use super::file_history::FileHistory;
 use super::working::Working;
@@ -67,6 +68,12 @@ pub struct RepoView {
     snapshot: Option<Arc<RepoSnapshot>>,
     pub(super) selected: Option<usize>,
     pub(super) working: Working,
+    /// The selection goes to HEAD when it next moves, unless the user selects something before.
+    pub(super) follow_head: bool,
+    pub(super) prompt: Option<Prompt>,
+    pub(super) prompt_focus: FocusHandle,
+    /// Git acting on the repository.
+    pub(super) _action: Option<Task<()>>,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
     pub(super) row_sizes: Rc<Vec<Size<Pixels>>>,
@@ -191,6 +198,10 @@ impl RepoView {
             snapshot: None,
             selected: None,
             working: Working::default(),
+            follow_head: false,
+            prompt: None,
+            prompt_focus: cx.focus_handle(),
+            _action: None,
             list_focus,
             scroll: VirtualListScrollHandle::new(),
             row_sizes: Rc::new(Vec::new()),
@@ -273,7 +284,9 @@ impl RepoView {
     pub fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.columns = Settings::load(&self.settings_dir).columns;
         self.set_diff_layout(Settings::load(&self.settings_dir).diff_layout, cx);
-        if self.diff.is_some() || self.blame.is_some() {
+        if let Some(Prompt::Name(prompt)) = &self.prompt {
+            prompt.focus(window, cx);
+        } else if self.diff.is_some() || self.blame.is_some() {
             self.diff_focus.focus(window, cx);
         } else {
             self.list_focus.focus(window, cx);
@@ -709,6 +722,7 @@ impl RepoView {
         let changed = self.selected != Some(row);
         self.selected = Some(row);
         self.working.deselect();
+        self.follow_head = false;
         if changed {
             self.comparison = None;
             self.history = None;
@@ -846,7 +860,7 @@ impl RepoView {
                     .snapshot
                     .as_ref()
                     .is_some_and(|old| old.head.target() != snapshot.head.target());
-                let follows_head = head_moved && self.working.take_left_on_head();
+                let follows_head = head_moved && std::mem::take(&mut self.follow_head);
                 let previous = self.selected_commit_id().filter(|_| !follows_head);
                 let row = previous
                     .as_ref()
@@ -922,7 +936,9 @@ impl RepoView {
     }
 
     fn on_close_overlay(&mut self, _: &CloseOverlay, _: &mut Window, cx: &mut Context<Self>) {
-        if self.search.is_some() {
+        if self.prompt.is_some() {
+            self.close_prompt(cx);
+        } else if self.search.is_some() {
             self.close_search(cx);
         } else if self.blame.is_some() {
             self.close_blame(cx);
@@ -1258,6 +1274,17 @@ impl Render for RepoView {
                                 .child(t!("filter.show_all")),
                         )
                 });
+                let acting = self.is_acting().then(|| {
+                    div()
+                        .id("git-running")
+                        .test_support()
+                        .flex_none()
+                        .px_2()
+                        .py_1()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(t!("branch.running"))
+                });
                 let danger = cx.theme().danger;
                 let error = self.refresh_error.as_ref().or(self.working.error.as_ref());
                 let banner = error.map(|err| {
@@ -1280,6 +1307,7 @@ impl Render for RepoView {
                     .flex_col()
                     .children(banner)
                     .children(filter_banner)
+                    .children(acting)
                     .child(div().flex_1().min_h_0().child(layout))
                     .into_any_element()
             }
@@ -1296,6 +1324,8 @@ impl Render for RepoView {
             .on_action(cx.listener(Self::on_toggle_sha))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            .relative()
             .child(body)
+            .children(branch_actions::render_prompt(self, window, cx))
     }
 }

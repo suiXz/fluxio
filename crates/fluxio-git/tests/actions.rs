@@ -1,0 +1,253 @@
+mod common;
+
+use std::path::Path;
+
+use common::{git, make_demo};
+use fluxio_core::CommitId;
+use fluxio_git::actions::{Git, GitAction, GitFailure, is_branch_name};
+
+fn git_in(root: &Path) -> Git {
+    Git {
+        program: "git".into(),
+        search_path: None,
+        root: root.to_path_buf(),
+    }
+}
+
+fn demo() -> (tempfile::TempDir, std::path::PathBuf, Git) {
+    let dir = tempfile::tempdir().unwrap();
+    let demo = make_demo(dir.path());
+    let git = git_in(&demo);
+    (dir, demo, git)
+}
+
+fn switch(branch: &str) -> GitAction {
+    GitAction::Switch {
+        branch: branch.into(),
+    }
+}
+
+fn current(root: &Path) -> String {
+    git(root, &["branch", "--show-current"])
+}
+
+#[test]
+fn switching_changes_the_branch_and_its_files() {
+    let (_dir, demo, user) = demo();
+    assert!(!demo.join("src/report.php").exists());
+    user.run(&switch("feature/report")).unwrap();
+    assert_eq!(current(&demo), "feature/report");
+    assert!(demo.join("src/report.php").exists());
+}
+
+#[test]
+fn switching_keeps_changes_that_are_not_in_the_way() {
+    let (_dir, demo, user) = demo();
+    std::fs::write(demo.join("new.txt"), "mine\n").unwrap();
+    user.run(&switch("feature/report")).unwrap();
+    let kept = std::fs::read_to_string(demo.join("new.txt")).unwrap();
+    assert_eq!(kept, "mine\n");
+}
+
+#[test]
+fn a_refused_switch_changes_nothing_and_names_the_files() {
+    let (_dir, demo, user) = demo();
+    std::fs::write(demo.join("src/report.php"), "mine\n").unwrap();
+    std::fs::write(demo.join("README.md"), "mine\n").unwrap();
+    let GitFailure {
+        message,
+        mut files,
+        done,
+    } = user.run(&switch("gh-pages")).unwrap_err();
+    files.sort();
+    assert_eq!(files, ["README.md"], "{message}");
+    assert!(!done);
+    let error = user.run(&switch("feature/report")).unwrap_err();
+    assert!(
+        error.files.contains(&"src/report.php".to_owned()),
+        "{error:?}"
+    );
+    assert_eq!(current(&demo), "main");
+    for file in ["src/report.php", "README.md"] {
+        assert_eq!(std::fs::read_to_string(demo.join(file)).unwrap(), "mine\n");
+    }
+}
+
+#[test]
+fn a_remote_branch_gives_a_local_one_that_follows_it() {
+    let (_dir, demo, user) = demo();
+    git(&demo, &["branch", "-D", "feature/export"]);
+    user.run(&GitAction::Track {
+        branch: "feature/export".into(),
+        remote_ref: "refs/remotes/origin/feature/export".into(),
+    })
+    .unwrap();
+    assert_eq!(current(&demo), "feature/export");
+    let upstream = git(&demo, &["rev-parse", "--abbrev-ref", "@{upstream}"]);
+    assert_eq!(upstream, "origin/feature/export");
+}
+
+#[test]
+fn a_branch_is_created_on_a_commit_with_or_without_switching() {
+    let (_dir, demo, user) = demo();
+    let at = CommitId::new(git(&demo, &["rev-parse", "v0.1^{commit}"]));
+    for (branch, switch, expected) in [("stay", false, "main"), ("go", true, "go")] {
+        user.run(&GitAction::Create {
+            branch: branch.into(),
+            at: at.clone(),
+            switch,
+        })
+        .unwrap();
+        assert_eq!(git(&demo, &["rev-parse", branch]), at.to_string());
+        assert_eq!(current(&demo), expected);
+    }
+}
+
+#[test]
+fn a_branch_is_renamed_even_when_checked_out() {
+    let (_dir, demo, user) = demo();
+    for (from, to) in [("gh-pages", "pages"), ("main", "trunk")] {
+        user.run(&GitAction::Rename {
+            from: from.into(),
+            to: to.into(),
+        })
+        .unwrap();
+        git(
+            &demo,
+            &["rev-parse", "--verify", &format!("refs/heads/{to}")],
+        );
+    }
+    assert_eq!(current(&demo), "trunk");
+}
+
+#[test]
+fn renaming_never_replaces_a_branch() {
+    let (_dir, demo, user) = demo();
+    let before = git(&demo, &["rev-parse", "gh-pages"]);
+    let action = GitAction::Rename {
+        from: "feature/report".into(),
+        to: "gh-pages".into(),
+    };
+    assert!(user.run(&action).is_err());
+    assert_eq!(git(&demo, &["rev-parse", "gh-pages"]), before);
+}
+
+#[test]
+fn only_a_merged_branch_is_deleted() {
+    let (_dir, demo, user) = demo();
+    let delete = |branch: &str| {
+        user.run(&GitAction::Delete {
+            branch: branch.into(),
+        })
+    };
+    delete("feature/login").unwrap();
+    let error = delete("feature/report").unwrap_err();
+    assert!(error.message.contains("feature/report"), "{error:?}");
+    let left = git(&demo, &["branch", "--format=%(refname:short)"]);
+    assert!(!left.contains("feature/login") && left.contains("feature/report"));
+}
+
+#[test]
+fn a_name_like_an_option_never_reaches_git() {
+    let (_dir, demo, user) = demo();
+    let head = git(&demo, &["rev-parse", "HEAD"]);
+    git(&demo, &["update-ref", "refs/heads/--detach", &head]);
+    let error = user.run(&switch("--detach")).unwrap_err();
+    assert!(error.message.contains("--detach"));
+    assert_eq!(current(&demo), "main");
+}
+
+#[test]
+fn branch_names_are_checked_like_git_does() {
+    let (_dir, demo, _) = demo();
+    let names = [
+        "feature/new",
+        "é-accent",
+        "a.b",
+        "v1",
+        "",
+        " ",
+        "a b",
+        "a..b",
+        "a~1",
+        "a^",
+        "a:b",
+        "a?",
+        "a*",
+        "a[",
+        "a\\b",
+        "/a",
+        "a/",
+        "a//b",
+        ".a",
+        "a/.b",
+        "a.lock",
+        "a.",
+        "@",
+        "a@{b",
+        "-a",
+        "HEAD",
+        "a\tb",
+    ];
+    for name in names {
+        let git = std::process::Command::new("git")
+            .current_dir(&demo)
+            .args(["check-ref-format", "--branch", name])
+            .output()
+            .unwrap();
+        // `@` is the only one git reads as something else there: the current branch.
+        let expected = git.status.success() && name != "@";
+        assert_eq!(is_branch_name(name), expected, "{name:?}");
+    }
+}
+
+/// Installs a hook, written by another process: Linux may refuse to run a file this one has just
+/// written.
+#[cfg(unix)]
+fn add_hook(demo: &Path, name: &str, script: &str) {
+    let write =
+        format!("mkdir -p .git/hooks && cat > .git/hooks/{name} && chmod +x .git/hooks/{name}");
+    let mut shell = std::process::Command::new("sh")
+        .args(["-c", &write])
+        .current_dir(demo)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = shell.stdin.take().unwrap();
+    std::io::Write::write_all(&mut stdin, format!("#!/bin/sh\n{script}\n").as_bytes()).unwrap();
+    drop(stdin);
+    assert!(shell.wait().unwrap().success());
+    git(demo, &["config", "core.hooksPath", ".git/hooks"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn hooks_run_with_the_programs_of_the_terminal() {
+    let (dir, demo, mut user) = demo();
+    add_hook(&demo, "post-checkout", r#"printf %s "$PATH" > ../seen"#);
+    let mut folders = vec![std::path::PathBuf::from("/from/terminal")];
+    folders.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    user.search_path = Some(std::env::join_paths(folders).unwrap());
+    user.run(&switch("gh-pages")).unwrap();
+    let seen = std::fs::read_to_string(dir.path().join("fixture/seen")).unwrap();
+    assert!(seen.contains("/from/terminal"), "{seen}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_that_fails_after_the_switch_is_told_apart_from_a_refusal() {
+    let (_dir, demo, user) = demo();
+    add_hook(&demo, "post-checkout", "echo no php here >&2; exit 1");
+    let failure = user.run(&switch("gh-pages")).unwrap_err();
+    assert!(failure.done);
+    assert!(failure.message.contains("no php here"), "{failure:?}");
+    assert_eq!(current(&demo), "gh-pages");
+}
+
+#[test]
+fn a_git_that_is_gone_is_an_error() {
+    let (_dir, _demo, mut user) = demo();
+    user.program = "/gone/git".into();
+    let error = user.run(&switch("gh-pages")).unwrap_err();
+    assert!(error.message.contains("/gone/git"));
+}

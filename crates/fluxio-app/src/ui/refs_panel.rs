@@ -1,11 +1,13 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use fluxio_core::{GitRef, RefKind};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
-    AnyElement, Context, ElementId, FontWeight, TestSupportExt, Window, div, prelude::*, px, size,
+    AnyElement, ClickEvent, Context, ElementId, FontWeight, TestSupportExt, WeakEntity, Window,
+    div, prelude::*, px, size,
 };
 use rust_i18n::t;
 
@@ -101,6 +103,7 @@ fn render_row(row: &PanelRow, hidden: &HashSet<String>, cx: &mut Context<RepoVie
             is_head,
         } => {
             let target = git_ref.clone();
+            let (menu_ref, is_current) = (git_ref.clone(), *is_head);
             let ref_name = git_ref.name.clone();
             let full_name = git_ref.full_name.clone();
             let is_hidden = hidden.contains(&git_ref.name);
@@ -118,9 +121,16 @@ fn render_row(row: &PanelRow, hidden: &HashSet<String>, cx: &mut Context<RepoVie
             .aria_label(git_ref.name.clone())
             .when(*is_head, |row| row.font_weight(FontWeight::BOLD))
             .when(is_hidden, |row| row.text_color(muted).line_through())
-            .on_click(cx.listener(move |view, _, window, cx| view.reveal_ref(&target, window, cx)))
+            .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
+                if event.click_count() == 2 {
+                    view.switch_to(&target, cx);
+                } else {
+                    view.reveal_ref(&target, window, cx);
+                }
+            }))
             .child(label)
             .context_menu(move |menu, _, _| {
+                let menu = branch_entries(menu, &menu_ref, is_current, &entity);
                 let item = |key: &str, action: fn(&mut RepoView, &str, &mut Context<RepoView>)| {
                     let (entity, name) = (entity.clone(), ref_name.clone());
                     PopupMenuItem::new(t!(key)).on_click(move |_, _, cx| {
@@ -147,6 +157,43 @@ fn render_row(row: &PanelRow, hidden: &HashSet<String>, cx: &mut Context<RepoVie
             .into_any_element()
         }
     }
+}
+
+/// Entries that act on a branch; a tag can only be the start of a new one.
+fn branch_entries(
+    menu: PopupMenu,
+    git_ref: &GitRef,
+    is_current: bool,
+    view: &WeakEntity<RepoView>,
+) -> PopupMenu {
+    if git_ref.kind == RefKind::Stash {
+        return menu;
+    }
+    type Action = fn(&mut RepoView, &GitRef, &mut Window, &mut Context<RepoView>);
+    let item = |key: &str, action: Action| {
+        let (view, git_ref) = (view.clone(), git_ref.clone());
+        PopupMenuItem::new(t!(key)).on_click(move |_, window, cx| {
+            let _ = view.update(cx, |view, cx| action(view, &git_ref, window, cx));
+        })
+    };
+    let is_local = git_ref.kind == RefKind::LocalBranch;
+    menu.when(git_ref.kind != RefKind::Tag, |menu| {
+        let switch = item("refs_menu.switch", |view, r, _, cx| view.switch_to(r, cx));
+        menu.item(switch.disabled(is_current))
+    })
+    .item(item("branch.create.menu", |view, r, window, cx| {
+        view.ask_new_branch(r.target.clone(), window, cx)
+    }))
+    .when(is_local, |menu| {
+        let delete = item("refs_menu.delete", |view, r, window, cx| {
+            view.ask_delete(&r.name, window, cx)
+        });
+        menu.item(item("refs_menu.rename", |view, r, window, cx| {
+            view.ask_rename(&r.name, window, cx)
+        }))
+        .item(delete.disabled(is_current))
+    })
+    .separator()
 }
 
 fn line(id: ElementId, depth: usize) -> gpui_kit::Stateful<gpui_kit::Div> {

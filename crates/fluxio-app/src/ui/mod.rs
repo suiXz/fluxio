@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod blame_view;
+pub mod branch_actions;
 pub mod commit_list;
 pub mod detail_panel;
 pub mod diff_view;
