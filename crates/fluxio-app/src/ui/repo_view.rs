@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use fluxio_git::actions::GitAction;
 use fluxio_git::{RepoChange, RepositoryWatcher};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -26,6 +27,7 @@ use super::actions::{
 };
 use super::blame_view::OpenBlame;
 use super::branch_actions::{self, Prompt};
+use super::commit_form::CommitForm;
 use super::diff_view::{self, DiffDocument};
 use super::file_history::FileHistory;
 use super::working::Working;
@@ -34,7 +36,7 @@ use crate::i18n::sync_placeholder;
 use crate::model::ref_tree::{PanelRow, SectionKind, folder_key, panel_rows, ref_tree};
 use crate::model::search::SearchState;
 use crate::model::snapshot::RepoSnapshot;
-use crate::settings::{Column, Columns, DiffLayout, Settings};
+use crate::settings::{Column, Columns, DiffLayout, Draft, Settings};
 
 const REFS_PANEL_WIDTH: f32 = 240.0;
 const DETAIL_PANEL_WIDTH: f32 = 300.0;
@@ -69,12 +71,21 @@ pub struct RepoView {
     snapshot: Option<Arc<RepoSnapshot>>,
     pub(super) selected: Option<usize>,
     pub(super) working: Working,
+    pub(super) form: CommitForm,
+    /// Text to write in the form at the next render.
+    pub(super) fill_form: Option<Draft>,
     /// The selection goes to HEAD when it next moves, unless the user selects something before.
     pub(super) follow_head: bool,
     pub(super) prompt: Option<Prompt>,
     pub(super) prompt_focus: FocusHandle,
     /// Git acting on the repository.
     pub(super) _action: Option<Task<()>>,
+    /// Actions asked while the index was being changed.
+    pub(super) queue: VecDeque<GitAction>,
+    /// Set once git has been running long enough to be worth saying.
+    pub(super) acting_slowly: bool,
+    pub(super) _slow: Option<Task<()>>,
+    pub(super) changing_index: bool,
     /// Set to stop the fetch that is running.
     pub(super) fetching: Option<Arc<AtomicBool>>,
     pub(super) list_focus: FocusHandle,
@@ -189,6 +200,7 @@ impl RepoView {
             }
         });
         let settings = Settings::load(settings_dir);
+        let form = CommitForm::new(settings.drafts.get(&path).cloned(), window, cx);
         let mut view = Self {
             reader,
             hidden_keys: settings.hidden_refs.get(&path).cloned().unwrap_or_default(),
@@ -201,10 +213,16 @@ impl RepoView {
             snapshot: None,
             selected: None,
             working: Working::default(),
+            form,
+            fill_form: None,
             follow_head: false,
             prompt: None,
             prompt_focus: cx.focus_handle(),
             _action: None,
+            queue: VecDeque::new(),
+            acting_slowly: false,
+            _slow: None,
+            changing_index: false,
             fetching: None,
             list_focus,
             scroll: VirtualListScrollHandle::new(),
@@ -251,6 +269,10 @@ impl RepoView {
     /// Folder of the repository.
     pub(super) fn path(&self) -> &Path {
         &self.path
+    }
+
+    pub(super) fn settings_dir(&self) -> &Path {
+        &self.settings_dir
     }
 
     pub(super) fn zoom(&self) -> f32 {
@@ -882,6 +904,8 @@ impl RepoView {
                 self.refresh_error = None;
                 if head_moved {
                     self.load_history(cx);
+                    let head = self.snapshot().and_then(|s| s.head.target().cloned());
+                    self.check_amend(head.as_ref(), cx);
                 }
                 if self.on_working() {
                     self.selected = None;
@@ -1152,6 +1176,7 @@ impl Render for RepoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_zoom(window);
         self.read_files(cx);
+        self.sync_form(window, cx);
         sync_placeholder(&self.refs_filter, "refs.filter_placeholder", window, cx);
         self.recolor_diff(cx.theme().is_dark(), cx);
         self.recolor_blame(cx.theme().is_dark(), cx);
@@ -1278,7 +1303,7 @@ impl Render for RepoView {
                                 .child(t!("filter.show_all")),
                         )
                 });
-                let acting = self.is_acting().then(|| {
+                let acting = self.acting_slowly.then(|| {
                     div()
                         .id("git-running")
                         .test_support()

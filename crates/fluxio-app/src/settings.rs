@@ -32,6 +32,16 @@ pub struct Settings {
     pub session: Session,
     /// Refs hidden from the graph of each repository, as given by `RepoSnapshot::hidden_keys`.
     pub hidden_refs: BTreeMap<PathBuf, BTreeSet<String>>,
+    /// Commit message being written in each repository.
+    pub drafts: BTreeMap<PathBuf, Draft>,
+}
+
+/// A commit message that is not committed yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Draft {
+    pub title: String,
+    pub body: String,
 }
 
 /// Repositories open in tabs, to find them again at the next launch.
@@ -58,6 +68,7 @@ impl Default for Settings {
             welcomed: false,
             session: Session::default(),
             hidden_refs: BTreeMap::new(),
+            drafts: BTreeMap::new(),
         }
     }
 }
@@ -238,6 +249,16 @@ impl Settings {
     pub fn forget(&mut self, repo: &Path) {
         self.recent.retain(|path| path != repo);
         self.hidden_refs.remove(repo);
+        self.drafts.remove(repo);
+    }
+
+    /// Replaces the commit message being written in `repo`.
+    pub fn keep_draft(&mut self, repo: &Path, draft: Draft) {
+        if draft == Draft::default() {
+            self.drafts.remove(repo);
+        } else {
+            self.drafts.insert(repo.to_path_buf(), draft);
+        }
     }
 
     /// Replaces the refs hidden from the graph of `repo`.

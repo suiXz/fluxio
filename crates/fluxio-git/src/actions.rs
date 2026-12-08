@@ -1,6 +1,6 @@
 //! Acts on a repository with the user's own git, as a command typed in a terminal would.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,6 +49,23 @@ pub enum GitAction {
     },
     /// Reads every remote again; the local branches and the files do not change.
     Fetch,
+    /// Puts files in the index as they are on disk, deleted ones included.
+    Stage {
+        paths: Vec<String>,
+    },
+    /// Puts files back in the index as they are in HEAD; the disk does not change.
+    Unstage {
+        paths: Vec<String>,
+    },
+    /// Commits the index.
+    Commit {
+        message: String,
+    },
+    /// Replaces the last commit, which must still be `head`, by one with the index and this message.
+    Amend {
+        message: String,
+        head: CommitId,
+    },
 }
 
 impl GitAction {
@@ -59,7 +76,25 @@ impl GitAction {
             | GitAction::Delete { branch } => vec![branch],
             GitAction::Track { branch, remote_ref } => vec![branch, remote_ref],
             GitAction::Rename { from, to } => vec![from, to],
-            GitAction::Fetch => Vec::new(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether the action only changes the index.
+    pub fn is_index_only(&self) -> bool {
+        matches!(self, GitAction::Stage { .. } | GitAction::Unstage { .. })
+    }
+
+    /// What git reads on its input: names and messages of any length, never read as options.
+    fn input(&self) -> Option<Vec<u8>> {
+        match self {
+            GitAction::Stage { paths } | GitAction::Unstage { paths } => {
+                Some(paths.join("\0").into_bytes())
+            }
+            GitAction::Commit { message } | GitAction::Amend { message, .. } => {
+                Some(message.clone().into_bytes())
+            }
+            _ => None,
         }
     }
 
@@ -94,6 +129,22 @@ impl GitAction {
             GitAction::Rename { from, to } => vec!["branch", "--move", from, to],
             GitAction::Delete { branch } => vec!["branch", "--delete", branch],
             GitAction::Fetch => vec!["fetch", "--all"],
+            GitAction::Stage { .. } => vec![
+                "--literal-pathspecs",
+                "add",
+                "--all",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+            ],
+            GitAction::Unstage { .. } => vec![
+                "--literal-pathspecs",
+                "reset",
+                "--quiet",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+            ],
+            GitAction::Commit { .. } => vec!["commit", "--file=-"],
+            GitAction::Amend { .. } => vec!["commit", "--amend", "--file=-"],
         }
     }
 }
@@ -131,6 +182,18 @@ impl Git {
                 ..Default::default()
             });
         }
+        if matches!(action, GitAction::Stage { paths } | GitAction::Unstage { paths } if paths.is_empty())
+        {
+            return Ok(());
+        }
+        if let GitAction::Amend { head, .. } = action
+            && self.read(&["rev-parse", "HEAD"]).as_deref() != Some(head.as_str())
+        {
+            return Err(GitFailure {
+                message: "HEAD has moved: the last commit is not the one shown any more.".into(),
+                ..Default::default()
+            });
+        }
         let unusable = |err: std::io::Error| GitFailure {
             message: format!("{}: {err}", self.program.display()),
             ..Default::default()
@@ -138,7 +201,15 @@ impl Git {
         let mut command = self.command();
         command.args(action.args());
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let input = action.input();
+        if input.is_some() {
+            command.stdin(Stdio::piped());
+        }
         let mut child = command.spawn().map_err(unusable)?;
+        if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+            // Written apart: git may answer before it has read everything.
+            std::thread::spawn(move || stdin.write_all(&input));
+        }
         // Read apart: git would wait for ever once a pipe nobody reads is full.
         let said = [read(child.stderr.take()), read(child.stdout.take())];
         let status = loop {
@@ -166,10 +237,14 @@ impl Git {
     }
 
     fn is_on(&self, branch: &str) -> bool {
-        let output = self.command().args(["symbolic-ref", "HEAD"]).output();
-        output.is_ok_and(|output| {
-            String::from_utf8_lossy(&output.stdout).trim() == format!("refs/heads/{branch}")
-        })
+        self.read(&["symbolic-ref", "HEAD"]) == Some(format!("refs/heads/{branch}"))
+    }
+
+    /// What a command that changes nothing prints.
+    fn read(&self, args: &[&str]) -> Option<String> {
+        let output = self.command().args(args).output().ok()?;
+        let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        output.status.success().then_some(text)
     }
 
     fn command(&self) -> Command {
@@ -178,7 +253,8 @@ impl Git {
             .current_dir(&self.root)
             .stdin(Stdio::null())
             // Nobody could answer a question asked in a terminal.
-            .env("GIT_TERMINAL_PROMPT", "0");
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_EDITOR", ":");
         for name in FOREIGN {
             command.env_remove(name);
         }
@@ -208,7 +284,8 @@ fn read(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> {
 }
 
 fn failure(said: &[String]) -> GitFailure {
-    let said = said.iter().map(|text| text.trim_end());
+    let said = said.iter().map(|text| without_colors(text));
+    let said = said.map(|text| text.trim_end().to_owned());
     let message = said
         .filter(|text| !text.is_empty())
         .collect::<Vec<_>>()
@@ -224,6 +301,17 @@ fn failure(said: &[String]) -> GitFailure {
         files,
         done: false,
     }
+}
+
+/// Drops the color codes a hook may print.
+fn without_colors(text: &str) -> String {
+    let mut parts = text.split("\u{1b}[");
+    let mut plain = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let end = part.find(|c: char| c.is_ascii_alphabetic());
+        plain.push_str(end.map_or("", |end| &part[end + 1..]));
+    }
+    plain
 }
 
 /// Whether git accepts this name for a branch.

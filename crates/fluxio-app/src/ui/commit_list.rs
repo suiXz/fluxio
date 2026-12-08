@@ -235,6 +235,7 @@ fn commit_menu(
     menu: PopupMenu,
     copies: &CommitCopies,
     create_branch: (WeakEntity<RepoView>, CommitId),
+    is_head: bool,
     compare: Option<(String, WeakEntity<RepoView>, usize)>,
 ) -> PopupMenu {
     let copy = |label: SharedString, text: &str| {
@@ -257,6 +258,16 @@ fn commit_menu(
         }
     }
     let (view, at) = create_branch;
+    if is_head {
+        let view = view.clone();
+        menu = menu
+            .separator()
+            .item(
+                PopupMenuItem::new(t!("commit.amend.menu")).on_click(move |_, _, cx| {
+                    let _ = view.update(cx, |view, cx| view.amend_last_commit(cx));
+                }),
+            );
+    }
     menu = menu
         .separator()
         .item(
@@ -354,6 +365,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             .collect(),
     };
     let id = commit.id.clone();
+    let is_head = snapshot.head.target() == Some(&commit.id);
     let columns = view.columns();
     let entity = cx.entity().downgrade();
     let theme = cx.theme();
@@ -435,7 +447,13 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 let name = view.read(cx).compare_base_label()?;
                 Some((name, entity.clone(), row))
             });
-            commit_menu(menu, &copies, (entity.clone(), id.clone()), compare)
+            commit_menu(
+                menu,
+                &copies,
+                (entity.clone(), id.clone()),
+                is_head,
+                compare,
+            )
         })
         .into_any_element()
 }

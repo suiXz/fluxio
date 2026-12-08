@@ -125,7 +125,7 @@ impl Fixture {
 #[gpui_kit::test]
 fn the_menu_switches_to_a_branch_and_selects_its_commit(cx: &mut TestAppContext) {
     let fixture = open(cx, true);
-    fixture.choose(cx, "ref:gh-pages", "Switch to This Branch");
+    fixture.choose(cx, "ref:gh-pages", "Checkout");
     assert_eq!(current(&fixture.demo), "gh-pages");
     assert_eq!(fixture.selected_summary(cx), "Publish docs");
     assert_eq!(fixture.label(cx, "prompt"), None);
@@ -156,9 +156,9 @@ fn one_click_only_shows_the_branch(cx: &mut TestAppContext) {
 fn a_refused_switch_says_which_files_are_in_the_way(cx: &mut TestAppContext) {
     let fixture = open(cx, true);
     std::fs::write(fixture.demo.join("README.md"), "mine\n").unwrap();
-    fixture.choose(cx, "ref:gh-pages", "Switch to This Branch");
+    fixture.choose(cx, "ref:gh-pages", "Checkout");
     let title = fixture.label(cx, "prompt-title");
-    assert_eq!(title.as_deref(), Some("Cannot switch to gh-pages"));
+    assert_eq!(title.as_deref(), Some("Cannot checkout gh-pages"));
     let files = fixture.label(cx, "prompt-files");
     assert_eq!(files.as_deref(), Some("README.md"));
     assert_eq!(fixture.label(cx, "prompt-message"), None);
@@ -335,7 +335,7 @@ fn a_fetch_that_fails_shows_what_git_says(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn without_git_the_message_leads_to_settings(cx: &mut TestAppContext) {
     let fixture = open(cx, false);
-    fixture.choose(cx, "ref:gh-pages", "Switch to This Branch");
+    fixture.choose(cx, "ref:gh-pages", "Checkout");
     assert!(fixture.label(cx, "prompt-no-git").is_some());
     fixture.click(cx, "prompt-settings");
     assert_eq!(cx.update(|cx| cx.windows().len()), 2);

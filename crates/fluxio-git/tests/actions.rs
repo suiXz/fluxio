@@ -314,3 +314,175 @@ fn a_fetch_that_hangs_can_be_cancelled() {
     assert_eq!(run.join().unwrap(), Err(GitFailure::default()));
     assert!(start.elapsed() < std::time::Duration::from_secs(10));
 }
+
+fn paths(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| name.to_string()).collect()
+}
+
+fn stage(names: &[&str]) -> GitAction {
+    GitAction::Stage {
+        paths: paths(names),
+    }
+}
+
+fn unstage(names: &[&str]) -> GitAction {
+    GitAction::Unstage {
+        paths: paths(names),
+    }
+}
+
+fn commit(message: &str) -> GitAction {
+    GitAction::Commit {
+        message: message.into(),
+    }
+}
+
+/// The demo with an author, as git needs one to commit.
+fn demo_with_author() -> (tempfile::TempDir, std::path::PathBuf, Git) {
+    let (dir, demo, user) = demo();
+    git(&demo, &["config", "user.name", "Dana"]);
+    git(&demo, &["config", "user.email", "dana@example.test"]);
+    git(&demo, &["config", "commit.gpgSign", "false"]);
+    (dir, demo, user)
+}
+
+fn status(root: &Path) -> Vec<String> {
+    let status = git(root, &["status", "--porcelain", "-uall", "--no-renames"]);
+    status.lines().map(str::to_owned).collect()
+}
+
+#[test]
+fn only_the_given_files_are_staged_then_unstaged() {
+    let (_dir, demo, user) = demo();
+    std::fs::write(demo.join("README.md"), "changed\n").unwrap();
+    std::fs::write(demo.join("new.txt"), "new\n").unwrap();
+    std::fs::write(demo.join("other.txt"), "other\n").unwrap();
+    std::fs::remove_file(demo.join("src/login.php")).unwrap();
+    let before = status(&demo);
+    let names = ["README.md", "new.txt", "src/login.php"];
+    user.run(&stage(&names)).unwrap();
+    assert_eq!(
+        status(&demo),
+        [
+            "M  README.md",
+            "A  new.txt",
+            "D  src/login.php",
+            "?? other.txt"
+        ]
+    );
+    user.run(&unstage(&names)).unwrap();
+    assert_eq!(status(&demo), before);
+    let kept = std::fs::read_to_string(demo.join("README.md")).unwrap();
+    assert_eq!(kept, "changed\n");
+    assert!(!demo.join("src/login.php").exists());
+}
+
+#[test]
+fn names_are_taken_literally() {
+    let (_dir, demo, user) = demo();
+    for name in [
+        "*.txt",
+        "a.txt",
+        "--all",
+        ":(top)x",
+        "two words.txt",
+        "é.txt",
+    ] {
+        std::fs::write(demo.join(name), "x\n").unwrap();
+    }
+    user.run(&stage(&["*.txt", "--all", ":(top)x", "é.txt"]))
+        .unwrap();
+    let staged = git(
+        &demo,
+        &[
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--cached",
+            "--name-only",
+        ],
+    );
+    let mut staged: Vec<_> = staged.lines().collect();
+    staged.sort_unstable();
+    assert_eq!(staged, ["*.txt", "--all", ":(top)x", "é.txt"]);
+}
+
+#[test]
+fn no_file_given_means_no_file_staged() {
+    let (_dir, demo, user) = demo();
+    std::fs::write(demo.join("new.txt"), "x\n").unwrap();
+    user.run(&stage(&[])).unwrap();
+    assert_eq!(status(&demo), ["?? new.txt"]);
+    user.run(&stage(&["new.txt"])).unwrap();
+    user.run(&unstage(&[])).unwrap();
+    assert_eq!(status(&demo), ["A  new.txt"]);
+}
+
+#[test]
+fn files_are_unstaged_before_the_first_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "-q", "-b", "main"]);
+    std::fs::write(dir.path().join("a.txt"), "x\n").unwrap();
+    let user = git_in(dir.path());
+    user.run(&stage(&["a.txt"])).unwrap();
+    user.run(&unstage(&["a.txt"])).unwrap();
+    assert_eq!(status(dir.path()), ["?? a.txt"]);
+}
+
+#[test]
+fn a_commit_takes_the_index_and_the_whole_message() {
+    let (_dir, demo, user) = demo_with_author();
+    std::fs::write(demo.join("README.md"), "staged\n").unwrap();
+    user.run(&stage(&["README.md"])).unwrap();
+    std::fs::write(demo.join("README.md"), "later\n").unwrap();
+    let message = "--amend\n\n# not a comment\n\nLast line \"quoted\" $HOME";
+    user.run(&commit(message)).unwrap();
+    assert_eq!(git(&demo, &["log", "-1", "--format=%B"]), message);
+    assert_eq!(git(&demo, &["show", "HEAD:README.md"]), "staged");
+    assert_eq!(git(&demo, &["rev-list", "--count", "HEAD~1..HEAD"]), "1");
+    assert_eq!(status(&demo), [" M README.md"]);
+}
+
+#[test]
+fn nothing_is_committed_without_a_staged_file() {
+    let (_dir, demo, user) = demo_with_author();
+    let head = git(&demo, &["rev-parse", "HEAD"]);
+    assert!(user.run(&commit("empty")).is_err());
+    assert_eq!(git(&demo, &["rev-parse", "HEAD"]), head);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_that_refuses_says_why_without_its_colors() {
+    let (_dir, demo, user) = demo_with_author();
+    add_hook(
+        &demo,
+        "pre-commit",
+        r"printf '\033[31mlint failed\033[0m\n'; exit 1",
+    );
+    let head = git(&demo, &["rev-parse", "HEAD"]);
+    std::fs::write(demo.join("README.md"), "x\n").unwrap();
+    user.run(&stage(&["README.md"])).unwrap();
+    let failure = user.run(&commit("refused")).unwrap_err();
+    assert_eq!(failure.message, "lint failed");
+    assert_eq!(git(&demo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(status(&demo), ["M  README.md"]);
+}
+
+#[test]
+fn an_amend_replaces_the_last_commit() {
+    let (_dir, demo, user) = demo_with_author();
+    let parent = git(&demo, &["rev-parse", "HEAD~1"]);
+    let head = CommitId::new(git(&demo, &["rev-parse", "HEAD"]));
+    let amend = |message: &str, head: &CommitId| GitAction::Amend {
+        message: message.into(),
+        head: head.clone(),
+    };
+    user.run(&amend("Better message", &head)).unwrap();
+    assert_eq!(git(&demo, &["log", "-1", "--format=%s"]), "Better message");
+    assert_eq!(git(&demo, &["rev-parse", "HEAD~1"]), parent);
+    // The commit shown is not the last one any more: nothing is replaced.
+    let now = git(&demo, &["rev-parse", "HEAD"]);
+    assert!(user.run(&amend("Too late", &head)).is_err());
+    assert_eq!(git(&demo, &["rev-parse", "HEAD"]), now);
+}

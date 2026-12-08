@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use fluxio_core::{CommitId, GitRef, RefKind};
 use fluxio_git::actions::{Git, GitAction, GitFailure, is_branch_name};
@@ -18,6 +19,8 @@ use super::zoomed;
 use crate::git_choice::ready_git;
 
 const CARD_WIDTH: f32 = 440.0;
+/// An action shorter than this is not announced.
+const SLOW: Duration = Duration::from_millis(400);
 /// More files than this are counted, not listed.
 const MAX_FILES: usize = 12;
 
@@ -64,6 +67,10 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Rename { from, .. } => t!("branch.failed.rename", name = from),
         GitAction::Delete { branch } => t!("branch.failed.delete", name = branch),
         GitAction::Fetch => t!("fetch.failed"),
+        GitAction::Stage { .. } => t!("stage.failed"),
+        GitAction::Unstage { .. } => t!("unstage.failed"),
+        GitAction::Commit { .. } => t!("commit.failed"),
+        GitAction::Amend { .. } => t!("commit.amend.failed"),
     }
     .into_owned()
 }
@@ -229,8 +236,21 @@ impl RepoView {
     /// Runs git in the background, one action at a time.
     pub fn run_action(&mut self, action: GitAction, cx: &mut Context<Self>) {
         if self.is_acting() {
+            // Quick clicks on files follow one another; anything else waits for the user.
+            let follows = matches!(action, GitAction::Commit { .. } | GitAction::Amend { .. });
+            if self.changing_index && (action.is_index_only() || follows) {
+                self.queue.push_back(action);
+            }
             return;
         }
+        self.changing_index = action.is_index_only();
+        self._slow = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SLOW).await;
+            let _ = this.update(cx, |view, cx| {
+                view.acting_slowly = view.is_acting();
+                cx.notify();
+            });
+        }));
         // Asked before git runs: the new HEAD may be read before git has ended.
         self.follow_head = action.checks_out().is_some();
         let title = failure_title(&action);
@@ -238,6 +258,7 @@ impl RepoView {
             .checks_out()
             .map(|branch| t!("branch.failed.hook", name = branch).into_owned());
         let root = self.path().to_path_buf();
+        let asked = action.clone();
         let cancelled = Arc::new(AtomicBool::new(false));
         self.fetching = (action == GitAction::Fetch).then(|| cancelled.clone());
         let stop = cancelled.clone();
@@ -257,12 +278,27 @@ impl RepoView {
             };
             let _ = this.update(cx, |view, cx| {
                 view._action = None;
+                view._slow = None;
+                view.acting_slowly = false;
                 view.fetching = None;
-                view.reload(cx);
+                view.read_files_now(cx);
+                if !asked.is_index_only() {
+                    view.reload(cx);
+                }
                 match result {
-                    Ok(()) => {}
+                    Ok(()) => {
+                        if let GitAction::Commit { message } | GitAction::Amend { message, .. } =
+                            &asked
+                        {
+                            view.committed(message, cx);
+                        }
+                        if let Some(next) = view.queue.pop_front() {
+                            view.run_action(next, cx);
+                        }
+                    }
                     Err(_) if cancelled.load(Ordering::Relaxed) => {}
                     Err(failure) => {
+                        view.queue.clear();
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
                         view.follow_head &= done;
                         let title = done_title.filter(|_| done).unwrap_or(title);
