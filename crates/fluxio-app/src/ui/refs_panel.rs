@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use fluxio_core::{GitRef, RefKind};
+use fluxio_git::actions::GitAction;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
@@ -206,7 +207,7 @@ fn branch_entries(
     view: &WeakEntity<RepoView>,
 ) -> PopupMenu {
     if git_ref.kind == RefKind::Stash {
-        return menu;
+        return stash_entries(menu, git_ref, view).separator();
     }
     type Action = fn(&mut RepoView, &GitRef, &mut Window, &mut Context<RepoView>);
     let item = |key: &str, action: Action| {
@@ -233,6 +234,32 @@ fn branch_entries(
         .item(delete.disabled(is_current))
     })
     .separator()
+}
+
+/// Entries that act on a stash.
+pub(super) fn stash_entries(
+    menu: PopupMenu,
+    stash: &GitRef,
+    view: &WeakEntity<RepoView>,
+) -> PopupMenu {
+    type Action = fn(&mut RepoView, &GitRef, &mut Window, &mut Context<RepoView>);
+    let item = |key: &str, action: Action| {
+        let (view, stash) = (view.clone(), stash.clone());
+        PopupMenuItem::new(t!(key)).on_click(move |_, window, cx| {
+            let _ = view.update(cx, |view, cx| action(view, &stash, window, cx));
+        })
+    };
+    menu.item(item("stash.pop.menu", |view, stash, _, cx| {
+        let stash = stash.target.clone();
+        view.run_action(GitAction::StashPop { stash }, cx)
+    }))
+    .item(item("stash.apply.menu", |view, stash, _, cx| {
+        let stash = stash.target.clone();
+        view.run_action(GitAction::StashApply { stash }, cx)
+    }))
+    .item(item("stash.drop.menu", |view, stash, window, cx| {
+        view.ask_drop(stash, window, cx)
+    }))
 }
 
 fn line(id: ElementId, depth: usize) -> gpui_kit::Stateful<gpui_kit::Div> {

@@ -314,3 +314,96 @@ fn a_commit_made_elsewhere_ends_the_amend(cx: &mut TestAppContext) {
     cx.update(|cx| assert!(!fixture.view.read(cx).is_amending()));
     assert_eq!(fixture.draft(cx), draft("Mine", ""));
 }
+
+impl Fixture {
+    fn press(&self, cx: &mut TestAppContext, key: &str) {
+        cx.update_window(self.handle, |_, window, cx| window.press(key, cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    /// Chooses an entry of the menu opened by a right click.
+    fn choose(&self, cx: &mut TestAppContext, target: impl Into<ElementId>, entry: &str) {
+        let target = target.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.right_click(target, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let centre = window.find_by_label(entry).bounds().center();
+            window.pointer_move(centre, None, cx);
+            window.pointer_down(centre, MouseButton::Left, cx);
+            window.pointer_up(centre, MouseButton::Left, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn stashes(&self) -> Vec<String> {
+        let list = git(&self.demo, &["stash", "list", "--format=%s"]);
+        list.lines().map(str::to_owned).collect()
+    }
+}
+
+#[gpui_kit::test]
+fn the_files_are_stashed_under_a_name_then_popped(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    let before = fixture.stashes();
+    fixture.click(cx, "stash-push");
+    cx.update_window(fixture.handle, |_, window, cx| {
+        window.input("layout test", cx)
+    })
+    .unwrap();
+    fixture.press(cx, "enter");
+    assert!(fixture.status().is_empty());
+    assert_eq!(fixture.stashes()[0], "On main: layout test");
+    assert_eq!(fixture.label(cx, "working-row"), None);
+
+    fixture.choose(cx, "ref:stash@{0}", "Pop");
+    assert_eq!(fixture.status(), [" M README.md", "?? new.txt"]);
+    assert_eq!(fixture.stashes(), before);
+}
+
+#[gpui_kit::test]
+fn a_stash_needs_no_name_and_is_applied_from_the_graph(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    let count = fixture.stashes().len();
+    fixture.click(cx, "stash-push");
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.stashes().len(), count + 1);
+    fixture.choose(cx, ("commit-row", 0usize), "Apply");
+    assert_eq!(fixture.status(), [" M README.md", "?? new.txt"]);
+    assert_eq!(fixture.stashes().len(), count + 1);
+}
+
+#[gpui_kit::test]
+fn a_drop_is_confirmed(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    let before = fixture.stashes();
+    fixture.choose(cx, "ref:stash@{0}", "Drop…");
+    fixture.press(cx, "escape");
+    assert_eq!(fixture.stashes(), before);
+    fixture.choose(cx, "ref:stash@{0}", "Drop…");
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.stashes(), before[1..]);
+}
+
+#[gpui_kit::test]
+fn a_stash_in_conflict_names_the_files_and_stays(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(demo, &["stash", "clear"]);
+        std::fs::write(demo.join("README.md"), "stashed\n").unwrap();
+        git(demo, &["stash", "push", "-q"]);
+        std::fs::write(demo.join("README.md"), "committed\n").unwrap();
+        git(demo, &["commit", "-q", "-am", "Other"]);
+    });
+    fixture.choose(cx, "ref:stash@{0}", "Pop");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("The stash is in conflict"));
+    let files = fixture.label(cx, "prompt-files");
+    assert_eq!(files.as_deref(), Some("README.md"));
+    assert_eq!(fixture.stashes().len(), 1);
+}

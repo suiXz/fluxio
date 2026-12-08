@@ -486,3 +486,95 @@ fn an_amend_replaces_the_last_commit() {
     assert!(user.run(&amend("Too late", &head)).is_err());
     assert_eq!(git(&demo, &["rev-parse", "HEAD"]), now);
 }
+
+fn stashes(root: &Path) -> Vec<CommitId> {
+    let list = git(root, &["stash", "list", "--format=%H"]);
+    list.lines().map(CommitId::new).collect()
+}
+
+fn push(message: &str) -> GitAction {
+    GitAction::StashPush {
+        message: message.into(),
+    }
+}
+
+#[test]
+fn a_stash_takes_every_file_but_the_ignored_ones_and_gives_them_back() {
+    let (_dir, demo, user) = demo_with_author();
+    git(&demo, &["stash", "clear"]);
+    std::fs::write(demo.join(".git/info/exclude"), "ignored.txt\n").unwrap();
+    for name in ["README.md", "new.txt", "ignored.txt"] {
+        std::fs::write(demo.join(name), "mine\n").unwrap();
+    }
+    user.run(&push("--all my work")).unwrap();
+    assert!(status(&demo).is_empty());
+    assert!(demo.join("ignored.txt").exists());
+    let subject = git(&demo, &["stash", "list", "--format=%s"]);
+    assert_eq!(subject, "On main: --all my work");
+
+    let stash = stashes(&demo).remove(0);
+    user.run(&GitAction::StashApply {
+        stash: stash.clone(),
+    })
+    .unwrap();
+    assert_eq!(status(&demo), [" M README.md", "?? new.txt"]);
+    assert_eq!(stashes(&demo), [stash.clone()]);
+    git(&demo, &["checkout", "-q", "README.md"]);
+    std::fs::remove_file(demo.join("new.txt")).unwrap();
+    user.run(&GitAction::StashPop { stash }).unwrap();
+    assert_eq!(status(&demo), [" M README.md", "?? new.txt"]);
+    assert!(stashes(&demo).is_empty());
+}
+
+#[test]
+fn a_stash_is_found_again_after_git_has_renumbered_it() {
+    let (_dir, demo, user) = demo_with_author();
+    let old = stashes(&demo);
+    std::fs::write(demo.join("README.md"), "newer\n").unwrap();
+    user.run(&push("")).unwrap();
+    // `old[0]` was stash@{0}: it is now stash@{1}.
+    let newest = stashes(&demo).remove(0);
+    let drop = GitAction::StashDrop {
+        stash: old[0].clone(),
+    };
+    user.run(&drop).unwrap();
+    assert_eq!(stashes(&demo), [newest.clone(), old[1].clone()]);
+    assert!(user.run(&drop).is_err(), "it is gone");
+    assert_eq!(stashes(&demo), [newest, old[1].clone()]);
+}
+
+#[test]
+fn a_stash_in_conflict_is_kept_and_names_the_files() {
+    let (_dir, demo, user) = demo_with_author();
+    git(&demo, &["stash", "clear"]);
+    std::fs::write(demo.join("README.md"), "stashed\n").unwrap();
+    user.run(&push("")).unwrap();
+    std::fs::write(demo.join("README.md"), "committed\n").unwrap();
+    git(&demo, &["commit", "-q", "-am", "Other"]);
+    let stash = stashes(&demo).remove(0);
+    let pop = GitAction::StashPop {
+        stash: stash.clone(),
+    };
+    let failure = user.run(&pop).unwrap_err();
+    assert!(failure.done, "{failure:?}");
+    assert_eq!(failure.files, ["README.md"]);
+    assert_eq!(stashes(&demo), [stash]);
+    // The conflict is not resolved yet: git refuses to start again, and nothing more is done.
+    assert!(!user.run(&pop).unwrap_err().done);
+}
+
+#[test]
+fn a_stash_never_overwrites_a_modified_file() {
+    let (_dir, demo, user) = demo_with_author();
+    git(&demo, &["stash", "clear"]);
+    std::fs::write(demo.join("README.md"), "stashed\n").unwrap();
+    user.run(&push("")).unwrap();
+    std::fs::write(demo.join("README.md"), "mine\n").unwrap();
+    let stash = stashes(&demo).remove(0);
+    let failure = user.run(&GitAction::StashPop { stash }).unwrap_err();
+    assert!(!failure.done);
+    assert_eq!(failure.files, ["README.md"]);
+    let kept = std::fs::read_to_string(demo.join("README.md")).unwrap();
+    assert_eq!(kept, "mine\n");
+    assert_eq!(stashes(&demo).len(), 1);
+}

@@ -9,8 +9,8 @@ use fluxio_core::{
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
-    AnyElement, Context, ElementId, ScrollStrategy, SharedString, TestSupportExt, div, point,
-    prelude::*, px, size,
+    AnyElement, Context, ElementId, ScrollStrategy, SharedString, TestSupportExt, Window, div,
+    point, prelude::*, px, size,
 };
 use rust_i18n::t;
 
@@ -287,6 +287,7 @@ pub(super) fn render_panel(
         Head::Branch { name, .. } | Head::Unborn { name } => name.clone(),
         Head::Detached { target } => target.short().to_owned(),
     });
+    let can_stash = !view.working.is_empty() && head.is_some_and(|head| head.target().is_some());
     let lines = Rc::new(panel_lines(&view.working));
     let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW * view.zoom())); lines.len()]);
     let list = v_virtual_list(cx.entity(), "working-files", sizes, {
@@ -295,15 +296,31 @@ pub(super) fn render_panel(
     panel
         .child(
             div()
-                .id("working-title")
-                .test_support()
-                .child(t!("working.title"))
-                .children(place.map(|name| {
+                .flex()
+                .justify_between()
+                .items_start()
+                .child(
                     div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(t!("working.on", name = name))
-                })),
+                        .id("working-title")
+                        .test_support()
+                        .child(t!("working.title"))
+                        .children(place.map(|name| {
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(t!("working.on", name = name))
+                        })),
+                )
+                .when(can_stash, |row| {
+                    let text = t!("stash.push.button");
+                    row.child(small_button(
+                        "stash-push".into(),
+                        text.to_string(),
+                        text.into_owned(),
+                        cx,
+                        |view, window, cx| view.ask_stash(window, cx),
+                    ))
+                }),
         )
         .child(scrolling(
             "working-scroll",
@@ -321,7 +338,7 @@ fn small_button(
     label: String,
     text: impl Into<SharedString>,
     cx: &Context<RepoView>,
-    action: impl Fn(&mut RepoView, &mut Context<RepoView>) + 'static,
+    action: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
 ) -> AnyElement {
     let theme = cx.theme();
     let (border, hover) = (theme.border, theme.list_hover);
@@ -337,9 +354,9 @@ fn small_button(
         .text_xs()
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
-        .on_click(cx.listener(move |view, _, _, cx| {
+        .on_click(cx.listener(move |view, _, window, cx| {
             cx.stop_propagation();
-            action(view, cx)
+            action(view, window, cx)
         }))
         .child(text.into())
         .into_any_element()
@@ -368,7 +385,7 @@ fn panel_line(view: &RepoView, line: PanelLine, cx: &mut Context<RepoView>) -> A
         format!("{verb} {path}"),
         sign,
         cx,
-        move |view, cx| view.toggle_staged(area, &toggled, cx),
+        move |view, _, cx| view.toggle_staged(area, &toggled, cx),
     );
     let row = FileRow {
         id: (id, index).into(),
@@ -414,7 +431,7 @@ fn header(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyE
             verb.to_string(),
             verb.into_owned(),
             cx,
-            move |view, cx| view.toggle_all_staged(area, cx),
+            move |view, _, cx| view.toggle_all_staged(area, cx),
         ))
         .into_any_element()
 }

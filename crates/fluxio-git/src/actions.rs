@@ -66,6 +66,22 @@ pub enum GitAction {
         message: String,
         head: CommitId,
     },
+    /// Puts every uncommitted file aside, new ones included; ignored files stay.
+    StashPush {
+        message: String,
+    },
+    /// Brings the files of a stash back; the stash stays.
+    StashApply {
+        stash: CommitId,
+    },
+    /// Brings the files of a stash back, then drops it unless there is a conflict.
+    StashPop {
+        stash: CommitId,
+    },
+    /// Deletes a stash.
+    StashDrop {
+        stash: CommitId,
+    },
 }
 
 impl GitAction {
@@ -112,6 +128,24 @@ impl GitAction {
         }
     }
 
+    /// Stash the action is about: git renumbers them, only their commit tells them apart.
+    fn stash(&self) -> Option<&CommitId> {
+        match self {
+            GitAction::StashApply { stash }
+            | GitAction::StashPop { stash }
+            | GitAction::StashDrop { stash } => Some(stash),
+            _ => None,
+        }
+    }
+
+    /// Whether the action may leave conflicts in the files.
+    pub fn may_conflict(&self) -> bool {
+        matches!(
+            self,
+            GitAction::StashApply { .. } | GitAction::StashPop { .. }
+        )
+    }
+
     fn args(&self) -> Vec<&str> {
         match self {
             GitAction::Switch { branch } => vec!["switch", "--no-guess", branch],
@@ -145,6 +179,16 @@ impl GitAction {
             ],
             GitAction::Commit { .. } => vec!["commit", "--file=-"],
             GitAction::Amend { .. } => vec!["commit", "--amend", "--file=-"],
+            GitAction::StashPush { message } if message.is_empty() => {
+                vec!["stash", "push", "--include-untracked"]
+            }
+            GitAction::StashPush { message } => {
+                vec!["stash", "push", "--include-untracked", "--message", message]
+            }
+            // Followed by the current number of the stash.
+            GitAction::StashApply { .. } => vec!["stash", "apply"],
+            GitAction::StashPop { .. } => vec!["stash", "pop"],
+            GitAction::StashDrop { .. } => vec!["stash", "drop"],
         }
     }
 }
@@ -156,7 +200,7 @@ pub struct GitFailure {
     pub message: String,
     /// Files it names, such as the ones a checkout would overwrite.
     pub files: Vec<String>,
-    /// The branch was checked out all the same: a hook failed after it.
+    /// The action was done all the same: a hook failed after a checkout, or files are in conflict.
     pub done: bool,
 }
 
@@ -200,6 +244,16 @@ impl Git {
         };
         let mut command = self.command();
         command.args(action.args());
+        if let Some(stash) = action.stash() {
+            let Some(number) = self.stash_number(stash) else {
+                return Err(GitFailure {
+                    message: "This stash does not exist any more.".into(),
+                    ..Default::default()
+                });
+            };
+            command.arg(format!("stash@{{{number}}}"));
+        }
+        let conflicts_before = action.may_conflict() && !self.conflicts().is_empty();
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let input = action.input();
         if input.is_some() {
@@ -229,15 +283,38 @@ impl Git {
         // A program started by a hook may keep the pipe open after git has ended.
         let said = said.map(|text| text.recv_timeout(LAST_WORDS).unwrap_or_default());
         let mut failure = failure(&said);
-        match action.checks_out() {
-            Some(branch) => failure.done = self.is_on(branch),
-            None => failure.files.clear(),
+        if let Some(branch) = action.checks_out() {
+            failure.done = self.is_on(branch);
+            if failure.done {
+                failure.files.clear();
+            }
+        } else if action.may_conflict() {
+            let conflicts = self.conflicts();
+            if !conflicts_before && !conflicts.is_empty() {
+                failure.done = true;
+                failure.files = conflicts;
+            }
+        } else {
+            failure.files.clear();
         }
         Err(failure)
     }
 
     fn is_on(&self, branch: &str) -> bool {
         self.read(&["symbolic-ref", "HEAD"]) == Some(format!("refs/heads/{branch}"))
+    }
+
+    fn stash_number(&self, stash: &CommitId) -> Option<usize> {
+        let list = self.read(&["stash", "list", "--format=%H"])?;
+        list.lines().position(|id| id == stash.as_str())
+    }
+
+    /// Files a merge left for the user to resolve.
+    fn conflicts(&self) -> Vec<String> {
+        let args = ["diff", "--name-only", "--diff-filter=U", "-z"];
+        let files = self.read(&args).unwrap_or_default();
+        let files = files.split('\0').filter(|file| !file.is_empty());
+        files.map(str::to_owned).collect()
     }
 
     /// What a command that changes nothing prints.
@@ -283,15 +360,18 @@ fn read(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> {
     receiver
 }
 
-fn failure(said: &[String]) -> GitFailure {
+/// Reads what git wrote: its errors, then its normal output.
+fn failure(said: &[String; 2]) -> GitFailure {
+    let errors = without_colors(&said[0]);
     let said = said.iter().map(|text| without_colors(text));
     let said = said.map(|text| text.trim_end().to_owned());
     let message = said
         .filter(|text| !text.is_empty())
         .collect::<Vec<_>>()
         .join("\n");
-    // Whatever its language, git writes each file on its own line, after a tab.
-    let files = message
+    // Whatever its language, git writes each file on its own line, after a tab. Its normal output
+    // may hold a whole `git status`.
+    let files = errors
         .lines()
         .filter_map(|line| line.strip_prefix('\t'))
         .map(|file| file.trim().to_owned())
