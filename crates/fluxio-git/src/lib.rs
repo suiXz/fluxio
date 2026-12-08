@@ -4,6 +4,7 @@ mod blame;
 mod convert;
 mod diff;
 mod history;
+pub mod programs;
 mod refs;
 mod track;
 mod walk;

@@ -6,7 +6,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::{App, Entity, Window};
 use rust_i18n::t;
 
-use crate::settings::{Language, Settings, SettingsDir, config_dir};
+use crate::settings::{Language, Settings, settings_dir};
 use crate::ui::actions::install_menus;
 
 pub fn apply_language(language: Language) {
@@ -26,9 +26,7 @@ pub fn apply_saved_language(settings_dir: &Path) -> Language {
 
 /// Saves `language` then shows it at once: menus and every open window.
 pub fn change_language(language: Language, cx: &mut App) {
-    let dir = cx
-        .try_global::<SettingsDir>()
-        .map_or_else(config_dir, |dir| dir.0.clone());
+    let dir = settings_dir(cx);
     let mut settings = Settings::load(&dir);
     settings.language = language;
     let _ = settings.save(&dir);

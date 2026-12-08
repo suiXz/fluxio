@@ -17,9 +17,9 @@ use super::actions::{
 };
 use super::repo_view::RepoView;
 use super::tab_bar::{self, RepoTab};
-use super::welcome;
+use super::{setup, welcome};
 use crate::i18n::sync_placeholder;
-use crate::settings::{Session, Settings, SettingsDir, WheelZoom, config_dir};
+use crate::settings::{Session, Settings, WheelZoom, settings_dir};
 
 /// Opens a window on the tabs of the last session, or only on `repo` when given.
 pub fn open_workspace_window(
@@ -41,6 +41,7 @@ pub fn open_workspace_window(
                 Some(path) => workspace.open_recent(path, window, cx),
                 None => workspace.restore(window, cx),
             }
+            workspace.start_setup(cx);
             workspace
         })
     })?;
@@ -49,9 +50,7 @@ pub fn open_workspace_window(
 
 /// Open Repository from a window that is not a workspace (Settings): the folder opens in a new window.
 pub fn prompt_open_in_new_window(cx: &mut App) {
-    let settings_dir = cx
-        .try_global::<SettingsDir>()
-        .map_or_else(config_dir, |dir| dir.0.clone());
+    let settings_dir = settings_dir(cx);
     let chosen = cx.prompt_for_paths(folder_prompt());
     cx.spawn(async move |cx| {
         let Ok(Ok(Some(paths))) = chosen.await else {
@@ -86,6 +85,8 @@ pub struct Workspace {
     active: usize,
     /// The welcome screen is shown, over the tabs if there are any.
     welcome: bool,
+    /// The first launch screen is shown, instead of everything else.
+    pub(super) setup: bool,
     /// The tabs of this window are found again at the next launch.
     keeps_session: bool,
     _subscriptions: Vec<Subscription>,
@@ -111,6 +112,7 @@ impl Workspace {
             tabs: Vec::new(),
             active: 0,
             welcome: true,
+            setup: false,
             keeps_session: false,
             _subscriptions: vec![
                 filter_changes,
@@ -267,6 +269,16 @@ impl Workspace {
         self.save_session();
         window.set_window_title(&format!("Fluxio — {}", self.tab_names()[index]));
         cx.notify();
+    }
+
+    /// Gives the keyboard to what is on screen.
+    pub(super) fn take_keyboard(&self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.active_repo() {
+            Some(view) => view.update(cx, |view, cx| view.activate(window, cx)),
+            None => self
+                .welcome_filter
+                .update(cx, |input, cx| input.focus(window, cx)),
+        }
     }
 
     /// Shows the recent repositories, as a blank tab when others are open.
@@ -451,10 +463,11 @@ impl Render for Workspace {
         .absolute()
         .size_full();
         let content: AnyElement = match self.active_repo() {
+            _ if self.setup => setup::render(cx),
             Some(view) => view.clone().into_any_element(),
             None => welcome::render(self, window, cx),
         };
-        let tab_bar = (!self.tabs.is_empty()).then(|| tab_bar::render(self, cx));
+        let tab_bar = (!self.tabs.is_empty() && !self.setup).then(|| tab_bar::render(self, cx));
         div()
             .size_full()
             .bg(cx.theme().background)

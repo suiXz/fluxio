@@ -48,6 +48,14 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
         .to_owned()
 }
 
+/// Finds no git program: a real search would run the profile of the user's shell.
+pub fn without_git(cx: &mut App) {
+    cx.set_global(fluxio_app::git_choice::GitSearch {
+        find: std::sync::Arc::new(|_| Default::default()),
+        check: std::sync::Arc::new(|_| None),
+    });
+}
+
 /// Opens a 1200×800 test window with GPUI Kit initialized and the dark theme applied.
 pub fn open_test_window<V: Render>(
     cx: &mut TestAppContext,
@@ -55,6 +63,7 @@ pub fn open_test_window<V: Render>(
 ) -> (AnyWindowHandle, Entity<V>) {
     cx.update(|cx| {
         gpui_kit::init(cx);
+        without_git(cx);
         fluxio_app::ui::theme::apply_dark(cx);
         let bounds = Bounds {
             origin: Point::default(),

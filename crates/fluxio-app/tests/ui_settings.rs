@@ -72,6 +72,7 @@ fn open_repository_works_from_the_settings_window(cx: &mut TestAppContext) {
     let global_dir = fluxio_app::settings::SettingsDir(settings_dir.clone());
     cx.update(|cx| {
         gpui_kit::init(cx);
+        common::without_git(cx);
         fluxio_app::ui::theme::apply_dark(cx);
         cx.set_global(global_dir);
         fluxio_app::ui::actions::bind_keys(cx);

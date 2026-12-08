@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui_kit::{App, AppContext, Global, PathPromptOptions};
 use rust_i18n::t;
 
-use crate::settings::{Settings, SettingsDir, config_dir};
+use crate::settings::{Settings, settings_dir};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppKind {
@@ -87,11 +87,6 @@ fn launch(app: &Path, target: &Path, cx: &mut App) {
 
 fn open_with(cx: &App) -> OpenWith {
     cx.try_global::<OpenWith>().cloned().unwrap_or_default()
-}
-
-fn settings_dir(cx: &App) -> PathBuf {
-    cx.try_global::<SettingsDir>()
-        .map_or_else(config_dir, |dir| dir.0.clone())
 }
 
 /// An application of this computer.

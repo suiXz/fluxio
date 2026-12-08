@@ -10,7 +10,9 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::{CloseTab, CloseWindow};
-use super::theme::{CurrentAppearance, change_appearance};
+use super::setup;
+use super::theme::{change_appearance, current_appearance};
+use crate::git_choice::{KnownGits, change_git, current_git, find_gits, known_gits, pick_git};
 use crate::i18n::{change_language, current_language};
 use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
 use crate::settings::{Appearance, Language};
@@ -37,7 +39,7 @@ pub fn open_settings(cx: &mut App) {
         }),
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
-            size(px(600.), px(580.)),
+            size(px(600.), px(700.)),
             cx,
         ))),
         ..Default::default()
@@ -58,6 +60,7 @@ impl SettingsView {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        find_gits(cx);
         Self { focus }
     }
 }
@@ -92,12 +95,7 @@ fn appearance_field() -> SettingField<SharedString> {
         .collect();
     SettingField::dropdown(
         options,
-        |cx| {
-            cx.try_global::<CurrentAppearance>()
-                .map_or(Appearance::default(), |current| current.0)
-                .code()
-                .into()
-        },
+        |cx| current_appearance(cx).code().into(),
         |code, cx| {
             if let Some(appearance) = Appearance::from_code(&code) {
                 change_appearance(appearance, cx);
@@ -106,8 +104,37 @@ fn appearance_field() -> SettingField<SharedString> {
     )
 }
 
-/// Value of the entry asking for an application that is not listed.
+/// Value of the entry asking for a program that is not listed.
 const OTHER_APP: &str = "";
+
+fn git_field(known: &KnownGits) -> SettingField<SharedString> {
+    let options = known
+        .programs()
+        .unwrap_or_default()
+        .iter()
+        .map(|program| {
+            let path = program.path.display().to_string();
+            let name = format!("{} — {path}", program.version);
+            (path.into(), name.into())
+        })
+        .chain([(
+            OTHER_APP.into(),
+            t!("settings.apps.other").into_owned().into(),
+        )])
+        .collect();
+    SettingField::dropdown(
+        options,
+        |cx| match current_git(cx) {
+            Some(git) => git.path.display().to_string().into(),
+            None if known_gits(cx).programs().is_none() => t!("setup.searching").into(),
+            None => t!("settings.git.none").into(),
+        },
+        |path, cx| match path.as_ref() {
+            OTHER_APP => pick_git(cx),
+            path => change_git(path.as_ref(), cx),
+        },
+    )
+}
 
 fn app_field(kind: AppKind, cx: &App) -> SettingField<SharedString> {
     let options = app_choices(kind, cx)
@@ -144,6 +171,7 @@ impl Render for SettingsView {
                 .title(t!("settings.apps.group"))
                 .items(apps)
         });
+        let known = known_gits(cx);
         div()
             .id("settings-window")
             .size_full()
@@ -169,8 +197,15 @@ impl Render for SettingsView {
                                     appearance_field(),
                                 )),
                         )
+                        .group(SettingGroup::new().title(t!("settings.git.group")).item(
+                            SettingItem::new(t!("settings.git.label"), git_field(&known)),
+                        ))
                         .groups(apps),
                 ),
+            )
+            .children(
+                setup::refused(&known, cx)
+                    .map(|text| div().absolute().bottom_2().right_4().child(text)),
             )
     }
 }
