@@ -57,6 +57,14 @@ pub enum GitAction {
     Unstage {
         paths: Vec<String>,
     },
+    /// Puts files on disk back as they are in the index: their unstaged changes are lost.
+    Restore {
+        paths: Vec<String>,
+    },
+    /// Deletes new files; git leaves the ones it already follows, and the ignored ones.
+    Clean {
+        paths: Vec<String>,
+    },
     /// Applies a patch to the index alone; git refuses one that does not match.
     Patch {
         patch: Vec<u8>,
@@ -112,9 +120,9 @@ impl GitAction {
     /// What git reads on its input: names and messages of any length, never read as options.
     fn input(&self) -> Option<Vec<u8>> {
         match self {
-            GitAction::Stage { paths } | GitAction::Unstage { paths } => {
-                Some(paths.join("\0").into_bytes())
-            }
+            GitAction::Stage { paths }
+            | GitAction::Unstage { paths }
+            | GitAction::Restore { paths } => Some(paths.join("\0").into_bytes()),
             GitAction::Commit { message } | GitAction::Amend { message, .. } => {
                 Some(message.clone().into_bytes())
             }
@@ -186,6 +194,18 @@ impl GitAction {
                 "--pathspec-from-file=-",
                 "--pathspec-file-nul",
             ],
+            GitAction::Restore { .. } => vec![
+                "--literal-pathspecs",
+                "restore",
+                "--worktree",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+            ],
+            GitAction::Clean { paths } => {
+                let mut args = vec!["--literal-pathspecs", "clean", "--force", "--quiet", "--"];
+                args.extend(paths.iter().map(String::as_str));
+                args
+            }
             GitAction::Patch { reverse, .. } => {
                 // Exactly these lines, whatever the user's settings on spaces.
                 let mut args = vec!["-c", "apply.ignoreWhitespace=no", "apply", "--cached"];
@@ -242,7 +262,7 @@ impl Git {
                 ..Default::default()
             });
         }
-        if matches!(action, GitAction::Stage { paths } | GitAction::Unstage { paths } if paths.is_empty())
+        if matches!(action, GitAction::Stage { paths } | GitAction::Unstage { paths } | GitAction::Restore { paths } | GitAction::Clean { paths } if paths.is_empty())
         {
             return Ok(());
         }

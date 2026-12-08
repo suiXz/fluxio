@@ -306,6 +306,7 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
         id: ("detail-file", i).into(),
         has_history: true,
         button: None,
+        can_discard: false,
     };
     change_row(view, row, change, cx, move |view, window, cx| {
         view.open_diff(path.clone(), window, cx)
@@ -318,6 +319,8 @@ pub(super) struct FileRow {
     pub has_history: bool,
     /// Button at the end of the row.
     pub button: Option<AnyElement>,
+    /// The menu can lose the changes of the file.
+    pub can_discard: bool,
 }
 
 /// A changed file: its status, its path and its counts; a click runs `open`.
@@ -334,7 +337,7 @@ pub(super) fn change_row(
         true => format!("{}, {}", change.path, t!("working.conflict")),
         false => change.path.clone(),
     };
-    let has_history = row.has_history;
+    let (has_history, can_discard) = (row.has_history, row.can_discard);
     // A narrow panel cuts the folder before the name.
     let (folder, name) = change
         .path
@@ -398,7 +401,18 @@ pub(super) fn change_row(
             let (entity, history_path) = (entity.clone(), menu_path.clone());
             let (blame_entity, blame_path) = (entity.clone(), menu_path.clone());
             let copied = menu_path.clone();
-            menu.item(
+            let (discard_entity, discarded) = (entity.clone(), menu_path.clone());
+            menu.when(can_discard, |menu| {
+                menu.item(PopupMenuItem::new(t!("discard.file.menu")).on_click(
+                    move |_, window, cx: &mut App| {
+                        let _ = discard_entity.update(cx, |view, cx| {
+                            view.ask_discard(Some(&discarded), window, cx)
+                        });
+                    },
+                ))
+                .separator()
+            })
+            .item(
                 PopupMenuItem::new(t!("file_menu.history"))
                     .disabled(!has_history)
                     .on_click(move |_, _, cx: &mut App| {

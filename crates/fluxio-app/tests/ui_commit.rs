@@ -515,3 +515,43 @@ fn a_file_saved_meanwhile_is_not_staged_by_mistake(cx: &mut TestAppContext) {
     assert_eq!(title.as_deref(), Some("The stage failed"));
     assert!(fixture.staged_lines().is_empty());
 }
+
+#[gpui_kit::test]
+fn one_file_is_discarded_after_a_confirmation(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    fixture.choose(cx, ("unstaged-file", 0usize), "Discard…");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("Discard README.md?"));
+    fixture.press(cx, "escape");
+    assert_eq!(fixture.status(), [" M README.md", "?? new.txt"]);
+    fixture.choose(cx, ("unstaged-file", 0usize), "Discard…");
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.status(), ["?? new.txt"]);
+    fixture.choose(cx, ("unstaged-file", 0usize), "Discard…");
+    fixture.click(cx, "prompt-confirm");
+    assert!(fixture.status().is_empty());
+    assert!(!fixture.demo.join("new.txt").exists());
+}
+
+#[gpui_kit::test]
+fn discarding_everything_keeps_what_is_staged(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        edit(demo);
+        git(demo, &["add", "-A"]);
+        std::fs::write(demo.join("README.md"), "later\n").unwrap();
+        std::fs::write(demo.join("other.txt"), "other\n").unwrap();
+    });
+    fixture.click(cx, "discard-all");
+    fixture.click(cx, "prompt-cancel");
+    assert_eq!(
+        fixture.status(),
+        ["MM README.md", "A  new.txt", "?? other.txt"]
+    );
+    fixture.click(cx, "discard-all");
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.status(), ["M  README.md", "A  new.txt"]);
+    let kept = std::fs::read_to_string(fixture.demo.join("README.md")).unwrap();
+    assert_eq!(kept, "changed\n");
+    // Nothing is left to discard, and a staged file has no such entry.
+    assert_eq!(fixture.label(cx, "discard-all"), None);
+}

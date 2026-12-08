@@ -366,6 +366,7 @@ fn file_row(
         id: (id, index).into(),
         has_history: view.working_file_origin(&change.path).is_some(),
         button: Some(button),
+        can_discard: area == ChangeArea::Unstaged && change.status != ChangeStatus::Conflicted,
     };
     change_row(view, row, change, cx, move |view, window, cx| {
         let source = DiffSource::Working(area);
@@ -411,6 +412,25 @@ fn group(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyEl
         };
         small_button(all.into(), verb.to_string(), verb.into_owned(), cx, action)
     });
+    let files = view.working.files(area).iter();
+    let can_discard = area == ChangeArea::Unstaged
+        && files
+            .into_iter()
+            .any(|f| f.status != ChangeStatus::Conflicted);
+    let discard = can_discard.then(|| {
+        let text = t!("discard.all.button");
+        let ask = |view: &mut RepoView, window: &mut Window, cx: &mut Context<RepoView>| {
+            view.ask_discard(None, window, cx)
+        };
+        let button = small_button(
+            "discard-all".into(),
+            text.to_string(),
+            text.into_owned(),
+            cx,
+            ask,
+        );
+        div().text_color(cx.theme().danger).child(button)
+    });
     let theme = cx.theme();
     div()
         .flex_1()
@@ -428,7 +448,7 @@ fn group(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyEl
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(div().child(title))
+                .child(div().min_w_0().truncate().child(title))
                 .child(
                     div()
                         .px_1p5()
@@ -439,6 +459,7 @@ fn group(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyEl
                         .child(count.to_string()),
                 )
                 .child(div().flex_1())
+                .children(discard)
                 .children(button),
         )
         .child(
