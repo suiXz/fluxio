@@ -3,6 +3,35 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.11.0] - 2026-12-08
+
+### Added
+
+- Stage and unstage files, one by one or all at once, in two separate frames.
+- Stage or unstage part of a file from its diff: a hunk, a line from its margin, or several selected
+  lines (⇧ for all those in between).
+- Commit with a title and a description (⌘↵). When a hook refuses, what it says is shown and the
+  message stays. The message being written is kept for each repository.
+- Amend the last commit, from the form or from its menu. Fluxio warns when it is already on a remote.
+- Stash every uncommitted file under an optional name; *Pop*, *Apply* and *Drop* from the menu of a
+  stash. A conflict keeps the stash and names the files.
+- Discard the unstaged changes of a file, or all of them. It always asks first.
+
+### Changed
+
+- In lists of files, the status has a color and the folder is dimmed before the name.
+- The right panel is a little wider.
+- The menus say *Checkout* instead of *Switch to This Branch*.
+
+### Fixed
+
+- Settings open on the screen in use, not always on the main one
+  ([#62](https://github.com/suiXz/fluxio/issues/62)).
+- Messages that were only in English are translated into French, and so is the menu of the text
+  fields.
+- The text of the red buttons can be read.
+- The window no longer jumps during a short action.
+
 ## [0.10.0] - 2026-12-08
 
 Fluxio now acts on repositories, with your own `git`.
@@ -193,6 +222,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.11.0]: https://github.com/suiXz/fluxio/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/suiXz/fluxio/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/suiXz/fluxio/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/suiXz/fluxio/compare/v0.7.0...v0.8.0

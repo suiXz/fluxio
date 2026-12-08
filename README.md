@@ -2,12 +2,13 @@
 
 **A fast, visual Git GUI — free, native on macOS, written in Rust.**
 
-Today Fluxio shows a repository (graph, uncommitted changes, diffs, file history, blame) and acts on
-its branches. Commits, merges and the rest come next, step by step; see the [roadmap](#roadmap).
+Today Fluxio shows a repository (graph, uncommitted changes, diffs, file history, blame), commits,
+stashes and acts on branches. Push, merges and the rest come next, step by step; see the
+[roadmap](#roadmap).
 
 <p>
-  <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, showing three repositories in tabs, the commit graph and the uncommitted changes">
-  <img src="docs/images/fluxio-light.jpg" width="49%" alt="Fluxio in the light theme, showing the diff of an uncommitted file side by side">
+  <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, showing three repositories in tabs, the commit graph, the files to commit and the commit message">
+  <img src="docs/images/fluxio-light.jpg" width="49%" alt="Fluxio in the light theme, showing the diff of an uncommitted file side by side, with a button to stage the hunk">
 </p>
 
 > **Openly vibe-coded.** Fluxio is built by a web developer working hand in hand with an AI
@@ -21,8 +22,9 @@ its branches. Commits, merges and the rest come next, step by step; see the [roa
 - **Fast and light.** A native, GPU-rendered interface: about 0.4 s from launch to the first
   frame and under 100 MB of memory on the author's day-to-day repositories (measured on a Mac).
   Only the visible rows are drawn, so long histories stay smooth.
-- **Safe.** Fluxio acts only when you ask, and never forces anything: when git refuses, nothing
-  changes and you see why. Opening a repository writes nothing to it and runs none of its programs.
+- **Safe.** Fluxio acts only when you ask, and never forces anything: when git refuses, you see why.
+  What would be lost for good, such as a discard, asks first. Opening a repository writes nothing to
+  it and runs none of its programs.
 - **Live.** The graph refreshes by itself when the repository changes (a commit from your
   editor, a fetch or a checkout in your terminal).
 - **Private.** No account and no telemetry. Only the fetch you ask for uses the network.
@@ -35,8 +37,10 @@ its branches. Commits, merges and the rest come next, step by step; see the [roa
 - Stashes drawn as dashed boxes, linked to the commit they were made on.
 - Uncommitted changes in a row above the commits: unstaged and staged files, with their diffs,
   updated as you save.
+- Stage, unstage or discard files; stage hunks or single lines from the diff; commit and amend.
+- Stash, pop, apply and drop.
 - Side panel with local branches grouped in folders, remotes, stashes and tags, plus a filter.
-- Switch to a branch (double click), create, rename or delete one (right click), and fetch from the
+- Check out a branch (double click), create, rename or delete one (right click), and fetch from the
   remotes.
 - Hide branches or tags from the graph, or show only one (right click in the side panel);
   remembered for each repository.
@@ -59,7 +63,7 @@ its branches. Commits, merges and the rest come next, step by step; see the [roa
 
 ## Status
 
-Early days: **v0.10**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+Early days: **v0.11**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
 macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
 Windows will come later.
 
@@ -68,11 +72,10 @@ Windows will come later.
 The goal is a complete Git GUI. None of this exists yet; the order may change, and there are no
 dates.
 
-1. Commits: stage files, hunks or lines, commit, amend; stash.
-2. Pull and push.
-3. Cherry-pick, revert and merge, always with a way to abort.
-4. Rebase, interactive rebase and a conflict editor.
-5. Tags, worktrees, submodules and the reflog.
+1. Pull and push.
+2. Cherry-pick, revert and merge, always with a way to abort.
+3. Rebase, interactive rebase and a conflict editor.
+4. Tags, worktrees, submodules and the reflog.
 
 Actions run your own `git`, so your hooks, configuration, keys and signatures apply as they do in a
 terminal. You choose which `git` at the first launch, and can change it in Settings.
@@ -116,6 +119,7 @@ Run `make install` again after pulling new changes.
 | ⌘1 to ⌘8, ⌘9 | Show a tab by its position, or the last one |
 | Esc | Close the search, the blame, the diff, the file history or the comparison |
 | ⌘= / ⌘− / ⌘0 | Zoom in / out / reset |
+| ⌘↵ | Commit, from the message |
 | ⌘, | Settings (theme, language, git, editor and terminal) |
 
 ## Development

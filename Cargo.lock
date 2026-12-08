@@ -1981,7 +1981,7 @@ dependencies = [
 
 [[package]]
 name = "fluxio-app"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "fluxio-core",
  "fluxio-git",
@@ -1998,7 +1998,7 @@ dependencies = [
 
 [[package]]
 name = "fluxio-core"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "proptest",
  "thiserror 2.0.21",
@@ -2006,7 +2006,7 @@ dependencies = [
 
 [[package]]
 name = "fluxio-git"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "fluxio-core",
  "gix",
