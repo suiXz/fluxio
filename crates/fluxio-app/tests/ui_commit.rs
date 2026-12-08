@@ -1,0 +1,316 @@
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use common::{git, make_demo, open_repo};
+use fluxio_app::git_choice::GitSearch;
+use fluxio_app::settings::{Draft, Settings};
+use fluxio_app::ui::repo_view::RepoView;
+use fluxio_git::GixRepository;
+use fluxio_git::programs::{GitProgram, GitPrograms};
+use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
+use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext};
+
+struct Fixture {
+    dir: tempfile::TempDir,
+    demo: PathBuf,
+    handle: AnyWindowHandle,
+    view: Entity<RepoView>,
+}
+
+fn use_git(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(GitSearch {
+            find: Arc::new(|_| GitPrograms {
+                programs: vec![GitProgram {
+                    path: "git".into(),
+                    version: "test".into(),
+                }],
+                ..Default::default()
+            }),
+            check: Arc::new(|_| None),
+        })
+    });
+}
+
+/// Opens the demo, with an author, after `prepare` changed its files; shows them if there are any.
+fn open(cx: &mut TestAppContext, prepare: impl FnOnce(&Path)) -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let demo = make_demo(dir.path()).canonicalize().unwrap();
+    for (key, value) in [
+        ("user.name", "Dana"),
+        ("user.email", "dana@example.test"),
+        ("commit.gpgSign", "false"),
+    ] {
+        git(&demo, &["config", key, value]);
+    }
+    prepare(&demo);
+    let (handle, view) = reopen(cx, dir.path(), &demo);
+    let fixture = Fixture {
+        dir,
+        demo,
+        handle,
+        view,
+    };
+    cx.update(|cx| fixture.view.update(cx, |view, cx| view.select_working(cx)));
+    cx.run_until_parked();
+    fixture
+}
+
+fn reopen(cx: &mut TestAppContext, dir: &Path, demo: &Path) -> (AnyWindowHandle, Entity<RepoView>) {
+    let reader = Arc::new(GixRepository::open(demo).unwrap());
+    let opened = open_repo(cx, reader, demo, &dir.join("settings"));
+    use_git(cx);
+    opened
+}
+
+impl Fixture {
+    fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn type_in(&self, cx: &mut TestAppContext, label: &str, text: &str) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let centre = window.find_by_label(label).bounds().center();
+            window.pointer_move(centre, None, cx);
+            window.pointer_down(centre, MouseButton::Left, cx);
+            window.pointer_up(centre, MouseButton::Left, cx);
+            window.render_frame(cx);
+            window.input(text, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn type_title(&self, cx: &mut TestAppContext, text: &str) {
+        self.click(cx, "commit-title");
+        cx.update_window(self.handle, |_, window, cx| window.input(text, cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn label(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> Option<String> {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let element = window.try_find(id)?;
+            Some(element.label().unwrap_or_default().to_owned())
+        })
+        .unwrap()
+    }
+
+    fn draft(&self, cx: &mut TestAppContext) -> Draft {
+        cx.update_window(self.handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        cx.update(|cx| self.view.read(cx).commit_draft(cx))
+    }
+
+    fn status(&self) -> Vec<String> {
+        let status = git(&self.demo, &["status", "--porcelain", "-uall"]);
+        status.lines().map(str::to_owned).collect()
+    }
+
+    fn last_message(&self) -> String {
+        git(&self.demo, &["log", "-1", "--format=%B"])
+    }
+}
+
+fn draft(title: &str, body: &str) -> Draft {
+    Draft {
+        title: title.into(),
+        body: body.into(),
+    }
+}
+
+fn edit(demo: &Path) {
+    std::fs::write(demo.join("README.md"), "changed\n").unwrap();
+    std::fs::write(demo.join("new.txt"), "new\n").unwrap();
+}
+
+#[gpui_kit::test]
+fn files_are_staged_and_unstaged_one_by_one_or_all_at_once(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    let first = fixture.label(cx, ("stage-file", 0usize));
+    assert_eq!(first.as_deref(), Some("Stage README.md"));
+    fixture.click(cx, ("stage-file", 0usize));
+    assert_eq!(fixture.status(), ["M  README.md", "?? new.txt"]);
+    // The button does not open the file it is next to.
+    assert_eq!(fixture.label(cx, "diff-view"), None);
+    let staged = fixture.label(cx, ("staged-file", 0usize));
+    assert_eq!(staged.as_deref(), Some("README.md"));
+    fixture.click(cx, "stage-all");
+    assert_eq!(fixture.status(), ["M  README.md", "A  new.txt"]);
+    fixture.click(cx, ("unstage-file", 1usize));
+    assert_eq!(fixture.status(), ["M  README.md", "?? new.txt"]);
+    fixture.click(cx, "unstage-all");
+    assert_eq!(fixture.status(), [" M README.md", "?? new.txt"]);
+}
+
+#[gpui_kit::test]
+fn quick_clicks_are_all_done(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    cx.update(|cx| {
+        fixture.view.update(cx, |view, cx| {
+            let area = fluxio_core::ChangeArea::Unstaged;
+            view.toggle_staged(area, "README.md", cx);
+            view.toggle_staged(area, "new.txt", cx);
+        })
+    });
+    cx.run_until_parked();
+    assert_eq!(fixture.status(), ["M  README.md", "A  new.txt"]);
+}
+
+#[gpui_kit::test]
+fn unstaging_a_renamed_file_restores_both_names(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(demo, &["mv", "README.md", "READ.md"]);
+    });
+    fixture.click(cx, ("unstage-file", 0usize));
+    assert_eq!(fixture.status(), [" D README.md", "?? READ.md"]);
+}
+
+#[gpui_kit::test]
+fn a_commit_needs_a_title_and_a_staged_file(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    let before = fixture.last_message();
+    assert_eq!(
+        fixture.label(cx, "commit-button").as_deref(),
+        Some("Commit")
+    );
+    fixture.type_title(cx, "Change the README");
+    fixture.click(cx, "commit-button");
+    assert_eq!(fixture.last_message(), before, "nothing is staged");
+    fixture.click(cx, ("stage-file", 0usize));
+    let label = fixture.label(cx, "commit-button");
+    assert_eq!(label.as_deref(), Some("Commit 1 file"));
+    fixture.type_in(cx, "Description (optional)", "Because.");
+    fixture.click(cx, "commit-button");
+    assert_eq!(fixture.last_message(), "Change the README\n\nBecause.");
+    assert_eq!(fixture.status(), ["?? new.txt"]);
+    assert_eq!(fixture.draft(cx), Draft::default());
+    cx.update(|cx| assert!(fixture.view.read(cx).on_working(), "a file is left"));
+}
+
+#[gpui_kit::test]
+fn the_keyboard_commits_and_the_new_commit_is_selected(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    fixture.click(cx, "stage-all");
+    fixture.type_title(cx, "Everything");
+    let keys = match cfg!(target_os = "macos") {
+        true => "cmd-enter",
+        false => "ctrl-enter",
+    };
+    cx.update_window(fixture.handle, |_, window, cx| window.press(keys, cx))
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(fixture.last_message(), "Everything");
+    cx.update(|cx| {
+        let view = fixture.view.read(cx);
+        assert!(!view.on_working());
+        let row = view.selected_row().unwrap();
+        assert_eq!(view.snapshot().unwrap().commits[row].summary, "Everything");
+    });
+}
+
+#[gpui_kit::test]
+fn a_refused_commit_keeps_the_message(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    fixture.click(cx, "stage-all");
+    fixture.type_title(cx, "Refused");
+    // As if another git was at work.
+    std::fs::write(fixture.demo.join(".git/index.lock"), "").unwrap();
+    fixture.click(cx, "commit-button");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("The commit failed"));
+    fixture.click(cx, "prompt-close");
+    assert_eq!(fixture.draft(cx), draft("Refused", ""));
+}
+
+#[gpui_kit::test]
+fn the_message_is_found_again_at_the_next_launch(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    fixture.type_title(cx, "Half written");
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    let (_, view) = reopen(cx, fixture.dir.path(), &fixture.demo);
+    cx.update(|cx| assert_eq!(view.read(cx).commit_draft(cx), draft("Half written", "")));
+}
+
+#[gpui_kit::test]
+fn an_amend_takes_the_last_message_and_gives_the_draft_back(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    fixture.type_title(cx, "Next one");
+    fixture.click(cx, "commit-amend");
+    assert_eq!(fixture.draft(cx), draft("Local work not pushed", ""));
+    assert_eq!(fixture.label(cx, "commit-pushed"), None);
+    fixture.click(cx, "commit-amend");
+    assert_eq!(fixture.draft(cx), draft("Next one", ""));
+
+    fixture.click(cx, "commit-amend");
+    fixture.click(cx, ("stage-file", 0usize));
+    let parent = git(&fixture.demo, &["rev-parse", "HEAD~1"]);
+    assert_eq!(fixture.label(cx, "commit-button").as_deref(), Some("Amend"));
+    fixture.click(cx, "commit-button");
+    assert_eq!(git(&fixture.demo, &["rev-parse", "HEAD~1"]), parent);
+    assert_eq!(git(&fixture.demo, &["show", "HEAD:README.md"]), "changed");
+    assert_eq!(fixture.draft(cx), draft("Next one", ""));
+    cx.update(|cx| assert!(!fixture.view.read(cx).is_amending()));
+    let saved = Settings::load(&fixture.dir.path().join("settings"));
+    assert_eq!(
+        saved.drafts.get(&fixture.demo),
+        Some(&draft("Next one", ""))
+    );
+}
+
+#[gpui_kit::test]
+fn amending_a_pushed_commit_is_announced(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(demo, &["reset", "-q", "--hard", "origin/main"]);
+        edit(demo);
+    });
+    fixture.click(cx, "commit-amend");
+    assert!(fixture.label(cx, "commit-pushed").is_some());
+}
+
+#[gpui_kit::test]
+fn the_message_is_amended_without_any_changed_file(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    assert_eq!(fixture.label(cx, "commit-form"), None);
+    cx.update(|cx| {
+        fixture
+            .view
+            .update(cx, |view, cx| view.amend_last_commit(cx))
+    });
+    cx.run_until_parked();
+    assert_eq!(fixture.draft(cx), draft("Local work not pushed", ""));
+    fixture.type_in(cx, "Description (optional)", "More words.");
+    fixture.click(cx, "commit-button");
+    let message = "Local work not pushed\n\nMore words.";
+    assert_eq!(fixture.last_message(), message);
+    assert_eq!(fixture.label(cx, "commit-form"), None);
+    cx.update(|cx| assert!(fixture.view.read(cx).selected_row().is_some()));
+}
+
+#[gpui_kit::test]
+fn a_commit_made_elsewhere_ends_the_amend(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    fixture.type_title(cx, "Mine");
+    fixture.click(cx, "commit-amend");
+    git(
+        &fixture.demo,
+        &["commit", "-q", "--allow-empty", "-m", "Elsewhere"],
+    );
+    cx.update(|cx| fixture.view.update(cx, |view, cx| view.reload(cx)));
+    cx.run_until_parked();
+    cx.update(|cx| assert!(!fixture.view.read(cx).is_amending()));
+    assert_eq!(fixture.draft(cx), draft("Mine", ""));
+}

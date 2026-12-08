@@ -295,6 +295,7 @@ fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement
     let row = FileRow {
         id: ("detail-file", i).into(),
         has_history: true,
+        button: None,
     };
     change_row(view, row, change, cx, move |view, window, cx| {
         view.open_diff(path.clone(), window, cx)
@@ -305,6 +306,8 @@ pub(super) struct FileRow {
     pub id: ElementId,
     /// The file was committed at least once: its history and its blame can be read.
     pub has_history: bool,
+    /// Button at the end of the row.
+    pub button: Option<AnyElement>,
 }
 
 /// A changed file: its status, its path and its counts; a click runs `open`.
@@ -365,6 +368,7 @@ pub(super) fn change_row(
                     .child(format!("+{} −{}", change.additions, change.deletions)),
             )
         })
+        .children(row.button)
         .context_menu(move |menu, _, cx| {
             let (entity, history_path) = (entity.clone(), menu_path.clone());
             let (blame_entity, blame_path) = (entity.clone(), menu_path.clone());

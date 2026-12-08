@@ -6,13 +6,15 @@ use std::time::Instant;
 use fluxio_core::{
     ChangeArea, ChangeStatus, CommitId, FileChange, Head, ReadError, WorkingChanges,
 };
+use fluxio_git::actions::GitAction;
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
-    AnyElement, Context, ScrollStrategy, SharedString, TestSupportExt, div, point, prelude::*, px,
-    size,
+    AnyElement, Context, ElementId, ScrollStrategy, SharedString, TestSupportExt, div, point,
+    prelude::*, px, size,
 };
 use rust_i18n::t;
 
+use super::commit_form;
 use super::commit_list::row_frame;
 use super::detail_panel::{FILE_ROW, FileRow, change_row};
 use super::graph_cell::{CellContent, NodeStyle};
@@ -45,7 +47,7 @@ impl Working {
         self.selected = false;
     }
 
-    fn files(&self, area: ChangeArea) -> &[FileChange] {
+    pub(super) fn files(&self, area: ChangeArea) -> &[FileChange] {
         match area {
             ChangeArea::Unstaged => &self.changes.unstaged,
             ChangeArea::Staged => &self.changes.staged,
@@ -76,6 +78,50 @@ impl RepoView {
     pub(super) fn files_changed(&mut self, cx: &mut Context<Self>) {
         self.working.stale = true;
         cx.notify();
+    }
+
+    /// Reads the files at once, without waiting for the end of their rest.
+    pub(super) fn read_files_now(&mut self, cx: &mut Context<Self>) {
+        self.working._load = None;
+        self.files_changed(cx);
+    }
+
+    /// Shows the files and the commit form, even when there is no file.
+    pub(super) fn open_working_panel(&mut self, cx: &mut Context<Self>) {
+        self.working.selected = true;
+        self.selected = None;
+        self.comparison = None;
+        self.history = None;
+        cx.notify();
+    }
+
+    /// Goes back to HEAD when the panel has nothing to show any more.
+    pub(super) fn leave_empty_panel(&mut self, cx: &mut Context<Self>) {
+        let has_row = self.snapshot().is_some_and(|s| s.has_working());
+        if has_row || !self.working.selected || self.form.is_amending() {
+            return;
+        }
+        self.working.selected = false;
+        if let Some(row) = self.snapshot().and_then(|s| s.head_row()) {
+            self.select_row(row, cx);
+            self.follow_head = true;
+        }
+    }
+
+    /// Stages an unstaged file, or unstages a staged one.
+    pub fn toggle_staged(&mut self, area: ChangeArea, path: &str, cx: &mut Context<Self>) {
+        let mut files = self.working.files(area).iter();
+        if let Some(change) = files.find(|change| change.path == path) {
+            let action = index_action(area, [change]);
+            self.run_action(action, cx);
+        }
+    }
+
+    /// Stages or unstages every file of a group; a conflict is left for the user to resolve.
+    pub fn toggle_all_staged(&mut self, area: ChangeArea, cx: &mut Context<Self>) {
+        let files = self.working.files(area).iter();
+        let action = index_action(area, files.filter(|f| f.status != ChangeStatus::Conflicted));
+        self.run_action(action, cx);
     }
 
     /// Reads the files in the background if they changed, one reading at a time.
@@ -135,15 +181,8 @@ impl RepoView {
             };
             base.set_offset(point(offset.x, y.min(px(0.))));
         }
-        if !shown && self.working.selected {
-            self.working.selected = false;
-            let head = self.snapshot().and_then(|s| s.head_row());
-            if let Some(row) = head {
-                self.select_row(row, cx);
-                // A commit may be moving HEAD.
-                self.follow_head = true;
-            }
-        }
+        // A commit may be moving HEAD.
+        self.leave_empty_panel(cx);
     }
 
     /// Selects the row of the uncommitted changes.
@@ -165,6 +204,21 @@ impl RepoView {
     pub(super) fn working_file_origin(&self, path: &str) -> Option<(CommitId, String)> {
         let head = self.snapshot()?.head.target()?.clone();
         Some((head, self.working.committed_path(path)?))
+    }
+}
+
+/// Moves files out of `area`: a renamed file takes its old name along.
+fn index_action<'a>(
+    area: ChangeArea,
+    files: impl IntoIterator<Item = &'a FileChange>,
+) -> GitAction {
+    let names = files
+        .into_iter()
+        .flat_map(|f| [Some(&f.path), f.old_path.as_ref()]);
+    let paths = names.flatten().cloned().collect();
+    match area {
+        ChangeArea::Unstaged => GitAction::Stage { paths },
+        ChangeArea::Staged => GitAction::Unstage { paths },
     }
 }
 
@@ -257,6 +311,37 @@ pub(super) fn render_panel(
             &view.files_scroll,
             px(PANEL_PADDING * view.zoom()),
         ))
+        .child(commit_form::render(view, cx))
+        .into_any_element()
+}
+
+/// A small button that does not open the row it is in.
+fn small_button(
+    id: ElementId,
+    label: String,
+    text: impl Into<SharedString>,
+    cx: &Context<RepoView>,
+    action: impl Fn(&mut RepoView, &mut Context<RepoView>) + 'static,
+) -> AnyElement {
+    let theme = cx.theme();
+    let (border, hover) = (theme.border, theme.list_hover);
+    div()
+        .id(id)
+        .test_support()
+        .aria_label(label)
+        .flex_none()
+        .px_1p5()
+        .rounded_sm()
+        .border_1()
+        .border_color(border)
+        .text_xs()
+        .cursor_pointer()
+        .hover(move |d| d.bg(hover))
+        .on_click(cx.listener(move |view, _, _, cx| {
+            cx.stop_propagation();
+            action(view, cx)
+        }))
+        .child(text.into())
         .into_any_element()
 }
 
@@ -273,9 +358,22 @@ fn panel_line(view: &RepoView, line: PanelLine, cx: &mut Context<RepoView>) -> A
         ChangeArea::Staged => "staged-file",
     };
     let path = change.path.clone();
+    let (button, sign, verb) = match area {
+        ChangeArea::Unstaged => ("stage-file", "+", t!("stage.file")),
+        ChangeArea::Staged => ("unstage-file", "−", t!("unstage.file")),
+    };
+    let toggled = path.clone();
+    let button = small_button(
+        (button, index).into(),
+        format!("{verb} {path}"),
+        sign,
+        cx,
+        move |view, cx| view.toggle_staged(area, &toggled, cx),
+    );
     let row = FileRow {
         id: (id, index).into(),
         has_history: view.working_file_origin(&change.path).is_some(),
+        button: Some(button),
     };
     change_row(view, row, change, cx, move |view, window, cx| {
         let source = DiffSource::Working(area);
@@ -284,9 +382,19 @@ fn panel_line(view: &RepoView, line: PanelLine, cx: &mut Context<RepoView>) -> A
 }
 
 fn header(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyElement {
-    let (id, title) = match area {
-        ChangeArea::Unstaged => ("unstaged-header", t!("working.unstaged")),
-        ChangeArea::Staged => ("staged-header", t!("working.staged")),
+    let (id, title, button, verb) = match area {
+        ChangeArea::Unstaged => (
+            "unstaged-header",
+            t!("working.unstaged"),
+            "stage-all",
+            t!("stage.all"),
+        ),
+        ChangeArea::Staged => (
+            "staged-header",
+            t!("working.staged"),
+            "unstage-all",
+            t!("unstage.all"),
+        ),
     };
     let count = view.working.files(area).len();
     div()
@@ -300,7 +408,13 @@ fn header(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyE
         .justify_between()
         .text_xs()
         .text_color(cx.theme().muted_foreground)
-        .child(title)
-        .child(count.to_string())
+        .child(format!("{title} {count}"))
+        .child(small_button(
+            button.into(),
+            verb.to_string(),
+            verb.into_owned(),
+            cx,
+            move |view, cx| view.toggle_all_staged(area, cx),
+        ))
         .into_any_element()
 }

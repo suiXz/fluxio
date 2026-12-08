@@ -110,6 +110,28 @@ impl RepoSnapshot {
         )
     }
 
+    /// Whether a remote branch has this commit.
+    pub fn is_pushed(&self, id: &CommitId) -> bool {
+        let commits = self.all.as_deref().unwrap_or(&self.commits);
+        let parents: HashMap<&CommitId, &[CommitId]> = commits
+            .iter()
+            .map(|commit| (&commit.id, commit.parents.as_slice()))
+            .collect();
+        let remotes = self.refs.iter();
+        let remotes = remotes.filter(|r| matches!(r.kind, RefKind::RemoteBranch { .. }));
+        let mut stack: Vec<&CommitId> = remotes.map(|r| &r.target).collect();
+        let mut seen = HashSet::new();
+        while let Some(commit) = stack.pop() {
+            if commit == id {
+                return true;
+            }
+            if seen.insert(commit) {
+                stack.extend(parents.get(commit).copied().unwrap_or_default());
+            }
+        }
+        false
+    }
+
     pub fn has_working(&self) -> bool {
         self.working.is_some()
     }
