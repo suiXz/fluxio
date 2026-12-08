@@ -12,8 +12,8 @@ const VERSION_PREFIX: &str = "git version ";
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 /// A profile that loads many tools can take a few seconds.
 const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
-/// Surrounds the search path, to find it among what a profile prints.
-const MARK: &str = "__fluxio_path__";
+/// Surrounds each value, to find it among what a profile prints.
+const MARK: &str = "__fluxio__";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitProgram {
@@ -22,14 +22,22 @@ pub struct GitProgram {
     pub version: String,
 }
 
+/// What git gets from the user's terminal, and that an application opened from the Dock lacks.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TerminalEnv {
+    /// Where git and its hooks look for programs.
+    pub path: Option<OsString>,
+    /// Socket of the SSH agent, when a profile sets its own.
+    pub ssh_agent: Option<OsString>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitPrograms {
     /// The terminal's git comes first.
     pub programs: Vec<GitProgram>,
     /// The git that a command typed in the terminal runs.
     pub terminal: Option<PathBuf>,
-    /// Search path of the terminal, to give to git: hooks look for their programs there.
-    pub search_path: Option<OsString>,
+    pub env: TerminalEnv,
 }
 
 /// Looks for git where the terminal does, then in the usual places, then at `picked`.
@@ -37,14 +45,10 @@ pub fn find_all(picked: Option<&Path>) -> GitPrograms {
     let places = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
     let mut standard: Vec<PathBuf> = places.map(|place| Path::new(place).join("git")).into();
     standard.push("/usr/bin/git".into());
-    find_programs(terminal_path(), picked, &standard)
+    find_programs(terminal_env(), picked, &standard)
 }
 
-pub fn find_programs(
-    search_path: Option<OsString>,
-    picked: Option<&Path>,
-    standard: &[PathBuf],
-) -> GitPrograms {
+pub fn find_programs(env: TerminalEnv, picked: Option<&Path>, standard: &[PathBuf]) -> GitPrograms {
     let mut seen = HashSet::new();
     let mut check = |path: PathBuf| {
         let file = path.canonicalize().ok()?;
@@ -52,7 +56,7 @@ pub fn find_programs(
         seen.insert(file);
         Some(program)
     };
-    let in_terminal = search_path.as_deref().and_then(|folders| {
+    let in_terminal = env.path.as_deref().and_then(|folders| {
         std::env::split_paths(folders).find_map(|folder| check(folder.join("git")))
     });
     let terminal = in_terminal.as_ref().map(|program| program.path.clone());
@@ -66,7 +70,7 @@ pub fn find_programs(
             .chain(others.filter_map(check))
             .collect(),
         terminal,
-        search_path,
+        env,
     }
 }
 
@@ -95,14 +99,20 @@ fn can_run(path: &Path) -> bool {
     output_within(command, VERSION_TIMEOUT).is_some_and(|folder| !folder.trim().is_empty())
 }
 
-/// Search path of the user's terminal: an application opened from the Dock has a much shorter one.
-fn terminal_path() -> Option<OsString> {
-    let own = std::env::var_os("PATH");
+fn terminal_env() -> TerminalEnv {
+    let own = TerminalEnv {
+        path: std::env::var_os("PATH"),
+        ssh_agent: std::env::var_os("SSH_AUTH_SOCK"),
+    };
     if std::io::stdin().is_terminal() {
         return own;
     }
     let shell = std::env::var_os("SHELL").unwrap_or_else(|| default_shell().into());
-    shell_path(Path::new(&shell), SHELL_TIMEOUT).or(own)
+    let shell = shell_env(Path::new(&shell), SHELL_TIMEOUT);
+    TerminalEnv {
+        path: shell.path.or(own.path),
+        ssh_agent: shell.ssh_agent.or(own.ssh_agent),
+    }
 }
 
 fn default_shell() -> &'static str {
@@ -113,20 +123,28 @@ fn default_shell() -> &'static str {
     }
 }
 
-/// Search path set by the profile of `shell`.
-pub fn shell_path(shell: &Path, timeout: Duration) -> Option<OsString> {
+/// What the profile of `shell` sets.
+pub fn shell_env(shell: &Path, timeout: Duration) -> TerminalEnv {
     let mut command = Command::new(shell);
     // `printenv` rather than `$PATH`: some shells write it with spaces.
-    let script = format!("echo {MARK}; /usr/bin/printenv PATH; echo {MARK}");
+    let script = format!(
+        "echo {MARK}; /usr/bin/printenv PATH; echo {MARK}; /usr/bin/printenv SSH_AUTH_SOCK; echo {MARK}"
+    );
     command.args([
         OsStr::new("-l"),
         "-i".as_ref(),
         "-c".as_ref(),
         script.as_ref(),
     ]);
-    let output = output_within(command, timeout)?;
-    let path = output.split(MARK).nth(1)?.trim();
-    (!path.is_empty()).then(|| path.into())
+    let output = output_within(command, timeout).unwrap_or_default();
+    let value = |index| {
+        let value = output.split(MARK).nth(index)?.trim();
+        (!value.is_empty()).then(|| value.into())
+    };
+    TerminalEnv {
+        path: value(1),
+        ssh_agent: value(2),
+    }
 }
 
 /// What a command prints, if it ends well and in time.

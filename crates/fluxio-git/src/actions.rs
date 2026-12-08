@@ -1,10 +1,18 @@
 //! Acts on a repository with the user's own git, as a command typed in a terminal would.
 
-use std::ffi::OsString;
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::Duration;
 
 use fluxio_core::CommitId;
+
+use crate::programs::TerminalEnv;
+
+const CHECK_EVERY: Duration = Duration::from_millis(20);
+const LAST_WORDS: Duration = Duration::from_secs(1);
 
 /// Variables that would send git to another repository than the one on screen.
 const FOREIGN: [&str; 4] = [
@@ -39,6 +47,8 @@ pub enum GitAction {
     Delete {
         branch: String,
     },
+    /// Reads every remote again; the local branches and the files do not change.
+    Fetch,
 }
 
 impl GitAction {
@@ -49,6 +59,7 @@ impl GitAction {
             | GitAction::Delete { branch } => vec![branch],
             GitAction::Track { branch, remote_ref } => vec![branch, remote_ref],
             GitAction::Rename { from, to } => vec![from, to],
+            GitAction::Fetch => Vec::new(),
         }
     }
 
@@ -82,6 +93,7 @@ impl GitAction {
             }
             GitAction::Rename { from, to } => vec!["branch", "--move", from, to],
             GitAction::Delete { branch } => vec!["branch", "--delete", branch],
+            GitAction::Fetch => vec!["fetch", "--all"],
         }
     }
 }
@@ -101,13 +113,17 @@ pub struct GitFailure {
 #[derive(Clone, Debug)]
 pub struct Git {
     pub program: PathBuf,
-    /// Where git and its hooks look for programs; the one of Fluxio when not given.
-    pub search_path: Option<OsString>,
+    pub env: TerminalEnv,
     pub root: PathBuf,
 }
 
 impl Git {
     pub fn run(&self, action: &GitAction) -> Result<(), GitFailure> {
+        self.run_until(action, &AtomicBool::new(false))
+    }
+
+    /// Stops git as soon as `cancelled` is set; the failure is then empty.
+    pub fn run_until(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
         // A repository can hold any name: one like an option must not reach git.
         if let Some(name) = action.names().iter().find(|name| !is_branch_name(name)) {
             return Err(GitFailure {
@@ -115,18 +131,37 @@ impl Git {
                 ..Default::default()
             });
         }
-        let output = self.command().args(action.args()).output();
-        let output = output.map_err(|err| GitFailure {
+        let unusable = |err: std::io::Error| GitFailure {
             message: format!("{}: {err}", self.program.display()),
             ..Default::default()
-        })?;
-        if output.status.success() {
+        };
+        let mut command = self.command();
+        command.args(action.args());
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = command.spawn().map_err(unusable)?;
+        // Read apart: git would wait for ever once a pipe nobody reads is full.
+        let said = [read(child.stderr.take()), read(child.stdout.take())];
+        let status = loop {
+            if cancelled.load(Ordering::Relaxed) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(GitFailure::default());
+            }
+            match child.try_wait().map_err(unusable)? {
+                Some(status) => break status,
+                None => std::thread::sleep(CHECK_EVERY),
+            }
+        };
+        if status.success() {
             return Ok(());
         }
-        let said =
-            [output.stderr, output.stdout].map(|out| String::from_utf8_lossy(&out).into_owned());
+        // A program started by a hook may keep the pipe open after git has ended.
+        let said = said.map(|text| text.recv_timeout(LAST_WORDS).unwrap_or_default());
         let mut failure = failure(&said);
-        failure.done = action.checks_out().is_some_and(|branch| self.is_on(branch));
+        match action.checks_out() {
+            Some(branch) => failure.done = self.is_on(branch),
+            None => failure.files.clear(),
+        }
         Err(failure)
     }
 
@@ -147,11 +182,29 @@ impl Git {
         for name in FOREIGN {
             command.env_remove(name);
         }
-        if let Some(path) = &self.search_path {
-            command.env("PATH", path);
+        let values = [
+            ("PATH", &self.env.path),
+            ("SSH_AUTH_SOCK", &self.env.ssh_agent),
+        ];
+        for (name, value) in values {
+            if let Some(value) = value {
+                command.env(name, value);
+            }
         }
         command
     }
+}
+
+fn read(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut said = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut said);
+        }
+        let _ = sender.send(String::from_utf8_lossy(&said).into_owned());
+    });
+    receiver
 }
 
 fn failure(said: &[String]) -> GitFailure {

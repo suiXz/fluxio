@@ -60,7 +60,7 @@ fn launch(
                         .map(|path| program(&path))
                         .collect(),
                     terminal: gits.first().map(PathBuf::from),
-                    search_path: None,
+                    env: Default::default(),
                 }
             }),
             check: Arc::new(|path| path.ends_with("git").then(|| program(path))),

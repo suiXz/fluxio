@@ -5,11 +5,12 @@ use std::path::Path;
 use common::{git, make_demo};
 use fluxio_core::CommitId;
 use fluxio_git::actions::{Git, GitAction, GitFailure, is_branch_name};
+use fluxio_git::programs::TerminalEnv;
 
 fn git_in(root: &Path) -> Git {
     Git {
         program: "git".into(),
-        search_path: None,
+        env: TerminalEnv::default(),
         root: root.to_path_buf(),
     }
 }
@@ -227,7 +228,7 @@ fn hooks_run_with_the_programs_of_the_terminal() {
     add_hook(&demo, "post-checkout", r#"printf %s "$PATH" > ../seen"#);
     let mut folders = vec![std::path::PathBuf::from("/from/terminal")];
     folders.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
-    user.search_path = Some(std::env::join_paths(folders).unwrap());
+    user.env.path = Some(std::env::join_paths(folders).unwrap());
     user.run(&switch("gh-pages")).unwrap();
     let seen = std::fs::read_to_string(dir.path().join("fixture/seen")).unwrap();
     assert!(seen.contains("/from/terminal"), "{seen}");
@@ -250,4 +251,66 @@ fn a_git_that_is_gone_is_an_error() {
     user.program = "/gone/git".into();
     let error = user.run(&switch("gh-pages")).unwrap_err();
     assert!(error.message.contains("/gone/git"));
+}
+
+/// Adds a commit to the remote of the demo, as someone else would; returns its id.
+fn push_from_elsewhere(dir: &Path) -> String {
+    let other = dir.join("other");
+    let origin = dir.join("fixture/origin.git");
+    git(
+        dir,
+        &[
+            "clone",
+            "-q",
+            origin.to_str().unwrap(),
+            other.to_str().unwrap(),
+        ],
+    );
+    git(
+        &other,
+        &["commit", "-q", "--allow-empty", "-m", "From elsewhere"],
+    );
+    git(&other, &["push", "-q", "origin", "HEAD"]);
+    git(&other, &["rev-parse", "HEAD"])
+}
+
+#[test]
+fn a_fetch_only_moves_the_remote_branches() {
+    let (dir, demo, user) = demo();
+    let pushed = push_from_elsewhere(dir.path());
+    let head = git(&demo, &["rev-parse", "HEAD"]);
+    user.run(&GitAction::Fetch).unwrap();
+    assert_eq!(git(&demo, &["rev-parse", "origin/main"]), pushed);
+    assert_eq!(git(&demo, &["rev-parse", "HEAD"]), head);
+}
+
+#[test]
+fn a_fetch_that_fails_says_why() {
+    let (_dir, demo, user) = demo();
+    git(&demo, &["remote", "set-url", "origin", "/gone/origin.git"]);
+    let failure = user.run(&GitAction::Fetch).unwrap_err();
+    assert!(failure.message.contains("/gone/origin.git"), "{failure:?}");
+    assert!(failure.files.is_empty() && !failure.done);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fetch_that_hangs_can_be_cancelled() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (_dir, demo, user) = demo();
+    git(
+        &demo,
+        &["remote", "set-url", "origin", "ssh://nobody.test/repo"],
+    );
+    git(&demo, &["config", "core.sshCommand", "sleep 30; true"]);
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let start = std::time::Instant::now();
+    let flag = cancelled.clone();
+    let run = std::thread::spawn(move || user.run_until(&GitAction::Fetch, &flag));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(!run.is_finished());
+    cancelled.store(true, Ordering::Relaxed);
+    assert_eq!(run.join().unwrap(), Err(GitFailure::default()));
+    assert!(start.elapsed() < std::time::Duration::from_secs(10));
 }

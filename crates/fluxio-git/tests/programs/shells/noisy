@@ -2,7 +2,8 @@
 # Prints a greeting, as a profile may, then runs the command it was given.
 echo "Welcome! PATH is great"
 PATH=/from/profile:/usr/bin
-export PATH
+SSH_AUTH_SOCK=/agent/socket
+export PATH SSH_AUTH_SOCK
 while [ "$1" != "-c" ]; do shift; done
 eval "$2"
 echo "Bye"

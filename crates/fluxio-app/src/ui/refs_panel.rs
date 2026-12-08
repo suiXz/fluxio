@@ -45,7 +45,16 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
         .child(
             div()
                 .p_2()
-                .child(Input::new(&view.refs_filter).id("refs-filter")),
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Input::new(&view.refs_filter).id("refs-filter")),
+                )
+                .child(fetch_button(view, cx)),
         )
         .child(scrolling("refs-scroll", list, &view.refs_scroll, px(0.)))
         .into_any_element()
@@ -157,6 +166,36 @@ fn render_row(row: &PanelRow, hidden: &HashSet<String>, cx: &mut Context<RepoVie
             .into_any_element()
         }
     }
+}
+
+/// Starts a fetch, or stops the one that is running; off while git does something else.
+fn fetch_button(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
+    let theme = cx.theme();
+    let (border, hover, muted) = (theme.border, theme.list_hover, theme.muted_foreground);
+    let text = match view.is_fetching() {
+        true => t!("branch.cancel"),
+        false => t!("fetch.button"),
+    };
+    let usable = view.is_fetching() || !view.is_acting();
+    div()
+        .id("fetch")
+        .test_support()
+        .aria_label(text.clone())
+        .flex_none()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .border_1()
+        .border_color(border)
+        .text_sm()
+        .map(|button| match usable {
+            true => button
+                .cursor_pointer()
+                .hover(move |d| d.bg(hover))
+                .on_click(cx.listener(|view, _, _, cx| view.toggle_fetch(cx))),
+            false => button.text_color(muted),
+        })
+        .child(text)
 }
 
 /// Entries that act on a branch; a tag can only be the start of a new one.
