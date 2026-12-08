@@ -153,7 +153,7 @@ fn changes_are_listed_above_the_commits_in_two_groups(cx: &mut TestAppContext) {
     );
     assert_eq!(
         fixture.label(cx, "staged-header").as_deref(),
-        Some("Staged (next commit), 1")
+        Some("Staged, 1")
     );
     let file = |cx: &mut _, id: &'static str, i: usize| fixture.label(cx, (id, i));
     assert_eq!(file(cx, "unstaged-file", 0).as_deref(), Some("a.txt"));
@@ -331,4 +331,34 @@ fn hiding_a_branch_keeps_the_working_row(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(fixture.on_working(cx));
     assert!(fixture.label(cx, "working-row").is_some());
+}
+
+#[gpui_kit::test]
+fn each_group_has_its_frame_even_when_it_is_empty(cx: &mut TestAppContext) {
+    let fixture = open(cx, 2, |repo| {
+        for i in 0..80 {
+            write(repo, &format!("folder/{i:02}.txt"), "x\n");
+        }
+    });
+    fixture.click(cx, "working-row");
+    assert_eq!(
+        fixture.label(cx, "staged-header").as_deref(),
+        Some("Staged, 0")
+    );
+    assert_eq!(fixture.label(cx, "unstage-all"), None, "nothing to unstage");
+    assert!(fixture.label(cx, "stage-all").is_some());
+    cx.update_window(fixture.handle, |_, window, cx| {
+        window.render_frame(cx);
+        let [unstaged, staged, form] =
+            ["unstaged-scroll", "staged-scroll", "commit-form"].map(|id| window.find(id).bounds());
+        // Both share the height, above the form; the long list scrolls inside its frame.
+        assert!((unstaged.size.height - staged.size.height).abs() <= px(1.));
+        assert!(unstaged.bottom() < staged.top() && staged.bottom() < form.top());
+        assert!(window.try_find(("unstaged-file", 79usize)).is_none());
+        let down = ScrollDelta::Pixels(point(px(0.), px(-5000.)));
+        window.scroll("unstaged-scroll", down, cx);
+        window.render_frame(cx);
+        assert!(window.try_find(("unstaged-file", 79usize)).is_some());
+    })
+    .unwrap();
 }

@@ -112,6 +112,7 @@ pub struct RepoView {
     pub(super) blame_scroll: VirtualListScrollHandle,
     pub(super) refs_scroll: VirtualListScrollHandle,
     pub(super) files_scroll: VirtualListScrollHandle,
+    pub(super) staged_scroll: VirtualListScrollHandle,
     pub(super) history_scroll: VirtualListScrollHandle,
     pub(super) diff_focus: FocusHandle,
     pub(super) refocus_list: bool,
@@ -248,6 +249,7 @@ impl RepoView {
             blame_scroll: VirtualListScrollHandle::new(),
             refs_scroll: VirtualListScrollHandle::new(),
             files_scroll: VirtualListScrollHandle::new(),
+            staged_scroll: VirtualListScrollHandle::new(),
             history_scroll: VirtualListScrollHandle::new(),
             diff_focus: cx.focus_handle(),
             refocus_list: false,
@@ -299,6 +301,7 @@ impl RepoView {
             &self.blame_scroll,
             &self.refs_scroll,
             &self.files_scroll,
+            &self.staged_scroll,
             &self.history_scroll,
         ] {
             let base = handle.base_handle();

@@ -6,8 +6,8 @@ use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, ElementId, SharedString, TestSupportExt, Window, div,
-    prelude::*, px, size,
+    AnyElement, App, ClipboardItem, Context, ElementId, Hsla, SharedString, TestSupportExt, Window,
+    div, prelude::*, px, size,
 };
 use rust_i18n::t;
 
@@ -49,6 +49,16 @@ pub(super) fn status_mark(status: ChangeStatus) -> &'static str {
         ChangeStatus::Deleted => "−",
         ChangeStatus::Renamed => "→",
         ChangeStatus::Conflicted => "!",
+    }
+}
+
+fn status_color(status: ChangeStatus, cx: &App) -> Hsla {
+    let theme = cx.theme();
+    match status {
+        ChangeStatus::Added => theme.success,
+        ChangeStatus::Modified => theme.warning,
+        ChangeStatus::Renamed => theme.link,
+        ChangeStatus::Deleted | ChangeStatus::Conflicted => theme.danger,
     }
 }
 
@@ -325,6 +335,11 @@ pub(super) fn change_row(
         false => change.path.clone(),
     };
     let has_history = row.has_history;
+    // A narrow panel cuts the folder before the name.
+    let (folder, name) = change
+        .path
+        .split_at(change.path.rfind('/').map_or(0, |i| i + 1));
+    let (folder, name) = (folder.to_owned(), name.to_owned());
     let (entity, menu_path) = (cx.entity().downgrade(), change.path.clone());
     let root = view.path().to_path_buf();
     div()
@@ -341,16 +356,26 @@ pub(super) fn change_row(
         .child(
             div()
                 .w(zoomed(12.))
-                .when(conflict, |mark| mark.text_color(danger))
+                .flex_none()
+                .text_color(status_color(change.status, cx))
                 .child(status_mark(change.status)),
         )
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .truncate()
-                .text_ellipsis_start()
-                .child(change.path.clone()),
+                .flex()
+                .when(!folder.is_empty(), |path| {
+                    path.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_ellipsis_start()
+                            .text_color(muted)
+                            .child(folder),
+                    )
+                })
+                .child(div().flex_none().max_w_full().truncate().child(name)),
         )
         .when(conflict, |row| {
             row.child(
