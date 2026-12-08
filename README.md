@@ -1,6 +1,9 @@
 # Fluxio
 
-**A fast, visual, read-only Git history viewer — native on macOS, written in Rust.**
+**A fast, visual Git GUI — free, native on macOS, written in Rust.**
+
+Today Fluxio reads: graph, diffs, file history, blame. Acting on the repository comes next, step by
+step; see the [roadmap](#roadmap).
 
 <p>
   <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, showing three repositories in tabs, the commit graph and the history of a file">
@@ -18,11 +21,13 @@
 - **Fast and light.** A native, GPU-rendered interface: about 0.4 s from launch to the first
   frame and under 100 MB of memory on the author's day-to-day repositories (measured on a Mac).
   Only the visible rows are drawn, so long histories stay smooth.
-- **Read-only by design.** Fluxio never writes to your repository: no commit, checkout, merge or
-  push. Point it at anything.
+- **Safe.** This version never writes to your repository: no commit, checkout, merge or push. When
+  actions arrive, they will be off until you turn them on in Settings.
 - **Live.** The graph refreshes by itself when the repository changes (a commit from your
   editor, a fetch or a checkout in your terminal).
-- **Private.** No account, no network access, no telemetry.
+- **Private.** No account, no telemetry, and no network access in this version. Later, only the
+  fetch, pull and push you ask for will use the network.
+- **Just Git.** No issue tracker, no hosting service, no AI features: a tool for Git itself.
 
 ## Features
 
@@ -51,8 +56,25 @@
 
 ## Status
 
-Early days: **v0.8**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on macOS. The code also builds and passes its tests
-on Linux, but the Linux app is not polished yet; Windows will come later.
+Early days: **v0.8**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
+Windows will come later.
+
+## Roadmap
+
+The goal is a complete Git GUI. None of this exists yet; the order may change, and there are no
+dates.
+
+1. Uncommitted changes: see the modified files and their diffs (still read-only).
+2. Branches: switch, create, rename and delete; fetch.
+3. Commits: stage files, hunks or lines, commit, amend; stash.
+4. Pull and push.
+5. Cherry-pick, revert and merge, always with a way to abort.
+6. Rebase, interactive rebase and a conflict editor.
+7. Tags, worktrees, submodules and the reflog.
+
+Actions will run your own `git`, so your hooks, configuration, keys and signatures apply as they do
+in a terminal. There is one Fluxio: with actions turned off, it stays a read-only viewer.
 
 ## Install from source
 
