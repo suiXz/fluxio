@@ -89,6 +89,8 @@ pub enum GitAction {
         /// Full name of the followed branch, as seen here.
         upstream: String,
         mode: PullMode,
+        /// Puts the changed files aside during a rebase, then brings them back.
+        stash: bool,
     },
     /// Stops a merge or a rebase and puts everything back as it was before.
     Abort(OperationKind),
@@ -357,6 +359,8 @@ pub enum GitProblem {
     Diverged,
     /// The followed branch does not exist any more.
     UpstreamGone,
+    /// Changed files keep a rebase from starting.
+    LocalChanges,
     /// The remote has commits the pushed branch does not.
     PushRejected,
     /// The remote branch is not the one seen here any more: a force push would lose more.
@@ -420,6 +424,7 @@ impl Git {
             branch,
             upstream,
             mode,
+            stash,
             ..
         } = action
         {
@@ -427,7 +432,7 @@ impl Git {
                 return Err(GitProblem::OtherBranch.into());
             }
             self.launch(self.command().args(action.args()), None, cancelled)?;
-            return self.bring(branch, upstream, *mode);
+            return self.bring(branch, upstream, *mode, *stash);
         }
         if let GitAction::ResolveWhole {
             path,
@@ -530,7 +535,13 @@ impl Git {
     }
 
     /// Brings the commits of `upstream` to the current branch; never stopped halfway.
-    fn bring(&self, branch: &str, upstream: &str, mode: PullMode) -> Result<(), GitFailure> {
+    fn bring(
+        &self,
+        branch: &str,
+        upstream: &str,
+        mode: PullMode,
+        stash: bool,
+    ) -> Result<(), GitFailure> {
         // The branch may have changed during the fetch.
         if !self.is_on(branch) {
             return Err(GitProblem::OtherBranch.into());
@@ -553,8 +564,10 @@ impl Git {
             PullMode::FastForward => vec!["merge", "--ff-only", upstream],
             // Whatever the user's settings: the button says what it does.
             PullMode::Merge => vec!["merge", "--ff", "--no-edit", upstream],
+            PullMode::Rebase if stash => vec!["rebase", "--autostash", upstream],
             PullMode::Rebase => vec!["rebase", upstream],
         };
+        let head = self.read(&["rev-parse", "HEAD"]);
         let conflicts_before = !self.conflicts().is_empty();
         let Err(mut failure) =
             self.launch(self.command().args(args), None, &AtomicBool::new(false))
@@ -565,8 +578,27 @@ impl Git {
         if !conflicts_before && !conflicts.is_empty() {
             failure.done = true;
             failure.files = conflicts;
+        } else if mode == PullMode::Rebase && self.stays(branch, head) && self.has_changes() {
+            // Git says it in the user's language; the files can be put aside.
+            return Err(GitProblem::LocalChanges.into());
         }
         Err(failure)
+    }
+
+    /// Whether `branch` is still checked out, on `head`: nothing was started.
+    fn stays(&self, branch: &str, head: Option<String>) -> bool {
+        self.is_on(branch) && self.read(&["rev-parse", "HEAD"]) == head
+    }
+
+    /// Whether files git follows are changed, staged or not.
+    fn has_changes(&self) -> bool {
+        let args = [
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--ignore-submodules",
+        ];
+        self.read(&args).is_some_and(|said| !said.is_empty())
     }
 
     fn is_on(&self, branch: &str) -> bool {

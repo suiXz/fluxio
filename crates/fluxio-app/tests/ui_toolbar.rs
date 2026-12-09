@@ -214,6 +214,24 @@ fn the_pull_menu_chooses_how_this_repository_pulls(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_rebase_refused_for_changed_files_offers_to_put_them_aside(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        diverged(demo);
+        std::fs::write(demo.join("README.md"), "changed\n").unwrap();
+    });
+    choose_in_menu(cx, fixture.handle, "pull-menu", "Pull (rebase)");
+    assert_eq!(fixture.said(cx, 0).0, "The pull failed");
+    let last = git(&fixture.demo, &["log", "-1", "--format=%s"]);
+    assert_eq!(last, "Local work not pushed");
+    fixture.click(cx, ("notification-stash-pull", 0usize));
+    assert_eq!(fixture.said(cx, 1), pair("Pull done", "2 new commits."));
+    let log = git(&fixture.demo, &["log", "-2", "--format=%s"]);
+    assert_eq!(log, "Local work not pushed\nElsewhere 2");
+    let readme = std::fs::read_to_string(fixture.demo.join("README.md")).unwrap();
+    assert_eq!(readme, "changed\n");
+}
+
+#[gpui_kit::test]
 fn a_fast_forward_pull_offers_merge_and_rebase_once_diverged(cx: &mut TestAppContext) {
     let fixture = open(cx, diverged);
     choose_in_menu(cx, fixture.handle, "pull-menu", "Pull (fast-forward only)");

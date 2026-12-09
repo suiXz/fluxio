@@ -82,6 +82,7 @@ fn pull_by(mode: PullMode) -> GitAction {
         remote: "origin".into(),
         upstream: "refs/remotes/origin/main".into(),
         mode,
+        stash: false,
     }
 }
 
@@ -243,6 +244,7 @@ fn a_pull_says_when_the_remote_branch_is_gone() {
         remote: "origin".into(),
         upstream: "refs/remotes/origin/never".into(),
         mode: PullMode::Merge,
+        stash: false,
     };
     let failure = fixture.user.run(&action).unwrap_err();
     assert_eq!(failure.problem, Some(GitProblem::UpstreamGone));
@@ -366,6 +368,52 @@ fn a_rebase_pull_puts_the_local_commits_on_top() {
     fixture.user.run(&pull_by(PullMode::Rebase)).unwrap();
     assert_eq!(subjects(&fixture.demo, 2), ["Mine", "From elsewhere"]);
     assert_eq!(parents(&fixture.demo), 1);
+}
+
+#[test]
+fn a_rebase_pull_says_when_changed_files_are_in_its_way() {
+    let fixture = fixture();
+    fixture.push_elsewhere("From elsewhere");
+    commit(&fixture.demo, "Mine");
+    std::fs::write(fixture.demo.join("README.md"), "changed\n").unwrap();
+    let failure = fixture.user.run(&pull_by(PullMode::Rebase)).unwrap_err();
+    assert_eq!(failure.problem, Some(GitProblem::LocalChanges));
+    assert_eq!(subjects(&fixture.demo, 1), ["Mine"]);
+    let readme = std::fs::read_to_string(fixture.demo.join("README.md")).unwrap();
+    assert_eq!(readme, "changed\n");
+}
+
+#[test]
+fn a_rebase_pull_can_put_the_changed_files_aside() {
+    let fixture = fixture();
+    fixture.push_elsewhere("From elsewhere");
+    commit(&fixture.demo, "Mine");
+    std::fs::write(fixture.demo.join("README.md"), "changed\n").unwrap();
+    let stashes = git(&fixture.demo, &["stash", "list"]);
+    let mut action = pull_by(PullMode::Rebase);
+    if let GitAction::Pull { stash, .. } = &mut action {
+        *stash = true;
+    }
+    fixture.user.run(&action).unwrap();
+    assert_eq!(subjects(&fixture.demo, 2), ["Mine", "From elsewhere"]);
+    // Brought back once the rebase is done, and not left in the list.
+    let readme = std::fs::read_to_string(fixture.demo.join("README.md")).unwrap();
+    assert_eq!(readme, "changed\n");
+    assert_eq!(git(&fixture.demo, &["stash", "list"]), stashes);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rebase_pull_refused_for_another_reason_says_what_git_says() {
+    let fixture = fixture();
+    fixture.push_elsewhere("From elsewhere");
+    commit(&fixture.demo, "Mine");
+    let hook = fixture.demo.join(".git/hooks/pre-rebase");
+    std::fs::write(&hook, "#!/bin/sh\necho 'Not today' >&2\nexit 1\n").unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let failure = fixture.user.run(&pull_by(PullMode::Rebase)).unwrap_err();
+    assert_eq!(failure.problem, None);
+    assert!(failure.message.contains("Not today"), "{}", failure.message);
 }
 
 #[test]
