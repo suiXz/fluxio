@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::picking::pick_menu;
 use super::repo_view::RepoView;
 use super::{scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
@@ -162,8 +163,23 @@ fn render_row(
                     .text_color(muted)
                     .child(counts)
             }))
-            .context_menu(move |menu, _, _| {
+            .context_menu(move |menu, _, cx| {
                 let menu = branch_entries(menu, &menu_ref, is_current, &entity);
+                let merges = matches!(
+                    menu_ref.kind,
+                    RefKind::LocalBranch | RefKind::RemoteBranch { .. }
+                );
+                let merge = entity
+                    .upgrade()
+                    .filter(|_| merges && !is_current)
+                    .map(|view| {
+                        let view = view.read(cx);
+                        view.merge_entry(&menu_ref.target, Some(menu_ref.name.clone()))
+                    });
+                let menu = match merge {
+                    Some(entry) => pick_menu(menu, vec![entry], &entity).separator(),
+                    None => menu,
+                };
                 let item = |key: &str, action: fn(&mut RepoView, &str, &mut Context<RepoView>)| {
                     let (entity, name) = (entity.clone(), ref_name.clone());
                     PopupMenuItem::new(t!(key)).on_click(move |_, _, cx| {
