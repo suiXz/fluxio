@@ -211,6 +211,11 @@ fn a_fetch_names_what_it_brought(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_commit_is_announced_but_not_a_stage(cx: &mut TestAppContext) {
     let fixture = open(cx);
+    git(&fixture.demo, &["config", "user.name", "Test"]);
+    git(
+        &fixture.demo,
+        &["config", "user.email", "test@example.test"],
+    );
     std::fs::write(fixture.demo.join("README.md"), "changed\n").unwrap();
     cx.update(|cx| fixture.view.update(cx, |view, cx| view.reload(cx)));
     cx.run_until_parked();
