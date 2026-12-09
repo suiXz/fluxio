@@ -2,12 +2,14 @@
 
 pub mod actions;
 mod blame;
+mod conflict;
 mod convert;
 mod diff;
 mod history;
 mod operation;
 pub mod programs;
 mod refs;
+pub mod three_way;
 mod track;
 mod tracking;
 mod walk;
@@ -19,8 +21,9 @@ use std::path::{Path, PathBuf};
 pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
-    ChangeArea, Commit, CommitDetails, CommitId, DiffLine, FileBlame, FileChange, FileDiff,
-    FileRevision, GitRef, Head, Operation, ReadError, RepositoryReader, Tracking, WorkingChanges,
+    ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, FileBlame, FileChange,
+    FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RepositoryReader, Tracking,
+    WorkingChanges,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -88,6 +91,10 @@ impl RepositoryReader for GixRepository {
         // Opened again: the settings are only read at the opening, and git changes them.
         let repo = gix::open(self.repo.git_dir()).map_err(convert::backend)?;
         tracking::tracking(&repo)
+    }
+
+    fn conflict(&self, path: &str) -> Result<ConflictFile, ReadError> {
+        conflict::conflict(&self.local(), path)
     }
 
     fn operation(&self) -> Result<Option<Operation>, ReadError> {

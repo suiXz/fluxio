@@ -1,0 +1,147 @@
+//! The three versions of a file in conflict, read from the index, and who each side comes from.
+
+use std::path::Path;
+
+use fluxio_core::{
+    ChunkKind, ConflictFile, ConflictShape, GitRef, Head, OperationKind, ReadError, SideLabel,
+    ThreeWay,
+};
+use gix::bstr::ByteSlice;
+use gix::index::entry::Stage;
+
+use crate::convert::backend;
+use crate::diff::is_binary;
+use crate::three_way::three_way;
+
+pub(crate) fn conflict(repo: &gix::Repository, path: &str) -> Result<ConflictFile, ReadError> {
+    let index = repo.index_or_empty().map_err(backend)?;
+    let blob = |stage| -> Result<Option<Vec<u8>>, ReadError> {
+        let Some(entry) = index.entry_by_path_and_stage(path.as_bytes().as_bstr(), stage) else {
+            return Ok(None);
+        };
+        let object = repo.find_object(entry.id).map_err(backend)?;
+        Ok(Some(object.detach().data))
+    };
+    let (base, ours, theirs) = (blob(Stage::Base)?, blob(Stage::Ours)?, blob(Stage::Theirs)?);
+    if ours.is_none() && theirs.is_none() {
+        return Err(ReadError::NotInConflict(path.to_owned()));
+    }
+    let rebasing = crate::operation::operation(repo).map(|o| o.kind) == Some(OperationKind::Rebase);
+    let (left, right) = labels(repo, rebasing)?;
+    let left_is_ours = !rebasing;
+    let shape = match (&ours, &theirs) {
+        (None, _) => ConflictShape::Deleted {
+            by_left: left_is_ours,
+        },
+        (_, None) => ConflictShape::Deleted {
+            by_left: !left_is_ours,
+        },
+        (Some(ours), Some(theirs)) => {
+            let base = base.unwrap_or_default();
+            let texts = [&base, ours, theirs].map(|data| text_of(data));
+            match texts {
+                [Some(base), Some(ours), Some(theirs)] => {
+                    let three = three_way(base, ours, theirs);
+                    ConflictShape::Text(if left_is_ours { three } else { swapped(three) })
+                }
+                _ => ConflictShape::Binary,
+            }
+        }
+    };
+    Ok(ConflictFile {
+        path: path.to_owned(),
+        left,
+        right,
+        left_is_ours,
+        shape,
+    })
+}
+
+/// The text of a file that can be shown; none for a binary or for text that is not UTF-8.
+fn text_of(data: &[u8]) -> Option<&str> {
+    (!is_binary(data))
+        .then(|| std::str::from_utf8(data).ok())
+        .flatten()
+}
+
+/// The same blocks, the sides exchanged.
+fn swapped(three: ThreeWay) -> ThreeWay {
+    let chunks = three.chunks.into_iter().map(|mut chunk| {
+        std::mem::swap(&mut chunk.ours, &mut chunk.theirs);
+        chunk.kind = match chunk.kind {
+            ChunkKind::Ours => ChunkKind::Theirs,
+            ChunkKind::Theirs => ChunkKind::Ours,
+            kind => kind,
+        };
+        chunk
+    });
+    ThreeWay {
+        chunks: chunks.collect(),
+        base: three.base,
+        ours: three.theirs,
+        theirs: three.ours,
+    }
+}
+
+/// Left is your work, right is what comes in.
+fn labels(repo: &gix::Repository, rebasing: bool) -> Result<(SideLabel, SideLabel), ReadError> {
+    let refs = crate::refs::refs(repo)?;
+    let git_dir = repo.git_dir();
+    if rebasing {
+        let dir = ["rebase-merge", "rebase-apply"]
+            .map(|dir| git_dir.join(dir))
+            .into_iter()
+            .find(|dir| dir.is_dir())
+            .unwrap_or_default();
+        let branch = read(&dir.join("head-name")).unwrap_or_default();
+        let branch = branch.strip_prefix("refs/heads/").unwrap_or(&branch);
+        let mine = read(&git_dir.join("REBASE_HEAD"));
+        let left = SideLabel {
+            name: branch.to_owned(),
+            summary: mine.map(|id| summary(repo, &id)).unwrap_or_default(),
+        };
+        let onto = read(&dir.join("onto")).unwrap_or_default();
+        return Ok((left, commit_label(repo, &refs, &onto)));
+    }
+    let left = match crate::refs::head(repo)? {
+        Head::Branch { name, target } => SideLabel {
+            name,
+            summary: summary(repo, target.as_str()),
+        },
+        Head::Detached { target } => commit_label(repo, &refs, target.as_str()),
+        Head::Unborn { name } => SideLabel {
+            name,
+            summary: String::new(),
+        },
+    };
+    // Empty when git stopped on something else than a merge, such as a stash.
+    let incoming = read(&git_dir.join("MERGE_HEAD"));
+    let right = incoming.map_or_else(SideLabel::default, |id| commit_label(repo, &refs, &id));
+    Ok((left, right))
+}
+
+/// A branch or tag on the commit, local ones first, or its short SHA.
+fn commit_label(repo: &gix::Repository, refs: &[GitRef], id: &str) -> SideLabel {
+    let named = refs
+        .iter()
+        .find(|r| r.target.as_str() == id && !r.name.ends_with("/HEAD"));
+    let name = named.map_or_else(|| id.chars().take(7).collect(), |r| r.name.clone());
+    SideLabel {
+        name,
+        summary: summary(repo, id),
+    }
+}
+
+fn summary(repo: &gix::Repository, id: &str) -> String {
+    let commit = gix::ObjectId::from_hex(id.as_bytes())
+        .ok()
+        .and_then(|id| repo.find_commit(id).ok());
+    let message = commit.and_then(|commit| commit.message().ok().map(|m| m.summary().to_string()));
+    message.unwrap_or_default()
+}
+
+/// The first line of a file git leaves in its folder.
+fn read(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    Some(text.lines().next()?.trim().to_owned())
+}

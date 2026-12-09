@@ -98,6 +98,9 @@ impl fluxio_core::RepositoryReader for FlakyReader {
     fn tracking(&self) -> Result<Vec<fluxio_core::Tracking>, fluxio_core::ReadError> {
         self.inner.tracking()
     }
+    fn conflict(&self, path: &str) -> Result<fluxio_core::ConflictFile, fluxio_core::ReadError> {
+        self.inner.conflict(path)
+    }
     fn operation(&self) -> Result<Option<fluxio_core::Operation>, fluxio_core::ReadError> {
         self.inner.operation()
     }

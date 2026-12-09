@@ -30,6 +30,9 @@ impl RepositoryReader for CountingReader {
     fn tracking(&self) -> Result<Vec<fluxio_core::Tracking>, ReadError> {
         self.inner.tracking()
     }
+    fn conflict(&self, path: &str) -> Result<fluxio_core::ConflictFile, fluxio_core::ReadError> {
+        self.inner.conflict(path)
+    }
     fn operation(&self) -> Result<Option<fluxio_core::Operation>, ReadError> {
         self.inner.operation()
     }

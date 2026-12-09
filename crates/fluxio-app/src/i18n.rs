@@ -52,6 +52,7 @@ pub fn explain_read_error(error: &ReadError) -> String {
         }
         ReadError::FileUnchanged(_) | ReadError::FileChanged(_) => t!("lines.changed"),
         ReadError::NotSplittable(_) => t!("lines.whole_only"),
+        ReadError::NotInConflict(path) => t!("conflict.resolved_elsewhere", path = path),
         ReadError::Backend(cause) => t!("error.read", error = cause),
     }
     .into_owned()
