@@ -1,8 +1,8 @@
-//! The merge or rebase git stopped in the middle of.
+//! The merge, rebase, cherry-pick or revert git stopped in the middle of.
 
 use std::path::Path;
 
-use fluxio_core::{Operation, OperationKind};
+use fluxio_core::{CommitId, Operation, OperationKind};
 use gix::state::InProgress;
 
 pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
@@ -11,13 +11,27 @@ pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
         InProgress::Rebase | InProgress::RebaseInteractive | InProgress::ApplyMailboxRebase => {
             OperationKind::Rebase
         }
+        InProgress::CherryPick | InProgress::CherryPickSequence => OperationKind::CherryPick,
+        InProgress::Revert | InProgress::RevertSequence => OperationKind::Revert,
         _ => return None,
     };
+    let git_dir = repo.git_dir();
     let step = match kind {
-        OperationKind::Merge => None,
-        OperationKind::Rebase => rebase_step(repo.git_dir()),
+        OperationKind::Rebase => rebase_step(git_dir),
+        _ => None,
     };
-    Some(Operation { kind, step })
+    let commit = match kind {
+        OperationKind::CherryPick => head_file(git_dir, "CHERRY_PICK_HEAD"),
+        OperationKind::Revert => head_file(git_dir, "REVERT_HEAD"),
+        _ => None,
+    };
+    Some(Operation { kind, step, commit })
+}
+
+fn head_file(git_dir: &Path, name: &str) -> Option<CommitId> {
+    let text = std::fs::read_to_string(git_dir.join(name)).ok()?;
+    let id = text.trim();
+    (!id.is_empty()).then(|| CommitId::new(id))
 }
 
 /// Where git keeps it depends on how the rebase was started.

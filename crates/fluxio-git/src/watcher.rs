@@ -14,8 +14,15 @@ pub enum WatchError {
     Notify(#[from] notify::Error),
 }
 
-/// Files and folders git leaves while a merge or a rebase waits for the user.
-const OPERATIONS: [&str; 3] = ["MERGE_HEAD", "rebase-merge", "rebase-apply"];
+/// Files and folders git leaves while an operation waits for the user.
+const OPERATIONS: [&str; 6] = [
+    "MERGE_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "sequencer",
+];
 
 /// What changed in a repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

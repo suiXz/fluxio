@@ -87,7 +87,9 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::StashPop { .. } => t!("stash.pop.failed"),
         GitAction::StashDrop { .. } => t!("stash.drop.failed"),
         GitAction::Abort(_) => t!("operation.abort_failed"),
-        GitAction::Continue(_) | GitAction::SkipCommit => t!("operation.continue_failed"),
+        GitAction::Continue(_) | GitAction::SkipCommit(_) | GitAction::KeepEmpty => {
+            t!("operation.continue_failed")
+        }
         GitAction::ResolveWhole { path, .. } => t!("conflict.whole_failed", path = path),
     }
     .into_owned()
@@ -97,7 +99,7 @@ fn failure_title(action: &GitAction) -> String {
 fn leaves_operation(action: &GitAction) -> bool {
     matches!(
         action,
-        GitAction::Pull { .. } | GitAction::Continue(_) | GitAction::SkipCommit
+        GitAction::Pull { .. } | GitAction::Continue(_) | GitAction::SkipCommit(_)
     )
 }
 
