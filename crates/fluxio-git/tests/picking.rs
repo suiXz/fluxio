@@ -167,3 +167,63 @@ fn aborting_a_revert_puts_the_branch_back() {
     assert_eq!(fixture.operation(), None);
     assert_eq!(fixture.id("side"), before);
 }
+
+#[test]
+fn a_cherry_pick_copies_the_commit_on_the_branch() {
+    let fixture = fixture();
+    let picked = fixture.id("side");
+    let action = GitAction::CherryPick {
+        commit: picked,
+        mainline: None,
+    };
+    fixture.user.run(&action).unwrap();
+    assert_eq!(fixture.subject(), "Side file");
+    assert!(fixture.demo.join("side.txt").exists());
+    assert_eq!(fixture.operation(), None);
+}
+
+#[test]
+fn a_conflicting_cherry_pick_leaves_the_files_to_resolve() {
+    let fixture = fixture();
+    let action = GitAction::CherryPick {
+        commit: fixture.id("side~1"),
+        mainline: None,
+    };
+    let failure = fixture.user.run(&action).unwrap_err();
+    assert!(failure.done, "{}", failure.message);
+    assert_eq!(failure.files, ["README.md"]);
+    assert_eq!(fixture.operation().unwrap().kind, OperationKind::CherryPick);
+}
+
+#[test]
+fn a_merge_commit_is_picked_against_the_parent_chosen() {
+    let fixture = fixture();
+    git(&fixture.demo, &["switch", "-q", "-c", "merged", "side~2"]);
+    write_commit(&fixture.demo, "merged.txt", "merged\n", "Merged file");
+    git(
+        &fixture.demo,
+        &["merge", "-q", "--no-ff", "-m", "Merge it", "side"],
+    );
+    let merge = fixture.id("merged");
+    git(&fixture.demo, &["switch", "-q", "main"]);
+    let action = GitAction::CherryPick {
+        commit: merge.clone(),
+        mainline: Some(2),
+    };
+    fixture.user.run(&action).unwrap();
+    assert_eq!(fixture.subject(), "Merge it");
+    // Against `side`: what the merge brought is the merged file.
+    assert!(fixture.demo.join("merged.txt").exists());
+    assert!(!fixture.demo.join("side.txt").exists());
+}
+
+#[test]
+fn a_commit_that_is_not_an_id_never_reaches_git() {
+    let fixture = fixture();
+    let action = GitAction::CherryPick {
+        commit: CommitId::new("--abort"),
+        mainline: None,
+    };
+    let failure = fixture.user.run(&action).unwrap_err();
+    assert!(failure.problem.is_some());
+}

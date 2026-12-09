@@ -1,0 +1,186 @@
+//! Cherry-pick, revert and merge, started from the graph.
+
+use fluxio_core::{ChangeArea, CommitId, Head};
+use fluxio_git::actions::{GitAction, GitFailure, GitProblem};
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::{Context, WeakEntity, Window, div, prelude::*};
+use rust_i18n::t;
+
+use super::branch_actions::{Confirm, Prompt};
+use super::notifications::Failure;
+use super::repo_view::RepoView;
+
+/// What an entry of the commit menu does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pick {
+    CherryPick(CommitId),
+}
+
+/// An entry of the commit menu, greyed with its reason when it cannot be used.
+#[derive(Clone, Debug)]
+pub struct PickEntry {
+    pub label: String,
+    pub reason: Option<String>,
+    pub pick: Pick,
+}
+
+impl RepoView {
+    /// Name of the current branch, or of HEAD when it has none.
+    fn head_name(&self) -> String {
+        match self.snapshot().map(|s| &s.head) {
+            Some(Head::Branch { name, .. }) => name.clone(),
+            _ => "HEAD".to_owned(),
+        }
+    }
+
+    /// Why nothing can be applied on HEAD now.
+    fn busy_reason(&self) -> Option<String> {
+        let snapshot = self.snapshot()?;
+        if snapshot.operation.is_some() {
+            return Some(t!("pick.busy").into_owned());
+        }
+        snapshot
+            .head
+            .target()
+            .is_none()
+            .then(|| t!("pick.no_commit").into_owned())
+    }
+
+    /// Whether HEAD has `id` in its history.
+    fn head_contains(&self, id: &CommitId) -> bool {
+        let Some(snapshot) = self.snapshot() else {
+            return false;
+        };
+        let Some(head) = snapshot.head.target() else {
+            return false;
+        };
+        head == id || snapshot.only_in(id, head).is_empty()
+    }
+
+    /// Entries of the commit menu that apply this commit on HEAD.
+    pub fn pick_entries(&self, id: &CommitId) -> Vec<PickEntry> {
+        let head = self.head_name();
+        let busy = self.busy_reason();
+        let inside = self.head_contains(id);
+        let already = inside.then(|| t!("pick.already_in", name = head).into_owned());
+        vec![PickEntry {
+            label: t!("pick.cherry_pick", name = head).into_owned(),
+            reason: busy.or(already),
+            pick: Pick::CherryPick(id.clone()),
+        }]
+    }
+
+    pub fn start_pick(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_acting() || self.refuse_staged(&pick, cx) {
+            return;
+        }
+        match pick {
+            Pick::CherryPick(id) => self.cherry_pick(id, window, cx),
+        }
+    }
+
+    /// Staged files would be mixed with the result, and an abort could not give them back.
+    fn refuse_staged(&mut self, pick: &Pick, cx: &mut Context<Self>) -> bool {
+        if self.working.files(ChangeArea::Staged).is_empty() {
+            return false;
+        }
+        let title = match pick {
+            Pick::CherryPick(_) => t!("pick.cherry_pick_failed"),
+        };
+        let failure = Failure {
+            files_text: String::new(),
+            failure: Some(GitFailure::from(GitProblem::StagedChanges)),
+            details: false,
+        };
+        self.notify_failure(title.into_owned(), failure, cx);
+        true
+    }
+
+    fn cherry_pick(&mut self, id: CommitId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(commit) = self.commit_of(&id) else {
+            return;
+        };
+        let parents = commit.parents.clone();
+        if parents.len() < 2 {
+            let action = GitAction::CherryPick {
+                commit: id,
+                mainline: None,
+            };
+            self.run_action(action, cx);
+            return;
+        }
+        // A merge brings the changes of one side to the other: which ones to copy is asked.
+        let name = |parent: &CommitId| self.commit_name(parent);
+        let pick = |mainline: u8| GitAction::CherryPick {
+            commit: id.clone(),
+            mainline: Some(mainline),
+        };
+        let confirm = Confirm {
+            title: t!("pick.merge_commit.title", sha = id.short()).into_owned(),
+            text: t!("pick.merge_commit.text").into_owned(),
+            button: t!("pick.merge_commit.from", name = name(&parents[1])).into_owned(),
+            lines: Vec::new(),
+            actions: vec![pick(1)],
+            other: Some((
+                t!("pick.merge_commit.from", name = name(&parents[0])).into_owned(),
+                vec![pick(2)],
+            )),
+        };
+        self.prompt = Some(Prompt::Confirm(confirm));
+        self.prompt_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn commit_of(&self, id: &CommitId) -> Option<&fluxio_core::Commit> {
+        let snapshot = self.snapshot()?;
+        snapshot.commits.iter().find(|c| &c.id == id)
+    }
+
+    /// A branch on the commit, else its short SHA.
+    fn commit_name(&self, id: &CommitId) -> String {
+        let refs = self.snapshot().map_or(&[][..], |s| &s.refs);
+        let named = refs.iter().find(|r| {
+            &r.target == id && !r.name.ends_with("/HEAD") && !r.full_name.starts_with("refs/stash")
+        });
+        named.map_or_else(|| id.short().to_owned(), |r| r.name.clone())
+    }
+}
+
+/// Adds the entries after the others of the commit menu.
+pub(super) fn pick_menu(
+    menu: PopupMenu,
+    entries: Vec<PickEntry>,
+    view: &WeakEntity<RepoView>,
+) -> PopupMenu {
+    let mut menu = menu.separator();
+    for entry in entries {
+        let Some(reason) = entry.reason else {
+            let view = view.clone();
+            let pick = entry.pick;
+            menu = menu.item(
+                PopupMenuItem::new(entry.label).on_click(move |_, window, cx| {
+                    let pick = pick.clone();
+                    let _ = view.update(cx, |view, cx| view.start_pick(pick, window, cx));
+                }),
+            );
+            continue;
+        };
+        let spoken = format!("{} — {reason}", entry.label);
+        let label = entry.label;
+        let item = PopupMenuItem::element(move |_, cx| {
+            div()
+                .flex()
+                .gap_4()
+                .child(div().flex_1().child(label.clone()))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(reason.clone()),
+                )
+        });
+        menu = menu.item(item.accessibility_label(spoken).disabled(true));
+    }
+    menu
+}
