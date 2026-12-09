@@ -266,7 +266,10 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::Continue(OperationKind::Rebase) => (t!("operation.rebase.done"), String::new()),
         GitAction::SkipCommit => (t!("operation.skipped"), String::new()),
         // Announced once the repository is read again, or by the caller.
-        GitAction::Fetch | GitAction::Pull { .. } | GitAction::Push { .. } => return None,
+        GitAction::Fetch
+        | GitAction::Pull { .. }
+        | GitAction::Push { .. }
+        | GitAction::ForcePush { .. } => return None,
         // These show in the lists of files.
         GitAction::Stage { .. }
         | GitAction::Unstage { .. }
@@ -420,30 +423,42 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
     let said = || failure.message.lines().map(str::to_owned).collect();
     if let Some(problem) = &failure.problem {
         let mut body = vec![plain_text(id, failure.message.clone().into(), cx)];
-        let pulls: &[(&str, PullMode)] = match problem {
-            GitProblem::PushRejected => &[("notification-pull", PullMode::FastForward)],
-            GitProblem::Diverged => &[
-                ("notification-merge", PullMode::Merge),
-                ("notification-rebase", PullMode::Rebase),
+        type Act = fn(&mut RepoView, &mut Window, &mut Context<RepoView>);
+        let offers: &[(&'static str, &str, Act)] = match problem {
+            GitProblem::PushRejected => &[
+                ("notification-pull", "pull.button", |view, _, cx| {
+                    view.pull(cx)
+                }),
+                (
+                    "notification-force-push",
+                    "push.force.offer",
+                    |view, window, cx| view.ask_force_push(window, cx),
+                ),
             ],
+            GitProblem::Diverged => &[
+                ("notification-merge", "pull.merge_now", |view, _, cx| {
+                    view.pull_by(PullMode::Merge, cx)
+                }),
+                ("notification-rebase", "pull.rebase_now", |view, _, cx| {
+                    view.pull_by(PullMode::Rebase, cx)
+                }),
+            ],
+            GitProblem::RemoteMoved => &[("notification-fetch", "fetch.button", |view, _, cx| {
+                view.fetch(cx)
+            })],
             _ => &[],
         };
-        let buttons = pulls.iter().map(|&(name, mode)| {
-            let pull = move |view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>| {
-                view.close_notification(id, cx);
-                match name {
-                    "notification-pull" => view.pull(cx),
-                    _ => view.pull_by(mode, cx),
-                }
-            };
-            let text = match name {
-                "notification-pull" => t!("pull.button"),
-                "notification-merge" => t!("pull.merge_now"),
-                _ => t!("pull.rebase_now"),
-            };
-            button((name, id), text, Look::Plain, cx, pull)
-        });
-        let buttons: Vec<_> = buttons.collect();
+        let buttons: Vec<_> = offers
+            .iter()
+            .map(|&(name, key, act)| {
+                let run =
+                    move |view: &mut RepoView, window: &mut Window, cx: &mut Context<RepoView>| {
+                        view.close_notification(id, cx);
+                        act(view, window, cx);
+                    };
+                button((name, id), t!(key), Look::Plain, cx, run)
+            })
+            .collect();
         if !buttons.is_empty() {
             body.push(
                 div()

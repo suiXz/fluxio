@@ -108,6 +108,11 @@ impl RepoView {
 
     /// What to say once `action`, a push, is done.
     pub(super) fn push_message(&self, action: &GitAction) -> Option<(String, String)> {
+        if let GitAction::ForcePush { branch, target, .. } = action {
+            let name = format!("{}/{}", target.remote, target.branch);
+            let text = t!("push.force.text", name = name, branch = branch).into_owned();
+            return Some((t!("push.force.done").into_owned(), text));
+        }
         let GitAction::Push { branch, target } = action else {
             return None;
         };
@@ -294,6 +299,19 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
                 )
             })
         });
+    let entity = cx.entity().downgrade();
+    let push_menu = Button::new("push-menu-button")
+        .icon(icons::MORE)
+        .ghost()
+        .xsmall()
+        .dropdown_menu(move |menu, _, _| {
+            let entity = entity.clone();
+            menu.item(
+                PopupMenuItem::new(t!("push.force.menu")).on_click(move |_, window, cx| {
+                    let _ = entity.update(cx, |view, cx| view.ask_force_push(window, cx));
+                }),
+            )
+        });
     let item =
         |id, icon, text: String, usable, action| button(view, id, icon, text, usable, action, cx);
     div()
@@ -317,6 +335,7 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
             has_branch,
             |view, window, cx| view.push(window, cx),
         ))
+        .child(div().id("push-menu").test_support().child(push_menu))
         .child(item(
             "new-branch",
             icons::BRANCH,

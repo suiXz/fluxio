@@ -304,3 +304,45 @@ fn every_button_fits_in_a_narrow_window(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn a_force_push_says_which_commits_it_removes(cx: &mut TestAppContext) {
+    let fixture = open(cx, diverged);
+    // Not fetched yet: as far as this computer knows, nothing would be lost.
+    choose_in_menu(cx, fixture.handle, "push-menu", "Force push…");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("Force push main to origin/main?"));
+    let text = fixture.label(cx, "prompt-text");
+    assert_eq!(
+        text.as_deref(),
+        Some("No commit will be removed from origin/main.")
+    );
+    fixture.click(cx, "prompt-confirm");
+    // The server has commits never seen here: nothing is sent.
+    assert_eq!(fixture.said(cx, 0).0, "The push failed");
+    assert_eq!(fixture.on_origin("main"), "Elsewhere 2");
+    fixture.click(cx, ("notification-fetch", 0usize));
+
+    choose_in_menu(cx, fixture.handle, "push-menu", "Force push…");
+    let removed = fixture.label(cx, "prompt-list").unwrap();
+    let subjects: Vec<&str> = removed
+        .lines()
+        .map(|l| l.split_once(' ').unwrap().1)
+        .collect();
+    assert_eq!(subjects, ["Elsewhere 2", "Elsewhere 1"]);
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.on_origin("main"), "Local work not pushed");
+    let said = fixture.said(cx, 2);
+    assert_eq!(said, pair("Force push done", "origin/main now holds main."));
+}
+
+#[gpui_kit::test]
+fn a_refused_push_offers_the_force_push(cx: &mut TestAppContext) {
+    let fixture = open(cx, diverged);
+    fixture.click(cx, "push");
+    fixture.click(cx, ("notification-force-push", 0usize));
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("Force push main to origin/main?"));
+    fixture.click(cx, "prompt-cancel");
+    assert_eq!(fixture.on_origin("main"), "Elsewhere 2");
+}

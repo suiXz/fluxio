@@ -94,6 +94,13 @@ pub enum GitAction {
         branch: String,
         target: PushTarget,
     },
+    /// Sends one branch in place of the remote one, if that is still `expected`: `None` when it
+    /// was never seen here, and must not exist.
+    ForcePush {
+        branch: String,
+        target: PushTarget,
+        expected: Option<CommitId>,
+    },
     /// Puts files in the index as they are on disk, deleted ones included.
     Stage {
         paths: Vec<String>,
@@ -156,7 +163,9 @@ impl GitAction {
                 upstream,
                 ..
             } => vec![branch, remote, upstream],
-            GitAction::Push { branch, target } => vec![branch, &target.remote, &target.branch],
+            GitAction::Push { branch, target } | GitAction::ForcePush { branch, target, .. } => {
+                vec![branch, &target.remote, &target.branch]
+            }
             _ => Vec::new(),
         }
     }
@@ -165,7 +174,10 @@ impl GitAction {
     pub fn uses_network(&self) -> bool {
         matches!(
             self,
-            GitAction::Fetch | GitAction::Pull { .. } | GitAction::Push { .. }
+            GitAction::Fetch
+                | GitAction::Pull { .. }
+                | GitAction::Push { .. }
+                | GitAction::ForcePush { .. }
         )
     }
 
@@ -251,11 +263,10 @@ impl GitAction {
             GitAction::Continue(OperationKind::Merge) => vec!["merge", "--continue"],
             GitAction::Continue(OperationKind::Rebase) => vec!["rebase", "--continue"],
             GitAction::SkipCommit => vec!["rebase", "--skip"],
-            // Followed by what to send.
-            GitAction::Push { target, .. } => {
+            // Followed by the lease, the remote and what to send.
+            GitAction::Push { target, .. } | GitAction::ForcePush { target, .. } => {
                 let mut args = vec!["push", "--porcelain"];
                 args.extend(target.follow.then_some("--set-upstream"));
-                args.push(&target.remote);
                 args
             }
             GitAction::Stage { .. } => vec![
@@ -322,6 +333,8 @@ pub enum GitProblem {
     UpstreamGone,
     /// The remote has commits the pushed branch does not.
     PushRejected,
+    /// The remote branch is not the one seen here any more: a force push would lose more.
+    RemoteMoved,
     /// The program, and why it does not run.
     CannotRun(String, String),
 }
@@ -398,17 +411,30 @@ impl Git {
             };
             command.arg(format!("stash@{{{number}}}"));
         }
-        if let GitAction::Push { branch, target } = action {
+        if let GitAction::Push { branch, target } | GitAction::ForcePush { branch, target, .. } =
+            action
+        {
+            if let GitAction::ForcePush { expected, .. } = action {
+                // Never plain --force: what the user was shown is what may be replaced.
+                let expected = expected.as_ref().map_or("", CommitId::as_str);
+                let remote_branch = &target.branch;
+                command.arg(format!(
+                    "--force-with-lease=refs/heads/{remote_branch}:{expected}"
+                ));
+            }
+            command.arg(&target.remote);
             command.arg(format!("refs/heads/{branch}:refs/heads/{}", target.branch));
         }
         let conflicts_before = action.may_conflict() && !self.conflicts().is_empty();
         let Err(mut failure) = self.launch(&mut command, action.input(), cancelled) else {
             return Ok(());
         };
-        if let GitAction::Push { .. } = action
-            && is_rejected(&failure.message)
-        {
-            return Err(GitProblem::PushRejected.into());
+        if is_rejected(&failure.message) {
+            match action {
+                GitAction::Push { .. } => return Err(GitProblem::PushRejected.into()),
+                GitAction::ForcePush { .. } => return Err(GitProblem::RemoteMoved.into()),
+                _ => {}
+            }
         }
         if let Some(branch) = action.checks_out() {
             failure.done = self.is_on(branch);
