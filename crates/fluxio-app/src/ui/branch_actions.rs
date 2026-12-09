@@ -138,6 +138,12 @@ impl RepoView {
         })
     }
 
+    /// Whether the selected commit is the one checked out.
+    fn on_head(&self) -> bool {
+        let head = self.snapshot().and_then(|s| s.head.target());
+        head.is_some() && self.selected_commit_id().as_ref() == head
+    }
+
     fn has_local_branch(&self, name: &str) -> bool {
         let refs = self.snapshot().map(|s| s.refs.as_slice());
         let mut refs = refs.unwrap_or_default().iter();
@@ -418,8 +424,10 @@ impl RepoView {
                 cx.notify();
             });
         }));
-        // Asked before git runs: the new HEAD may be read before git has ended.
-        self.follow_head = action.checks_out().is_some();
+        // Asked before git runs: the new HEAD may be read before git has ended. A pull takes the
+        // selection along when it is on HEAD: a stash can keep the old commit in the graph.
+        let pulls_head = matches!(action, GitAction::Pull { .. }) && self.on_head();
+        self.follow_head = action.checks_out().is_some() || pulls_head;
         let title = failure_title(&action);
         let done_title = match action.checks_out() {
             Some(branch) => t!("branch.failed.hook", name = branch),
