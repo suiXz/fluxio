@@ -260,11 +260,10 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::StashApply { .. } => (t!("stash.apply.done"), String::new()),
         GitAction::StashPop { .. } => (t!("stash.pop.done"), String::new()),
         GitAction::StashDrop { .. } => (t!("stash.drop.done"), String::new()),
-        GitAction::Abort(OperationKind::Merge) => (t!("operation.merge.aborted"), String::new()),
-        GitAction::Abort(OperationKind::Rebase) => (t!("operation.rebase.aborted"), String::new()),
-        GitAction::Continue(OperationKind::Merge) => (t!("operation.merge.done"), String::new()),
-        GitAction::Continue(OperationKind::Rebase) => (t!("operation.rebase.done"), String::new()),
-        GitAction::SkipCommit => (t!("operation.skipped"), String::new()),
+        GitAction::Abort(kind) => (aborted(*kind), String::new()),
+        GitAction::Continue(kind) => (finished(*kind), String::new()),
+        GitAction::KeepEmpty => (finished(OperationKind::CherryPick), String::new()),
+        GitAction::SkipCommit(_) => (t!("operation.skipped"), String::new()),
         GitAction::ResolveWhole { path, keep: None } => (t!("conflict.deleted"), path.clone()),
         GitAction::ResolveWhole { path, .. } => (t!("conflict.kept"), path.clone()),
         // Announced once the repository is read again, or by the caller.
@@ -280,6 +279,24 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         | GitAction::Patch { .. } => return None,
     };
     Some((title.into_owned(), text))
+}
+
+fn aborted(kind: OperationKind) -> std::borrow::Cow<'static, str> {
+    match kind {
+        OperationKind::Merge => t!("operation.merge.aborted"),
+        OperationKind::Rebase => t!("operation.rebase.aborted"),
+        OperationKind::CherryPick => t!("operation.cherry_pick.aborted"),
+        OperationKind::Revert => t!("operation.revert.aborted"),
+    }
+}
+
+fn finished(kind: OperationKind) -> std::borrow::Cow<'static, str> {
+    match kind {
+        OperationKind::Merge => t!("operation.merge.done"),
+        OperationKind::Rebase => t!("operation.rebase.done"),
+        OperationKind::CherryPick => t!("operation.cherry_pick.done"),
+        OperationKind::Revert => t!("operation.revert.done"),
+    }
 }
 
 fn first_line(text: &str) -> String {

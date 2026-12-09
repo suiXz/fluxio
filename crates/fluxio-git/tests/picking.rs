@@ -1,0 +1,169 @@
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::{git, make_demo};
+use fluxio_core::{CommitId, Operation, OperationKind, RepositoryReader};
+use fluxio_git::GixRepository;
+use fluxio_git::actions::{Git, GitAction};
+use fluxio_git::programs::TerminalEnv;
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    demo: PathBuf,
+    user: Git,
+}
+
+/// The demo, with `main` and `side` both changing the README.
+fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let demo = make_demo(dir.path());
+    git(&demo, &["config", "user.name", "Test"]);
+    git(&demo, &["config", "user.email", "test@example.test"]);
+    git(&demo, &["stash", "--include-untracked"]);
+    git(&demo, &["switch", "-q", "-c", "side"]);
+    write_commit(&demo, "README.md", "side\n", "Side readme");
+    write_commit(&demo, "side.txt", "side\n", "Side file");
+    git(&demo, &["switch", "-q", "main"]);
+    write_commit(&demo, "README.md", "main\n", "Main readme");
+    let user = Git {
+        program: "git".into(),
+        env: TerminalEnv::default(),
+        root: demo.clone(),
+    };
+    Fixture {
+        _dir: dir,
+        demo,
+        user,
+    }
+}
+
+fn write_commit(root: &Path, file: &str, text: &str, message: &str) {
+    std::fs::write(root.join(file), text).unwrap();
+    git(root, &["add", file]);
+    git(root, &["commit", "-q", "-m", message]);
+}
+
+impl Fixture {
+    fn id(&self, rev: &str) -> CommitId {
+        CommitId::new(git(&self.demo, &["rev-parse", rev]))
+    }
+
+    fn operation(&self) -> Option<Operation> {
+        let repo = GixRepository::open(&self.demo).unwrap();
+        repo.operation().unwrap()
+    }
+
+    fn subject(&self) -> String {
+        git(&self.demo, &["log", "-1", "--format=%s"])
+    }
+
+    fn clean(&self) -> bool {
+        git(&self.demo, &["status", "--porcelain"]).is_empty()
+    }
+}
+
+#[test]
+fn a_cherry_pick_stopped_on_a_conflict_is_read() {
+    let fixture = fixture();
+    let picked = fixture.id("side~1");
+    let args = ["-c", "core.editor=:", "cherry-pick", picked.as_str()];
+    let output = std::process::Command::new("git")
+        .current_dir(&fixture.demo)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let operation = fixture.operation().unwrap();
+    assert_eq!(operation.kind, OperationKind::CherryPick);
+    assert_eq!(operation.commit, Some(picked));
+}
+
+#[test]
+fn a_revert_stopped_on_a_conflict_is_read() {
+    let fixture = fixture();
+    git(&fixture.demo, &["switch", "-q", "side"]);
+    write_commit(&fixture.demo, "README.md", "later\n", "Later readme");
+    let reverted = fixture.id("HEAD~2");
+    let output = std::process::Command::new("git")
+        .current_dir(&fixture.demo)
+        .args(["revert", "--no-edit", reverted.as_str()])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let operation = fixture.operation().unwrap();
+    assert_eq!(operation.kind, OperationKind::Revert);
+    assert_eq!(operation.commit, Some(reverted));
+}
+
+#[test]
+fn aborting_a_cherry_pick_puts_the_branch_back() {
+    let fixture = fixture();
+    let before = fixture.id("main");
+    let _ = std::process::Command::new("git")
+        .current_dir(&fixture.demo)
+        .args(["cherry-pick", fixture.id("side~1").as_str()])
+        .output();
+    let kind = OperationKind::CherryPick;
+    fixture.user.run(&GitAction::Abort(kind)).unwrap();
+    assert_eq!(fixture.operation(), None);
+    assert_eq!(fixture.id("main"), before);
+    assert!(fixture.clean());
+}
+
+#[test]
+fn continuing_a_resolved_cherry_pick_commits_it() {
+    let fixture = fixture();
+    let _ = std::process::Command::new("git")
+        .current_dir(&fixture.demo)
+        .args(["cherry-pick", fixture.id("side~1").as_str()])
+        .output();
+    std::fs::write(fixture.demo.join("README.md"), "both\n").unwrap();
+    git(&fixture.demo, &["add", "README.md"]);
+    let kind = OperationKind::CherryPick;
+    fixture.user.run(&GitAction::Continue(kind)).unwrap();
+    assert_eq!(fixture.operation(), None);
+    assert_eq!(fixture.subject(), "Side readme");
+}
+
+#[test]
+fn an_empty_cherry_pick_can_be_skipped_or_kept() {
+    for keep in [false, true] {
+        let fixture = fixture();
+        git(&fixture.demo, &["switch", "-q", "side"]);
+        write_commit(&fixture.demo, "README.md", "main\n", "Same as main");
+        git(&fixture.demo, &["switch", "-q", "main"]);
+        let before = fixture.id("main");
+        let _ = std::process::Command::new("git")
+            .current_dir(&fixture.demo)
+            .args(["cherry-pick", fixture.id("side").as_str()])
+            .output();
+        assert_eq!(fixture.operation().unwrap().kind, OperationKind::CherryPick);
+        let action = match keep {
+            true => GitAction::KeepEmpty,
+            false => GitAction::SkipCommit(OperationKind::CherryPick),
+        };
+        fixture.user.run(&action).unwrap();
+        assert_eq!(fixture.operation(), None);
+        match keep {
+            true => assert_eq!(fixture.id("main~1"), before),
+            false => assert_eq!(fixture.id("main"), before),
+        }
+    }
+}
+
+#[test]
+fn aborting_a_revert_puts_the_branch_back() {
+    let fixture = fixture();
+    git(&fixture.demo, &["switch", "-q", "side"]);
+    write_commit(&fixture.demo, "README.md", "later\n", "Later readme");
+    let before = fixture.id("side");
+    let _ = std::process::Command::new("git")
+        .current_dir(&fixture.demo)
+        .args(["revert", "--no-edit", fixture.id("HEAD~2").as_str()])
+        .output();
+    let kind = OperationKind::Revert;
+    fixture.user.run(&GitAction::Abort(kind)).unwrap();
+    assert_eq!(fixture.operation(), None);
+    assert_eq!(fixture.id("side"), before);
+}

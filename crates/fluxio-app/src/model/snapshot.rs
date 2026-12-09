@@ -89,7 +89,7 @@ impl RepoSnapshot {
             all,
             self.has_working(),
         );
-        snapshot.operation = self.operation;
+        snapshot.operation = self.operation.clone();
         snapshot
     }
 

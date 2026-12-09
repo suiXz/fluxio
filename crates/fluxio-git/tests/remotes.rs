@@ -388,6 +388,7 @@ fn a_conflicting_merge_leaves_the_files_to_resolve() {
     let merging = Operation {
         kind: OperationKind::Merge,
         step: None,
+        commit: None,
     };
     assert_eq!(fixture.operation(), Some(merging));
 }
@@ -403,6 +404,7 @@ fn a_conflicting_rebase_says_how_far_it_is() {
     let rebasing = Operation {
         kind: OperationKind::Rebase,
         step: Some((1, 2)),
+        commit: None,
     };
     assert_eq!(fixture.operation(), Some(rebasing));
 }
@@ -414,7 +416,7 @@ fn an_abort_brings_the_branch_back() {
         fixture.diverge_on_readme();
         let mode = match kind {
             OperationKind::Merge => PullMode::Merge,
-            OperationKind::Rebase => PullMode::Rebase,
+            _ => PullMode::Rebase,
         };
         fixture.user.run(&pull_by(mode)).unwrap_err();
         fixture.user.run(&GitAction::Abort(kind)).unwrap();
@@ -474,7 +476,10 @@ fn skipping_drops_the_commit_in_conflict() {
     let fixture = fixture();
     fixture.diverge_on_readme();
     fixture.user.run(&pull_by(PullMode::Rebase)).unwrap_err();
-    fixture.user.run(&GitAction::SkipCommit).unwrap();
+    fixture
+        .user
+        .run(&GitAction::SkipCommit(OperationKind::Rebase))
+        .unwrap();
     assert_eq!(fixture.operation(), None);
     assert_eq!(subjects(&fixture.demo, 1), ["Theirs"]);
 }

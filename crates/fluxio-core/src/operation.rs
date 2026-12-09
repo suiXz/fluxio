@@ -1,13 +1,19 @@
+use crate::commit::CommitId;
+
 /// What git stopped in the middle of, for the user to resolve conflicts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OperationKind {
     Merge,
     Rebase,
+    CherryPick,
+    Revert,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Operation {
     pub kind: OperationKind,
     /// For a rebase: the commit being replayed, counted from 1, and how many there are.
     pub step: Option<(usize, usize)>,
+    /// For a cherry-pick or a revert: the commit being applied.
+    pub commit: Option<CommitId>,
 }

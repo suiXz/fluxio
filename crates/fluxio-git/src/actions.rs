@@ -90,12 +90,14 @@ pub enum GitAction {
         upstream: String,
         mode: PullMode,
     },
-    /// Stops a merge or a rebase and puts everything back as it was before.
+    /// Stops an operation and puts everything back as it was before.
     Abort(OperationKind),
-    /// Goes on with a merge or a rebase once its conflicts are resolved and staged.
+    /// Goes on with an operation once its conflicts are resolved and staged.
     Continue(OperationKind),
-    /// Drops the commit a rebase stopped on, and goes on.
-    SkipCommit,
+    /// Drops the commit a rebase, cherry-pick or revert stopped on, and goes on.
+    SkipCommit(OperationKind),
+    /// Commits a cherry-pick that has become empty, as it is.
+    KeepEmpty,
     /// Resolves a file in conflict with one whole version, or by deleting it.
     ResolveWhole {
         path: String,
@@ -246,7 +248,7 @@ impl GitAction {
             GitAction::StashApply { .. }
             | GitAction::StashPop { .. }
             | GitAction::Continue(_)
-            | GitAction::SkipCommit => true,
+            | GitAction::SkipCommit(_) => true,
             _ => false,
         }
     }
@@ -270,11 +272,10 @@ impl GitAction {
             GitAction::Fetch => vec!["fetch", "--all"],
             // Followed by the merge.
             GitAction::Pull { remote, .. } => vec!["fetch", remote],
-            GitAction::Abort(OperationKind::Merge) => vec!["merge", "--abort"],
-            GitAction::Abort(OperationKind::Rebase) => vec!["rebase", "--abort"],
-            GitAction::Continue(OperationKind::Merge) => vec!["merge", "--continue"],
-            GitAction::Continue(OperationKind::Rebase) => vec!["rebase", "--continue"],
-            GitAction::SkipCommit => vec!["rebase", "--skip"],
+            GitAction::Abort(kind) => vec![command_of(*kind), "--abort"],
+            GitAction::Continue(kind) => vec![command_of(*kind), "--continue"],
+            GitAction::SkipCommit(kind) => vec![command_of(*kind), "--skip"],
+            GitAction::KeepEmpty => vec!["commit", "--allow-empty", "--no-edit"],
             GitAction::ResolveWhole { path, keep: None } => {
                 vec!["--literal-pathspecs", "rm", "--quiet", "--", path]
             }
@@ -341,6 +342,16 @@ impl GitAction {
             GitAction::StashPop { .. } => vec!["stash", "pop"],
             GitAction::StashDrop { .. } => vec!["stash", "drop"],
         }
+    }
+}
+
+/// The git command that runs an operation.
+fn command_of(kind: OperationKind) -> &'static str {
+    match kind {
+        OperationKind::Merge => "merge",
+        OperationKind::Rebase => "rebase",
+        OperationKind::CherryPick => "cherry-pick",
+        OperationKind::Revert => "revert",
     }
 }
 

@@ -213,3 +213,88 @@ fn the_files_in_conflict_open_in_the_editor(cx: &mut TestAppContext) {
         [fixture.demo.join("README.md").canonicalize().unwrap()]
     );
 }
+
+/// Runs git as a terminal would; it stops on the conflict.
+fn stopped(demo: &Path, args: &[&str]) {
+    let run = std::process::Command::new("git")
+        .current_dir(demo)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(!run.status.success());
+}
+
+/// `side` changes the README like `main` does, then adds a file.
+fn side_branch(demo: &Path, readme: &str) -> String {
+    git(demo, &["config", "user.name", "Test"]);
+    git(demo, &["config", "user.email", "test@example.test"]);
+    git(demo, &["stash", "-q", "--include-untracked"]);
+    git(demo, &["switch", "-q", "-c", "side"]);
+    std::fs::write(demo.join("README.md"), readme).unwrap();
+    git(demo, &["commit", "-q", "-am", "Side readme"]);
+    git(demo, &["switch", "-q", "main"]);
+    std::fs::write(demo.join("README.md"), "main\n").unwrap();
+    git(demo, &["commit", "-q", "-am", "Main readme"]);
+    git(demo, &["rev-parse", "side"])
+}
+
+#[gpui_kit::test]
+fn the_banner_names_the_commit_being_picked(cx: &mut TestAppContext) {
+    let sha = Rc::new(RefCell::new(String::new()));
+    let picked = sha.clone();
+    let fixture = open(cx, move |demo| {
+        let id = side_branch(demo, "side\n");
+        stopped(demo, &["cherry-pick", &id]);
+        *picked.borrow_mut() = id;
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(5));
+    fixture.reload(cx);
+    let short = sha.borrow()[..7].to_owned();
+    let banner = fixture.banner(cx);
+    let expected = format!("Cherry-pick of {short} in progress: 1 file in conflict");
+    assert_eq!(banner.as_deref(), Some(expected.as_str()));
+    assert!(fixture.label(cx, "operation-skip").is_some());
+    fixture.click(cx, "operation-abort");
+    assert_eq!(fixture.banner(cx), None);
+    assert_eq!(fixture.last(), "Main readme");
+}
+
+#[gpui_kit::test]
+fn an_empty_cherry_pick_offers_to_keep_or_skip_it(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        let id = side_branch(demo, "main\n");
+        stopped(demo, &["cherry-pick", &id]);
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(5));
+    fixture.reload(cx);
+    let banner = fixture.banner(cx).unwrap_or_default();
+    assert!(
+        banner.ends_with(": the commit has become empty"),
+        "{banner}"
+    );
+    assert_eq!(fixture.label(cx, "operation-continue"), None);
+    fixture.click(cx, "operation-keep-empty");
+    assert_eq!(fixture.banner(cx), None);
+    assert_eq!(fixture.last(), "Side readme");
+}
+
+#[gpui_kit::test]
+fn a_revert_in_conflict_shows_the_banner(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        side_branch(demo, "side\n");
+        git(demo, &["switch", "-q", "side"]);
+        std::fs::write(demo.join("README.md"), "later\n").unwrap();
+        git(demo, &["commit", "-q", "-am", "Later readme"]);
+        let reverted = git(demo, &["rev-parse", "HEAD~1"]);
+        stopped(demo, &["revert", "--no-edit", &reverted]);
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(5));
+    fixture.reload(cx);
+    let banner = fixture.banner(cx).unwrap_or_default();
+    assert!(banner.starts_with("Revert of "), "{banner}");
+    assert_eq!(fixture.label(cx, "operation-skip"), None);
+}

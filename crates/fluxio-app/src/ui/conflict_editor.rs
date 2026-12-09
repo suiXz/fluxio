@@ -182,6 +182,7 @@ impl RepoView {
         let load = cx.spawn(async move |this, cx| {
             let (file, disk) = task.await;
             let _ = this.update(cx, |view, cx| {
+                let file = file.map(|file| view.named_sides(file));
                 let Some(open) = view.conflict.as_mut().filter(|o| o.path == wanted) else {
                     return;
                 };
@@ -604,7 +605,10 @@ fn header_details(view: &RepoView, open: &OpenConflict, file: &ConflictFile) -> 
         .iter()
         .position(|p| *p == open.path)
         .map_or(1, |i| i + 1);
-    let operation = view.snapshot().and_then(|s| s.operation).map(|o| o.kind);
+    let operation = view
+        .snapshot()
+        .and_then(|s| s.operation.as_ref())
+        .map(|o| o.kind);
     let what = match operation {
         Some(OperationKind::Rebase) => {
             t!(
@@ -613,6 +617,14 @@ fn header_details(view: &RepoView, open: &OpenConflict, file: &ConflictFile) -> 
                 right = file.right.name
             )
         }
+        Some(OperationKind::CherryPick) => {
+            t!(
+                "conflict.cherry_pick_of",
+                left = file.left.name,
+                right = file.right.name
+            )
+        }
+        Some(OperationKind::Revert) => t!("conflict.revert_on", left = file.left.name),
         _ => t!(
             "conflict.merge_of",
             left = file.left.name,
@@ -635,6 +647,18 @@ fn header_details(view: &RepoView, open: &OpenConflict, file: &ConflictFile) -> 
 /// The path, then where the merge is, as one line for the readers of the screen.
 fn header_text(view: &RepoView, open: &OpenConflict, file: &ConflictFile) -> String {
     format!("{} — {}", open.path, header_details(view, open, file))
+}
+
+impl RepoView {
+    /// A revert brings the opposite of a commit: its column says so.
+    fn named_sides(&self, mut file: ConflictFile) -> ConflictFile {
+        let operation = self.snapshot().and_then(|s| s.operation.as_ref());
+        if let Some(operation) = operation.filter(|o| o.kind == OperationKind::Revert) {
+            let sha = operation.commit.as_ref().map_or("", |id| id.short());
+            file.right.name = t!("conflict.revert_of", sha = sha).into_owned();
+        }
+        file
+    }
 }
 
 fn side_title(label: &fluxio_core::SideLabel) -> String {

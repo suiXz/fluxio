@@ -125,8 +125,10 @@ fn labels(repo: &gix::Repository, rebasing: bool) -> Result<(SideLabel, SideLabe
             summary: String::new(),
         },
     };
-    // Empty when git stopped on something else than a merge, such as a stash.
-    let incoming = read(&git_dir.join("MERGE_HEAD"));
+    // Empty when git stopped on something else, such as a stash.
+    let incoming = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]
+        .into_iter()
+        .find_map(|name| read(&git_dir.join(name)));
     let right = incoming.map_or_else(SideLabel::default, |id| commit_label(repo, &refs, &id));
     Ok((left, right))
 }
