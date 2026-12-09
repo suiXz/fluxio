@@ -594,7 +594,11 @@ fn another_file_asks_before_dropping_choices(cx: &mut TestAppContext) {
 fn a_diff_asks_before_dropping_choices(cx: &mut TestAppContext) {
     let f = open(cx, &["README.md"]);
     let files = git(&f.demo, &["ls-files"]);
-    let other = files.lines().find(|p| *p != "README.md").unwrap().to_owned();
+    let other = files
+        .lines()
+        .find(|p| *p != "README.md")
+        .unwrap()
+        .to_owned();
     std::fs::write(f.demo.join(&other), "changed\n").unwrap();
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(5));
@@ -634,4 +638,68 @@ fn an_undone_choice_leaves_without_asking(cx: &mut TestAppContext) {
     assert_eq!(f.blocks(cx), [BlockState::Open]);
     f.press(cx, "escape");
     assert_eq!(f.label(cx, "conflict-editor"), None);
+}
+
+impl Fixture {
+    fn double_click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.double_click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_save_does_not_overwrite(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    std::fs::write(f.demo.join("README.md"), "changed\n").unwrap();
+    f.double_click(cx, "conflict-save");
+    assert_eq!(f.on_disk("README.md"), "changed\n");
+    let titles = f.notification_titles(cx);
+    assert!(
+        titles.iter().any(|t| t == "README.md changed on disk"),
+        "{titles:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_second_change_on_disk_asks_again(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    std::fs::write(f.demo.join("README.md"), "changed\n").unwrap();
+    f.click(cx, "conflict-save");
+    std::fs::write(f.demo.join("README.md"), "changed again\n").unwrap();
+    f.click(cx, "conflict-save");
+    assert_eq!(f.on_disk("README.md"), "changed again\n");
+    f.click(cx, "conflict-save");
+    assert_eq!(f.on_disk("README.md"), "a\nmine\nc\n");
+}
+
+#[gpui_kit::test]
+fn a_new_choice_asks_again_before_overwriting(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    std::fs::write(f.demo.join("README.md"), "changed\n").unwrap();
+    f.click(cx, "conflict-save");
+    f.click(cx, ("conflict-take-right", 0usize));
+    f.click(cx, "conflict-save");
+    assert_eq!(f.on_disk("README.md"), "changed\n");
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_next_file_steps_once(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md", "NOTES.md", "TODO.md"]);
+    f.click(cx, "operation-resolve");
+    let first = f.label(cx, "conflict-file").unwrap();
+    assert!(first.contains("file 1 of 3"), "{first}");
+    f.double_click(cx, "conflict-next-file");
+    let header = f.label(cx, "conflict-file").unwrap();
+    assert!(header.contains("file 2 of 3"), "{header}");
 }

@@ -55,8 +55,8 @@ pub struct OpenConflict {
     file: Option<Result<ConflictFile, String>>,
     /// The file on disk when it was read, to notice a change made elsewhere.
     disk: Option<Vec<u8>>,
-    /// The user was told the file changed on disk: the next save overwrites it.
-    overwrite_asked: bool,
+    /// The file on disk when the user was told it changed: a save overwrites only that.
+    overwrite_asked: Option<Option<Vec<u8>>>,
     /// The file on disk had no conflict markers left when it was read.
     outside: bool,
     /// The user was told that leaving drops their choices: the next try leaves.
@@ -108,7 +108,10 @@ impl RepoView {
 
     /// The result was changed since the file was opened, and not saved.
     pub fn conflict_unsaved(&self, cx: &gpui_kit::App) -> bool {
-        let columns = self.conflict.as_ref().and_then(|open| open.columns.as_ref());
+        let columns = self
+            .conflict
+            .as_ref()
+            .and_then(|open| open.columns.as_ref());
         columns.is_some_and(|c| c.middle.read(cx).value().as_ref() as &str != c.opened)
     }
 
@@ -196,7 +199,7 @@ impl RepoView {
             path,
             file: None,
             disk: None,
-            overwrite_asked: false,
+            overwrite_asked: None,
             outside: false,
             leave_asked: false,
             columns: None,
@@ -363,9 +366,10 @@ impl RepoView {
             return;
         }
         let text = columns.middle.read(cx).value().to_string();
-        let changed = std::fs::read(&file).ok() != open.disk;
-        if (changed || open.outside) && !open.overwrite_asked {
-            open.overwrite_asked = true;
+        let now = std::fs::read(&file).ok();
+        let changed = now != open.disk;
+        if (changed || open.outside) && open.overwrite_asked.as_ref() != Some(&now) {
+            open.overwrite_asked = Some(now);
             let (title, text) = match changed {
                 true => (
                     "conflict.changed_on_disk.title",
@@ -464,6 +468,7 @@ impl RepoView {
         };
         // A warning is about the result it saw.
         open.leave_asked = false;
+        open.overwrite_asked = None;
         let (Some(columns), Some(result)) = (open.columns.as_mut(), open.result.as_mut()) else {
             return;
         };
