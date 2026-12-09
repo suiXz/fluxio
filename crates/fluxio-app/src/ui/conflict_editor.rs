@@ -14,12 +14,16 @@ use gpui_kit::component::input::{
     Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEditsEvent,
     LineDecoration, LineDecorationCollection, LineDecorationProvider, Rope, RopeExt,
 };
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyElement, Context, Entity, Hsla, Pixels, SharedString, Subscription, Task, TestSupportExt,
     Window, anchored, deferred, div, point, prelude::*, px,
 };
 use rust_i18n::t;
 
+use super::actions::{
+    CONFLICT_EDITOR, NextConflict, PreviousConflict, SaveConflict, TakeBoth, TakeLeft, TakeRight,
+};
 use super::branch_actions::{Look, button};
 use super::highlight::language_for;
 use super::repo_view::RepoView;
@@ -334,6 +338,66 @@ impl RepoView {
         });
         self.paint_blocks(cx);
         cx.notify();
+    }
+
+    /// The conflict the cursor of the result is in, else the next one, else the last one.
+    pub fn current_conflict(&self, cx: &gpui_kit::App) -> Option<usize> {
+        let open = self.conflict.as_ref()?;
+        let (columns, result) = (open.columns.as_ref()?, open.result.as_ref()?);
+        let cursor = columns.middle.read(cx).cursor();
+        let blocks = result.blocks();
+        let inside = |b: &crate::model::merge_result::Block| {
+            b.range.contains(&cursor) || b.range.end == cursor
+        };
+        blocks
+            .iter()
+            .position(inside)
+            .or_else(|| blocks.iter().position(|b| b.range.start > cursor))
+            .or_else(|| blocks.len().checked_sub(1))
+    }
+
+    /// Puts the cursor of the result at the start of the conflict after, or before, the current one.
+    fn step_conflict(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.conflict.as_ref() else {
+            return;
+        };
+        let (Some(columns), Some(result)) = (open.columns.as_ref(), open.result.as_ref()) else {
+            return;
+        };
+        let blocks = result.blocks();
+        if blocks.is_empty() {
+            return;
+        }
+        let cursor = columns.middle.read(cx).cursor();
+        let inside = blocks
+            .iter()
+            .position(|b| b.range.contains(&cursor) || b.range.end == cursor);
+        let count = blocks.len();
+        let target = match (inside, forward) {
+            (Some(at), true) => (at + 1) % count,
+            (Some(at), false) => (at + count - 1) % count,
+            (None, true) => blocks
+                .iter()
+                .position(|b| b.range.start > cursor)
+                .unwrap_or(0),
+            (None, false) => blocks
+                .iter()
+                .rposition(|b| b.range.end < cursor)
+                .unwrap_or(count - 1),
+        };
+        let start = blocks[target].range.start;
+        columns.middle.update(cx, |state, cx| {
+            state.set_selected_range(start..start, cx);
+            state.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Takes a side, or both, for the current conflict.
+    fn choose_current(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(block) = self.current_conflict(cx) {
+            self.choose(block, choice, window, cx);
+        }
     }
 
     /// Writes the result and marks the file resolved, then goes to the next file in conflict.
@@ -731,6 +795,23 @@ pub(super) fn render(
         .id("conflict-editor")
         .test_support()
         .track_focus(&view.diff_focus)
+        .key_context(CONFLICT_EDITOR)
+        .on_action(
+            cx.listener(|view, _: &NextConflict, window, cx| view.step_conflict(true, window, cx)),
+        )
+        .on_action(cx.listener(|view, _: &PreviousConflict, window, cx| {
+            view.step_conflict(false, window, cx)
+        }))
+        .on_action(cx.listener(|view, _: &TakeLeft, window, cx| {
+            view.choose_current(Choice::Side(Side::Left), window, cx)
+        }))
+        .on_action(cx.listener(|view, _: &TakeRight, window, cx| {
+            view.choose_current(Choice::Side(Side::Right), window, cx)
+        }))
+        .on_action(cx.listener(|view, _: &TakeBoth, window, cx| {
+            view.choose_current(Choice::Both, window, cx)
+        }))
+        .on_action(cx.listener(|view, _: &SaveConflict, window, cx| view.save_conflict(window, cx)))
         .size_full()
         .p_2()
         .child(body)
@@ -839,11 +920,12 @@ fn arrows(
             let Some(at) = at else {
                 continue;
             };
-            let label = match choice {
-                Choice::Side(Side::Left) => t!("conflict.take_left"),
-                Choice::Side(Side::Right) => t!("conflict.take_right"),
-                Choice::Both => t!("conflict.take_both"),
+            let (label, keys) = match choice {
+                Choice::Side(Side::Left) => (t!("conflict.take_left"), "⌥⌘←"),
+                Choice::Side(Side::Right) => (t!("conflict.take_right"), "⌥⌘→"),
+                Choice::Both => (t!("conflict.take_both"), "⌥⌘B"),
             };
+            let tip = SharedString::from(format!("{label} ({keys})"));
             let hover = cx.theme().list_hover;
             let arrow = div()
                 .id((id, index))
@@ -861,6 +943,7 @@ fn arrows(
                 .text_xs()
                 .cursor_pointer()
                 .hover(move |d| d.bg(hover))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .on_click(
                     cx.listener(move |view, _, window, cx| view.choose(index, choice, window, cx)),
                 )

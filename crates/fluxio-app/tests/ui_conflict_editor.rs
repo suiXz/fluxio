@@ -703,3 +703,85 @@ fn a_double_click_on_next_file_steps_once(cx: &mut TestAppContext) {
     let header = f.label(cx, "conflict-file").unwrap();
     assert!(header.contains("file 2 of 3"), "{header}");
 }
+
+/// Two conflicts, on "b" and on "f", with three common lines between them.
+fn two_conflicts(cx: &mut TestAppContext) -> Fixture {
+    let f = open_diverged(
+        cx,
+        "two.txt",
+        "a\nb\nc\nd\ne\nf\ng\n",
+        "a\nB2\nc\nd\ne\nF2\ng\n",
+        "a\nB1\nc\nd\ne\nF1\ng\n",
+    );
+    f.click(cx, "operation-resolve");
+    assert_eq!(f.blocks(cx), [BlockState::Open, BlockState::Open]);
+    f
+}
+
+impl Fixture {
+    fn current(&self, cx: &mut TestAppContext) -> Option<usize> {
+        cx.read(|cx| self.view.read(cx).current_conflict(cx))
+    }
+}
+
+#[gpui_kit::test]
+fn alt_down_goes_to_the_next_conflict(cx: &mut TestAppContext) {
+    let f = two_conflicts(cx);
+    f.press(cx, "alt-down");
+    assert_eq!(f.current(cx), Some(0));
+    f.press(cx, "alt-down");
+    assert_eq!(f.current(cx), Some(1));
+    f.press(cx, "alt-down");
+    assert_eq!(f.current(cx), Some(0));
+    f.press(cx, "alt-up");
+    assert_eq!(f.current(cx), Some(1));
+}
+
+#[gpui_kit::test]
+fn keys_take_a_side_of_the_current_conflict(cx: &mut TestAppContext) {
+    let f = two_conflicts(cx);
+    f.press(cx, "alt-down");
+    f.press(cx, "alt-down");
+    f.press(cx, "alt-cmd-right");
+    assert_eq!(
+        f.blocks(cx),
+        [BlockState::Open, BlockState::Taken(Side::Right)]
+    );
+    f.press(cx, "alt-up");
+    f.press(cx, "alt-cmd-left");
+    assert_eq!(
+        f.blocks(cx),
+        [
+            BlockState::Taken(Side::Left),
+            BlockState::Taken(Side::Right)
+        ]
+    );
+    // Nothing typed by the keys themselves.
+    assert_eq!(f.text(cx).as_deref(), Some("a\nB1\nc\nd\ne\nF2\ng\n"));
+}
+
+#[gpui_kit::test]
+fn keys_take_both_then_the_other_order(cx: &mut TestAppContext) {
+    let f = two_conflicts(cx);
+    f.press(cx, "alt-down");
+    f.press(cx, "alt-cmd-b");
+    assert_eq!(f.blocks(cx)[0], BlockState::Both(Side::Left));
+    f.press(cx, "alt-cmd-b");
+    assert_eq!(f.blocks(cx)[0], BlockState::Both(Side::Right));
+    let text = f.text(cx).unwrap();
+    assert!(text.starts_with("a\nB2\nB1\nc\n"), "{text}");
+}
+
+#[gpui_kit::test]
+fn cmd_s_saves_when_every_conflict_is_chosen(cx: &mut TestAppContext) {
+    let f = two_conflicts(cx);
+    let before = f.on_disk("two.txt");
+    f.press(cx, "cmd-s");
+    assert_eq!(f.on_disk("two.txt"), before);
+    f.press(cx, "alt-down");
+    f.press(cx, "alt-cmd-left");
+    f.press(cx, "alt-down");
+    f.press(cx, "alt-cmd-left");
+    f.press(cx, "cmd-s");
+    assert_eq!(f.on_disk("two.txt"), "a\nB1\nc\nd\ne\nF1\ng\n");
+}
