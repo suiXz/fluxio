@@ -8,7 +8,7 @@ use std::rc::Rc;
 use fluxio_core::{
     ChangeArea, ChangeStatus, ConflictFile, ConflictShape, OperationKind, ReadError,
 };
-use fluxio_git::actions::GitAction;
+use fluxio_git::actions::{GitAction, GitStage};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{
     Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEditsEvent,
@@ -289,6 +289,33 @@ impl RepoView {
         self.run_action(
             GitAction::Stage {
                 paths: vec![path.clone()],
+            },
+            cx,
+        );
+        let next = self.conflicted_paths().into_iter().find(|p| *p != path);
+        match next {
+            Some(next) => self.open_conflict(next, window, cx),
+            None => self.close_conflict(cx),
+        }
+    }
+
+    /// Resolves the open file with one whole version, or deletes it, then goes to the next file.
+    fn resolve_whole(&mut self, keep: Option<Side>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.conflict.as_ref() else {
+            return;
+        };
+        let Some(Ok(file)) = &open.file else {
+            return;
+        };
+        let keep = keep.map(|side| match (side == Side::Left) == file.left_is_ours {
+            true => GitStage::Ours,
+            false => GitStage::Theirs,
+        });
+        let path = open.path.clone();
+        self.run_action(
+            GitAction::ResolveWhole {
+                path: path.clone(),
+                keep,
             },
             cx,
         );
@@ -581,7 +608,7 @@ pub(super) fn render(
                 .into_any_element()
         }
         // Deleted on one side, or binary: chosen as a whole.
-        (Some(Ok(_)), None) => div().into_any_element(),
+        (Some(Ok(file)), None) => whole(file, cx),
     };
     div()
         .id("conflict-editor")
@@ -713,4 +740,59 @@ fn arrows(
         }
     }
     arrows
+}
+
+/// A file that cannot be shown in columns: the versions that exist, kept whole, or deleted.
+fn whole(file: &ConflictFile, cx: &Context<RepoView>) -> AnyElement {
+    let (text, left, right) = match &file.shape {
+        ConflictShape::Deleted { by_left: true } => (
+            t!("conflict.deleted_by", name = side_title(&file.left)),
+            false,
+            true,
+        ),
+        ConflictShape::Deleted { by_left: false } => (
+            t!("conflict.deleted_by", name = side_title(&file.right)),
+            true,
+            false,
+        ),
+        _ => (t!("conflict.binary"), true, true),
+    };
+    let keep = |id: &'static str, label, side| {
+        button(id, label, Look::Plain, cx, move |view, window, cx| {
+            view.resolve_whole(Some(side), window, cx)
+        })
+    };
+    let delete = button(
+        "conflict-delete",
+        t!("conflict.delete"),
+        Look::Danger,
+        cx,
+        |view, window, cx| view.resolve_whole(None, window, cx),
+    );
+    let left_label = t!("conflict.keep", name = side_title(&file.left));
+    let right_label = t!("conflict.keep", name = side_title(&file.right));
+    div()
+        .id("conflict-whole")
+        .test_support()
+        .p_4()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .text_sm()
+        .child(
+            div()
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .child(file.path.clone()),
+        )
+        .child(text)
+        .child(
+            div()
+                .flex()
+                .gap_2()
+                .text_xs()
+                .children(left.then(|| keep("conflict-keep-left", left_label, Side::Left)))
+                .children(right.then(|| keep("conflict-keep-right", right_label, Side::Right)))
+                .child(delete),
+        )
+        .into_any_element()
 }

@@ -311,3 +311,41 @@ fn a_rebase_moving_to_the_next_commit_leaves_nothing_stale(cx: &mut TestAppConte
     );
     assert_eq!(f.blocks(cx), [BlockState::Open]);
 }
+
+#[gpui_kit::test]
+fn a_file_deleted_on_one_side_is_kept_or_deleted_whole(cx: &mut TestAppContext) {
+    let (dir, demo, handle, view) = open_demo(cx);
+    cx.update(with_git);
+    git(
+        &demo,
+        &["branch", "-q", "--set-upstream-to", "origin/main", "main"],
+    );
+    git(&demo, &["config", "user.name", "Test"]);
+    git(&demo, &["config", "user.email", "test@example.test"]);
+    let parent = demo.parent().unwrap();
+    git(parent, &["clone", "-q", "origin.git", "other"]);
+    let other = parent.join("other");
+    git(&other, &["rm", "-q", "README.md"]);
+    git(&other, &["commit", "-q", "-m", "Drop the README"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+    std::fs::write(demo.join("README.md"), "mine\n").unwrap();
+    git(&demo, &["commit", "-q", "-am", "Mine"]);
+    let f = Fixture {
+        _dir: dir,
+        demo,
+        handle,
+        view,
+    };
+    f.reload(cx);
+    f.click(cx, "pull");
+    f.click(cx, "operation-resolve");
+    assert!(f.label(cx, "conflict-whole").is_some());
+    assert_eq!(f.label(cx, "conflict-left"), None);
+    assert!(f.label(cx, "conflict-keep-left").is_some());
+    assert_eq!(f.label(cx, "conflict-keep-right"), None);
+    f.click(cx, "conflict-delete");
+    assert_eq!(f.label(cx, "conflict-editor"), None);
+    assert!(!f.demo.join("README.md").exists());
+    let unmerged = git(&f.demo, &["diff", "--name-only", "--diff-filter=U"]);
+    assert_eq!(unmerged, "");
+}

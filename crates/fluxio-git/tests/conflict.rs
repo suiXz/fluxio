@@ -6,6 +6,7 @@ use std::process::Command;
 use common::{git, make_demo};
 use fluxio_core::{ChunkKind, ConflictShape, ReadError, RepositoryReader};
 use fluxio_git::GixRepository;
+use fluxio_git::actions::{GitAction, GitStage};
 
 struct Fixture {
     _dir: tempfile::TempDir,
@@ -172,4 +173,51 @@ fn a_resolved_file_is_not_in_conflict() {
     git(&f.demo, &["add", "README.md"]);
     let err = f.reader().conflict("README.md").unwrap_err();
     assert!(matches!(err, ReadError::NotInConflict(path) if path == "README.md"));
+}
+
+impl Fixture {
+    fn user(&self) -> fluxio_git::actions::Git {
+        fluxio_git::actions::Git {
+            program: "git".into(),
+            env: fluxio_git::programs::TerminalEnv::default(),
+            root: self.demo.clone(),
+        }
+    }
+
+    fn unmerged(&self) -> bool {
+        git(&self.demo, &["diff", "--name-only", "--diff-filter=U"]) != ""
+    }
+}
+
+fn whole(path: &str, keep: Option<GitStage>) -> GitAction {
+    GitAction::ResolveWhole {
+        path: path.into(),
+        keep,
+    }
+}
+
+#[test]
+fn keeping_one_side_resolves_the_file() {
+    let f = fixture();
+    f.diverge("logo.bin", b"\0a", Some(b"\0b"), b"\0c");
+    try_git(&f.demo, &["merge", "origin/main"]);
+    f.user()
+        .run(&whole("logo.bin", Some(GitStage::Theirs)))
+        .unwrap();
+    assert_eq!(std::fs::read(f.demo.join("logo.bin")).unwrap(), b"\0b");
+    assert!(!f.unmerged());
+}
+
+#[test]
+fn a_file_deleted_on_one_side_can_be_kept_or_deleted() {
+    for keep in [Some(GitStage::Ours), None] {
+        let f = fixture();
+        f.diverge("notes.txt", b"a\n", None, b"a\nmine\n");
+        try_git(&f.demo, &["merge", "origin/main"]);
+        f.user().run(&whole("notes.txt", keep)).unwrap();
+        assert!(!f.unmerged(), "{keep:?}");
+        let kept = std::fs::read_to_string(f.demo.join("notes.txt")).ok();
+        let expected = keep.map(|_| "a\nmine\n".to_owned());
+        assert_eq!(kept, expected);
+    }
 }

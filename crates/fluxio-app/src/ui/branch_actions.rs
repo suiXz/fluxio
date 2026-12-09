@@ -88,6 +88,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::StashDrop { .. } => t!("stash.drop.failed"),
         GitAction::Abort(_) => t!("operation.abort_failed"),
         GitAction::Continue(_) | GitAction::SkipCommit => t!("operation.continue_failed"),
+        GitAction::ResolveWhole { path, .. } => t!("conflict.whole_failed", path = path),
     }
     .into_owned()
 }
