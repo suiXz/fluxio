@@ -3,12 +3,12 @@
 **A fast, visual Git GUI — free, native on macOS, written in Rust.**
 
 Today Fluxio shows a repository (graph, uncommitted changes, diffs, file history, blame), commits,
-stashes and acts on branches. Push, merges and the rest come next, step by step; see the
-[roadmap](#roadmap).
+stashes, acts on branches, pulls and pushes. A conflict editor, merges and the rest come next, step
+by step; see the [roadmap](#roadmap).
 
 <p>
-  <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, showing three repositories in tabs, the commit graph, the files to commit and the commit message">
-  <img src="docs/images/fluxio-light.jpg" width="49%" alt="Fluxio in the light theme, showing the diff of an uncommitted file side by side, with a button to stage the hunk">
+  <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, with three repositories in tabs and a merge stopped on conflicts: the banner under the toolbar and the two files to resolve">
+  <img src="docs/images/fluxio-light.jpg" width="49%" alt="Fluxio in the light theme, just after a pull by rebase: the toolbar, the commit graph and a message saying that two new commits came">
 </p>
 
 > **Openly vibe-coded.** Fluxio is built by a web developer working hand in hand with an AI
@@ -22,12 +22,14 @@ stashes and acts on branches. Push, merges and the rest come next, step by step;
 - **Fast and light.** A native, GPU-rendered interface: about 0.4 s from launch to the first
   frame and under 100 MB of memory on the author's day-to-day repositories (measured on a Mac).
   Only the visible rows are drawn, so long histories stay smooth.
-- **Safe.** Fluxio acts only when you ask, and never forces anything: when git refuses, you see why.
-  What would be lost for good, such as a discard, asks first. Opening a repository writes nothing to
+- **Safe.** Fluxio acts only when you ask: when git refuses, you see why. What would be lost for
+  good, such as a discard, asks first; a force push lists the commits the server would lose, and
+  sends nothing if the server has moved since. Opening a repository writes nothing to
   it and runs none of its programs.
 - **Live.** The graph refreshes by itself when the repository changes (a commit from your
   editor, a fetch or a checkout in your terminal).
-- **Private.** No account and no telemetry. Only the fetch you ask for uses the network.
+- **Private.** No account and no telemetry. Only the fetch, pull or push you ask for uses the
+  network.
 - **Just Git.** No issue tracker, no hosting service, no AI features: a tool for Git itself.
 
 ## Features
@@ -40,8 +42,14 @@ stashes and acts on branches. Push, merges and the rest come next, step by step;
 - Stage, unstage or discard files; stage hunks or single lines from the diff; commit and amend.
 - Stash, pop, apply and drop.
 - Side panel with local branches grouped in folders, remotes, stashes and tags, plus a filter.
-- Check out a branch (double click), create, rename or delete one (right click), and fetch from the
-  remotes.
+- Check out a branch (double click), create, rename or delete one (right click).
+- A toolbar with *Pull*, *Push*, *Branch*, *Stash* and *Pop*; commits to pull and to push show as
+  ↓ and ↑, there and next to each local branch.
+- Fetch every remote; pull by merge, fast-forward only or rebase, chosen for each repository; push,
+  or force push with a lease after seeing which commits the server would lose.
+- Merges and rebases stopped by conflicts: a banner to open the files in your editor, mark them
+  resolved, continue, skip a commit or abort.
+- Messages stacked at the bottom right, which leave by themselves; errors stay until closed.
 - Hide branches or tags from the graph, or show only one (right click in the side panel);
   remembered for each repository.
 - Right click on a commit to copy its SHA, its summary or the name of its branches and tags.
@@ -63,7 +71,7 @@ stashes and acts on branches. Push, merges and the rest come next, step by step;
 
 ## Status
 
-Early days: **v0.11**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+Early days: **v0.12**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
 macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
 Windows will come later.
 
@@ -72,9 +80,9 @@ Windows will come later.
 The goal is a complete Git GUI. None of this exists yet; the order may change, and there are no
 dates.
 
-1. Pull and push.
+1. A conflict editor: both versions side by side, the result in the middle.
 2. Cherry-pick, revert and merge, always with a way to abort.
-3. Rebase, interactive rebase and a conflict editor.
+3. Interactive rebase.
 4. Tags, worktrees, submodules and the reflog.
 
 Actions run your own `git`, so your hooks, configuration, keys and signatures apply as they do in a
@@ -117,7 +125,7 @@ Run `make install` again after pulling new changes.
 | ⌘W / ⇧⌘W | Close the tab / the window |
 | ⌃Tab / ⌃⇧Tab | Next / previous tab |
 | ⌘1 to ⌘8, ⌘9 | Show a tab by its position, or the last one |
-| Esc | Close the search, the blame, the diff, the file history or the comparison |
+| Esc | Close the search, the blame, the diff, the file history, the comparison or the newest message |
 | ⌘= / ⌘− / ⌘0 | Zoom in / out / reset |
 | ⌘↵ | Commit, from the message |
 | ⌘, | Settings (theme, language, git, editor and terminal) |
