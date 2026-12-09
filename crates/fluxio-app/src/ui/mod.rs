@@ -20,6 +20,7 @@ pub mod settings_window;
 pub mod setup;
 pub mod tab_bar;
 pub mod theme;
+pub mod toolbar;
 pub mod welcome;
 pub mod working;
 pub mod workspace;

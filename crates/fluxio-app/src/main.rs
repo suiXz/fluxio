@@ -13,7 +13,7 @@ fn main() {
     let repo_path = std::env::args_os().nth(1).map(PathBuf::from);
 
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(fluxio_app::ui::icons::AppAssets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             gpui_kit::init(cx);

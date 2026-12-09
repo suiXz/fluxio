@@ -32,3 +32,31 @@ impl Head {
         }
     }
 }
+
+/// How a local branch relates to the remotes, as set in the repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tracking {
+    pub branch: String,
+    /// Remote branch it follows, which may not exist any more.
+    pub upstream: Option<Upstream>,
+    /// `None` without any remote.
+    pub push: Option<PushTarget>,
+}
+
+/// A followed remote branch, as seen here: "origin/main", "refs/remotes/origin/main".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Upstream {
+    pub remote: String,
+    pub name: String,
+    pub full_name: String,
+}
+
+/// Where a push sends a branch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PushTarget {
+    pub remote: String,
+    /// Name of the branch on the remote.
+    pub branch: String,
+    /// Whether the local branch follows that one from then on.
+    pub follow: bool,
+}

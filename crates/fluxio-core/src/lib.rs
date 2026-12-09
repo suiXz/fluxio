@@ -13,4 +13,4 @@ pub use diff::{
 };
 pub use graph::{GraphBuilder, GraphRow, Segment, layout, order_commits, render_ascii};
 pub use reader::{ReadError, RepositoryReader};
-pub use refs::{GitRef, Head, RefKind};
+pub use refs::{GitRef, Head, PushTarget, RefKind, Tracking, Upstream};

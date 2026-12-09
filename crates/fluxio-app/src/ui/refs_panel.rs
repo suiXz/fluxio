@@ -13,7 +13,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::repo_view::RepoView;
-use super::{scrolling, zoomed};
+use super::{scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::ref_tree::{PanelRow, section_label, section_title};
 
@@ -33,7 +33,10 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                 .snapshot()
                 .map(|s| s.hidden_names().clone())
                 .unwrap_or_default();
-            range.map(|i| render_row(&rows[i], &hidden, cx)).collect()
+            let counts = |row: &PanelRow| remote_counts(view, row);
+            range
+                .map(|i| render_row(&rows[i], counts(&rows[i]), &hidden, cx))
+                .collect()
         },
     );
 
@@ -45,25 +48,33 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
         .flex_col()
         .bg(cx.theme().sidebar)
         .child(
-            div()
-                .p_2()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    div().flex_1().min_w_0().child(
-                        Input::new(&view.refs_filter)
-                            .id("refs-filter")
-                            .context_menu(edit_menu),
-                    ),
-                )
-                .child(fetch_button(view, cx)),
+            div().p_2().child(
+                Input::new(&view.refs_filter)
+                    .id("refs-filter")
+                    .context_menu(edit_menu),
+            ),
         )
         .child(scrolling("refs-scroll", list, &view.refs_scroll, px(0.)))
         .into_any_element()
 }
 
-fn render_row(row: &PanelRow, hidden: &HashSet<String>, cx: &mut Context<RepoView>) -> AnyElement {
+/// How far a local branch is from the remote one it follows.
+fn remote_counts(view: &RepoView, row: &PanelRow) -> Option<String> {
+    let PanelRow::Leaf { git_ref, .. } = row else {
+        return None;
+    };
+    let local = git_ref.kind == RefKind::LocalBranch;
+    let state = view.snapshot()?.branch_state(&git_ref.name)?;
+    let counts = (local && state.on_remote).then(|| toolbar::counts(state));
+    counts.filter(|counts| !counts.is_empty())
+}
+
+fn render_row(
+    row: &PanelRow,
+    counts: Option<String>,
+    hidden: &HashSet<String>,
+    cx: &mut Context<RepoView>,
+) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     match row {
         PanelRow::Section {
@@ -140,7 +151,17 @@ fn render_row(row: &PanelRow, hidden: &HashSet<String>, cx: &mut Context<RepoVie
                     view.reveal_ref(&target, window, cx);
                 }
             }))
-            .child(label)
+            .child(div().flex_1().min_w_0().truncate().child(label))
+            .children(counts.map(|counts| {
+                div()
+                    .id(ElementId::Name(format!("counts:{}", git_ref.name).into()))
+                    .test_support()
+                    .aria_label(counts.clone())
+                    .flex_none()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(counts)
+            }))
             .context_menu(move |menu, _, _| {
                 let menu = branch_entries(menu, &menu_ref, is_current, &entity);
                 let item = |key: &str, action: fn(&mut RepoView, &str, &mut Context<RepoView>)| {
@@ -169,36 +190,6 @@ fn render_row(row: &PanelRow, hidden: &HashSet<String>, cx: &mut Context<RepoVie
             .into_any_element()
         }
     }
-}
-
-/// Starts a fetch, or stops the one that is running; off while git does something else.
-fn fetch_button(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
-    let theme = cx.theme();
-    let (border, hover, muted) = (theme.border, theme.list_hover, theme.muted_foreground);
-    let text = match view.is_fetching() {
-        true => t!("branch.cancel"),
-        false => t!("fetch.button"),
-    };
-    let usable = view.is_fetching() || !view.is_acting();
-    div()
-        .id("fetch")
-        .test_support()
-        .aria_label(text.clone())
-        .flex_none()
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .border_1()
-        .border_color(border)
-        .text_sm()
-        .map(|button| match usable {
-            true => button
-                .cursor_pointer()
-                .hover(move |d| d.bg(hover))
-                .on_click(cx.listener(|view, _, _, cx| view.toggle_fetch(cx))),
-            false => button.text_color(muted),
-        })
-        .child(text)
 }
 
 /// Entries that act on a branch; a tag can only be the start of a new one.

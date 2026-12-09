@@ -71,6 +71,8 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Rename { from, .. } => t!("branch.failed.rename", name = from),
         GitAction::Delete { branch } => t!("branch.failed.delete", name = branch),
         GitAction::Fetch => t!("fetch.failed"),
+        GitAction::Pull { .. } => t!("pull.failed"),
+        GitAction::Push { .. } => t!("push.failed"),
         GitAction::Stage { .. } | GitAction::Patch { reverse: false, .. } => t!("stage.failed"),
         GitAction::Unstage { .. } | GitAction::Patch { .. } => t!("unstage.failed"),
         GitAction::Restore { .. } | GitAction::Clean { .. } => t!("discard.failed"),
@@ -192,6 +194,25 @@ impl RepoView {
         self.ask(confirm, window, cx);
     }
 
+    /// Asks before a push that makes `branch` follow `new` instead of `old`.
+    pub(super) fn ask_push(
+        &mut self,
+        branch: &str,
+        old: &str,
+        new: &str,
+        action: GitAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let confirm = Confirm {
+            title: t!("push.follow.title", name = branch, new = new).into_owned(),
+            text: t!("push.follow.text", name = branch, old = old, new = new).into_owned(),
+            button: t!("push.button").into_owned(),
+            actions: vec![action],
+        };
+        self.ask(confirm, window, cx);
+    }
+
     /// Asks before losing the unstaged changes of a file, or of all of them.
     pub fn ask_discard(&mut self, path: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         let files = self.working.files(ChangeArea::Unstaged).iter();
@@ -308,18 +329,6 @@ impl RepoView {
         }
     }
 
-    pub fn is_fetching(&self) -> bool {
-        self.fetching.is_some()
-    }
-
-    /// Fetches from every remote, or stops the fetch that is running.
-    pub fn toggle_fetch(&mut self, cx: &mut Context<Self>) {
-        match &self.fetching {
-            Some(cancelled) => cancelled.store(true, Ordering::Relaxed),
-            None => self.run_action(GitAction::Fetch, cx),
-        }
-    }
-
     /// Runs git in the background, one action at a time.
     pub fn run_action(&mut self, action: GitAction, cx: &mut Context<Self>) {
         if self.is_acting() {
@@ -354,8 +363,9 @@ impl RepoView {
         let root = self.path().to_path_buf();
         let asked = action.clone();
         let cancelled = Arc::new(AtomicBool::new(false));
-        self.fetching = (action == GitAction::Fetch).then(|| cancelled.clone());
-        let refs = (action == GitAction::Fetch).then(|| self.fetched_refs());
+        self.network = action.uses_network().then(|| cancelled.clone());
+        let news = self.news_of(&action);
+        let sent = self.push_message(&action);
         let stop = cancelled.clone();
         let git = ready_git(cx);
         self._action = Some(cx.spawn(async move |this, cx| {
@@ -375,10 +385,10 @@ impl RepoView {
                 view._action = None;
                 view._slow = None;
                 view.acting_slowly = false;
-                view.fetching = None;
+                view.network = None;
                 view.read_files_now(cx);
-                if result.is_ok() && refs.is_some() {
-                    view.before_fetch = refs;
+                if result.is_ok() && news.is_some() {
+                    view.news = news;
                 }
                 if !asked.is_index_only() {
                     view.reload(cx);
@@ -390,7 +400,7 @@ impl RepoView {
                         {
                             view.committed(message, cx);
                         }
-                        if let Some((title, text)) = done_message(&asked) {
+                        if let Some((title, text)) = sent.or_else(|| done_message(&asked)) {
                             view.announce(title, text, cx);
                         }
                         if let Some(next) = view.queue.pop_front() {
@@ -475,7 +485,10 @@ pub(super) fn render_prompt(
                 button(
                     "prompt-confirm",
                     confirm.button.clone(),
-                    Look::Danger,
+                    match confirm.actions.first() {
+                        Some(GitAction::Push { .. }) => Look::Main,
+                        _ => Look::Danger,
+                    },
                     cx,
                     |view, window, cx| view.confirm_prompt(window, cx),
                 ),

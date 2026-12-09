@@ -272,35 +272,20 @@ pub(super) fn render_panel(
         Head::Branch { name, .. } | Head::Unborn { name } => name.clone(),
         Head::Detached { target } => target.short().to_owned(),
     });
-    let can_stash = !view.working.is_empty() && head.is_some_and(|head| head.target().is_some());
     panel
         .child(
-            div()
-                .flex()
-                .justify_between()
-                .items_start()
-                .child(
-                    div()
-                        .id("working-title")
-                        .test_support()
-                        .child(t!("working.title"))
-                        .children(place.map(|name| {
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(t!("working.on", name = name))
-                        })),
-                )
-                .when(can_stash, |row| {
-                    let text = t!("stash.push.button");
-                    row.child(small_button(
-                        "stash-push".into(),
-                        text.to_string(),
-                        text.into_owned(),
-                        cx,
-                        |view, window, cx| view.ask_stash(window, cx),
-                    ))
-                }),
+            div().flex().justify_between().items_start().child(
+                div()
+                    .id("working-title")
+                    .test_support()
+                    .child(t!("working.title"))
+                    .children(place.map(|name| {
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(t!("working.on", name = name))
+                    })),
+            ),
         )
         .children(AREAS.map(|area| group(view, area, cx)))
         .child(commit_form::render(view, cx))

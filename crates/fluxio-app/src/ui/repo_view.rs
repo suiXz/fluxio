@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
@@ -31,9 +31,9 @@ use super::commit_form::CommitForm;
 use super::diff_view::{self, DiffDocument};
 use super::file_history::FileHistory;
 use super::line_staging::LineSelection;
-use super::notifications::{self, Notifications};
+use super::notifications::{self, News, Notifications};
 use super::working::Working;
-use super::{BASE_REM, blame_view, commit_list, detail_panel, refs_panel, search_bar};
+use super::{BASE_REM, blame_view, commit_list, detail_panel, refs_panel, search_bar, toolbar};
 use crate::i18n::{explain_read_error, sync_placeholder};
 use crate::model::ref_tree::{PanelRow, SectionKind, folder_key, panel_rows, ref_tree};
 use crate::model::search::SearchState;
@@ -91,10 +91,10 @@ pub struct RepoView {
     pub(super) acting_slowly: bool,
     pub(super) _slow: Option<Task<()>>,
     pub(super) changing_index: bool,
-    /// Set to stop the fetch that is running.
-    pub(super) fetching: Option<Arc<AtomicBool>>,
-    /// Refs before a fetch that has just ended, until the new ones are read.
-    pub(super) before_fetch: Option<HashMap<String, CommitId>>,
+    /// Set to stop git while it talks to a remote.
+    pub(super) network: Option<Arc<AtomicBool>>,
+    /// What to announce once the repository is read again.
+    pub(super) news: Option<News>,
     pub(super) notifications: Notifications,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
@@ -234,8 +234,8 @@ impl RepoView {
             acting_slowly: false,
             _slow: None,
             changing_index: false,
-            fetching: None,
-            before_fetch: None,
+            network: None,
+            news: None,
             notifications: Notifications::default(),
             list_focus,
             scroll: VirtualListScrollHandle::new(),
@@ -929,8 +929,8 @@ impl RepoView {
                 }
                 self.state = LoadState::Ready;
                 self.refresh_error = None;
-                if let Some(before) = self.before_fetch.take() {
-                    self.announce_fetch(&before, cx);
+                if let Some(news) = self.news.take() {
+                    self.announce_news(news, cx);
                 }
                 if head_moved {
                     self.load_history(cx);
@@ -1346,17 +1346,6 @@ impl Render for RepoView {
                                 .child(t!("filter.show_all")),
                         )
                 });
-                let acting = self.acting_slowly.then(|| {
-                    div()
-                        .id("git-running")
-                        .test_support()
-                        .flex_none()
-                        .px_2()
-                        .py_1()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(t!("branch.running"))
-                });
                 let danger = cx.theme().danger;
                 let error = self.refresh_error.as_ref().or(self.working.error.as_ref());
                 let banner = error.map(|err| {
@@ -1377,9 +1366,9 @@ impl Render for RepoView {
                     .size_full()
                     .flex()
                     .flex_col()
+                    .child(toolbar::render(self, cx))
                     .children(banner)
                     .children(filter_banner)
-                    .children(acting)
                     .child(div().flex_1().min_h_0().child(layout))
                     .into_any_element()
             }

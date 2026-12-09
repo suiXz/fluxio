@@ -6,6 +6,7 @@ use fluxio_core::{
     order_commits,
 };
 
+use super::branch_state::{BranchState, History, branch_states};
 use super::geometry::Dotted;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +44,8 @@ pub struct RepoSnapshot {
     hidden: HashSet<String>,
     /// The whole ordered history, kept only while some refs are hidden.
     all: Option<Arc<Vec<Commit>>>,
+    /// Local branches compared with the remote ones, by name.
+    branches: Arc<HashMap<String, BranchState>>,
     /// Row of the uncommitted changes, above the first commit; `rows` does not count it.
     working: Option<GraphRow>,
 }
@@ -52,10 +55,14 @@ impl RepoSnapshot {
         let head = reader.head()?;
         let refs = reader.refs()?;
         let commits = order_commits(reader.commits()?);
+        // Settings that cannot be read only hide how far the remotes are.
+        let tracking = reader.tracking().unwrap_or_default();
+        let branches = Arc::new(branch_states(tracking, &refs, &head, &commits));
         Ok(Self::build(
             head,
             refs,
             commits,
+            branches,
             HashSet::new(),
             None,
             false,
@@ -79,6 +86,7 @@ impl RepoSnapshot {
                 self.head.clone(),
                 self.refs.clone(),
                 commits,
+                self.branches.clone(),
                 hidden,
                 None,
                 self.has_working(),
@@ -89,6 +97,7 @@ impl RepoSnapshot {
             self.head.clone(),
             self.refs.clone(),
             commits,
+            self.branches.clone(),
             hidden,
             Some(all),
             self.has_working(),
@@ -104,6 +113,7 @@ impl RepoSnapshot {
             self.head,
             self.refs,
             self.commits,
+            self.branches,
             self.hidden,
             self.all,
             working,
@@ -195,6 +205,7 @@ impl RepoSnapshot {
         head: Head,
         refs: Vec<GitRef>,
         commits: Vec<Commit>,
+        branches: Arc<HashMap<String, BranchState>>,
         hidden: HashSet<String>,
         all: Option<Arc<Vec<Commit>>>,
         working: bool,
@@ -243,10 +254,31 @@ impl RepoSnapshot {
             index,
             stash_rows,
             stash_links,
+            branches,
             hidden,
             all,
             working,
         }
+    }
+
+    /// How a local branch compares with the remotes.
+    pub fn branch_state(&self, name: &str) -> Option<&BranchState> {
+        self.branches.get(name)
+    }
+
+    /// The current branch, unless HEAD is detached or has no commit.
+    pub fn head_state(&self) -> Option<&BranchState> {
+        match &self.head {
+            Head::Branch { name, .. } => self.branch_state(name),
+            _ => None,
+        }
+    }
+
+    /// Commits that came with the move from `old` to HEAD.
+    pub fn added_since(&self, old: &CommitId) -> usize {
+        let commits = self.all.as_deref().unwrap_or(&self.commits);
+        let added = |head| History::new(commits).divergence(head, &[old]).0;
+        self.head.target().map_or(0, added)
     }
 
     pub fn row_of(&self, id: &CommitId) -> Option<usize> {
