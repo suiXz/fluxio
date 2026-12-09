@@ -33,6 +33,7 @@ use super::diff_view::{self, DiffDocument};
 use super::file_history::FileHistory;
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
+use super::undo::{UndoKind, Undoable};
 use super::working::Working;
 use super::{
     BASE_REM, blame_view, commit_list, detail_panel, operation_banner, refs_panel, search_bar,
@@ -105,6 +106,10 @@ pub struct RepoView {
     pub(super) merge_mode: MergeMode,
     /// The last merge asked for, offered again with a merge commit when it cannot move forward.
     pub(super) last_merge: Option<GitAction>,
+    /// The last cherry-pick, revert or merge started here, while it can be undone.
+    pub(super) undoable: Option<Undoable>,
+    /// What was just undone, announced once the repository is read again.
+    pub(super) undone: Option<(UndoKind, String, String)>,
     pub(super) notifications: Notifications,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
@@ -253,6 +258,8 @@ impl RepoView {
             pull_mode,
             merge_mode,
             last_merge: None,
+            undoable: None,
+            undone: None,
             notifications: Notifications::default(),
             list_focus,
             scroll: VirtualListScrollHandle::new(),
@@ -834,6 +841,7 @@ impl RepoView {
         let rows = snapshot.commits.len() + usize::from(snapshot.has_working());
         self.row_sizes = row_sizes(rows, self.zoom);
         self.snapshot = Some(Arc::new(snapshot));
+        self.settle_undoable();
     }
 
     /// Reads the repository again in the background, keeping the selected commit when it still exists.
@@ -1429,6 +1437,7 @@ impl Render for RepoView {
             .size_full()
             .key_context(REPO_VIEW)
             .on_action(cx.listener(Self::on_toggle_refs))
+            .on_action(cx.listener(Self::on_undo_last))
             .on_action(cx.listener(Self::on_close_overlay))
             .on_action(cx.listener(Self::on_search))
             .on_action(cx.listener(Self::on_focus_refs_filter))

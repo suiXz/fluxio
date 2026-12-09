@@ -152,6 +152,13 @@ pub enum GitAction {
         mode: MergeMode,
         message: String,
     },
+    /// Brings `branch` back from `from` to `to`, keeping the uncommitted changes; refused when
+    /// the branch is not current or has moved since, or when a change would be lost.
+    UndoTo {
+        branch: String,
+        from: CommitId,
+        to: CommitId,
+    },
     /// Undoes the changes of a commit with a new commit; a merge commit is undone against
     /// the parent given.
     Revert {
@@ -231,6 +238,7 @@ impl GitAction {
             | GitAction::Delete { branch } => vec![branch],
             GitAction::Track { branch, remote_ref } => vec![branch, remote_ref],
             GitAction::Rename { from, to } => vec![from, to],
+            GitAction::UndoTo { branch, .. } => vec![branch],
             GitAction::Pull {
                 branch,
                 remote,
@@ -296,7 +304,8 @@ impl GitAction {
         match self {
             GitAction::CherryPick { commit, .. }
             | GitAction::Revert { commit, .. }
-            | GitAction::Merge { commit, .. } => Some(commit),
+            | GitAction::Merge { commit, .. }
+            | GitAction::UndoTo { to: commit, .. } => Some(commit),
             _ => None,
         }
     }
@@ -349,6 +358,8 @@ impl GitAction {
             GitAction::Continue(kind) => vec![command_of(*kind), "--continue"],
             GitAction::SkipCommit(kind) => vec![command_of(*kind), "--skip"],
             GitAction::KeepEmpty => vec!["commit", "--allow-empty", "--no-edit"],
+            // Never --hard: a file changed since is kept, or the reset is refused.
+            GitAction::UndoTo { to, .. } => vec!["reset", "--keep", to.as_str()],
             // The message is the value of -m, whatever it starts with.
             GitAction::Merge {
                 commit,
@@ -565,6 +576,12 @@ impl Git {
             }
             self.launch(self.command().args(action.args()), None, cancelled)?;
             return self.bring(branch, upstream, *mode, *stash);
+        }
+        if let GitAction::UndoTo { branch, from, .. } = action {
+            let head = self.read(&["rev-parse", "HEAD"]);
+            if !self.is_on(branch) || head.as_deref() != Some(from.as_str()) {
+                return Err(GitProblem::HeadMoved.into());
+            }
         }
         if let GitAction::Merge {
             commit,

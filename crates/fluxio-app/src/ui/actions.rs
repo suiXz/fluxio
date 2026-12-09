@@ -29,7 +29,8 @@ actions!(
         TakeLeft,
         TakeRight,
         TakeBoth,
-        SaveConflict
+        SaveConflict,
+        UndoLast
     ]
 );
 
@@ -133,5 +134,6 @@ pub fn install_menus(cx: &mut App) {
             MenuItem::action(t!("menu.view.date_column"), ToggleDateColumn),
             MenuItem::action(t!("menu.view.sha_column"), ToggleShaColumn),
         ]),
+        Menu::new(t!("menu.repo.title")).items([MenuItem::action(t!("menu.repo.undo"), UndoLast)]),
     ]);
 }

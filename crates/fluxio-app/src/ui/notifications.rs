@@ -31,6 +31,8 @@ struct Notification {
     id: usize,
     title: String,
     body: Body,
+    /// Offers to undo what was just done.
+    undo: bool,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -75,6 +77,7 @@ impl Notifications {
             id: self.next_id,
             title,
             body,
+            undo: false,
             left,
             hovered: false,
         });
@@ -106,6 +109,20 @@ impl RepoView {
     /// Says that something was done, for a few seconds.
     pub fn announce(&mut self, title: String, text: String, cx: &mut Context<Self>) {
         self.notifications.push(title, Body::Text(text));
+        cx.notify();
+    }
+
+    /// Says that something was done, with a button to undo it.
+    pub(super) fn announce_undoable(
+        &mut self,
+        title: String,
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.notifications.push(title, Body::Text(text));
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.undo = true;
+        }
         cx.notify();
     }
 
@@ -275,7 +292,8 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::Fetch
         | GitAction::Pull { .. }
         | GitAction::Push { .. }
-        | GitAction::ForcePush { .. } => return None,
+        | GitAction::ForcePush { .. }
+        | GitAction::UndoTo { .. } => return None,
         // These show in the lists of files.
         GitAction::Stage { .. }
         | GitAction::Unstage { .. }
@@ -406,6 +424,18 @@ fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
             Body::Text(text) => vec![plain_text(id, text.clone().into(), cx)],
             Body::Failure(failure) => failure_body(id, failure, cx),
         })
+        .children(item.undo.then(|| {
+            button_row(button(
+                ("notification-undo", id),
+                t!("undo.button"),
+                Look::Plain,
+                cx,
+                move |view, _, cx| {
+                    view.close_notification(id, cx);
+                    view.undo_last(cx);
+                },
+            ))
+        }))
         .children(left.map(|left| {
             div()
                 .absolute()
