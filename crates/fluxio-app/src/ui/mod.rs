@@ -5,6 +5,7 @@ pub mod blame_view;
 pub mod branch_actions;
 pub mod commit_form;
 pub mod commit_list;
+pub mod conflict_editor;
 pub mod detail_panel;
 pub mod diff_view;
 pub mod file_history;

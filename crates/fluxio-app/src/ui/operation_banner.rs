@@ -83,6 +83,16 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
             view.open_conflicts(cx)
         })
     });
+    let resolve = (conflicts > 0).then(|| {
+        let text = t!("conflict.resolve");
+        button(
+            "operation-resolve",
+            text,
+            look(usable, Look::Main),
+            cx,
+            |view, window, cx| view.resolve_first(window, cx),
+        )
+    });
     let skip = (operation.kind == OperationKind::Rebase).then(|| {
         let text = t!("operation.skip");
         button(
@@ -137,6 +147,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
                     .flex()
                     .gap_2()
                     .text_xs()
+                    .children(resolve)
                     .children(open)
                     .children(skip)
                     .child(abort)
