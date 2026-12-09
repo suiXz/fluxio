@@ -157,16 +157,16 @@ fn a_refused_switch_says_which_files_are_in_the_way(cx: &mut TestAppContext) {
     let fixture = open(cx, true);
     std::fs::write(fixture.demo.join("README.md"), "mine\n").unwrap();
     fixture.choose(cx, "ref:gh-pages", "Checkout");
-    let title = fixture.label(cx, "prompt-title");
+    let title = fixture.label(cx, ("notification-title", 0usize));
     assert_eq!(title.as_deref(), Some("Cannot checkout gh-pages"));
-    let files = fixture.label(cx, "prompt-files");
+    let files = fixture.label(cx, ("notification-files", 0usize));
     assert_eq!(files.as_deref(), Some("README.md"));
-    assert_eq!(fixture.label(cx, "prompt-message"), None);
-    fixture.click(cx, "prompt-details");
-    let message = fixture.label(cx, "prompt-message").unwrap();
+    assert_eq!(fixture.label(cx, ("notification-message", 0usize)), None);
+    fixture.click(cx, ("notification-details", 0usize));
+    let message = fixture.label(cx, ("notification-message", 0usize)).unwrap();
     assert!(message.contains("README.md"), "{message}");
     fixture.press(cx, "escape");
-    assert_eq!(fixture.label(cx, "prompt"), None);
+    assert_eq!(fixture.label(cx, ("notification", 0usize)), None);
     assert_eq!(current(&fixture.demo), "main");
     let kept = std::fs::read_to_string(fixture.demo.join("README.md")).unwrap();
     assert_eq!(kept, "mine\n");
@@ -244,7 +244,7 @@ fn a_deletion_is_confirmed_and_refused_when_not_merged(cx: &mut TestAppContext) 
 
     fixture.choose(cx, "ref:gh-pages", "Delete…");
     fixture.press(cx, "enter");
-    let title = fixture.label(cx, "prompt-title");
+    let title = fixture.label(cx, ("notification-title", 1usize));
     assert_eq!(title.as_deref(), Some("Cannot delete gh-pages"));
     assert!(branches(&fixture.demo).contains(&"gh-pages".into()));
 }
@@ -326,9 +326,9 @@ fn a_fetch_that_fails_shows_what_git_says(cx: &mut TestAppContext) {
         &["remote", "set-url", "origin", "/gone/origin.git"],
     );
     fixture.click(cx, "fetch");
-    let title = fixture.label(cx, "prompt-title");
+    let title = fixture.label(cx, ("notification-title", 0usize));
     assert_eq!(title.as_deref(), Some("The fetch failed"));
-    let message = fixture.label(cx, "prompt-message").unwrap();
+    let message = fixture.label(cx, ("notification-message", 0usize)).unwrap();
     assert!(message.contains("/gone/origin.git"), "{message}");
 }
 
@@ -336,8 +336,8 @@ fn a_fetch_that_fails_shows_what_git_says(cx: &mut TestAppContext) {
 fn without_git_the_message_leads_to_settings(cx: &mut TestAppContext) {
     let fixture = open(cx, false);
     fixture.choose(cx, "ref:gh-pages", "Checkout");
-    assert!(fixture.label(cx, "prompt-no-git").is_some());
-    fixture.click(cx, "prompt-settings");
+    assert!(fixture.label(cx, ("notification-text", 0usize)).is_some());
+    fixture.click(cx, ("notification-settings", 0usize));
     assert_eq!(cx.update(|cx| cx.windows().len()), 2);
     assert_eq!(current(&fixture.demo), "main");
 }

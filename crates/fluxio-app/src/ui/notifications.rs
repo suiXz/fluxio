@@ -1,0 +1,424 @@
+//! Messages stacked over the graph: what was done leaves by itself, what failed waits to be closed.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use fluxio_core::{CommitId, GitRef, RefKind};
+use fluxio_git::actions::{GitAction, GitFailure};
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::{
+    AnyElement, Context, ElementId, SharedString, Task, TestSupportExt, div, prelude::*, relative,
+};
+use rust_i18n::t;
+
+use super::branch_actions::{Look, button};
+use super::repo_view::RepoView;
+use super::zoomed;
+
+const WIDTH: f32 = 340.0;
+const TIME: Duration = Duration::from_secs(10);
+const TICK: Duration = Duration::from_millis(100);
+const MAX_SHOWN: usize = 4;
+/// More names than this are counted, not listed.
+const MAX_FILES: usize = 12;
+const MAX_REFS: usize = 3;
+
+struct Notification {
+    id: usize,
+    title: String,
+    body: Body,
+    /// Time left on screen; `None` for an error.
+    left: Option<Duration>,
+    hovered: bool,
+}
+
+enum Body {
+    Text(String),
+    Failure(Failure),
+}
+
+pub(super) struct Failure {
+    /// What is said of the files git names.
+    pub files_text: String,
+    /// `None` when there is no git to run.
+    pub failure: Option<GitFailure>,
+    /// Git's message is shown under the files.
+    pub details: bool,
+}
+
+/// The messages of one repository, the oldest first.
+#[derive(Default)]
+pub struct Notifications {
+    items: Vec<Notification>,
+    next_id: usize,
+    /// Drawn since the last tick: time stops while another tab is shown.
+    drawn: bool,
+    _clock: Option<Task<()>>,
+}
+
+impl Notifications {
+    fn push(&mut self, title: String, body: Body) {
+        let left = matches!(body, Body::Text(_)).then_some(TIME);
+        self.items.push(Notification {
+            id: self.next_id,
+            title,
+            body,
+            left,
+            hovered: false,
+        });
+        self.next_id += 1;
+        if self.items.len() > MAX_SHOWN {
+            let oldest = self.items.iter().position(|item| item.left.is_some());
+            self.items.remove(oldest.unwrap_or(0));
+        }
+    }
+
+    fn get_mut(&mut self, id: usize) -> Option<&mut Notification> {
+        self.items.iter_mut().find(|item| item.id == id)
+    }
+
+    fn is_counting(&self) -> bool {
+        let counts = |item: &Notification| item.left.is_some() && !item.hovered;
+        self.items.iter().any(counts)
+    }
+
+    fn count_down(&mut self) {
+        for item in self.items.iter_mut().filter(|item| !item.hovered) {
+            item.left = item.left.map(|left| left.saturating_sub(TICK));
+        }
+        self.items.retain(|item| item.left != Some(Duration::ZERO));
+    }
+}
+
+impl RepoView {
+    /// Says that something was done, for a few seconds.
+    pub fn announce(&mut self, title: String, text: String, cx: &mut Context<Self>) {
+        self.notifications.push(title, Body::Text(text));
+        cx.notify();
+    }
+
+    pub fn show_failure(&mut self, title: String, message: String, cx: &mut Context<Self>) {
+        let failure = GitFailure {
+            message,
+            ..Default::default()
+        };
+        let failure = Failure {
+            files_text: String::new(),
+            failure: Some(failure),
+            details: false,
+        };
+        self.notify_failure(title, failure, cx);
+    }
+
+    pub(super) fn notify_failure(
+        &mut self,
+        title: String,
+        failure: Failure,
+        cx: &mut Context<Self>,
+    ) {
+        self.notifications.push(title, Body::Failure(failure));
+        cx.notify();
+    }
+
+    fn close_notification(&mut self, id: usize, cx: &mut Context<Self>) {
+        self.notifications.items.retain(|item| item.id != id);
+        cx.notify();
+    }
+
+    pub(super) fn close_last_notification(&mut self, cx: &mut Context<Self>) {
+        if self.notifications.items.pop().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Counts the time while a message is on screen; called at each render.
+    fn run_clock(&mut self, cx: &mut Context<Self>) {
+        self.notifications.drawn = true;
+        if self.notifications._clock.is_some() || !self.notifications.is_counting() {
+            return;
+        }
+        self.notifications._clock = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(TICK).await;
+                let goes_on = this.update(cx, |view, cx| {
+                    let shown = std::mem::take(&mut view.notifications.drawn);
+                    if shown && view.notifications.is_counting() {
+                        view.notifications.count_down();
+                        cx.notify();
+                        return true;
+                    }
+                    view.notifications._clock = None;
+                    false
+                });
+                if !goes_on.unwrap_or(false) {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// Remote branches and tags, to tell what a fetch changes.
+    pub(super) fn fetched_refs(&self) -> HashMap<String, CommitId> {
+        let refs = self.snapshot().map_or(&[][..], |s| &s.refs);
+        let fetched = |r: &&GitRef| matches!(r.kind, RefKind::RemoteBranch { .. } | RefKind::Tag);
+        refs.iter()
+            .filter(fetched)
+            .map(|r| (r.name.clone(), r.target.clone()))
+            .collect()
+    }
+
+    /// Says what a fetch changed since `before`.
+    pub(super) fn announce_fetch(
+        &mut self,
+        before: &HashMap<String, CommitId>,
+        cx: &mut Context<Self>,
+    ) {
+        let after = self.fetched_refs();
+        let changed = after
+            .iter()
+            .filter(|(name, id)| before.get(*name) != Some(id));
+        let changed = names(changed.map(|(name, _)| name));
+        let gone = names(before.keys().filter(|name| !after.contains_key(*name)));
+        let parts = [
+            changed.map(|names| t!("fetch.updated", names = names)),
+            gone.map(|names| t!("fetch.removed", names = names)),
+        ];
+        let text: Vec<_> = parts.into_iter().flatten().collect();
+        let text = match text.is_empty() {
+            true => t!("fetch.nothing").into_owned(),
+            false => text.join("\n"),
+        };
+        self.announce(t!("fetch.done").into_owned(), text, cx);
+    }
+}
+
+/// The first names in order, then how many are left.
+fn names<'a>(names: impl Iterator<Item = &'a String>) -> Option<String> {
+    let mut names: Vec<&str> = names.map(String::as_str).collect();
+    names.sort_unstable();
+    let shown = names.get(..MAX_REFS).unwrap_or(&names).join(", ");
+    match names.len() {
+        0 => None,
+        count if count > MAX_REFS => Some(format!("{shown} +{}", count - MAX_REFS)),
+        _ => Some(shown),
+    }
+}
+
+/// Title and text for an action that went well, unless it shows by itself.
+pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
+    let (title, text) = match action {
+        GitAction::Switch { branch } | GitAction::Track { branch, .. } => {
+            (t!("branch.done.switch"), branch.clone())
+        }
+        GitAction::Create { branch, .. } => (t!("branch.done.create"), branch.clone()),
+        GitAction::Rename { from, to } => (t!("branch.done.rename"), format!("{from} → {to}")),
+        GitAction::Delete { branch } => (t!("branch.done.delete"), branch.clone()),
+        GitAction::Commit { message } => (t!("commit.done"), first_line(message)),
+        GitAction::Amend { message, .. } => (t!("commit.amend.done"), first_line(message)),
+        GitAction::StashPush { message } => (t!("stash.push.done"), first_line(message)),
+        GitAction::StashApply { .. } => (t!("stash.apply.done"), String::new()),
+        GitAction::StashPop { .. } => (t!("stash.pop.done"), String::new()),
+        GitAction::StashDrop { .. } => (t!("stash.drop.done"), String::new()),
+        // A fetch is announced once its refs are read; the others show in the lists of files.
+        GitAction::Fetch
+        | GitAction::Stage { .. }
+        | GitAction::Unstage { .. }
+        | GitAction::Restore { .. }
+        | GitAction::Clean { .. }
+        | GitAction::Patch { .. } => return None,
+    };
+    Some((title.into_owned(), text))
+}
+
+fn first_line(text: &str) -> String {
+    text.lines().next().unwrap_or_default().to_owned()
+}
+
+/// The messages, at the bottom right of what they are put in.
+pub(super) fn render(view: &mut RepoView, cx: &mut Context<RepoView>) -> Option<AnyElement> {
+    if view.notifications.items.is_empty() {
+        return None;
+    }
+    view.run_clock(cx);
+    let cards: Vec<_> = view
+        .notifications
+        .items
+        .iter()
+        .map(|item| card(item, cx))
+        .collect();
+    Some(
+        div()
+            .id("notifications")
+            .test_support()
+            .absolute()
+            .bottom_3()
+            .right_4()
+            .w(zoomed(WIDTH))
+            .max_w(relative(0.9))
+            .max_h(relative(0.95))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .children(cards)
+            .into_any_element(),
+    )
+}
+
+fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
+    let theme = cx.theme();
+    let id = item.id;
+    let (mark, color) = match item.body {
+        Body::Text(_) => ("✓", theme.success),
+        Body::Failure(_) => ("!", theme.danger),
+    };
+    let hover = theme.list_hover;
+    let heading = div()
+        .flex()
+        .items_start()
+        .gap_2()
+        .child(div().flex_none().text_color(color).child(mark))
+        .child(
+            div()
+                .id(("notification-title", id))
+                .test_support()
+                .aria_label(item.title.clone())
+                .flex_1()
+                .min_w_0()
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .child(item.title.clone()),
+        )
+        .child(
+            div()
+                .id(("notification-close", id))
+                .test_support()
+                .aria_label(t!("branch.close"))
+                .flex_none()
+                .px_1()
+                .rounded_sm()
+                .cursor_pointer()
+                .hover(move |d| d.bg(hover))
+                .on_click(cx.listener(move |view, _, _, cx| view.close_notification(id, cx)))
+                .child("✕"),
+        );
+    let left = item
+        .left
+        .map(|left| left.as_secs_f32() / TIME.as_secs_f32());
+    div()
+        .id(("notification", id))
+        .test_support()
+        .relative()
+        .flex_none()
+        .occlude()
+        .overflow_hidden()
+        .p_3()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .rounded_lg()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.popover)
+        .text_sm()
+        .on_hover(cx.listener(move |view, hovered, _, cx| {
+            if let Some(item) = view.notifications.get_mut(id) {
+                item.hovered = *hovered;
+                cx.notify();
+            }
+        }))
+        .child(heading)
+        .children(match &item.body {
+            Body::Text(text) if text.is_empty() => vec![],
+            Body::Text(text) => vec![plain_text(id, text.clone().into(), cx)],
+            Body::Failure(failure) => failure_body(id, failure, cx),
+        })
+        .children(left.map(|left| {
+            div()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .h(zoomed(2.))
+                .w(relative(left))
+                .bg(color)
+        }))
+        .into_any_element()
+}
+
+fn plain_text(id: usize, text: SharedString, cx: &Context<RepoView>) -> AnyElement {
+    div()
+        .id(("notification-text", id))
+        .test_support()
+        .aria_label(text.clone())
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
+fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyElement> {
+    let Some(failure) = &body.failure else {
+        let settings = button(
+            ("notification-settings", id),
+            t!("branch.open_settings"),
+            Look::Plain,
+            cx,
+            move |view, _, cx| {
+                view.close_notification(id, cx);
+                cx.defer(super::settings_window::open_settings);
+            },
+        );
+        let text = t!("branch.failed.no_git").into_owned();
+        return vec![plain_text(id, text.into(), cx), button_row(settings)];
+    };
+    let said = || failure.message.lines().map(str::to_owned).collect();
+    if failure.files.is_empty() {
+        return vec![code(("notification-message", id), said(), cx)];
+    }
+    let mut files: Vec<String> = failure.files.iter().take(MAX_FILES).cloned().collect();
+    if failure.files.len() > MAX_FILES {
+        files.push(format!("+{}", failure.files.len() - MAX_FILES));
+    }
+    let last = match body.details {
+        true => code(("notification-message", id), said(), cx),
+        false => button_row(button(
+            ("notification-details", id),
+            t!("branch.failed.details"),
+            Look::Plain,
+            cx,
+            move |view, _, cx| {
+                if let Some(item) = view.notifications.get_mut(id)
+                    && let Body::Failure(failure) = &mut item.body
+                {
+                    failure.details = true;
+                    cx.notify();
+                }
+            },
+        )),
+    };
+    vec![
+        plain_text(id, body.files_text.clone().into(), cx),
+        code(("notification-files", id), files, cx),
+        last,
+    ]
+}
+
+fn button_row(button: AnyElement) -> AnyElement {
+    div().flex().text_xs().child(button).into_any_element()
+}
+
+/// Lines as git writes them, scrolled when there are many.
+fn code(id: impl Into<ElementId>, lines: Vec<String>, cx: &Context<RepoView>) -> AnyElement {
+    div()
+        .id(id)
+        .test_support()
+        .aria_label(lines.join("\n"))
+        .max_h(zoomed(140.))
+        .overflow_y_scroll()
+        .p_2()
+        .rounded_md()
+        .bg(cx.theme().muted)
+        .font_family("Monaco")
+        .text_xs()
+        .children(lines)
+        .into_any_element()
+}

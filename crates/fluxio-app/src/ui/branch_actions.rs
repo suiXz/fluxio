@@ -5,15 +5,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use fluxio_core::{ChangeArea, ChangeStatus, CommitId, FileChange, GitRef, RefKind};
-use fluxio_git::actions::{Git, GitAction, GitFailure, is_branch_name};
+use fluxio_git::actions::{Git, GitAction, is_branch_name};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, Context, Entity, SharedString, Subscription, TestSupportExt, Window, div,
-    prelude::*,
+    AnyElement, App, Context, ElementId, Entity, SharedString, Subscription, TestSupportExt,
+    Window, div, prelude::*,
 };
 use rust_i18n::t;
 
+use super::notifications::{Failure, done_message};
 use super::repo_view::RepoView;
 use super::working::files_label;
 use super::zoomed;
@@ -24,14 +25,11 @@ const CARD_WIDTH: f32 = 440.0;
 const NAMES_AT_ONCE: usize = 500;
 /// An action shorter than this is not announced.
 const SLOW: Duration = Duration::from_millis(400);
-/// More files than this are counted, not listed.
-const MAX_FILES: usize = 12;
 
 /// What is shown over the repository, waiting for the user.
 pub enum Prompt {
     Name(NamePrompt),
     Confirm(Confirm),
-    Failed(Failed),
 }
 
 /// Asks before something that is hard to undo.
@@ -61,15 +59,6 @@ enum Purpose {
     Create { at: CommitId, switch: bool },
     Rename { from: String },
     Stash,
-}
-
-pub struct Failed {
-    title: String,
-    /// What is said of the files git names.
-    files_text: String,
-    /// `None` when there is no git to run.
-    failure: Option<GitFailure>,
-    details: bool,
 }
 
 /// Title of the message shown when git refuses an action.
@@ -295,14 +284,11 @@ impl RepoView {
                     Purpose::Stash => None,
                 }
             }
-            Prompt::Failed(_) => None,
         }
     }
 
     pub fn confirm_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.prompt, Some(Prompt::Failed(_))) {
-            self.close_prompt(cx);
-        } else if let Some(action) = self.prompted_action(cx) {
+        if let Some(action) = self.prompted_action(cx) {
             if self.is_acting() {
                 return;
             }
@@ -320,19 +306,6 @@ impl RepoView {
             self.refocus_list = self.diff_path().is_none() && self.blame_path().is_none();
             cx.notify();
         }
-    }
-
-    pub(super) fn show_failure(&mut self, title: String, message: String, cx: &mut Context<Self>) {
-        self.prompt = Some(Prompt::Failed(Failed {
-            title,
-            files_text: String::new(),
-            failure: Some(GitFailure {
-                message,
-                ..Default::default()
-            }),
-            details: false,
-        }));
-        cx.notify();
     }
 
     pub fn is_fetching(&self) -> bool {
@@ -382,6 +355,7 @@ impl RepoView {
         let asked = action.clone();
         let cancelled = Arc::new(AtomicBool::new(false));
         self.fetching = (action == GitAction::Fetch).then(|| cancelled.clone());
+        let refs = (action == GitAction::Fetch).then(|| self.fetched_refs());
         let stop = cancelled.clone();
         let git = ready_git(cx);
         self._action = Some(cx.spawn(async move |this, cx| {
@@ -403,6 +377,9 @@ impl RepoView {
                 view.acting_slowly = false;
                 view.fetching = None;
                 view.read_files_now(cx);
+                if result.is_ok() && refs.is_some() {
+                    view.before_fetch = refs;
+                }
                 if !asked.is_index_only() {
                     view.reload(cx);
                 }
@@ -412,6 +389,9 @@ impl RepoView {
                             &asked
                         {
                             view.committed(message, cx);
+                        }
+                        if let Some((title, text)) = done_message(&asked) {
+                            view.announce(title, text, cx);
                         }
                         if let Some(next) = view.queue.pop_front() {
                             view.run_action(next, cx);
@@ -430,12 +410,12 @@ impl RepoView {
                         let title = if done { done_title } else { title };
                         let overwritten = t!("branch.failed.files").into_owned();
                         let files_text = if done { files_text } else { overwritten };
-                        view.prompt = Some(Prompt::Failed(Failed {
-                            title,
+                        let failure = Failure {
                             files_text,
                             failure,
                             details: false,
-                        }));
+                        };
+                        view.notify_failure(title, failure, cx);
                     }
                 }
                 cx.notify();
@@ -445,15 +425,15 @@ impl RepoView {
     }
 }
 
-/// The open question or message, over everything else.
+/// The open question, over everything else.
 pub(super) fn render_prompt(
     view: &RepoView,
     window: &mut Window,
     cx: &mut Context<RepoView>,
 ) -> Option<AnyElement> {
     let prompt = view.prompt.as_ref()?;
-    // A message comes by itself: it takes the keyboard when it is first shown.
-    if !matches!(prompt, Prompt::Name(_)) && !view.prompt_focus.is_focused(window) {
+    // A confirmation takes the keyboard when it is first shown.
+    if matches!(prompt, Prompt::Confirm(_)) && !view.prompt_focus.is_focused(window) {
         view.prompt_focus.focus(window, cx);
     }
     let theme = cx.theme();
@@ -501,7 +481,6 @@ pub(super) fn render_prompt(
                 ),
             ]))
             .into_any_element(),
-        Prompt::Failed(failed) => failed_card(failed, card, cx).into_any_element(),
     };
     Some(
         div()
@@ -536,7 +515,7 @@ fn title(text: impl Into<SharedString>) -> impl IntoElement {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Look {
+pub(super) enum Look {
     Plain,
     Main,
     Danger,
@@ -544,8 +523,8 @@ enum Look {
     Off,
 }
 
-fn button(
-    id: &'static str,
+pub(super) fn button(
+    id: impl Into<ElementId>,
     text: impl Into<SharedString>,
     look: Look,
     cx: &Context<RepoView>,
@@ -668,97 +647,4 @@ fn switch_choice(prompt: &NamePrompt, cx: &mut Context<RepoView>) -> Option<impl
             .child(mark)
             .child(text),
     )
-}
-
-fn failed_card(
-    failed: &Failed,
-    card: impl ParentElement + IntoElement + FluentBuilder,
-    cx: &mut Context<RepoView>,
-) -> impl IntoElement {
-    let muted = cx.theme().muted;
-    let close = button(
-        "prompt-close",
-        t!("branch.close"),
-        Look::Main,
-        cx,
-        |view, _, cx| view.close_prompt(cx),
-    );
-    let card = card.child(title(failed.title.clone()));
-    let code = |id: &'static str, lines: Vec<String>| {
-        div()
-            .id(id)
-            .test_support()
-            .aria_label(lines.join("\n"))
-            .max_h(zoomed(240.))
-            .overflow_y_scroll()
-            .p_2()
-            .rounded_md()
-            .bg(muted)
-            .font_family("Monaco")
-            .text_xs()
-            .children(lines)
-    };
-    let Some(failure) = &failed.failure else {
-        return card
-            .child(
-                div()
-                    .id("prompt-no-git")
-                    .test_support()
-                    .child(t!("branch.failed.no_git")),
-            )
-            .child(buttons([
-                button(
-                    "prompt-settings",
-                    t!("branch.open_settings"),
-                    Look::Plain,
-                    cx,
-                    {
-                        |view, _, cx| {
-                            view.close_prompt(cx);
-                            cx.defer(super::settings_window::open_settings);
-                        }
-                    },
-                ),
-                close,
-            ]));
-    };
-    let said = || {
-        failure
-            .message
-            .lines()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
-    if failure.files.is_empty() {
-        return card
-            .child(code("prompt-message", said()))
-            .child(buttons([close]));
-    }
-    let mut files: Vec<String> = failure.files.iter().take(MAX_FILES).cloned().collect();
-    if failure.files.len() > MAX_FILES {
-        files.push(format!("+{}", failure.files.len() - MAX_FILES));
-    }
-    let card = card
-        .child(failed.files_text.clone())
-        .child(code("prompt-files", files));
-    if failed.details {
-        return card
-            .child(code("prompt-message", said()))
-            .child(buttons([close]));
-    }
-    card.child(buttons([
-        button(
-            "prompt-details",
-            t!("branch.failed.details"),
-            Look::Plain,
-            cx,
-            |view, _, cx| {
-                if let Some(Prompt::Failed(failed)) = &mut view.prompt {
-                    failed.details = true;
-                    cx.notify();
-                }
-            },
-        ),
-        close,
-    ]))
 }

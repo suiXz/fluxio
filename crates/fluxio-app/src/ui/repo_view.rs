@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
@@ -31,6 +31,7 @@ use super::commit_form::CommitForm;
 use super::diff_view::{self, DiffDocument};
 use super::file_history::FileHistory;
 use super::line_staging::LineSelection;
+use super::notifications::{self, Notifications};
 use super::working::Working;
 use super::{BASE_REM, blame_view, commit_list, detail_panel, refs_panel, search_bar};
 use crate::i18n::{explain_read_error, sync_placeholder};
@@ -92,6 +93,9 @@ pub struct RepoView {
     pub(super) changing_index: bool,
     /// Set to stop the fetch that is running.
     pub(super) fetching: Option<Arc<AtomicBool>>,
+    /// Refs before a fetch that has just ended, until the new ones are read.
+    pub(super) before_fetch: Option<HashMap<String, CommitId>>,
+    pub(super) notifications: Notifications,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
     pub(super) row_sizes: Rc<Vec<Size<Pixels>>>,
@@ -231,6 +235,8 @@ impl RepoView {
             _slow: None,
             changing_index: false,
             fetching: None,
+            before_fetch: None,
+            notifications: Notifications::default(),
             list_focus,
             scroll: VirtualListScrollHandle::new(),
             row_sizes: Rc::new(Vec::new()),
@@ -923,6 +929,9 @@ impl RepoView {
                 }
                 self.state = LoadState::Ready;
                 self.refresh_error = None;
+                if let Some(before) = self.before_fetch.take() {
+                    self.announce_fetch(&before, cx);
+                }
                 if head_moved {
                     self.load_history(cx);
                     let head = self.snapshot().and_then(|s| s.head.target().cloned());
@@ -999,8 +1008,10 @@ impl RepoView {
             self.close_diff(cx);
         } else if self.history.is_some() {
             self.close_history(cx);
-        } else {
+        } else if self.comparison.is_some() {
             self.close_comparison(cx);
+        } else {
+            self.close_last_notification(cx);
         }
     }
 
@@ -1208,6 +1219,7 @@ impl Render for RepoView {
         if let Some(search) = &self.search {
             sync_placeholder(&search.input, "search.placeholder", window, cx);
         }
+        let mut notifications = notifications::render(self, cx);
         let muted = cx.theme().muted_foreground;
         let message = |id: &'static str, text: String| {
             div()
@@ -1292,6 +1304,12 @@ impl Render for RepoView {
                             .child(refs_panel::render(self, window, cx)),
                     );
                 }
+                // Over the graph or the diff, never over the commit button.
+                let center = div()
+                    .relative()
+                    .size_full()
+                    .child(center)
+                    .children(notifications.take());
                 let layout = layout.child(resizable_panel().child(center)).child(
                     resizable_panel()
                         .size(px(DETAIL_PANEL_WIDTH * zoom))
@@ -1380,6 +1398,7 @@ impl Render for RepoView {
             .text_color(cx.theme().foreground)
             .relative()
             .child(body)
+            .children(notifications)
             .children(branch_actions::render_prompt(self, window, cx))
     }
 }
