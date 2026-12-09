@@ -14,12 +14,16 @@ use gpui_kit::component::input::{
     Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEditsEvent,
     LineDecoration, LineDecorationCollection, LineDecorationProvider, Rope, RopeExt,
 };
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyElement, Context, Entity, Hsla, Pixels, SharedString, Subscription, Task, TestSupportExt,
     Window, anchored, deferred, div, point, prelude::*, px,
 };
 use rust_i18n::t;
 
+use super::actions::{
+    CONFLICT_EDITOR, NextConflict, PreviousConflict, SaveConflict, TakeBoth, TakeLeft, TakeRight,
+};
 use super::branch_actions::{Look, button};
 use super::highlight::language_for;
 use super::repo_view::RepoView;
@@ -55,10 +59,12 @@ pub struct OpenConflict {
     file: Option<Result<ConflictFile, String>>,
     /// The file on disk when it was read, to notice a change made elsewhere.
     disk: Option<Vec<u8>>,
-    /// The user was told the file changed on disk: the next save overwrites it.
-    overwrite_asked: bool,
+    /// The file on disk when the user was told it changed: a save overwrites only that.
+    overwrite_asked: Option<Option<Vec<u8>>>,
     /// The file on disk had no conflict markers left when it was read.
     outside: bool,
+    /// The user was told that leaving drops their choices: the next try leaves.
+    leave_asked: bool,
     columns: Option<Columns>,
     result: Option<MergeResult>,
     _load: Option<Task<()>>,
@@ -69,6 +75,8 @@ pub(super) struct Columns {
     pub middle: Entity<EditorState>,
     pub right: Entity<EditorState>,
     marks: [LineDecorationCollection; 3],
+    /// The result as it was opened, to tell whether leaving loses anything.
+    opened: String,
     empty_marks: GutterDecorationCollection,
     /// Changes Fluxio made itself, whose edit events are not the user's.
     pub(super) pending: VecDeque<(usize, usize, usize)>,
@@ -102,8 +110,37 @@ impl RepoView {
         files.map(|file| file.path.clone()).collect()
     }
 
-    /// Shows a file in conflict in place of the commit list.
+    /// The result was changed since the file was opened, and not saved.
+    pub fn conflict_unsaved(&self, cx: &gpui_kit::App) -> bool {
+        let columns = self
+            .conflict
+            .as_ref()
+            .and_then(|open| open.columns.as_ref());
+        columns.is_some_and(|c| c.middle.read(cx).value().as_ref() as &str != c.opened)
+    }
+
+    /// Whether the open file may be left: nothing would be lost, or the user was already told.
+    pub(super) fn may_leave_conflict(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.conflict_unsaved(cx) {
+            return true;
+        }
+        let Some(open) = self.conflict.as_mut() else {
+            return true;
+        };
+        if open.leave_asked {
+            return true;
+        }
+        open.leave_asked = true;
+        let title = t!("conflict.unsaved.title").into_owned();
+        self.show_failure(title, t!("conflict.unsaved.text").into_owned(), cx);
+        false
+    }
+
+    /// Shows a file in conflict in place of the commit list, once the open one may be left.
     pub fn open_conflict(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.may_leave_conflict(cx) {
+            return;
+        }
         self.close_diff(cx);
         self.load_conflict(path, cx);
         self.diff_focus.focus(window, cx);
@@ -166,8 +203,9 @@ impl RepoView {
             path,
             file: None,
             disk: None,
-            overwrite_asked: false,
+            overwrite_asked: None,
             outside: false,
+            leave_asked: false,
             columns: None,
             result: None,
             _load: Some(load),
@@ -238,12 +276,14 @@ impl RepoView {
             view.on_result_edited(event, cx);
         });
         let observed = [&left, &middle, &right].map(|e| cx.observe(e, |_, _, cx| cx.notify()));
+        let opened = result.text().to_owned();
         open.result = Some(result);
         open.columns = Some(Columns {
             left,
             middle,
             right,
             marks,
+            opened,
             empty_marks,
             pending: VecDeque::new(),
             asked_frame: Cell::new(false),
@@ -300,6 +340,66 @@ impl RepoView {
         cx.notify();
     }
 
+    /// The conflict the cursor of the result is in, else the next one, else the last one.
+    pub fn current_conflict(&self, cx: &gpui_kit::App) -> Option<usize> {
+        let open = self.conflict.as_ref()?;
+        let (columns, result) = (open.columns.as_ref()?, open.result.as_ref()?);
+        let cursor = columns.middle.read(cx).cursor();
+        let blocks = result.blocks();
+        let inside = |b: &crate::model::merge_result::Block| {
+            b.range.contains(&cursor) || b.range.end == cursor
+        };
+        blocks
+            .iter()
+            .position(inside)
+            .or_else(|| blocks.iter().position(|b| b.range.start > cursor))
+            .or_else(|| blocks.len().checked_sub(1))
+    }
+
+    /// Puts the cursor of the result at the start of the conflict after, or before, the current one.
+    fn step_conflict(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.conflict.as_ref() else {
+            return;
+        };
+        let (Some(columns), Some(result)) = (open.columns.as_ref(), open.result.as_ref()) else {
+            return;
+        };
+        let blocks = result.blocks();
+        if blocks.is_empty() {
+            return;
+        }
+        let cursor = columns.middle.read(cx).cursor();
+        let inside = blocks
+            .iter()
+            .position(|b| b.range.contains(&cursor) || b.range.end == cursor);
+        let count = blocks.len();
+        let target = match (inside, forward) {
+            (Some(at), true) => (at + 1) % count,
+            (Some(at), false) => (at + count - 1) % count,
+            (None, true) => blocks
+                .iter()
+                .position(|b| b.range.start > cursor)
+                .unwrap_or(0),
+            (None, false) => blocks
+                .iter()
+                .rposition(|b| b.range.end < cursor)
+                .unwrap_or(count - 1),
+        };
+        let start = blocks[target].range.start;
+        columns.middle.update(cx, |state, cx| {
+            state.set_selected_range(start..start, cx);
+            state.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Takes a side, or both, for the current conflict.
+    fn choose_current(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(block) = self.current_conflict(cx) {
+            self.choose(block, choice, window, cx);
+        }
+    }
+
     /// Writes the result and marks the file resolved, then goes to the next file in conflict.
     pub fn save_conflict(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = self.path().to_path_buf();
@@ -330,9 +430,10 @@ impl RepoView {
             return;
         }
         let text = columns.middle.read(cx).value().to_string();
-        let changed = std::fs::read(&file).ok() != open.disk;
-        if (changed || open.outside) && !open.overwrite_asked {
-            open.overwrite_asked = true;
+        let now = std::fs::read(&file).ok();
+        let changed = now != open.disk;
+        if (changed || open.outside) && open.overwrite_asked.as_ref() != Some(&now) {
+            open.overwrite_asked = Some(now);
             let (title, text) = match changed {
                 true => (
                     "conflict.changed_on_disk.title",
@@ -360,7 +461,11 @@ impl RepoView {
         );
         let next = self.conflicted_paths().into_iter().find(|p| *p != path);
         match next {
-            Some(next) => self.open_conflict(next, window, cx),
+            // Saved: nothing is lost by leaving.
+            Some(next) => {
+                self.conflict = None;
+                self.open_conflict(next, window, cx)
+            }
             None => self.close_conflict(cx),
         }
     }
@@ -425,6 +530,9 @@ impl RepoView {
         let Some(open) = self.conflict.as_mut() else {
             return;
         };
+        // A warning is about the result it saw.
+        open.leave_asked = false;
+        open.overwrite_asked = None;
         let (Some(columns), Some(result)) = (open.columns.as_mut(), open.result.as_mut()) else {
             return;
         };
@@ -687,6 +795,23 @@ pub(super) fn render(
         .id("conflict-editor")
         .test_support()
         .track_focus(&view.diff_focus)
+        .key_context(CONFLICT_EDITOR)
+        .on_action(
+            cx.listener(|view, _: &NextConflict, window, cx| view.step_conflict(true, window, cx)),
+        )
+        .on_action(cx.listener(|view, _: &PreviousConflict, window, cx| {
+            view.step_conflict(false, window, cx)
+        }))
+        .on_action(cx.listener(|view, _: &TakeLeft, window, cx| {
+            view.choose_current(Choice::Side(Side::Left), window, cx)
+        }))
+        .on_action(cx.listener(|view, _: &TakeRight, window, cx| {
+            view.choose_current(Choice::Side(Side::Right), window, cx)
+        }))
+        .on_action(cx.listener(|view, _: &TakeBoth, window, cx| {
+            view.choose_current(Choice::Both, window, cx)
+        }))
+        .on_action(cx.listener(|view, _: &SaveConflict, window, cx| view.save_conflict(window, cx)))
         .size_full()
         .p_2()
         .child(body)
@@ -795,11 +920,12 @@ fn arrows(
             let Some(at) = at else {
                 continue;
             };
-            let label = match choice {
-                Choice::Side(Side::Left) => t!("conflict.take_left"),
-                Choice::Side(Side::Right) => t!("conflict.take_right"),
-                Choice::Both => t!("conflict.take_both"),
+            let (label, keys) = match choice {
+                Choice::Side(Side::Left) => (t!("conflict.take_left"), "⌥⌘←"),
+                Choice::Side(Side::Right) => (t!("conflict.take_right"), "⌥⌘→"),
+                Choice::Both => (t!("conflict.take_both"), "⌥⌘B"),
             };
+            let tip = SharedString::from(format!("{label} ({keys})"));
             let hover = cx.theme().list_hover;
             let arrow = div()
                 .id((id, index))
@@ -817,6 +943,7 @@ fn arrows(
                 .text_xs()
                 .cursor_pointer()
                 .hover(move |d| d.bg(hover))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .on_click(
                     cx.listener(move |view, _, window, cx| view.choose(index, choice, window, cx)),
                 )

@@ -9,8 +9,8 @@ use fluxio_git::actions::{Git, GitAction, is_branch_name};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Entity, SharedString, Subscription, TestSupportExt,
-    Window, div, prelude::*,
+    AnyElement, App, ClickEvent, Context, ElementId, Entity, SharedString, Subscription,
+    TestSupportExt, Window, div, prelude::*,
 };
 use rust_i18n::t;
 
@@ -134,6 +134,12 @@ impl RepoView {
             branch,
             remote_ref: git_ref.full_name.clone(),
         })
+    }
+
+    /// Whether the selected commit is the one checked out.
+    fn on_head(&self) -> bool {
+        let head = self.snapshot().and_then(|s| s.head.target());
+        head.is_some() && self.selected_commit_id().as_ref() == head
     }
 
     fn has_local_branch(&self, name: &str) -> bool {
@@ -416,8 +422,10 @@ impl RepoView {
                 cx.notify();
             });
         }));
-        // Asked before git runs: the new HEAD may be read before git has ended.
-        self.follow_head = action.checks_out().is_some();
+        // Asked before git runs: the new HEAD may be read before git has ended. A pull takes the
+        // selection along when it is on HEAD: a stash can keep the old commit in the graph.
+        let pulls_head = matches!(action, GitAction::Pull { .. }) && self.on_head();
+        self.follow_head = action.checks_out().is_some() || pulls_head;
         let title = failure_title(&action);
         let done_title = match action.checks_out() {
             Some(branch) => t!("branch.failed.hook", name = branch),
@@ -665,7 +673,12 @@ pub(super) fn button(
             Look::Off => button.text_color(theme.muted_foreground),
         })
         .when(look != Look::Off, |button| {
-            button.on_click(cx.listener(move |view, _, window, cx| action(view, window, cx)))
+            // The second click of a double click is not a second press.
+            button.on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
+                if event.click_count() <= 1 {
+                    action(view, window, cx)
+                }
+            }))
         })
         .child(text)
         .into_any_element()

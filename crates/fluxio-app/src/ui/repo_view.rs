@@ -573,6 +573,9 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.may_leave_conflict(cx) {
+            return;
+        }
         self.blame = None;
         self.conflict = None;
         self.diff = Some(OpenDiff {
@@ -1024,7 +1027,9 @@ impl RepoView {
         if self.prompt.is_some() {
             self.close_prompt(cx);
         } else if self.conflict.is_some() {
-            self.close_conflict(cx);
+            if self.may_leave_conflict(cx) {
+                self.close_conflict(cx);
+            }
         } else if self.search.is_some() {
             self.close_search(cx);
         } else if self.blame.is_some() {
