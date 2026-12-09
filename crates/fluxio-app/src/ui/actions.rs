@@ -23,7 +23,13 @@ actions!(
         ToggleAuthorColumn,
         ToggleDateColumn,
         ToggleShaColumn,
-        OpenSettings
+        OpenSettings,
+        NextConflict,
+        PreviousConflict,
+        TakeLeft,
+        TakeRight,
+        TakeBoth,
+        SaveConflict
     ]
 );
 
@@ -52,6 +58,8 @@ const TAB_KEYS: [(&str, &str, usize); 9] = [
 pub const COMMIT_LIST: &str = "CommitList";
 /// Key context of a repository window.
 pub const REPO_VIEW: &str = "RepoView";
+/// Key context of the conflict editor; its keys are free in the text field.
+pub const CONFLICT_EDITOR: &str = "ConflictEditor";
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -77,6 +85,12 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
         KeyBinding::new("cmd-,", OpenSettings, None),
+        KeyBinding::new("alt-down", NextConflict, Some(CONFLICT_EDITOR)),
+        KeyBinding::new("alt-up", PreviousConflict, Some(CONFLICT_EDITOR)),
+        KeyBinding::new("alt-cmd-left", TakeLeft, Some(CONFLICT_EDITOR)),
+        KeyBinding::new("alt-cmd-right", TakeRight, Some(CONFLICT_EDITOR)),
+        KeyBinding::new("alt-cmd-b", TakeBoth, Some(CONFLICT_EDITOR)),
+        KeyBinding::new("cmd-s", SaveConflict, Some(CONFLICT_EDITOR)),
     ]);
     for (digit, azerty, tab) in TAB_KEYS {
         cx.bind_keys([
