@@ -222,10 +222,11 @@ const SAME_IN_FRENCH: [&str; 27] = [
     "commit.amend.menu",
     "commit.button",
     "detail.commit",
-    "fetch.button",
     "file_menu.blame",
     "history.count.one",
     "history.count.other",
+    "pull.button",
+    "push.button",
     "refs.section.local",
     "refs.section.remote",
     "refs.section.stashes",
@@ -238,7 +239,6 @@ const SAME_IN_FRENCH: [&str; 27] = [
     "stash.drop.confirm",
     "stash.drop.menu",
     "stash.pop.menu",
-    "stash.push.button",
     "stash.push.confirm",
 ];
 

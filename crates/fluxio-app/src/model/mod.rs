@@ -1,5 +1,6 @@
 //! Presentation logic without GPUI, tested with plain unit tests.
 
+pub mod branch_state;
 pub mod diff_rows;
 pub mod format;
 pub mod geometry;

@@ -3,7 +3,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use common::{git, open_demo};
+use common::{choose_in_menu, git, open_demo};
 use fluxio_app::git_choice::GitSearch;
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_git::programs::{GitProgram, GitPrograms};
@@ -288,7 +288,7 @@ fn a_remote_branch_gives_its_local_branch(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_button_fetches_from_the_remote(cx: &mut TestAppContext) {
+fn the_menu_fetches_from_the_remotes(cx: &mut TestAppContext) {
     let fixture = open(cx, true);
     let parent = fixture.demo.parent().unwrap();
     let (origin, other) = (parent.join("origin.git"), parent.join("other"));
@@ -306,11 +306,10 @@ fn the_button_fetches_from_the_remote(cx: &mut TestAppContext) {
         &["commit", "-q", "--allow-empty", "-m", "From elsewhere"],
     );
     git(&other, &["push", "-q", "origin", "HEAD"]);
-    assert_eq!(fixture.label(cx, "fetch").as_deref(), Some("Fetch"));
-    fixture.click(cx, "fetch");
+    choose_in_menu(cx, fixture.handle, "pull-menu", "Fetch All Remotes");
     cx.update(|cx| {
         let view = fixture.view.read(cx);
-        assert!(!view.is_fetching() && !view.is_acting());
+        assert!(!view.is_on_network() && !view.is_acting());
         let commits = &view.snapshot().unwrap().commits;
         assert!(commits.iter().any(|c| c.summary == "From elsewhere"));
     });
@@ -325,7 +324,7 @@ fn a_fetch_that_fails_shows_what_git_says(cx: &mut TestAppContext) {
         &fixture.demo,
         &["remote", "set-url", "origin", "/gone/origin.git"],
     );
-    fixture.click(cx, "fetch");
+    choose_in_menu(cx, fixture.handle, "pull-menu", "Fetch All Remotes");
     let title = fixture.label(cx, ("notification-title", 0usize));
     assert_eq!(title.as_deref(), Some("The fetch failed"));
     let message = fixture.label(cx, ("notification-message", 0usize)).unwrap();

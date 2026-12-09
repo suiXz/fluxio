@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use fluxio_core::{CommitId, GitRef, RefKind};
-use fluxio_git::actions::{GitAction, GitFailure};
+use fluxio_git::actions::{GitAction, GitFailure, GitProblem};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
-    AnyElement, Context, ElementId, SharedString, Task, TestSupportExt, div, prelude::*, relative,
+    AnyElement, Context, ElementId, SharedString, Task, TestSupportExt, Window, div, prelude::*,
+    relative,
 };
 use rust_i18n::t;
 
@@ -44,6 +45,14 @@ pub(super) struct Failure {
     pub failure: Option<GitFailure>,
     /// Git's message is shown under the files.
     pub details: bool,
+}
+
+/// What was there before an action that has just ended.
+pub(super) enum News {
+    /// Remote branches and tags.
+    Fetched(HashMap<String, CommitId>),
+    /// The commit of HEAD.
+    Pulled(CommitId),
 }
 
 /// The messages of one repository, the oldest first.
@@ -158,7 +167,7 @@ impl RepoView {
     }
 
     /// Remote branches and tags, to tell what a fetch changes.
-    pub(super) fn fetched_refs(&self) -> HashMap<String, CommitId> {
+    fn fetched_refs(&self) -> HashMap<String, CommitId> {
         let refs = self.snapshot().map_or(&[][..], |s| &s.refs);
         let fetched = |r: &&GitRef| matches!(r.kind, RefKind::RemoteBranch { .. } | RefKind::Tag);
         refs.iter()
@@ -167,12 +176,37 @@ impl RepoView {
             .collect()
     }
 
+    /// What to remember before an action whose result shows once the repository is read again.
+    pub(super) fn news_of(&self, action: &GitAction) -> Option<News> {
+        match action {
+            GitAction::Fetch => Some(News::Fetched(self.fetched_refs())),
+            GitAction::Pull { .. } => {
+                let head = self.snapshot()?.head.target()?;
+                Some(News::Pulled(head.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn announce_news(&mut self, news: News, cx: &mut Context<Self>) {
+        match news {
+            News::Fetched(before) => self.announce_fetch(&before, cx),
+            News::Pulled(before) => self.announce_pull(&before, cx),
+        }
+    }
+
+    fn announce_pull(&mut self, before: &CommitId, cx: &mut Context<Self>) {
+        let added = self.snapshot().map_or(0, |s| s.added_since(before));
+        let (title, text) = match added {
+            0 => (t!("pull.nothing"), t!("pull.up_to_date")),
+            1 => (t!("pull.done"), t!("pull.added.one", count = added)),
+            _ => (t!("pull.done"), t!("pull.added.other", count = added)),
+        };
+        self.announce(title.into_owned(), text.into_owned(), cx);
+    }
+
     /// Says what a fetch changed since `before`.
-    pub(super) fn announce_fetch(
-        &mut self,
-        before: &HashMap<String, CommitId>,
-        cx: &mut Context<Self>,
-    ) {
+    fn announce_fetch(&mut self, before: &HashMap<String, CommitId>, cx: &mut Context<Self>) {
         let after = self.fetched_refs();
         let changed = after
             .iter()
@@ -219,9 +253,10 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::StashApply { .. } => (t!("stash.apply.done"), String::new()),
         GitAction::StashPop { .. } => (t!("stash.pop.done"), String::new()),
         GitAction::StashDrop { .. } => (t!("stash.drop.done"), String::new()),
-        // A fetch is announced once its refs are read; the others show in the lists of files.
-        GitAction::Fetch
-        | GitAction::Stage { .. }
+        // Announced once the repository is read again, or by the caller.
+        GitAction::Fetch | GitAction::Pull { .. } | GitAction::Push { .. } => return None,
+        // These show in the lists of files.
+        GitAction::Stage { .. }
         | GitAction::Unstage { .. }
         | GitAction::Restore { .. }
         | GitAction::Clean { .. }
@@ -371,6 +406,19 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
         return vec![plain_text(id, text.into(), cx), button_row(settings)];
     };
     let said = || failure.message.lines().map(str::to_owned).collect();
+    if let Some(problem) = &failure.problem {
+        let mut body = vec![plain_text(id, failure.message.clone().into(), cx)];
+        if *problem == GitProblem::PushRejected {
+            let pull = move |view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>| {
+                view.close_notification(id, cx);
+                view.pull(cx);
+            };
+            let text = t!("pull.button");
+            let id = ("notification-pull", id);
+            body.push(button_row(button(id, text, Look::Plain, cx, pull)));
+        }
+        return body;
+    }
     if failure.files.is_empty() {
         return vec![code(("notification-message", id), said(), cx)];
     }

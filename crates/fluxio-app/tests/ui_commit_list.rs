@@ -97,6 +97,9 @@ impl RepositoryReader for FailingReader {
     fn refs(&self) -> Result<Vec<GitRef>, ReadError> {
         Err(failure())
     }
+    fn tracking(&self) -> Result<Vec<fluxio_core::Tracking>, ReadError> {
+        Err(failure())
+    }
     fn commits(&self) -> Result<Vec<Commit>, ReadError> {
         Err(failure())
     }

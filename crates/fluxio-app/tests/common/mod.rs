@@ -139,3 +139,53 @@ pub fn menu_items(cx: &App, menu: &str) -> Vec<String> {
         })
         .collect()
 }
+
+/// Opens the menu of a button, then chooses an entry.
+pub fn choose_in_menu(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    menu: &'static str,
+    entry: &str,
+) {
+    use gpui_kit::MouseButton;
+    use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(menu, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let centre = window.find_by_label(entry).bounds().center();
+        window.pointer_move(centre, None, cx);
+        window.pointer_down(centre, MouseButton::Left, cx);
+        window.pointer_up(centre, MouseButton::Left, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+/// Lets the views run the git of this computer.
+pub fn with_git(cx: &mut App) {
+    use fluxio_git::programs::{GitProgram, GitPrograms};
+    cx.set_global(fluxio_app::git_choice::GitSearch {
+        find: std::sync::Arc::new(|_| GitPrograms {
+            programs: vec![GitProgram {
+                path: "git".into(),
+                version: "test".into(),
+            }],
+            ..Default::default()
+        }),
+        check: std::sync::Arc::new(|_| None),
+    });
+}
+
+/// Gives the window another size, seen from the next frame on.
+pub fn resize(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height: f32) {
+    let size = size(px(width), px(height));
+    cx.simulate_window_resize(handle, size);
+    cx.run_until_parked();
+    let now = cx.update_window(handle, |_, window, _| window.viewport_size());
+    assert_eq!(now.unwrap(), size);
+}

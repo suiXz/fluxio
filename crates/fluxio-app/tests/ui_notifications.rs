@@ -1,14 +1,11 @@
 mod common;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 
-use common::{git, open_demo, open_test_window};
-use fluxio_app::git_choice::GitSearch;
+use common::{choose_in_menu, git, open_demo, open_test_window, resize, with_git};
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_app::ui::workspace::Workspace;
-use fluxio_git::programs::{GitProgram, GitPrograms};
 use gpui_kit::test::{TestEventExt, TestWindowExt};
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
 
@@ -21,18 +18,7 @@ struct Fixture {
 
 fn open(cx: &mut TestAppContext) -> Fixture {
     let (dir, demo, handle, view) = open_demo(cx);
-    cx.update(|cx| {
-        cx.set_global(GitSearch {
-            find: Arc::new(|_| GitPrograms {
-                programs: vec![GitProgram {
-                    path: "git".into(),
-                    version: "test".into(),
-                }],
-                ..Default::default()
-            }),
-            check: Arc::new(|_| None),
-        })
-    });
+    cx.update(with_git);
     Fixture {
         _dir: dir,
         demo,
@@ -177,8 +163,8 @@ fn long_errors_stay_inside_the_window(cx: &mut TestAppContext) {
             })
         });
     }
+    resize(cx, fixture.handle, 1200., 400.);
     cx.update_window(fixture.handle, |_, window, cx| {
-        window.resize(gpui_kit::size(gpui_kit::px(1200.), gpui_kit::px(400.)));
         window.render_frame(cx);
         let stack = window.find("notifications").bounds();
         assert!(stack.top() >= gpui_kit::px(0.), "{stack:?}");
@@ -191,7 +177,7 @@ fn long_errors_stay_inside_the_window(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_fetch_names_what_it_brought(cx: &mut TestAppContext) {
     let fixture = open(cx);
-    fixture.click(cx, "fetch");
+    choose_in_menu(cx, fixture.handle, "pull-menu", "Fetch All Remotes");
     assert_eq!(fixture.titles(cx), ["Fetch done"]);
     assert_eq!(fixture.text(cx, 0).as_deref(), Some("Nothing new."));
 
@@ -203,7 +189,7 @@ fn a_fetch_names_what_it_brought(cx: &mut TestAppContext) {
         &["commit", "-q", "--allow-empty", "-m", "Elsewhere"],
     );
     git(&other, &["push", "-q", "origin", "HEAD:main", "HEAD:new"]);
-    fixture.click(cx, "fetch");
+    choose_in_menu(cx, fixture.handle, "pull-menu", "Fetch All Remotes");
     let text = fixture.text(cx, 1);
     assert_eq!(text.as_deref(), Some("Updated: origin/main, origin/new"));
 }

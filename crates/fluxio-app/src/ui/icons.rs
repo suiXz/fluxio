@@ -1,8 +1,56 @@
-use gpui_kit::assets::IconName;
+use std::borrow::Cow;
+
+use gpui_kit::assets::{Assets, IconName, icon_assets};
+use gpui_kit::{AssetSource, SharedString};
+
+icon_assets!(
+    Extra,
+    [
+        ArrowDownToLine,
+        ArrowUpFromLine,
+        GitBranch,
+        Archive,
+        ArchiveRestore
+    ]
+);
+
+/// The icons of GPUI Kit, and the ones it leaves out that the app draws.
+pub struct AppAssets;
+
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> gpui_kit::Result<Option<Cow<'static, [u8]>>> {
+        match Extra.load(path)? {
+            Some(icon) => Ok(Some(icon)),
+            None => Assets.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> gpui_kit::Result<Vec<SharedString>> {
+        let mut paths = Assets.list(path)?;
+        paths.extend(Extra.list(path)?);
+        Ok(paths)
+    }
+}
 
 pub const STASH: IconName = IconName::Inbox;
 pub const COLUMNS_MENU: IconName = IconName::Settings2;
 pub const OPEN_REPO: IconName = IconName::FolderOpen;
+pub const PULL: IconName = IconName::ArrowDownToLine;
+pub const PUSH: IconName = IconName::ArrowUpFromLine;
+pub const BRANCH: IconName = IconName::GitBranch;
+pub const STASH_PUSH: IconName = IconName::Archive;
+pub const STASH_POP: IconName = IconName::ArchiveRestore;
+pub const MORE: IconName = IconName::ChevronDown;
 
-/// Every icon the app draws; each must be in GPUI Kit's bundled set.
-pub const ALL: [IconName; 3] = [STASH, COLUMNS_MENU, OPEN_REPO];
+/// Every icon the app draws; each must be in `AppAssets`.
+pub const ALL: [IconName; 9] = [
+    STASH,
+    COLUMNS_MENU,
+    OPEN_REPO,
+    PULL,
+    PUSH,
+    BRANCH,
+    STASH_PUSH,
+    STASH_POP,
+    MORE,
+];

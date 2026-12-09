@@ -1,0 +1,260 @@
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::{git, open_demo, resize, with_git};
+use fluxio_app::ui::repo_view::RepoView;
+use gpui_kit::test::TestWindowExt;
+use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    demo: PathBuf,
+    handle: AnyWindowHandle,
+    view: Entity<RepoView>,
+}
+
+/// Opens the demo repository once `prepare` has changed it.
+fn open(cx: &mut TestAppContext, prepare: impl FnOnce(&Path)) -> Fixture {
+    let (dir, demo, handle, view) = open_demo(cx);
+    cx.update(with_git);
+    prepare(&demo);
+    let fixture = Fixture {
+        _dir: dir,
+        demo,
+        handle,
+        view,
+    };
+    fixture.reload(cx);
+    fixture
+}
+
+/// Makes `main` follow `origin/main`, with one commit to push.
+fn follow(demo: &Path) {
+    let upstream = ["branch", "-q", "--set-upstream-to", "origin/main", "main"];
+    git(demo, &upstream);
+}
+
+fn push_elsewhere(demo: &Path) {
+    let parent = demo.parent().unwrap();
+    git(parent, &["clone", "-q", "origin.git", "other"]);
+    let other = parent.join("other");
+    for message in ["Elsewhere 1", "Elsewhere 2"] {
+        git(&other, &["commit", "-q", "--allow-empty", "-m", message]);
+    }
+    git(&other, &["push", "-q", "origin", "main"]);
+}
+
+impl Fixture {
+    fn reload(&self, cx: &mut TestAppContext) {
+        cx.update(|cx| self.view.update(cx, |view, cx| view.reload(cx)));
+        cx.run_until_parked();
+        // The files are read once the window is drawn.
+        self.label(cx, "toolbar");
+        cx.run_until_parked();
+    }
+
+    fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn label(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> Option<String> {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let element = window.try_find(id)?;
+            Some(element.label().unwrap_or_default().to_owned())
+        })
+        .unwrap()
+    }
+
+    /// Title and text of a notification.
+    fn said(&self, cx: &mut TestAppContext, id: usize) -> (String, String) {
+        let title = self.label(cx, ("notification-title", id));
+        let text = self.label(cx, ("notification-text", id));
+        (title.unwrap_or_default(), text.unwrap_or_default())
+    }
+
+    fn on_origin(&self, branch: &str) -> String {
+        let origin = self.demo.parent().unwrap().join("origin.git");
+        git(&origin, &["log", "-1", "--format=%s", branch])
+    }
+}
+
+fn pair(title: &str, text: &str) -> (String, String) {
+    (title.into(), text.into())
+}
+
+#[gpui_kit::test]
+fn the_toolbar_tells_where_the_branch_is(cx: &mut TestAppContext) {
+    let fixture = open(cx, follow);
+    let label = |cx: &mut TestAppContext, id: &'static str| fixture.label(cx, id).unwrap();
+    assert_eq!(label(cx, "toolbar-branch"), "main");
+    assert_eq!(label(cx, "toolbar-upstream"), "follows origin/main");
+    assert_eq!(label(cx, "pull"), "Pull");
+    assert_eq!(label(cx, "push"), "Push ↑1");
+    assert_eq!(label(cx, "counts:main"), "↑1");
+    assert_eq!(fixture.label(cx, "counts:gh-pages"), None);
+
+    git(&fixture.demo, &["switch", "-q", "gh-pages"]);
+    fixture.reload(cx);
+    assert_eq!(label(cx, "toolbar-branch"), "gh-pages");
+    assert_eq!(label(cx, "toolbar-upstream"), "follows no remote branch");
+}
+
+#[gpui_kit::test]
+fn a_push_sends_the_commits_and_says_how_many(cx: &mut TestAppContext) {
+    let fixture = open(cx, follow);
+    fixture.click(cx, "push");
+    let said = fixture.said(cx, 0);
+    assert_eq!(said, pair("Push done", "1 commit sent to origin/main."));
+    assert_eq!(fixture.on_origin("main"), "Local work not pushed");
+    assert_eq!(fixture.label(cx, "push").as_deref(), Some("Push"));
+    fixture.click(cx, "push");
+    let said = fixture.said(cx, 1);
+    assert_eq!(said, pair("Nothing to push", "main is up to date."));
+}
+
+#[gpui_kit::test]
+fn the_first_push_creates_the_branch_and_follows_it(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(demo, &["switch", "-q", "gh-pages"]);
+    });
+    fixture.click(cx, "push");
+    let said = fixture.said(cx, 0);
+    let text = "1 commit sent to origin/gh-pages.";
+    assert_eq!(said, pair("Branch created on origin", text));
+    let follows = fixture.label(cx, "toolbar-upstream");
+    assert_eq!(follows.as_deref(), Some("follows origin/gh-pages"));
+}
+
+#[gpui_kit::test]
+fn a_branch_started_from_main_is_not_pushed_to_main(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(
+            demo,
+            &["switch", "-q", "-c", "new", "--track", "origin/main"],
+        );
+        git(demo, &["commit", "-q", "--allow-empty", "-m", "New"]);
+    });
+    let before = fixture.on_origin("main");
+    fixture.click(cx, "push");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("Push new to origin/new?"));
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.on_origin("new"), "New");
+    assert_eq!(fixture.on_origin("main"), before);
+}
+
+#[gpui_kit::test]
+fn a_pull_says_what_it_brought(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        follow(demo);
+        git(demo, &["push", "-q", "origin", "main"]);
+        push_elsewhere(demo);
+    });
+    fixture.click(cx, "pull");
+    assert_eq!(fixture.said(cx, 0), pair("Pull done", "2 new commits."));
+    let last = git(&fixture.demo, &["log", "-1", "--format=%s"]);
+    assert_eq!(last, "Elsewhere 2");
+    fixture.click(cx, "pull");
+    let said = fixture.said(cx, 1);
+    assert_eq!(said, pair("Nothing to pull", "The branch is up to date."));
+}
+
+#[gpui_kit::test]
+fn a_refused_push_offers_the_pull(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        follow(demo);
+        push_elsewhere(demo);
+    });
+    fixture.click(cx, "push");
+    assert_eq!(fixture.said(cx, 0).0, "The push failed");
+    assert_eq!(fixture.on_origin("main"), "Elsewhere 2");
+    fixture.click(cx, ("notification-pull", 0usize));
+    // Both have new commits: nothing moves, but the counts are known.
+    assert_eq!(fixture.said(cx, 1).0, "The pull failed");
+    assert_eq!(fixture.label(cx, "pull").as_deref(), Some("Pull ↓2"));
+    assert_eq!(fixture.label(cx, "counts:main").as_deref(), Some("↓2 ↑1"));
+}
+
+#[gpui_kit::test]
+fn the_branch_button_starts_from_the_current_commit(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.click(cx, "new-branch");
+    cx.update_window(fixture.handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.input("from-here", cx);
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let current = git(&fixture.demo, &["branch", "--show-current"]);
+    assert_eq!(current, "from-here");
+}
+
+#[gpui_kit::test]
+fn pop_takes_the_newest_stash(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.click(cx, "stash-pop");
+    assert_eq!(fixture.said(cx, 0).0, "Pop done");
+    let left = git(&fixture.demo, &["stash", "list", "--format=%s"]);
+    assert_eq!(left, "On main: WIP notes");
+    let status = git(&fixture.demo, &["status", "--short"]);
+    assert_eq!(status.trim(), "M README.md");
+}
+
+#[gpui_kit::test]
+fn buttons_without_anything_to_do_are_off(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(demo, &["stash", "clear"]);
+        git(demo, &["switch", "-q", "--detach"]);
+    });
+    for id in ["pull", "push", "stash-push", "stash-pop"] {
+        fixture.click(cx, id);
+    }
+    assert_eq!(fixture.said(cx, 0), pair("", ""));
+    assert_eq!(fixture.label(cx, "prompt"), None);
+}
+
+#[gpui_kit::test]
+fn every_button_fits_in_a_narrow_window(cx: &mut TestAppContext) {
+    let name = "feature/a-branch-with-a-very-long-name-that-cannot-fit-next-to-the-buttons";
+    let fixture = open(cx, |demo| {
+        git(
+            demo,
+            &["switch", "-q", "-c", name, "--track", "origin/main"],
+        );
+        git(demo, &["commit", "-q", "--allow-empty", "-m", "New"]);
+    });
+    resize(cx, fixture.handle, 800., 600.);
+    cx.update_window(fixture.handle, |_, window, cx| {
+        window.render_frame(cx);
+        let mut left = window.find("toolbar-branch").bounds().right();
+        let ids = [
+            "pull",
+            "pull-menu",
+            "push",
+            "new-branch",
+            "stash-push",
+            "stash-pop",
+        ];
+        for id in ids {
+            let button = window.find(id).bounds();
+            assert!(button.left() >= left, "{id} covers what is before it");
+            assert!(button.size.width > gpui_kit::px(10.), "{id}");
+            left = button.right();
+        }
+        assert!(left <= gpui_kit::px(800.), "{left:?}");
+        let toolbar = window.find("toolbar").bounds();
+        let list = window.find("commit-list").bounds();
+        assert!(list.top() >= toolbar.bottom());
+    })
+    .unwrap();
+}

@@ -2,7 +2,7 @@ use crate::commit::{Commit, CommitDetails, CommitId};
 use crate::diff::{
     ChangeArea, DiffLine, FileBlame, FileChange, FileDiff, FileRevision, WorkingChanges,
 };
-use crate::refs::{GitRef, Head};
+use crate::refs::{GitRef, Head, Tracking};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ReadError {
@@ -24,6 +24,8 @@ pub enum ReadError {
 pub trait RepositoryReader: Send + Sync {
     fn head(&self) -> Result<Head, ReadError>;
     fn refs(&self) -> Result<Vec<GitRef>, ReadError>;
+    /// One entry per local branch.
+    fn tracking(&self) -> Result<Vec<Tracking>, ReadError>;
     /// Unordered; each commit once.
     fn commits(&self) -> Result<Vec<Commit>, ReadError>;
     /// Changes compared to the first parent (an empty tree for a root commit), sorted by path.

@@ -72,6 +72,10 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::InvalidName(_) => t!("branch.invalid_name"),
         GitProblem::HeadMoved => t!("commit.amend.head_moved"),
         GitProblem::StashGone => t!("stash.gone"),
+        GitProblem::OtherBranch => t!("pull.other_branch"),
+        GitProblem::Diverged => t!("pull.diverged"),
+        GitProblem::UpstreamGone => t!("pull.upstream_gone"),
+        GitProblem::PushRejected => t!("push.rejected"),
         GitProblem::CannotRun(program, cause) => {
             t!("error.cannot_run", program = program, error = cause)
         }

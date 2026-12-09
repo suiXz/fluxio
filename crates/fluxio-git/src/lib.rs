@@ -8,6 +8,7 @@ mod history;
 pub mod programs;
 mod refs;
 mod track;
+mod tracking;
 mod walk;
 mod watcher;
 mod working;
@@ -18,7 +19,7 @@ pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
     ChangeArea, Commit, CommitDetails, CommitId, DiffLine, FileBlame, FileChange, FileDiff,
-    FileRevision, GitRef, Head, ReadError, RepositoryReader, WorkingChanges,
+    FileRevision, GitRef, Head, ReadError, RepositoryReader, Tracking, WorkingChanges,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -80,6 +81,12 @@ impl RepositoryReader for GixRepository {
 
     fn refs(&self) -> Result<Vec<GitRef>, ReadError> {
         refs::refs(&self.local())
+    }
+
+    fn tracking(&self) -> Result<Vec<Tracking>, ReadError> {
+        // Opened again: the settings are only read at the opening, and git changes them.
+        let repo = gix::open(self.repo.git_dir()).map_err(convert::backend)?;
+        tracking::tracking(&repo)
     }
 
     fn commits(&self) -> Result<Vec<Commit>, ReadError> {

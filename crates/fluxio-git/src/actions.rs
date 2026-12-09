@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use fluxio_core::CommitId;
+use fluxio_core::{CommitId, PushTarget};
 
 use crate::programs::TerminalEnv;
 
@@ -49,6 +49,18 @@ pub enum GitAction {
     },
     /// Reads every remote again; the local branches and the files do not change.
     Fetch,
+    /// Fetches from the remote, then moves the current branch forward to the one it follows.
+    Pull {
+        branch: String,
+        remote: String,
+        /// Full name of the followed branch, as seen here.
+        upstream: String,
+    },
+    /// Sends one branch; git refuses when the remote has commits the branch does not.
+    Push {
+        branch: String,
+        target: PushTarget,
+    },
     /// Puts files in the index as they are on disk, deleted ones included.
     Stage {
         paths: Vec<String>,
@@ -105,8 +117,22 @@ impl GitAction {
             | GitAction::Delete { branch } => vec![branch],
             GitAction::Track { branch, remote_ref } => vec![branch, remote_ref],
             GitAction::Rename { from, to } => vec![from, to],
+            GitAction::Pull {
+                branch,
+                remote,
+                upstream,
+            } => vec![branch, remote, upstream],
+            GitAction::Push { branch, target } => vec![branch, &target.remote, &target.branch],
             _ => Vec::new(),
         }
+    }
+
+    /// Whether the action talks to a remote: it can be long, and can be stopped.
+    pub fn uses_network(&self) -> bool {
+        matches!(
+            self,
+            GitAction::Fetch | GitAction::Pull { .. } | GitAction::Push { .. }
+        )
     }
 
     /// Whether the action only changes the index.
@@ -180,6 +206,15 @@ impl GitAction {
             GitAction::Rename { from, to } => vec!["branch", "--move", from, to],
             GitAction::Delete { branch } => vec!["branch", "--delete", branch],
             GitAction::Fetch => vec!["fetch", "--all"],
+            // Followed by the merge.
+            GitAction::Pull { remote, .. } => vec!["fetch", remote],
+            // Followed by what to send.
+            GitAction::Push { target, .. } => {
+                let mut args = vec!["push", "--porcelain"];
+                args.extend(target.follow.then_some("--set-upstream"));
+                args.push(&target.remote);
+                args
+            }
             GitAction::Stage { .. } => vec![
                 "--literal-pathspecs",
                 "add",
@@ -236,6 +271,14 @@ pub enum GitProblem {
     /// The commit to amend is not the last one any more.
     HeadMoved,
     StashGone,
+    /// The branch to pull is not the current one any more.
+    OtherBranch,
+    /// Both the branch and the one it follows have commits of their own.
+    Diverged,
+    /// The followed branch does not exist any more.
+    UpstreamGone,
+    /// The remote has commits the pushed branch does not.
+    PushRejected,
     /// The program, and why it does not run.
     CannotRun(String, String),
 }
@@ -291,10 +334,16 @@ impl Git {
         {
             return Err(GitProblem::HeadMoved.into());
         }
-        let unusable = |err: std::io::Error| {
-            let program = self.program.display().to_string();
-            GitFailure::from(GitProblem::CannotRun(program, err.to_string()))
-        };
+        if let GitAction::Pull {
+            branch, upstream, ..
+        } = action
+        {
+            if !self.is_on(branch) {
+                return Err(GitProblem::OtherBranch.into());
+            }
+            self.launch(self.command().args(action.args()), None, cancelled)?;
+            return self.fast_forward(branch, upstream);
+        }
         let mut command = self.command();
         command.args(action.args());
         if let Some(stash) = action.stash() {
@@ -303,9 +352,47 @@ impl Git {
             };
             command.arg(format!("stash@{{{number}}}"));
         }
+        if let GitAction::Push { branch, target } = action {
+            command.arg(format!("refs/heads/{branch}:refs/heads/{}", target.branch));
+        }
         let conflicts_before = action.may_conflict() && !self.conflicts().is_empty();
+        let Err(mut failure) = self.launch(&mut command, action.input(), cancelled) else {
+            return Ok(());
+        };
+        if let GitAction::Push { .. } = action
+            && is_rejected(&failure.message)
+        {
+            return Err(GitProblem::PushRejected.into());
+        }
+        if let Some(branch) = action.checks_out() {
+            failure.done = self.is_on(branch);
+            if failure.done {
+                failure.files.clear();
+            }
+        } else if action.may_conflict() {
+            let conflicts = self.conflicts();
+            if !conflicts_before && !conflicts.is_empty() {
+                failure.done = true;
+                failure.files = conflicts;
+            }
+        } else {
+            failure.files.clear();
+        }
+        Err(failure)
+    }
+
+    /// Runs a command until its end, or until `cancelled` is set.
+    fn launch(
+        &self,
+        command: &mut Command,
+        input: Option<Vec<u8>>,
+        cancelled: &AtomicBool,
+    ) -> Result<(), GitFailure> {
+        let unusable = |err: std::io::Error| {
+            let program = self.program.display().to_string();
+            GitFailure::from(GitProblem::CannotRun(program, err.to_string()))
+        };
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let input = action.input();
         if input.is_some() {
             command.stdin(Stdio::piped());
         }
@@ -332,22 +419,32 @@ impl Git {
         }
         // A program started by a hook may keep the pipe open after git has ended.
         let said = said.map(|text| text.recv_timeout(LAST_WORDS).unwrap_or_default());
-        let mut failure = failure(&said);
-        if let Some(branch) = action.checks_out() {
-            failure.done = self.is_on(branch);
-            if failure.done {
-                failure.files.clear();
-            }
-        } else if action.may_conflict() {
-            let conflicts = self.conflicts();
-            if !conflicts_before && !conflicts.is_empty() {
-                failure.done = true;
-                failure.files = conflicts;
-            }
-        } else {
-            failure.files.clear();
+        Err(failure(&said))
+    }
+
+    /// Moves the current branch to a commit that comes after it; never stopped halfway.
+    fn fast_forward(&self, branch: &str, upstream: &str) -> Result<(), GitFailure> {
+        // The branch may have changed during the fetch.
+        if !self.is_on(branch) {
+            return Err(GitProblem::OtherBranch.into());
         }
-        Err(failure)
+        let commit = format!("{upstream}^{{commit}}");
+        if self.read(&["rev-parse", "--verify", &commit]).is_none() {
+            return Err(GitProblem::UpstreamGone.into());
+        }
+        let leads = |from: &str, to: &str| {
+            let args = ["merge-base", "--is-ancestor", from, to];
+            self.read(&args).is_some()
+        };
+        if leads(upstream, "HEAD") {
+            return Ok(());
+        }
+        if !leads("HEAD", upstream) {
+            return Err(GitProblem::Diverged.into());
+        }
+        let mut merge = self.command();
+        merge.args(["merge", "--ff-only", upstream]);
+        self.launch(&mut merge, None, &AtomicBool::new(false))
     }
 
     fn is_on(&self, branch: &str) -> bool {
@@ -431,6 +528,12 @@ fn failure(said: &[String; 2]) -> GitFailure {
         files,
         ..Default::default()
     }
+}
+
+/// Whether a push was refused for the commits it would lose; these words are never translated.
+fn is_rejected(message: &str) -> bool {
+    let refused = |line: &str| line.starts_with("!\t") && line.contains("\t[rejected]");
+    message.lines().any(refused)
 }
 
 /// Drops the color codes a hook may print.
