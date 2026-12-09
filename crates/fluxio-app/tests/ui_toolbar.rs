@@ -96,6 +96,44 @@ impl Fixture {
         (title.unwrap_or_default(), text.unwrap_or_default())
     }
 
+    /// The commit selected in the list.
+    fn selected(&self, cx: &mut TestAppContext) -> Option<String> {
+        cx.update(|cx| {
+            let view = self.view.read(cx);
+            let snapshot = view.snapshot()?;
+            Some(
+                snapshot.commits[view.selected_row()?]
+                    .id
+                    .as_str()
+                    .to_owned(),
+            )
+        })
+    }
+
+    /// The commit checked out, as the graph shows it.
+    fn head(&self, cx: &mut TestAppContext) -> Option<String> {
+        cx.update(|cx| {
+            let snapshot = self.view.read(cx).snapshot()?;
+            Some(
+                snapshot.commits[snapshot.head_row()?]
+                    .id
+                    .as_str()
+                    .to_owned(),
+            )
+        })
+    }
+
+    fn select(&self, cx: &mut TestAppContext, id: &str) {
+        cx.update(|cx| {
+            self.view.update(cx, |view, cx| {
+                let snapshot = view.snapshot().unwrap();
+                let row = snapshot.commits.iter().position(|c| c.id.as_str() == id);
+                view.select_row(row.unwrap(), cx);
+            })
+        });
+        cx.run_until_parked();
+    }
+
     fn on_origin(&self, branch: &str) -> String {
         let origin = self.demo.parent().unwrap().join("origin.git");
         git(&origin, &["log", "-1", "--format=%s", branch])
@@ -211,6 +249,28 @@ fn the_pull_menu_chooses_how_this_repository_pulls(cx: &mut TestAppContext) {
     // Back to the start: nothing is shown on the button.
     choose_in_menu(cx, fixture.handle, "pull-menu", "Pull (merge if needed)");
     assert_eq!(fixture.label(cx, "pull-mode"), None);
+}
+
+#[gpui_kit::test]
+fn a_rebase_pull_moves_the_selection_to_the_new_head(cx: &mut TestAppContext) {
+    // The demo's stashes start from the local commit: it stays in the graph once rebased.
+    let fixture = open(cx, diverged);
+    assert_eq!(fixture.selected(cx), fixture.head(cx));
+    choose_in_menu(cx, fixture.handle, "pull-menu", "Pull (rebase)");
+    assert_eq!(fixture.said(cx, 0), pair("Pull done", "2 new commits."));
+    let head = git(&fixture.demo, &["rev-parse", "HEAD"]);
+    assert_eq!(fixture.head(cx), Some(head.clone()));
+    assert_eq!(fixture.selected(cx), Some(head));
+}
+
+#[gpui_kit::test]
+fn a_pull_keeps_a_commit_chosen_elsewhere(cx: &mut TestAppContext) {
+    let fixture = open(cx, diverged);
+    let other = git(&fixture.demo, &["rev-parse", "main~2"]);
+    fixture.select(cx, &other);
+    choose_in_menu(cx, fixture.handle, "pull-menu", "Pull (rebase)");
+    assert_eq!(fixture.said(cx, 0), pair("Pull done", "2 new commits."));
+    assert_eq!(fixture.selected(cx), Some(other));
 }
 
 #[gpui_kit::test]
