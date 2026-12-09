@@ -78,6 +78,7 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::UpstreamGone => t!("pull.upstream_gone"),
         GitProblem::PushRejected => t!("push.rejected"),
         GitProblem::RemoteMoved => t!("push.force.moved"),
+        GitProblem::StagedChanges => t!("pick.staged"),
         GitProblem::CannotRun(program, cause) => {
             t!("error.cannot_run", program = program, error = cause)
         }

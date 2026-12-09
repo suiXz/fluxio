@@ -264,6 +264,9 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::Continue(kind) => (finished(*kind), String::new()),
         GitAction::KeepEmpty => (finished(OperationKind::CherryPick), String::new()),
         GitAction::SkipCommit(_) => (t!("operation.skipped"), String::new()),
+        GitAction::CherryPick { commit, .. } => {
+            (t!("pick.cherry_pick_done"), commit.short().to_owned())
+        }
         GitAction::ResolveWhole { path, keep: None } => (t!("conflict.deleted"), path.clone()),
         GitAction::ResolveWhole { path, .. } => (t!("conflict.kept"), path.clone()),
         // Announced once the repository is read again, or by the caller.
@@ -465,6 +468,11 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
             GitProblem::RemoteMoved => &[("notification-fetch", "fetch.button", |view, _, cx| {
                 view.fetch(cx)
             })],
+            GitProblem::StagedChanges => {
+                &[("notification-stash", "pick.stash", |view, window, cx| {
+                    view.ask_stash(window, cx)
+                })]
+            }
             _ => &[],
         };
         let buttons: Vec<_> = offers

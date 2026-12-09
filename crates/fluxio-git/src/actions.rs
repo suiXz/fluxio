@@ -98,6 +98,12 @@ pub enum GitAction {
     SkipCommit(OperationKind),
     /// Commits a cherry-pick that has become empty, as it is.
     KeepEmpty,
+    /// Applies the changes of a commit on the current branch, as a new commit. A merge commit
+    /// needs the number of the parent its changes are taken against.
+    CherryPick {
+        commit: CommitId,
+        mainline: Option<u8>,
+    },
     /// Resolves a file in conflict with one whole version, or by deleting it.
     ResolveWhole {
         path: String,
@@ -231,6 +237,14 @@ impl GitAction {
         }
     }
 
+    /// Commit the action applies, given by its id.
+    fn commit(&self) -> Option<&CommitId> {
+        match self {
+            GitAction::CherryPick { commit, .. } => Some(commit),
+            _ => None,
+        }
+    }
+
     /// Stash the action is about: git renumbers them, only their commit tells them apart.
     fn stash(&self) -> Option<&CommitId> {
         match self {
@@ -248,7 +262,8 @@ impl GitAction {
             GitAction::StashApply { .. }
             | GitAction::StashPop { .. }
             | GitAction::Continue(_)
-            | GitAction::SkipCommit(_) => true,
+            | GitAction::SkipCommit(_)
+            | GitAction::CherryPick { .. } => true,
             _ => false,
         }
     }
@@ -276,6 +291,17 @@ impl GitAction {
             GitAction::Continue(kind) => vec![command_of(*kind), "--continue"],
             GitAction::SkipCommit(kind) => vec![command_of(*kind), "--skip"],
             GitAction::KeepEmpty => vec!["commit", "--allow-empty", "--no-edit"],
+            GitAction::CherryPick { commit, mainline } => {
+                let mut args = vec!["cherry-pick"];
+                args.extend(
+                    parent_number(*mainline)
+                        .map(|n| ["-m", n])
+                        .into_iter()
+                        .flatten(),
+                );
+                args.push(commit.as_str());
+                args
+            }
             GitAction::ResolveWhole { path, keep: None } => {
                 vec!["--literal-pathspecs", "rm", "--quiet", "--", path]
             }
@@ -345,6 +371,12 @@ impl GitAction {
     }
 }
 
+/// `-m` takes the parent as a number from 1.
+fn parent_number(mainline: Option<u8>) -> Option<&'static str> {
+    const NUMBERS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    NUMBERS.get(usize::from(mainline?).checked_sub(1)?).copied()
+}
+
 /// The git command that runs an operation.
 fn command_of(kind: OperationKind) -> &'static str {
     match kind {
@@ -372,6 +404,8 @@ pub enum GitProblem {
     PushRejected,
     /// The remote branch is not the one seen here any more: a force push would lose more.
     RemoteMoved,
+    /// Files are staged: they would end up in the result.
+    StagedChanges,
     /// The program, and why it does not run.
     CannotRun(String, String),
 }
@@ -417,6 +451,11 @@ impl Git {
         // A repository can hold any name: one like an option must not reach git.
         if let Some(name) = action.names().iter().find(|name| !is_branch_name(name)) {
             return Err(GitProblem::InvalidName(name.to_string()).into());
+        }
+        if let Some(commit) = action.commit()
+            && !is_commit_id(commit)
+        {
+            return Err(GitProblem::InvalidName(commit.to_string()).into());
         }
         if matches!(action, GitAction::Stage { paths } | GitAction::Unstage { paths } | GitAction::Restore { paths } | GitAction::Clean { paths } if paths.is_empty())
         {
@@ -678,6 +717,12 @@ fn without_colors(text: &str) -> String {
         plain.push_str(end.map_or("", |end| &part[end + 1..]));
     }
     plain
+}
+
+/// Whether this is a full hexadecimal object id, never read as an option.
+fn is_commit_id(id: &CommitId) -> bool {
+    let id = id.as_str();
+    matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Whether git accepts this name for a branch.
