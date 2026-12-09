@@ -9,7 +9,7 @@ mod reader;
 mod refs;
 
 pub use commit::{Commit, CommitDetails, CommitId, Signature, Timestamp};
-pub use conflict::{Chunk, ChunkKind, ThreeWay};
+pub use conflict::{Chunk, ChunkKind, ConflictFile, ConflictShape, SideLabel, ThreeWay};
 pub use diff::{
     BlameOrigin, BlamedLine, ChangeArea, ChangeStatus, DiffLine, FileBlame, FileChange, FileDiff,
     FileRevision, Hunk, LineEnding, LineKind, WorkingChanges,

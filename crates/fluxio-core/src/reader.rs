@@ -1,4 +1,5 @@
 use crate::commit::{Commit, CommitDetails, CommitId};
+use crate::conflict::ConflictFile;
 use crate::diff::{
     ChangeArea, DiffLine, FileBlame, FileChange, FileDiff, FileRevision, WorkingChanges,
 };
@@ -15,6 +16,8 @@ pub enum ReadError {
     FileUnchanged(String),
     #[error("{0} has changed since it was shown")]
     FileChanged(String),
+    #[error("{0} is not in conflict")]
+    NotInConflict(String),
     #[error("{0} can only be taken as a whole")]
     NotSplittable(String),
     #[error("git backend error: {0}")]
@@ -27,6 +30,8 @@ pub trait RepositoryReader: Send + Sync {
     fn refs(&self) -> Result<Vec<GitRef>, ReadError>;
     /// One entry per local branch.
     fn tracking(&self) -> Result<Vec<Tracking>, ReadError>;
+    /// The versions of a file a merge or a rebase left in conflict.
+    fn conflict(&self, path: &str) -> Result<ConflictFile, ReadError>;
     /// The merge or rebase waiting for the user, if any.
     fn operation(&self) -> Result<Option<Operation>, ReadError>;
     /// Unordered; each commit once.

@@ -33,3 +33,32 @@ pub struct ThreeWay {
     pub theirs: Vec<String>,
     pub chunks: Vec<Chunk>,
 }
+
+/// What the file looks like on each side.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConflictShape {
+    /// `ours` is the left column, `theirs` the right one.
+    Text(ThreeWay),
+    /// One side deleted the file, the other changed it.
+    Deleted { by_left: bool },
+    /// Not text that can be shown: only a whole version can be kept.
+    Binary,
+}
+
+/// Who a column comes from: a branch, or a short SHA, and the title of its commit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SideLabel {
+    pub name: String,
+    pub summary: String,
+}
+
+/// A file in conflict. Left is your own work, right is what comes in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConflictFile {
+    pub path: String,
+    pub left: SideLabel,
+    pub right: SideLabel,
+    /// Whether the left column is what git calls "ours": not during a rebase.
+    pub left_is_ours: bool,
+    pub shape: ConflictShape,
+}
