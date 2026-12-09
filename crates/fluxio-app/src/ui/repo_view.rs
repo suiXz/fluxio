@@ -28,6 +28,7 @@ use super::actions::{
 use super::blame_view::OpenBlame;
 use super::branch_actions::{self, Prompt};
 use super::commit_form::CommitForm;
+use super::conflict_editor::{self, OpenConflict};
 use super::diff_view::{self, DiffDocument};
 use super::file_history::FileHistory;
 use super::line_staging::LineSelection;
@@ -118,6 +119,8 @@ pub struct RepoView {
     diff_layout: DiffLayout,
     pub(super) diff_scroll: VirtualListScrollHandle,
     pub(super) blame: Option<OpenBlame>,
+    /// The file in conflict being resolved, in place of the commit list.
+    pub(super) conflict: Option<OpenConflict>,
     pub(super) _blame_load: Option<Task<()>>,
     pub(super) blame_scroll: VirtualListScrollHandle,
     pub(super) refs_scroll: VirtualListScrollHandle,
@@ -259,6 +262,7 @@ impl RepoView {
             diff: None,
             diff_scroll: VirtualListScrollHandle::new(),
             blame: None,
+            conflict: None,
             _blame_load: None,
             blame_scroll: VirtualListScrollHandle::new(),
             refs_scroll: VirtualListScrollHandle::new(),
@@ -570,6 +574,7 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         self.blame = None;
+        self.conflict = None;
         self.diff = Some(OpenDiff {
             path,
             source,
@@ -943,6 +948,7 @@ impl RepoView {
                     self.expand_head_folder(&snapshot.head);
                 }
                 self.set_snapshot(snapshot);
+                self.recheck_conflict(cx);
                 if let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) {
                     search.state = SearchState::new(&snapshot.commits, &search.state.query);
                 }
@@ -1017,6 +1023,8 @@ impl RepoView {
     fn on_close_overlay(&mut self, _: &CloseOverlay, _: &mut Window, cx: &mut Context<Self>) {
         if self.prompt.is_some() {
             self.close_prompt(cx);
+        } else if self.conflict.is_some() {
+            self.close_conflict(cx);
         } else if self.search.is_some() {
             self.close_search(cx);
         } else if self.blame.is_some() {
@@ -1281,8 +1289,12 @@ impl Render for RepoView {
                     self.refocus_list = false;
                     self.list_focus.focus(window, cx);
                 }
-                let diff_open = self.diff.is_some() || self.blame.is_some();
-                let center = if self.blame.is_some() {
+                self.drop_stale_conflict(cx);
+                let diff_open =
+                    self.diff.is_some() || self.blame.is_some() || self.conflict.is_some();
+                let center = if self.conflict.is_some() {
+                    conflict_editor::render(self, window, cx)
+                } else if self.blame.is_some() {
                     blame_view::render(self, window, cx)
                 } else if diff_open {
                     diff_view::render(self, window, cx)

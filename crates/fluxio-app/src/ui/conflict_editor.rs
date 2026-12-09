@@ -1,0 +1,883 @@
+//! A file in conflict on three columns: your work, the result, what comes in.
+
+use std::cell::Cell;
+use std::collections::VecDeque;
+use std::ops::Range;
+use std::rc::Rc;
+
+use fluxio_core::{
+    ChangeArea, ChangeStatus, ConflictFile, ConflictShape, OperationKind, ReadError,
+};
+use fluxio_git::actions::{GitAction, GitStage};
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::input::{
+    Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEditsEvent,
+    LineDecoration, LineDecorationCollection, LineDecorationProvider, Rope, RopeExt,
+};
+use gpui_kit::{
+    AnyElement, Context, Entity, Hsla, Pixels, SharedString, Subscription, Task, TestSupportExt,
+    Window, anchored, deferred, div, point, prelude::*, px,
+};
+use rust_i18n::t;
+
+use super::branch_actions::{Look, button};
+use super::highlight::language_for;
+use super::repo_view::RepoView;
+use crate::i18n::explain_read_error;
+use crate::model::merge_result::{BlockState, MergeResult, Side};
+use crate::open_with::working_file;
+
+#[derive(Clone, Copy)]
+enum Choice {
+    Side(Side),
+    Both,
+}
+
+/// Whole lines colored behind the text: the rows of each block, and their color.
+#[derive(Default)]
+struct Bands(Vec<(Range<usize>, Hsla)>);
+
+impl LineDecorationProvider for Bands {
+    fn line_decorations(&self, rows: Range<usize>, _: &gpui_kit::App) -> Vec<LineDecoration> {
+        let shown =
+            |band: &&(Range<usize>, Hsla)| band.0.start < rows.end && band.0.end > rows.start;
+        let lines = self.0.iter().filter(shown).flat_map(|(range, color)| {
+            let range = range.start.max(rows.start)..range.end.min(rows.end);
+            range.map(|row| LineDecoration::new(row).with_background(*color))
+        });
+        lines.collect()
+    }
+}
+
+/// The file being resolved; its columns are made at the first render after reading it.
+pub struct OpenConflict {
+    pub path: String,
+    file: Option<Result<ConflictFile, String>>,
+    /// The file on disk when it was read, to notice a change made elsewhere.
+    disk: Option<Vec<u8>>,
+    /// The user was told the file changed on disk: the next save overwrites it.
+    overwrite_asked: bool,
+    /// The file on disk had no conflict markers left when it was read.
+    outside: bool,
+    columns: Option<Columns>,
+    result: Option<MergeResult>,
+    _load: Option<Task<()>>,
+}
+
+pub(super) struct Columns {
+    pub left: Entity<EditorState>,
+    pub middle: Entity<EditorState>,
+    pub right: Entity<EditorState>,
+    marks: [LineDecorationCollection; 3],
+    empty_marks: GutterDecorationCollection,
+    /// Changes Fluxio made itself, whose edit events are not the user's.
+    pub(super) pending: VecDeque<(usize, usize, usize)>,
+    /// A second frame was asked for, once, so that the arrows find the lines laid out.
+    asked_frame: Cell<bool>,
+    _edits: Subscription,
+    _observed: [Subscription; 3],
+}
+
+impl RepoView {
+    pub fn conflict_path(&self) -> Option<&str> {
+        self.conflict.as_ref().map(|open| open.path.as_str())
+    }
+
+    /// The state of each conflict of the open file, in order.
+    pub fn conflict_blocks(&self) -> Vec<BlockState> {
+        let result = self.conflict.as_ref().and_then(|open| open.result.as_ref());
+        result.map_or_else(Vec::new, |r| r.blocks().iter().map(|b| b.state).collect())
+    }
+
+    /// The text of the result column.
+    pub fn conflict_text(&self, cx: &gpui_kit::App) -> Option<String> {
+        let columns = self.conflict.as_ref()?.columns.as_ref()?;
+        Some(columns.middle.read(cx).value().to_string())
+    }
+
+    /// Files still in conflict, as the list of files shows them.
+    pub(super) fn conflicted_paths(&self) -> Vec<String> {
+        let files = self.working.files(ChangeArea::Unstaged).iter();
+        let files = files.filter(|file| file.status == ChangeStatus::Conflicted);
+        files.map(|file| file.path.clone()).collect()
+    }
+
+    /// Shows a file in conflict in place of the commit list.
+    pub fn open_conflict(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_diff(cx);
+        self.load_conflict(path, cx);
+        self.diff_focus.focus(window, cx);
+    }
+
+    /// Reads the file again, from scratch, when git changed its versions.
+    pub(super) fn recheck_conflict(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = self.conflict.as_ref() else {
+            return;
+        };
+        let Some(Ok(shown)) = &open.file else {
+            return;
+        };
+        let (path, versions) = (open.path.clone(), shown.versions.clone());
+        let reader = self.reader.clone();
+        let wanted = path.clone();
+        let task = cx.background_spawn(async move { reader.conflict(&wanted) });
+        cx.spawn(async move |this, cx| {
+            let Ok(file) = task.await else {
+                return;
+            };
+            let _ = this.update(cx, |view, cx| {
+                let same_file = view.conflict_path() == Some(path.as_str());
+                if same_file && file.versions != versions {
+                    view.load_conflict(path, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn load_conflict(&mut self, path: String, cx: &mut Context<Self>) {
+        let reader = self.reader.clone();
+        let wanted = path.clone();
+        let file = self.path().join(&path);
+        let task = cx
+            .background_spawn(async move { (reader.conflict(&wanted), std::fs::read(file).ok()) });
+        let wanted = path.clone();
+        let load = cx.spawn(async move |this, cx| {
+            let (file, disk) = task.await;
+            let _ = this.update(cx, |view, cx| {
+                let Some(open) = view.conflict.as_mut().filter(|o| o.path == wanted) else {
+                    return;
+                };
+                // Without markers, the file was already worked on elsewhere.
+                let markers = |text: &[u8]| {
+                    text.split(|b| *b == b'\n')
+                        .any(|l| l.starts_with(b"<<<<<<<"))
+                };
+                open.outside = disk.as_deref().is_some_and(|text| !markers(text));
+                open.disk = disk;
+                match file {
+                    Err(ReadError::NotInConflict(_)) => view.conflict = None,
+                    file => open.file = Some(file.map_err(|err| explain_read_error(&err))),
+                }
+                cx.notify();
+            });
+        });
+        self.conflict = Some(OpenConflict {
+            path,
+            file: None,
+            disk: None,
+            overwrite_asked: false,
+            outside: false,
+            columns: None,
+            result: None,
+            _load: Some(load),
+        });
+        cx.notify();
+    }
+
+    /// Opens the first file in conflict.
+    pub fn resolve_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(path) = self.conflicted_paths().into_iter().next() {
+            self.open_conflict(path, window, cx);
+        }
+    }
+
+    pub fn close_conflict(&mut self, cx: &mut Context<Self>) {
+        if self.conflict.take().is_some() {
+            self.refocus_list = true;
+            cx.notify();
+        }
+    }
+
+    /// Closes the editor once its file is not in conflict any more.
+    pub(super) fn drop_stale_conflict(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.conflict_path() else {
+            return;
+        };
+        // A stash applied with conflicts leaves no merge in progress: only the list tells.
+        if !self.conflicted_paths().iter().any(|p| p == path) {
+            self.close_conflict(cx);
+        }
+    }
+
+    /// Makes the editors once the file is read: they need the window.
+    fn make_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.conflict.as_mut() else {
+            return;
+        };
+        if open.columns.is_some() {
+            return;
+        }
+        let Some(Ok(file)) = &open.file else {
+            return;
+        };
+        let ConflictShape::Text(three) = &file.shape else {
+            return;
+        };
+        let result = MergeResult::new(three);
+        let language = language_for(&file.path).unwrap_or("text");
+        let editor = |text: String, window: &mut Window, cx: &mut Context<Self>| {
+            cx.new(|cx| {
+                let mut state = EditorState::new(window, cx).language(language);
+                state.set_value(text, window, cx);
+                state
+            })
+        };
+        let left = editor(three.ours.concat(), window, cx);
+        let middle = editor(result.text().to_owned(), window, cx);
+        let right = editor(three.theirs.concat(), window, cx);
+        let marks = [&left, &middle, &right].map(|e| {
+            e.update(cx, |state, cx| {
+                state.create_line_decorations_collection(Rc::new(Bands::default()), cx)
+            })
+        });
+        let empty_marks = middle.update(cx, |state, cx| {
+            state.create_gutter_decorations_collection(vec![], cx)
+        });
+        let edits = cx.subscribe(&middle, |view, _, event: &InputEditsEvent, cx| {
+            view.on_result_edited(event, cx);
+        });
+        let observed = [&left, &middle, &right].map(|e| cx.observe(e, |_, _, cx| cx.notify()));
+        open.result = Some(result);
+        open.columns = Some(Columns {
+            left,
+            middle,
+            right,
+            marks,
+            empty_marks,
+            pending: VecDeque::new(),
+            asked_frame: Cell::new(false),
+            _edits: edits,
+            _observed: observed,
+        });
+        self.paint_blocks(cx);
+    }
+
+    fn three(&self) -> Option<&fluxio_core::ThreeWay> {
+        match &self.conflict.as_ref()?.file.as_ref()?.as_ref().ok()?.shape {
+            ConflictShape::Text(three) => Some(three),
+            _ => None,
+        }
+    }
+
+    /// Puts a side, or both, in place of a conflict of the result.
+    fn choose(
+        &mut self,
+        block: usize,
+        choice: Choice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(three) = self.three().cloned() else {
+            return;
+        };
+        let Some(open) = self.conflict.as_mut() else {
+            return;
+        };
+        let (Some(columns), Some(result)) = (open.columns.as_mut(), open.result.as_mut()) else {
+            return;
+        };
+        let Some(current) = result.blocks().get(block).map(|b| b.state) else {
+            return;
+        };
+        let edit = match choice {
+            Choice::Side(side) => result.take(block, side, &three),
+            // Again: the other order.
+            Choice::Both => match current {
+                BlockState::Both(first) => result.take_both(block, first.other(), &three),
+                _ => result.take_both(block, Side::Left, &three),
+            },
+        };
+        let end = edit.range.start + edit.text.len();
+        columns
+            .pending
+            .push_back((edit.range.start, edit.range.end, end));
+        columns.middle.update(cx, |state, cx| {
+            state.set_selected_range(edit.range.clone(), cx);
+            state.replace(edit.text.clone(), window, cx);
+        });
+        self.paint_blocks(cx);
+        cx.notify();
+    }
+
+    /// Writes the result and marks the file resolved, then goes to the next file in conflict.
+    pub fn save_conflict(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let root = self.path().to_path_buf();
+        let Some(open) = self.conflict.as_ref() else {
+            return;
+        };
+        let complete = open.result.as_ref().is_some_and(MergeResult::is_complete);
+        if open.columns.is_none() || !complete {
+            return;
+        }
+        let path = open.path.clone();
+        if self.is_acting() {
+            self.say_busy(cx);
+            return;
+        }
+        let Some(open) = self.conflict.as_mut() else {
+            return;
+        };
+        let Some(columns) = open.columns.as_ref() else {
+            return;
+        };
+        let file = root.join(&path);
+        // Only a plain file of the repository: never through a link.
+        let plain = std::fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_file());
+        if working_file(&root, &path).is_none() || !plain {
+            let title = t!("conflict.save_failed", path = path).into_owned();
+            self.show_failure(title, t!("conflict.not_a_file").into_owned(), cx);
+            return;
+        }
+        let text = columns.middle.read(cx).value().to_string();
+        let changed = std::fs::read(&file).ok() != open.disk;
+        if (changed || open.outside) && !open.overwrite_asked {
+            open.overwrite_asked = true;
+            let (title, text) = match changed {
+                true => (
+                    "conflict.changed_on_disk.title",
+                    "conflict.changed_on_disk.text",
+                ),
+                false => (
+                    "conflict.edited_outside.title",
+                    "conflict.edited_outside.text",
+                ),
+            };
+            let title = t!(title, path = path).into_owned();
+            self.show_failure(title, t!(text).into_owned(), cx);
+            return;
+        }
+        if let Err(err) = std::fs::write(&file, text) {
+            let title = t!("conflict.save_failed", path = path).into_owned();
+            self.show_failure(title, err.to_string(), cx);
+            return;
+        }
+        self.run_action(
+            GitAction::Stage {
+                paths: vec![path.clone()],
+            },
+            cx,
+        );
+        let next = self.conflicted_paths().into_iter().find(|p| *p != path);
+        match next {
+            Some(next) => self.open_conflict(next, window, cx),
+            None => self.close_conflict(cx),
+        }
+    }
+
+    /// Resolves the open file with one whole version, or deletes it, then goes to the next file.
+    fn resolve_whole(&mut self, keep: Option<Side>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.conflict.as_ref() else {
+            return;
+        };
+        let Some(Ok(file)) = &open.file else {
+            return;
+        };
+        let keep = keep.map(|side| match (side == Side::Left) == file.left_is_ours {
+            true => GitStage::Ours,
+            false => GitStage::Theirs,
+        });
+        let path = open.path.clone();
+        if self.is_acting() {
+            self.say_busy(cx);
+            return;
+        }
+        self.run_action(
+            GitAction::ResolveWhole {
+                path: path.clone(),
+                keep,
+            },
+            cx,
+        );
+        let next = self.conflicted_paths().into_iter().find(|p| *p != path);
+        match next {
+            Some(next) => self.open_conflict(next, window, cx),
+            None => self.close_conflict(cx),
+        }
+    }
+
+    /// Git runs one action at a time: nothing is written while another one is running.
+    fn say_busy(&mut self, cx: &mut Context<Self>) {
+        let title = t!("conflict.busy.title").into_owned();
+        self.show_failure(title, t!("conflict.busy.text").into_owned(), cx);
+    }
+
+    /// Opens the file in conflict before or after this one.
+    fn step_file(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = self.conflicted_paths();
+        let Some(at) = self
+            .conflict_path()
+            .and_then(|p| paths.iter().position(|q| q == p))
+        else {
+            return;
+        };
+        let next = match forward {
+            true => (at + 1) % paths.len(),
+            false => (at + paths.len() - 1) % paths.len(),
+        };
+        if next != at {
+            self.open_conflict(paths[next].clone(), window, cx);
+        }
+    }
+
+    /// Follows what the user typed in the result.
+    fn on_result_edited(&mut self, event: &InputEditsEvent, cx: &mut Context<Self>) {
+        let Some(open) = self.conflict.as_mut() else {
+            return;
+        };
+        let (Some(columns), Some(result)) = (open.columns.as_mut(), open.result.as_mut()) else {
+            return;
+        };
+        for (edit, after) in event.edits() {
+            let key = (edit.start_byte, edit.old_end_byte, edit.new_end_byte);
+            if columns.pending.front() == Some(&key) {
+                columns.pending.pop_front();
+                continue;
+            }
+            let after = after.to_string();
+            result.edited(
+                edit.start_byte,
+                edit.old_end_byte,
+                edit.new_end_byte,
+                &after,
+            );
+        }
+        self.paint_blocks(cx);
+    }
+
+    /// Colors each conflict by its state, in the three columns.
+    pub(super) fn paint_blocks(&mut self, cx: &mut Context<Self>) {
+        let theme = cx.theme();
+        let color = |state: BlockState| -> Hsla {
+            match state {
+                BlockState::Open => theme.warning,
+                BlockState::Taken(_) | BlockState::Both(_) => theme.success,
+                BlockState::Edited => theme.info,
+            }
+            .opacity(0.18)
+        };
+        let Some(open) = self.conflict.as_ref() else {
+            return;
+        };
+        let (Some(columns), Some(result), Some(Ok(file))) =
+            (&open.columns, &open.result, &open.file)
+        else {
+            return;
+        };
+        let ConflictShape::Text(three) = &file.shape else {
+            return;
+        };
+        let rope = columns.middle.read(cx).text();
+        let mut sides: [Bands; 3] = Default::default();
+        let mut empty = Vec::new();
+        for block in result.blocks() {
+            let chunk = &three.chunks[block.chunk];
+            let color = color(block.state);
+            sides[0].0.push((chunk.ours.clone(), color));
+            sides[2].0.push((chunk.theirs.clone(), color));
+            match block.range.is_empty() {
+                true => empty.push(GutterDecoration::new(block.range.clone()).with_color(color)),
+                false => {
+                    sides[1].0.push((rows_of(rope, &block.range), color));
+                }
+            }
+        }
+        for (marks, bands) in columns.marks.iter().zip(sides) {
+            marks.set_provider(Rc::new(bands), cx);
+        }
+        columns.empty_marks.set(empty, cx);
+    }
+}
+
+/// Where the merge is, how far, and what is left.
+fn header_details(view: &RepoView, open: &OpenConflict, file: &ConflictFile) -> String {
+    let paths = view.conflicted_paths();
+    let position = paths
+        .iter()
+        .position(|p| *p == open.path)
+        .map_or(1, |i| i + 1);
+    let operation = view.snapshot().and_then(|s| s.operation).map(|o| o.kind);
+    let what = match operation {
+        Some(OperationKind::Rebase) => {
+            t!(
+                "conflict.rebase_of",
+                left = file.left.name,
+                right = file.right.name
+            )
+        }
+        _ => t!(
+            "conflict.merge_of",
+            left = file.left.name,
+            right = file.right.name
+        ),
+    };
+    let left = open.result.as_ref().map_or(0, MergeResult::open_count);
+    let count = match left {
+        1 => t!("conflict.left.one", count = left),
+        _ => t!("conflict.left.other", count = left),
+    };
+    let place = t!(
+        "conflict.position",
+        index = position,
+        total = paths.len().max(position)
+    );
+    [what.into_owned(), place.into_owned(), count.into_owned()].join(" — ")
+}
+
+/// The path, then where the merge is, as one line for the readers of the screen.
+fn header_text(view: &RepoView, open: &OpenConflict, file: &ConflictFile) -> String {
+    format!("{} — {}", open.path, header_details(view, open, file))
+}
+
+fn side_title(label: &fluxio_core::SideLabel) -> String {
+    let name = match label.name.is_empty() {
+        true => t!("conflict.other_version").into_owned(),
+        false => label.name.clone(),
+    };
+    match label.summary.is_empty() {
+        true => name,
+        false => format!("{name} · {}", label.summary),
+    }
+}
+
+fn column(
+    id: &'static str,
+    title_id: &'static str,
+    title: String,
+    state: &Entity<EditorState>,
+    readonly: bool,
+    cx: &Context<RepoView>,
+) -> AnyElement {
+    let title = SharedString::from(title);
+    div()
+        .id(id)
+        .test_support()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .flex()
+        .flex_col()
+        .border_1()
+        .border_color(cx.theme().border)
+        .rounded_md()
+        .overflow_hidden()
+        .child(
+            div()
+                .id(title_id)
+                .test_support()
+                .aria_label(title.clone())
+                .flex_none()
+                .px_2()
+                .py_1()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .text_xs()
+                .truncate()
+                .child(title),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .child(Editor::new(state).readonly(readonly).h_full()),
+        )
+        .into_any_element()
+}
+
+pub(super) fn render(
+    view: &mut RepoView,
+    window: &mut Window,
+    cx: &mut Context<RepoView>,
+) -> AnyElement {
+    view.make_columns(window, cx);
+    let theme = cx.theme();
+    let Some(open) = view.conflict.as_ref() else {
+        return div().into_any_element();
+    };
+    let body: AnyElement = match (&open.file, &open.columns) {
+        (None, _) => div().into_any_element(),
+        (Some(Err(message)), _) => div()
+            .p_4()
+            .text_color(theme.danger)
+            .child(message.clone())
+            .into_any_element(),
+        (Some(Ok(file)), Some(columns)) => {
+            let header = SharedString::from(header_text(view, open, file));
+            let placed = arrows(open, file, columns, cx);
+            // The editors lay their lines out in this frame: the arrows find them in the next.
+            let expected = open.result.as_ref().map_or(0, |r| r.blocks().len());
+            // Later, scrolling the editors draws again; a block out of view has no arrow.
+            if placed.len() < expected && !columns.asked_frame.replace(true) {
+                cx.on_next_frame(window, |_, _, cx| cx.notify());
+            }
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("conflict-file")
+                                .test_support()
+                                .aria_label(header.clone())
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .truncate()
+                                        .child(open.path.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .truncate()
+                                        .child(header_details(view, open, file)),
+                                ),
+                        )
+                        // At the top: messages stack at the bottom right.
+                        .child(actions(view, open, cx)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .gap_2()
+                        .child(column(
+                            "conflict-left",
+                            "conflict-left-title",
+                            side_title(&file.left),
+                            &columns.left,
+                            true,
+                            cx,
+                        ))
+                        .child(column(
+                            "conflict-result",
+                            "conflict-result-title",
+                            t!("conflict.result").into_owned(),
+                            &columns.middle,
+                            false,
+                            cx,
+                        ))
+                        .child(column(
+                            "conflict-right",
+                            "conflict-right-title",
+                            side_title(&file.right),
+                            &columns.right,
+                            true,
+                            cx,
+                        )),
+                )
+                .children(placed)
+                .into_any_element()
+        }
+        // Deleted on one side, or binary: chosen as a whole.
+        (Some(Ok(file)), None) => whole(file, cx),
+    };
+    div()
+        .id("conflict-editor")
+        .test_support()
+        .track_focus(&view.diff_focus)
+        .size_full()
+        .p_2()
+        .child(body)
+        .into_any_element()
+}
+
+/// Previous and next file, and the save that needs every conflict chosen.
+fn actions(view: &RepoView, open: &OpenConflict, cx: &Context<RepoView>) -> AnyElement {
+    let complete = open.result.as_ref().is_some_and(MergeResult::is_complete);
+    let several = view.conflicted_paths().len() > 1;
+    let step = |id: &'static str, text, forward| {
+        let look = if several { Look::Plain } else { Look::Off };
+        button(id, text, look, cx, move |view, window, cx| {
+            view.step_file(forward, window, cx)
+        })
+    };
+    let save = button(
+        "conflict-save",
+        t!("conflict.save"),
+        if complete { Look::Main } else { Look::Off },
+        cx,
+        |view, window, cx| view.save_conflict(window, cx),
+    );
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_xs()
+        .child(step(
+            "conflict-previous-file",
+            t!("conflict.previous"),
+            false,
+        ))
+        .child(step("conflict-next-file", t!("conflict.next"), true))
+        .child(div().flex_1())
+        .child(save)
+        .into_any_element()
+}
+
+/// The rows a non-empty range of the text covers; a range ending a line stops on it.
+fn rows_of(rope: &Rope, range: &Range<usize>) -> Range<usize> {
+    let (start, end) = (
+        rope.offset_to_point(range.start),
+        rope.offset_to_point(range.end),
+    );
+    let last = match end.column == 0 && end.row > start.row {
+        true => end.row - 1,
+        false => end.row,
+    };
+    start.row..last + 1
+}
+
+const ARROW: f32 = 22.;
+
+/// One arrow per conflict, in front of its first line, in each column; drawn over the text.
+fn arrows(
+    open: &OpenConflict,
+    file: &ConflictFile,
+    columns: &Columns,
+    cx: &Context<RepoView>,
+) -> Vec<AnyElement> {
+    let (ConflictShape::Text(three), Some(result)) = (&file.shape, &open.result) else {
+        return Vec::new();
+    };
+    let rope = columns.middle.read(cx).text();
+    let (middle_rows, last_row) = (
+        |offset| rope.offset_to_point(offset).row,
+        rope.offset_to_point(rope.len()).row,
+    );
+    let place = |state: &Entity<EditorState>, row: usize, last: usize, right_edge: bool| {
+        let bounds = state.read(cx).row_bounds(row.min(last))?;
+        let x: Pixels = match right_edge {
+            true => bounds.right() - px(ARROW + 4.),
+            false => bounds.left() + px(2.),
+        };
+        Some(point(x, bounds.top()))
+    };
+    let mut arrows = Vec::new();
+    for (index, block) in result.blocks().iter().enumerate() {
+        let chunk = &three.chunks[block.chunk];
+        let left = place(
+            &columns.left,
+            chunk.ours.start,
+            three.ours.len().saturating_sub(1),
+            true,
+        );
+        let right = place(
+            &columns.right,
+            chunk.theirs.start,
+            three.theirs.len().saturating_sub(1),
+            false,
+        );
+        let middle = place(
+            &columns.middle,
+            middle_rows(block.range.start),
+            last_row,
+            true,
+        );
+        let items = [
+            (left, "conflict-take-left", "»", Choice::Side(Side::Left)),
+            (right, "conflict-take-right", "«", Choice::Side(Side::Right)),
+            (middle, "conflict-both", "⇅", Choice::Both),
+        ];
+        for (at, id, mark, choice) in items {
+            let Some(at) = at else {
+                continue;
+            };
+            let label = match choice {
+                Choice::Side(Side::Left) => t!("conflict.take_left"),
+                Choice::Side(Side::Right) => t!("conflict.take_right"),
+                Choice::Both => t!("conflict.take_both"),
+            };
+            let hover = cx.theme().list_hover;
+            let arrow = div()
+                .id((id, index))
+                .test_support()
+                .aria_label(label)
+                .w(px(ARROW))
+                .h(px(ARROW - 4.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_sm()
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().background)
+                .text_xs()
+                .cursor_pointer()
+                .hover(move |d| d.bg(hover))
+                .on_click(
+                    cx.listener(move |view, _, window, cx| view.choose(index, choice, window, cx)),
+                )
+                .child(mark);
+            arrows.push(deferred(anchored().position(at).child(arrow)).into_any_element());
+        }
+    }
+    arrows
+}
+
+/// A file that cannot be shown in columns: the versions that exist, kept whole, or deleted.
+fn whole(file: &ConflictFile, cx: &Context<RepoView>) -> AnyElement {
+    let (text, left, right) = match &file.shape {
+        ConflictShape::Deleted { by_left: true } => (
+            t!("conflict.deleted_by", name = side_title(&file.left)),
+            false,
+            true,
+        ),
+        ConflictShape::Deleted { by_left: false } => (
+            t!("conflict.deleted_by", name = side_title(&file.right)),
+            true,
+            false,
+        ),
+        _ => (t!("conflict.binary"), true, true),
+    };
+    let keep = |id: &'static str, label, side| {
+        button(id, label, Look::Plain, cx, move |view, window, cx| {
+            view.resolve_whole(Some(side), window, cx)
+        })
+    };
+    let delete = button(
+        "conflict-delete",
+        t!("conflict.delete"),
+        Look::Danger,
+        cx,
+        |view, window, cx| view.resolve_whole(None, window, cx),
+    );
+    let left_label = t!("conflict.keep", name = side_title(&file.left));
+    let right_label = t!("conflict.keep", name = side_title(&file.right));
+    div()
+        .id("conflict-whole")
+        .test_support()
+        .p_4()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .text_sm()
+        .child(
+            div()
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .child(file.path.clone()),
+        )
+        .child(text)
+        .child(
+            div()
+                .flex()
+                .gap_2()
+                .text_xs()
+                .children(left.then(|| keep("conflict-keep-left", left_label, Side::Left)))
+                .children(right.then(|| keep("conflict-keep-right", right_label, Side::Right)))
+                .child(delete),
+        )
+        .into_any_element()
+}

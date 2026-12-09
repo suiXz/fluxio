@@ -48,6 +48,13 @@ impl PullMode {
     }
 }
 
+/// A version of a file in conflict, as git numbers them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitStage {
+    Ours,
+    Theirs,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GitAction {
     /// Checks out a local branch.
@@ -89,6 +96,11 @@ pub enum GitAction {
     Continue(OperationKind),
     /// Drops the commit a rebase stopped on, and goes on.
     SkipCommit,
+    /// Resolves a file in conflict with one whole version, or by deleting it.
+    ResolveWhole {
+        path: String,
+        keep: Option<GitStage>,
+    },
     /// Sends one branch; git refuses when the remote has commits the branch does not.
     Push {
         branch: String,
@@ -263,6 +275,20 @@ impl GitAction {
             GitAction::Continue(OperationKind::Merge) => vec!["merge", "--continue"],
             GitAction::Continue(OperationKind::Rebase) => vec!["rebase", "--continue"],
             GitAction::SkipCommit => vec!["rebase", "--skip"],
+            GitAction::ResolveWhole { path, keep: None } => {
+                vec!["--literal-pathspecs", "rm", "--quiet", "--", path]
+            }
+            // Followed by the staging of the version kept.
+            GitAction::ResolveWhole {
+                path,
+                keep: Some(side),
+            } => {
+                let side = match side {
+                    GitStage::Ours => "--ours",
+                    GitStage::Theirs => "--theirs",
+                };
+                vec!["--literal-pathspecs", "checkout", side, "--", path]
+            }
             // Followed by the lease, the remote and what to send.
             GitAction::Push { target, .. } | GitAction::ForcePush { target, .. } => {
                 let mut args = vec!["push", "--porcelain"];
@@ -402,6 +428,15 @@ impl Git {
             }
             self.launch(self.command().args(action.args()), None, cancelled)?;
             return self.bring(branch, upstream, *mode);
+        }
+        if let GitAction::ResolveWhole {
+            path,
+            keep: Some(_),
+        } = action
+        {
+            self.launch(self.command().args(action.args()), None, cancelled)?;
+            let stage = ["--literal-pathspecs", "add", "--", path];
+            return self.launch(self.command().args(stage), None, cancelled);
         }
         let mut command = self.command();
         command.args(action.args());

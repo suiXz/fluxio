@@ -61,4 +61,6 @@ pub struct ConflictFile {
     /// Whether the left column is what git calls "ours": not during a rebase.
     pub left_is_ours: bool,
     pub shape: ConflictShape,
+    /// Ids of the versions in the index (base, ours, theirs), to notice that git replaced them.
+    pub versions: [Option<String>; 3],
 }

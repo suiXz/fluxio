@@ -265,6 +265,8 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::Continue(OperationKind::Merge) => (t!("operation.merge.done"), String::new()),
         GitAction::Continue(OperationKind::Rebase) => (t!("operation.rebase.done"), String::new()),
         GitAction::SkipCommit => (t!("operation.skipped"), String::new()),
+        GitAction::ResolveWhole { path, keep: None } => (t!("conflict.deleted"), path.clone()),
+        GitAction::ResolveWhole { path, .. } => (t!("conflict.kept"), path.clone()),
         // Announced once the repository is read again, or by the caller.
         GitAction::Fetch
         | GitAction::Pull { .. }

@@ -365,10 +365,17 @@ fn file_row(
         button: Some(button),
         can_discard: area == ChangeArea::Unstaged && change.status != ChangeStatus::Conflicted,
     };
-    change_row(view, row, change, cx, move |view, window, cx| {
-        let source = DiffSource::Working(area);
-        view.show_diff(path.clone(), source, window, cx);
-    })
+    let conflict = change.status == ChangeStatus::Conflicted;
+    change_row(
+        view,
+        row,
+        change,
+        cx,
+        move |view, window, cx| match conflict {
+            true => view.open_conflict(path.clone(), window, cx),
+            false => view.show_diff(path.clone(), DiffSource::Working(area), window, cx),
+        },
+    )
 }
 
 /// One group: its name and its button, then its files in a frame that scrolls on its own.

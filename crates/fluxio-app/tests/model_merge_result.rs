@@ -1,0 +1,221 @@
+use fluxio_app::model::merge_result::{BlockState, MergeResult, Side};
+use fluxio_git::three_way::three_way;
+
+/// Two conflicts around a change only the right side made.
+fn sample() -> fluxio_core::ThreeWay {
+    three_way("a\nb\nc\nd\ne\n", "a\nB1\nc\nd\ne\n", "a\nB2\nc\nD\ne2\n")
+}
+
+#[test]
+fn the_result_starts_with_every_change_that_does_not_conflict() {
+    let three = three_way(
+        "a\nb\nc\nx\nd\ne\n",
+        "A\nb\nc\nx\nd1\ne\n",
+        "a\nb\nC\nx\nd2\ne\n",
+    );
+    let result = MergeResult::new(&three);
+    // A and C taken from their side, the conflict on d shows the original line.
+    assert_eq!(result.text(), "A\nb\nC\nx\nd\ne\n");
+    assert_eq!(result.blocks().len(), 1);
+    assert_eq!(&result.text()[result.blocks()[0].range.clone()], "d\n");
+    assert_eq!(result.blocks()[0].state, BlockState::Open);
+}
+
+#[test]
+fn an_arrow_replaces_the_block_and_moves_the_next_ones() {
+    let three = three_way("a\nb\nc\nd\n", "a\nB1\nc\nD1\n", "a\nB2\nc\nD2 longer\n");
+    let mut result = MergeResult::new(&three);
+    assert_eq!(result.blocks().len(), 2);
+    let edit = result.take(0, Side::Right, &three);
+    assert_eq!((edit.range, edit.text.as_str()), (2..4, "B2\n"));
+    assert_eq!(result.text(), "a\nB2\nc\nd\n");
+    let edit = result.take(1, Side::Right, &three);
+    assert_eq!(edit.range, 7..9);
+    assert_eq!(result.text(), "a\nB2\nc\nD2 longer\n");
+    assert_eq!(
+        &result.text()[result.blocks()[1].range.clone()],
+        "D2 longer\n"
+    );
+    assert_eq!(result.blocks()[1].state, BlockState::Taken(Side::Right));
+}
+
+#[test]
+fn both_sides_in_either_order() {
+    let three = sample();
+    let mut result = MergeResult::new(&three);
+    result.take_both(0, Side::Left, &three);
+    assert!(
+        result.text().starts_with("a\nB1\nB2\nc\n"),
+        "{}",
+        result.text()
+    );
+    result.take_both(0, Side::Right, &three);
+    assert!(
+        result.text().starts_with("a\nB2\nB1\nc\n"),
+        "{}",
+        result.text()
+    );
+    assert_eq!(result.blocks()[0].state, BlockState::Both(Side::Right));
+}
+
+/// Applies a typed edit to the model, as the editor reports it.
+fn type_in(result: &mut MergeResult, range: std::ops::Range<usize>, text: &str) {
+    let mut after = result.text().to_owned();
+    after.replace_range(range.clone(), text);
+    result.edited(range.start, range.end, range.start + text.len(), &after);
+}
+
+#[test]
+fn typing_inside_a_block_marks_it_edited() {
+    let three = sample();
+    let mut result = MergeResult::new(&three);
+    let block = result.blocks()[0].range.clone();
+    type_in(&mut result, block.start + 1..block.start + 1, "x");
+    assert_eq!(result.blocks()[0].state, BlockState::Edited);
+    assert_eq!(result.blocks()[0].range, block.start..block.end + 1);
+    assert_eq!(&result.text()[result.blocks()[0].range.clone()], "bx\n");
+}
+
+#[test]
+fn typing_elsewhere_only_moves_the_blocks_after() {
+    let three = sample();
+    let mut result = MergeResult::new(&three);
+    let blocks: Vec<_> = result.blocks().iter().map(|b| b.range.clone()).collect();
+    type_in(&mut result, 0..0, "top\n");
+    for (block, before) in result.blocks().iter().zip(&blocks) {
+        assert_eq!(block.range, before.start + 4..before.end + 4);
+        assert_eq!(block.state, BlockState::Open);
+    }
+    let end = result.text().len();
+    type_in(&mut result, end..end, "bottom\n");
+    assert_eq!(
+        result.blocks()[0].range,
+        blocks[0].start + 4..blocks[0].end + 4
+    );
+}
+
+#[test]
+fn typing_at_the_edge_of_a_block_stays_outside() {
+    let three = sample();
+    let mut result = MergeResult::new(&three);
+    let block = result.blocks()[0].range.clone();
+    type_in(&mut result, block.start..block.start, "new\n");
+    assert_eq!(result.blocks()[0].state, BlockState::Open);
+    assert_eq!(result.blocks()[0].range, block.start + 4..block.end + 4);
+}
+
+#[test]
+fn typing_in_an_empty_block_edits_it() {
+    let three = three_way("a\n", "a\nx\n", "a\ny\n");
+    let mut result = MergeResult::new(&three);
+    let block = result.blocks()[0].range.clone();
+    assert!(block.is_empty());
+    type_in(&mut result, block.start..block.start, "z\n");
+    assert_eq!(result.blocks()[0].state, BlockState::Edited);
+    assert_eq!(&result.text()[result.blocks()[0].range.clone()], "z\n");
+}
+
+#[test]
+fn deleting_across_two_blocks_edits_both() {
+    let three = three_way("a\nb\nc\nd\n", "a\nB1\nc\nD1\n", "a\nB2\nc\nD2\n");
+    let mut result = MergeResult::new(&three);
+    let (first, second) = (
+        result.blocks()[0].range.clone(),
+        result.blocks()[1].range.clone(),
+    );
+    type_in(&mut result, first.start..second.end, "");
+    assert!(
+        result
+            .blocks()
+            .iter()
+            .all(|b| b.state == BlockState::Edited)
+    );
+    assert_eq!(result.text(), "a\n");
+}
+
+#[test]
+fn the_file_is_complete_once_no_block_is_open() {
+    let three = three_way("a\nb\nc\nd\n", "a\nB1\nc\nD1\n", "a\nB2\nc\nD2\n");
+    let mut result = MergeResult::new(&three);
+    assert!(!result.is_complete());
+    assert_eq!(result.open_count(), 2);
+    result.take(0, Side::Left, &three);
+    let second = result.blocks()[1].range.clone();
+    type_in(&mut result, second.start..second.end, "both\n");
+    assert!(result.is_complete());
+    assert_eq!(result.text(), "a\nB1\nc\nboth\n");
+}
+
+#[test]
+fn a_composed_character_only_edits_its_block() {
+    // A dead key reports the whole text as replaced: only the real change counts.
+    let three = sample();
+    let mut result = MergeResult::new(&three);
+    let block = result.blocks()[0].range.clone();
+    let mut after = result.text().to_owned();
+    after.insert(block.start + 1, 'ê');
+    let old_len = result.text().len();
+    result.edited(0, old_len, after.len(), &after);
+    assert_eq!(result.blocks()[0].state, BlockState::Edited);
+    assert_eq!(&result.text()[result.blocks()[0].range.clone()], "bê\n");
+}
+
+#[test]
+fn a_composed_character_elsewhere_edits_nothing() {
+    let three = three_way("a\nb\nc\nd\n", "a\nB1\nc\nd\n", "a\nB2\nc\nd\n");
+    let mut result = MergeResult::new(&three);
+    let mut after = result.text().to_owned();
+    after.insert(after.len() - 1, 'ô');
+    let old_len = result.text().len();
+    result.edited(0, old_len, after.len(), &after);
+    assert_eq!(result.blocks()[0].state, BlockState::Open);
+}
+
+#[test]
+fn an_edit_across_two_blocks_keeps_them_apart() {
+    let three = three_way("a\nb\nc\nd\n", "a\nB1\nc\nD1\n", "a\nB2\nc\nD2\n");
+    let mut result = MergeResult::new(&three);
+    let (first, second) = (
+        result.blocks()[0].range.clone(),
+        result.blocks()[1].range.clone(),
+    );
+    type_in(&mut result, first.start..second.end, "x");
+    let [a, b] = [&result.blocks()[0].range, &result.blocks()[1].range];
+    assert!(a.end <= b.start, "{a:?} {b:?}");
+    result.take(1, Side::Right, &three);
+    assert_eq!(result.text(), "a\nxD2\n");
+    assert_eq!(&result.text()[result.blocks()[0].range.clone()], "x");
+}
+
+#[test]
+fn both_sides_without_a_final_newline_stay_on_their_lines() {
+    let three = three_way("a\nb", "a\nmine", "a\ntheirs");
+    let mut result = MergeResult::new(&three);
+    result.take_both(0, Side::Left, &three);
+    assert_eq!(result.text(), "a\nmine\ntheirs");
+}
+
+#[test]
+fn undoing_an_arrow_opens_the_block_again() {
+    let three = sample();
+    let mut result = MergeResult::new(&three);
+    let original = result.text()[result.blocks()[0].range.clone()].to_owned();
+    result.take(0, Side::Right, &three);
+    // ⌘Z puts the lines back as they were.
+    let block = result.blocks()[0].range.clone();
+    type_in(&mut result, block, &original);
+    assert_eq!(result.blocks()[0].state, BlockState::Open);
+    assert_eq!(result.open_count(), 1);
+}
+
+#[test]
+fn undoing_typing_returns_to_the_choice_before() {
+    let three = sample();
+    let mut result = MergeResult::new(&three);
+    result.take(0, Side::Left, &three);
+    let block = result.blocks()[0].range.clone();
+    type_in(&mut result, block.start + 1..block.start + 1, "z");
+    assert_eq!(result.blocks()[0].state, BlockState::Edited);
+    type_in(&mut result, block.start + 1..block.start + 2, "");
+    assert_eq!(result.blocks()[0].state, BlockState::Taken(Side::Left));
+}
