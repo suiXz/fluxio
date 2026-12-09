@@ -320,6 +320,13 @@ impl Tabs {
     fn relaunch(&mut self, cx: &mut TestAppContext) {
         (self.handle, self.workspace) = relaunch(cx, &self.settings);
     }
+
+    /// Closes the window, which stops watching its repositories.
+    fn quit(&self, cx: &mut TestAppContext) {
+        cx.update_window(self.handle, |_, window, _| window.remove_window())
+            .unwrap();
+        cx.run_until_parked();
+    }
 }
 
 #[gpui_kit::test]
@@ -378,6 +385,8 @@ fn a_repository_that_disappeared_is_skipped(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_tab_that_no_longer_opens_is_removed_with_its_error(cx: &mut TestAppContext) {
     let mut tabs = open_session(cx, &["alpha", "beta"]);
+    // A watcher still running would see the deletion from its own thread.
+    tabs.quit(cx);
     std::fs::remove_dir_all(tabs.repos[0].join(".git")).unwrap();
     tabs.relaunch(cx);
     tabs.click(cx, ("tab", 0usize));
