@@ -227,3 +227,56 @@ fn a_commit_that_is_not_an_id_never_reaches_git() {
     let failure = fixture.user.run(&action).unwrap_err();
     assert!(failure.problem.is_some());
 }
+
+#[test]
+fn a_revert_undoes_the_commit_with_a_new_one() {
+    let fixture = fixture();
+    git(&fixture.demo, &["switch", "-q", "side"]);
+    let action = GitAction::Revert {
+        commit: fixture.id("side"),
+        mainline: None,
+    };
+    fixture.user.run(&action).unwrap();
+    assert_eq!(fixture.subject(), "Revert \"Side file\"");
+    assert!(!fixture.demo.join("side.txt").exists());
+}
+
+#[test]
+fn a_merge_commit_is_reverted_against_its_first_parent() {
+    let fixture = fixture();
+    git(
+        &fixture.demo,
+        &[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-X",
+            "ours",
+            "-m",
+            "Merge side",
+            "side",
+        ],
+    );
+    assert!(fixture.demo.join("side.txt").exists());
+    let action = GitAction::Revert {
+        commit: fixture.id("HEAD"),
+        mainline: Some(1),
+    };
+    fixture.user.run(&action).unwrap();
+    assert!(!fixture.demo.join("side.txt").exists());
+    assert_eq!(fixture.subject(), "Revert \"Merge side\"");
+}
+
+#[test]
+fn a_conflicting_revert_leaves_the_files_to_resolve() {
+    let fixture = fixture();
+    git(&fixture.demo, &["switch", "-q", "side"]);
+    write_commit(&fixture.demo, "README.md", "later\n", "Later readme");
+    let action = GitAction::Revert {
+        commit: fixture.id("HEAD~2"),
+        mainline: None,
+    };
+    let failure = fixture.user.run(&action).unwrap_err();
+    assert!(failure.done, "{}", failure.message);
+    assert_eq!(fixture.operation().unwrap().kind, OperationKind::Revert);
+}

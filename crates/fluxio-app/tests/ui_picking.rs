@@ -167,3 +167,42 @@ fn a_merge_commit_asks_whose_changes_to_copy(cx: &mut TestAppContext) {
     assert_eq!(fixture.last(), "Merge export");
     assert!(fixture.demo.join("src/export.php").exists());
 }
+
+#[gpui_kit::test]
+fn a_commit_of_the_branch_is_reverted(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.open_menu(cx, "Add CSV export");
+    assert!(fixture.has_entry(cx, "Revert This Commit — not in main"));
+    fixture.open_menu(cx, "Fix date format");
+    fixture.choose(cx, "Revert This Commit");
+    assert_eq!(fixture.last(), "Revert \"Fix date format\"");
+    let title = fixture.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("Commit reverted"));
+}
+
+#[gpui_kit::test]
+fn reverting_a_merge_names_the_branch_it_takes_away(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(
+            demo,
+            &[
+                "merge",
+                "-q",
+                "--no-ff",
+                "-m",
+                "Merge export",
+                "feature/export",
+            ],
+        );
+    });
+    fixture.open_menu(cx, "Merge export");
+    fixture.choose(cx, "Revert This Commit");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(
+        title.as_deref(),
+        Some("Revert the merge of feature/export?")
+    );
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.last(), "Revert \"Merge export\"");
+    assert!(!fixture.demo.join("src/export.php").exists());
+}
