@@ -785,3 +785,71 @@ fn cmd_s_saves_when_every_conflict_is_chosen(cx: &mut TestAppContext) {
     f.press(cx, "cmd-s");
     assert_eq!(f.on_disk("two.txt"), "a\nB1\nc\nd\ne\nF1\ng\n");
 }
+
+/// 200 lines; line 50 becomes 21 lines here and 1 line on the server.
+fn long_conflict(cx: &mut TestAppContext) -> Fixture {
+    let lines = |middle: &str| {
+        let mut text = String::new();
+        for i in 0..200 {
+            match i {
+                50 => text.push_str(middle),
+                _ => text.push_str(&format!("line {i}\n")),
+            }
+        }
+        text
+    };
+    let mine: String = (0..21).map(|i| format!("mine {i}\n")).collect();
+    let f = open_diverged(
+        cx,
+        "long.txt",
+        &lines("line 50\n"),
+        &lines("theirs\n"),
+        &lines(&mine),
+    );
+    common::resize(cx, f.handle, 1200., 700.);
+    f.click(cx, "operation-resolve");
+    f
+}
+
+impl Fixture {
+    fn scroll(&self, cx: &mut TestAppContext, id: &'static str, pixels: f32) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let delta = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                gpui_kit::px(0.),
+                gpui_kit::px(pixels),
+            ));
+            window.scroll(id, delta, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        // The others take their new place at the next layout.
+        self.label(cx, "conflict-editor");
+        cx.run_until_parked();
+        self.label(cx, "conflict-editor");
+    }
+
+    fn top_rows(&self, cx: &mut TestAppContext) -> [f64; 3] {
+        cx.read(|cx| self.view.read(cx).conflict_top_rows(cx))
+            .unwrap()
+    }
+}
+
+#[gpui_kit::test]
+fn scrolling_one_column_scrolls_the_others(cx: &mut TestAppContext) {
+    let f = long_conflict(cx);
+    // Past the conflict on the left: 20 lines further down than on the right.
+    f.scroll(cx, "conflict-left", -3000.);
+    let [left, middle, right] = f.top_rows(cx);
+    assert!(left > 80., "{left}");
+    assert!((right - (left - 20.)).abs() < 0.5, "{left} {right}");
+    assert!((middle - right).abs() < 0.5, "{middle} {right}");
+    // And back from the right.
+    f.scroll(cx, "conflict-right", 1500.);
+    let [left, _, right] = f.top_rows(cx);
+    let expected = match right < 50. {
+        true => right,
+        false => right + 20.,
+    };
+    assert!((left - expected).abs() < 0.5, "{left} {right}");
+}
