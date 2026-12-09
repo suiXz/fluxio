@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use fluxio_git::actions::{GitAction, PullMode};
+use fluxio_git::actions::{GitAction, MergeMode, PullMode};
 use fluxio_git::{RepoChange, RepositoryWatcher};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -101,6 +101,10 @@ pub struct RepoView {
     pub(super) news: Option<News>,
     /// What the Pull button does in this repository.
     pub(super) pull_mode: PullMode,
+    /// How a merge started from the graph joins, in this repository.
+    pub(super) merge_mode: MergeMode,
+    /// The last merge asked for, offered again with a merge commit when it cannot move forward.
+    pub(super) last_merge: Option<GitAction>,
     pub(super) notifications: Notifications,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
@@ -219,6 +223,7 @@ impl RepoView {
         let settings = Settings::load(settings_dir);
         let form = CommitForm::new(settings.drafts.get(&path).cloned(), window, cx);
         let pull_mode = settings.pull_mode(&path);
+        let merge_mode = settings.merge_mode(&path);
         let mut view = Self {
             reader,
             hidden_keys: settings.hidden_refs.get(&path).cloned().unwrap_or_default(),
@@ -246,6 +251,8 @@ impl RepoView {
             network: None,
             news: None,
             pull_mode,
+            merge_mode,
+            last_merge: None,
             notifications: Notifications::default(),
             list_focus,
             scroll: VirtualListScrollHandle::new(),
@@ -916,6 +923,14 @@ impl RepoView {
         settings.set_pull_mode(&self.path, mode);
         let _ = settings.save(&self.settings_dir);
         self.pull_mode = mode;
+    }
+
+    /// Makes `mode` the one the merge window starts with here.
+    pub(super) fn keep_merge_mode(&mut self, mode: MergeMode) {
+        let mut settings = Settings::load(&self.settings_dir);
+        settings.set_merge_mode(&self.path, mode);
+        let _ = settings.save(&self.settings_dir);
+        self.merge_mode = mode;
     }
 
     fn keep_hidden_keys(&mut self, keys: BTreeSet<String>) {

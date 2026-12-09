@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use fluxio_core::{ChangeArea, ChangeStatus, CommitId, FileChange, GitRef, RefKind};
-use fluxio_git::actions::{Git, GitAction, is_branch_name};
+use fluxio_git::actions::{Git, GitAction, MergeMode, is_branch_name};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -62,9 +62,21 @@ impl NamePrompt {
 
 #[derive(Clone)]
 enum Purpose {
-    Create { at: CommitId, switch: bool },
-    Rename { from: String },
+    Create {
+        at: CommitId,
+        switch: bool,
+    },
+    Rename {
+        from: String,
+    },
     Stash,
+    /// The text is the message of the merge commit.
+    Merge {
+        commit: CommitId,
+        name: String,
+        count: usize,
+        mode: MergeMode,
+    },
 }
 
 /// Title of the message shown when git refuses an action.
@@ -95,6 +107,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::ResolveWhole { path, .. } => t!("conflict.whole_failed", path = path),
         GitAction::CherryPick { .. } => t!("pick.cherry_pick_failed"),
         GitAction::Revert { .. } => t!("pick.revert_failed"),
+        GitAction::Merge { .. } => t!("merge.failed"),
     }
     .into_owned()
 }
@@ -108,6 +121,7 @@ fn leaves_operation(action: &GitAction) -> bool {
             | GitAction::SkipCommit(_)
             | GitAction::CherryPick { .. }
             | GitAction::Revert { .. }
+            | GitAction::Merge { .. }
     )
 }
 
@@ -199,6 +213,26 @@ impl RepoView {
             _events: events,
         }));
         cx.notify();
+    }
+
+    /// Asks how to merge `commit`, shown as `name`, into HEAD, with git's message to change.
+    pub fn ask_merge(
+        &mut self,
+        commit: CommitId,
+        name: String,
+        count: usize,
+        message: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mode = self.merge_mode;
+        let purpose = Purpose::Merge {
+            commit,
+            name,
+            count,
+            mode,
+        };
+        self.ask_name(purpose, &message, window, cx);
     }
 
     pub fn ask_delete(&mut self, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -361,7 +395,8 @@ impl RepoView {
     /// Why the name typed cannot be used; nothing while there is none.
     fn name_error(&self, name: &str, purpose: &Purpose) -> Option<String> {
         let unchanged = matches!(purpose, Purpose::Rename { from } if from == name);
-        if name.is_empty() || unchanged || matches!(purpose, Purpose::Stash) {
+        let free = matches!(purpose, Purpose::Stash | Purpose::Merge { .. });
+        if name.is_empty() || unchanged || free {
             return None;
         }
         if !is_branch_name(name) {
@@ -380,6 +415,14 @@ impl RepoView {
                 if matches!(prompt.purpose, Purpose::Stash) {
                     return Some(GitAction::StashPush { message: name });
                 }
+                if let Purpose::Merge { commit, mode, .. } = &prompt.purpose {
+                    let message = prompt.input.read(cx).value().trim().to_owned();
+                    return (!message.is_empty()).then(|| GitAction::Merge {
+                        commit: commit.clone(),
+                        mode: *mode,
+                        message,
+                    });
+                }
                 if name.is_empty() || self.name_error(&name, &prompt.purpose).is_some() {
                     return None;
                 }
@@ -392,7 +435,7 @@ impl RepoView {
                     Purpose::Rename { from } => {
                         (from != name).then_some(GitAction::Rename { from, to: name })
                     }
-                    Purpose::Stash => None,
+                    Purpose::Stash | Purpose::Merge { .. } => None,
                 }
             }
         }
@@ -408,6 +451,22 @@ impl RepoView {
             }
             self.close_prompt(cx);
             self.list_focus.focus(window, cx);
+            self.run_action(action, cx);
+        }
+    }
+
+    /// The merge refused for not moving forward, again with a merge commit.
+    pub fn merge_with_commit(&mut self, cx: &mut Context<Self>) {
+        if let Some(GitAction::Merge {
+            commit, message, ..
+        }) = self.last_merge.clone()
+        {
+            let mode = MergeMode::NoFastForward;
+            let action = GitAction::Merge {
+                commit,
+                mode,
+                message,
+            };
             self.run_action(action, cx);
         }
     }
@@ -442,6 +501,9 @@ impl RepoView {
 
     /// Runs git in the background, one action at a time.
     pub fn run_action(&mut self, action: GitAction, cx: &mut Context<Self>) {
+        if matches!(action, GitAction::Merge { .. }) && !self.is_acting() {
+            self.last_merge = Some(action.clone());
+        }
         if self.is_acting() {
             // Quick clicks on files follow one another; anything else waits for the user.
             let follows = matches!(action, GitAction::Commit { .. } | GitAction::Amend { .. });
@@ -757,6 +819,10 @@ fn name_card(
             t!("branch.rename.confirm"),
         ),
         Purpose::Stash => (t!("stash.push.title"), t!("stash.push.confirm")),
+        Purpose::Merge { name, .. } => (
+            t!("merge.title", name = name, head = view.head_name()),
+            t!("merge.confirm"),
+        ),
     };
     let danger = cx.theme().danger;
     card.child(title(heading))
@@ -775,6 +841,7 @@ fn name_card(
                 .child(error)
         }))
         .when_some(switch_choice(prompt, cx), |card, choice| card.child(choice))
+        .when_some(merge_choice(prompt, cx), |card, choice| card.child(choice))
         .child(buttons([
             button(
                 "prompt-cancel",
@@ -791,6 +858,70 @@ fn name_card(
                 |view, window, cx| view.confirm_prompt(window, cx),
             ),
         ]))
+}
+
+/// How many commits come, then how to join them.
+fn merge_choice(prompt: &NamePrompt, cx: &mut Context<RepoView>) -> Option<impl IntoElement> {
+    let Purpose::Merge { count, mode, .. } = prompt.purpose else {
+        return None;
+    };
+    let brought = match count {
+        1 => t!("merge.count.one", count = count),
+        _ => t!("merge.count.other", count = count),
+    };
+    let muted = cx.theme().muted_foreground;
+    let hover = cx.theme().list_hover;
+    let choices = MergeMode::ALL.into_iter().map(|choice| {
+        let (label, hint) = match choice {
+            MergeMode::Auto => (t!("merge.mode.auto"), t!("merge.mode.auto_hint")),
+            MergeMode::NoFastForward => (t!("merge.mode.no_ff"), t!("merge.mode.no_ff_hint")),
+            MergeMode::FastForwardOnly => (t!("merge.mode.ff_only"), t!("merge.mode.ff_only_hint")),
+        };
+        let mark = if choice == mode { "◉" } else { "○" };
+        div()
+            .id(("merge-mode", choice as usize))
+            .test_support()
+            .aria_label(format!("{mark} {label}"))
+            .flex()
+            .gap_2()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(move |d| d.bg(hover))
+            .on_click(cx.listener(move |view, _, _, cx| {
+                if let Some(Prompt::Name(prompt)) = &mut view.prompt
+                    && let Purpose::Merge { mode, .. } = &mut prompt.purpose
+                {
+                    *mode = choice;
+                    view.keep_merge_mode(choice);
+                    cx.notify();
+                }
+            }))
+            .child(mark)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(label.into_owned())
+                    .child(div().text_xs().text_color(muted).child(hint.into_owned())),
+            )
+    });
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .id("merge-count")
+                    .test_support()
+                    .aria_label(brought.clone())
+                    .text_color(muted)
+                    .child(brought.into_owned()),
+            )
+            .children(choices),
+    )
 }
 
 /// Whether to check out the new branch at once.

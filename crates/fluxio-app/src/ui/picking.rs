@@ -1,6 +1,6 @@
 //! Cherry-pick, revert and merge, started from the graph.
 
-use fluxio_core::{ChangeArea, CommitId, Head};
+use fluxio_core::{ChangeArea, CommitId, GitRef, Head, RefKind};
 use fluxio_git::actions::{GitAction, GitFailure, GitProblem};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -16,6 +16,11 @@ use super::repo_view::RepoView;
 pub enum Pick {
     CherryPick(CommitId),
     Revert(CommitId),
+    /// A commit, shown by the name of a branch on it or by its own.
+    Merge {
+        commit: CommitId,
+        name: Option<String>,
+    },
 }
 
 /// An entry of the commit menu, greyed with its reason when it cannot be used.
@@ -28,7 +33,7 @@ pub struct PickEntry {
 
 impl RepoView {
     /// Name of the current branch, or of HEAD when it has none.
-    fn head_name(&self) -> String {
+    pub(super) fn head_name(&self) -> String {
         match self.snapshot().map(|s| &s.head) {
             Some(Head::Branch { name, .. }) => name.clone(),
             _ => "HEAD".to_owned(),
@@ -66,7 +71,15 @@ impl RepoView {
         let inside = self.head_contains(id);
         let already = inside.then(|| t!("pick.already_in", name = head).into_owned());
         let absent = (!inside).then(|| t!("pick.not_in", name = head).into_owned());
-        vec![
+        let mut merges: Vec<PickEntry> = self
+            .mergeable_refs(id)
+            .into_iter()
+            .map(|r| self.merge_entry(id, Some(r.name.clone())))
+            .collect();
+        if merges.is_empty() {
+            merges.push(self.merge_entry(id, None));
+        }
+        let mut entries = vec![
             PickEntry {
                 label: t!("pick.cherry_pick", name = head).into_owned(),
                 reason: busy.clone().or(already),
@@ -77,7 +90,51 @@ impl RepoView {
                 reason: busy.or(absent),
                 pick: Pick::Revert(id.clone()),
             },
-        ]
+        ];
+        entries.extend(merges);
+        entries
+    }
+
+    /// Branches on the commit that can be merged: not HEAD's own, nor a remote's HEAD.
+    fn mergeable_refs(&self, id: &CommitId) -> Vec<&GitRef> {
+        let Some(snapshot) = self.snapshot() else {
+            return Vec::new();
+        };
+        let current = match &snapshot.head {
+            Head::Branch { name, .. } => Some(name.as_str()),
+            _ => None,
+        };
+        let branch = |r: &&GitRef| match r.kind {
+            RefKind::LocalBranch => Some(r.name.as_str()) != current,
+            RefKind::RemoteBranch { .. } => !r.name.ends_with("/HEAD"),
+            _ => false,
+        };
+        snapshot
+            .refs
+            .iter()
+            .filter(|r| &r.target == id)
+            .filter(branch)
+            .collect()
+    }
+
+    /// Merging `id` into HEAD, under the name of a branch or as a commit.
+    pub fn merge_entry(&self, id: &CommitId, name: Option<String>) -> PickEntry {
+        let head = self.head_name();
+        let label = match &name {
+            Some(name) => t!("merge.menu", name = name, head = head),
+            None => t!("merge.menu_commit", head = head),
+        };
+        let already = self
+            .head_contains(id)
+            .then(|| t!("pick.already_in", name = head).into_owned());
+        PickEntry {
+            label: label.into_owned(),
+            reason: self.busy_reason().or(already),
+            pick: Pick::Merge {
+                commit: id.clone(),
+                name,
+            },
+        }
     }
 
     pub fn start_pick(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
@@ -87,6 +144,7 @@ impl RepoView {
         match pick {
             Pick::CherryPick(id) => self.cherry_pick(id, window, cx),
             Pick::Revert(id) => self.revert(id, window, cx),
+            Pick::Merge { commit, name } => self.merge(commit, name, window, cx),
         }
     }
 
@@ -98,6 +156,7 @@ impl RepoView {
         let title = match pick {
             Pick::CherryPick(_) => t!("pick.cherry_pick_failed"),
             Pick::Revert(_) => t!("pick.revert_failed"),
+            Pick::Merge { .. } => t!("merge.failed"),
         };
         let failure = Failure {
             files_text: String::new(),
@@ -177,6 +236,39 @@ impl RepoView {
         self.prompt = Some(Prompt::Confirm(confirm));
         self.prompt_focus.focus(window, cx);
         cx.notify();
+    }
+
+    fn merge(
+        &mut self,
+        commit: CommitId,
+        name: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(snapshot) = self.snapshot() else {
+            return;
+        };
+        let Some(head) = snapshot.head.target() else {
+            return;
+        };
+        let count = snapshot.only_in(&commit, head).len();
+        let remote = |name: &str| {
+            let refs = snapshot.refs.iter();
+            refs.filter(|r| matches!(r.kind, RefKind::RemoteBranch { .. }))
+                .any(|r| r.name == name)
+        };
+        // Worded as git does, for the history to read the same.
+        let mut message = match &name {
+            Some(name) if remote(name) => format!("Merge remote-tracking branch '{name}'"),
+            Some(name) => format!("Merge branch '{name}'"),
+            None => format!("Merge commit '{}'", commit.short()),
+        };
+        let current = self.head_name();
+        if !matches!(current.as_str(), "main" | "master" | "HEAD") {
+            message.push_str(&format!(" into {current}"));
+        }
+        let shown = name.unwrap_or_else(|| commit.short().to_owned());
+        self.ask_merge(commit, shown, count, message, window, cx);
     }
 
     fn commit_of(&self, id: &CommitId) -> Option<&fluxio_core::Commit> {

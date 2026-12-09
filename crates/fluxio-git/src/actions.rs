@@ -48,6 +48,46 @@ impl PullMode {
     }
 }
 
+/// How a merge started from the graph joins the branches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MergeMode {
+    /// Moves forward when it can, makes a merge commit otherwise.
+    #[default]
+    Auto,
+    /// Always makes a merge commit.
+    NoFastForward,
+    /// Only moves forward; refused when the branches have diverged.
+    FastForwardOnly,
+}
+
+impl MergeMode {
+    pub const ALL: [MergeMode; 3] = [
+        MergeMode::Auto,
+        MergeMode::NoFastForward,
+        MergeMode::FastForwardOnly,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            MergeMode::Auto => "auto",
+            MergeMode::NoFastForward => "no-ff",
+            MergeMode::FastForwardOnly => "ff-only",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<MergeMode> {
+        MergeMode::ALL.into_iter().find(|mode| mode.code() == code)
+    }
+
+    fn flag(self) -> &'static str {
+        match self {
+            MergeMode::Auto => "--ff",
+            MergeMode::NoFastForward => "--no-ff",
+            MergeMode::FastForwardOnly => "--ff-only",
+        }
+    }
+}
+
 /// A version of a file in conflict, as git numbers them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GitStage {
@@ -103,6 +143,12 @@ pub enum GitAction {
     CherryPick {
         commit: CommitId,
         mainline: Option<u8>,
+    },
+    /// Joins a commit to the current branch; `message` is the one of the merge commit, if any.
+    Merge {
+        commit: CommitId,
+        mode: MergeMode,
+        message: String,
     },
     /// Undoes the changes of a commit with a new commit; a merge commit is undone against
     /// the parent given.
@@ -246,7 +292,9 @@ impl GitAction {
     /// Commit the action applies, given by its id.
     fn commit(&self) -> Option<&CommitId> {
         match self {
-            GitAction::CherryPick { commit, .. } | GitAction::Revert { commit, .. } => Some(commit),
+            GitAction::CherryPick { commit, .. }
+            | GitAction::Revert { commit, .. }
+            | GitAction::Merge { commit, .. } => Some(commit),
             _ => None,
         }
     }
@@ -270,7 +318,8 @@ impl GitAction {
             | GitAction::Continue(_)
             | GitAction::SkipCommit(_)
             | GitAction::CherryPick { .. }
-            | GitAction::Revert { .. } => true,
+            | GitAction::Revert { .. }
+            | GitAction::Merge { .. } => true,
             _ => false,
         }
     }
@@ -298,6 +347,19 @@ impl GitAction {
             GitAction::Continue(kind) => vec![command_of(*kind), "--continue"],
             GitAction::SkipCommit(kind) => vec![command_of(*kind), "--skip"],
             GitAction::KeepEmpty => vec!["commit", "--allow-empty", "--no-edit"],
+            // The message is the value of -m, whatever it starts with.
+            GitAction::Merge {
+                commit,
+                mode,
+                message,
+            } => vec![
+                "merge",
+                mode.flag(),
+                "--no-edit",
+                "-m",
+                message,
+                commit.as_str(),
+            ],
             GitAction::Revert { commit, mainline } => {
                 let mut args = vec!["revert", "--no-edit"];
                 args.extend(
@@ -422,6 +484,8 @@ pub enum GitProblem {
     PushRejected,
     /// The remote branch is not the one seen here any more: a force push would lose more.
     RemoteMoved,
+    /// A merge asked to only move forward meets branches that have diverged.
+    CannotFastForward,
     /// Files are staged: they would end up in the result.
     StagedChanges,
     /// The program, and why it does not run.
@@ -496,6 +560,21 @@ impl Git {
             }
             self.launch(self.command().args(action.args()), None, cancelled)?;
             return self.bring(branch, upstream, *mode);
+        }
+        if let GitAction::Merge {
+            commit,
+            mode: MergeMode::FastForwardOnly,
+            ..
+        } = action
+        {
+            let leads = |from: &str, to: &str| {
+                let args = ["merge-base", "--is-ancestor", from, to];
+                self.read(&args).is_some()
+            };
+            let (commit, head) = (commit.as_str(), "HEAD");
+            if !leads(commit, head) && !leads(head, commit) {
+                return Err(GitProblem::CannotFastForward.into());
+            }
         }
         if let GitAction::ResolveWhole {
             path,
