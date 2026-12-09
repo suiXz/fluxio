@@ -4,6 +4,7 @@ pub mod branch_state;
 pub mod diff_rows;
 pub mod format;
 pub mod geometry;
+pub mod merge_result;
 pub mod palette;
 pub mod ref_tree;
 pub mod search;
