@@ -3,11 +3,11 @@
 **A fast, visual Git GUI — free, native on macOS, written in Rust.**
 
 Today Fluxio shows a repository (graph, uncommitted changes, diffs, file history, blame), commits,
-stashes, acts on branches, pulls and pushes. A conflict editor, merges and the rest come next, step
+stashes, acts on branches, pulls, pushes and resolves conflicts. Merges and the rest come next, step
 by step; see the [roadmap](#roadmap).
 
 <p>
-  <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, with three repositories in tabs and a merge stopped on conflicts: the banner under the toolbar and the two files to resolve">
+  <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, with three repositories in tabs and a merge stopped on conflicts: the conflict editor shows your version, the result and the incoming version side by side, with an arrow in front of each conflict">
   <img src="docs/images/fluxio-light.jpg" width="49%" alt="Fluxio in the light theme, just after a pull by rebase: the toolbar, the commit graph and a message saying that two new commits came">
 </p>
 
@@ -47,8 +47,9 @@ by step; see the [roadmap](#roadmap).
   ↓ and ↑, there and next to each local branch.
 - Fetch every remote; pull by merge, fast-forward only or rebase, chosen for each repository; push,
   or force push with a lease after seeing which commits the server would lose.
-- Merges and rebases stopped by conflicts: a banner to open the files in your editor, mark them
-  resolved, continue, skip a commit or abort.
+- Merges and rebases stopped by conflicts: a banner to continue, skip a commit or abort, and a
+  conflict editor on three columns, your work, the result and what comes in, with an arrow to take
+  each side; or open the files in your own editor.
 - Messages stacked at the bottom right, which leave by themselves; errors stay until closed.
 - Hide branches or tags from the graph, or show only one (right click in the side panel);
   remembered for each repository.
@@ -71,7 +72,7 @@ by step; see the [roadmap](#roadmap).
 
 ## Status
 
-Early days: **v0.12**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+Early days: **v0.13**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
 macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
 Windows will come later.
 
@@ -80,10 +81,9 @@ Windows will come later.
 The goal is a complete Git GUI. None of this exists yet; the order may change, and there are no
 dates.
 
-1. A conflict editor: both versions side by side, the result in the middle.
-2. Cherry-pick, revert and merge, always with a way to abort.
-3. Interactive rebase.
-4. Tags, worktrees, submodules and the reflog.
+1. Cherry-pick, revert and merge, always with a way to abort.
+2. Interactive rebase.
+3. Tags, worktrees, submodules and the reflog.
 
 Actions run your own `git`, so your hooks, configuration, keys and signatures apply as they do in a
 terminal. You choose which `git` at the first launch, and can change it in Settings.
@@ -125,7 +125,7 @@ Run `make install` again after pulling new changes.
 | ⌘W / ⇧⌘W | Close the tab / the window |
 | ⌃Tab / ⌃⇧Tab | Next / previous tab |
 | ⌘1 to ⌘8, ⌘9 | Show a tab by its position, or the last one |
-| Esc | Close the search, the blame, the diff, the file history, the comparison or the newest message |
+| Esc | Close the search, the blame, the diff, the conflict editor, the file history, the comparison or the newest message |
 | ⌘= / ⌘− / ⌘0 | Zoom in / out / reset |
 | ⌘↵ | Commit, from the message |
 | ⌘, | Settings (theme, language, git, editor and terminal) |
