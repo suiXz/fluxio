@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use common::{git, make_demo};
-use fluxio_core::{PushTarget, RepositoryReader, Tracking};
+use fluxio_core::{Operation, OperationKind, PushTarget, RepositoryReader, Tracking};
 use fluxio_git::GixRepository;
-use fluxio_git::actions::{Git, GitAction, GitProblem};
+use fluxio_git::actions::{Git, GitAction, GitProblem, PullMode};
 use fluxio_git::programs::TerminalEnv;
 
 struct Fixture {
@@ -21,6 +21,9 @@ fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let demo = make_demo(dir.path());
     git(&demo, &["push", "-q", "--set-upstream", "origin", "main"]);
+    // Merges and rebases commit, and a test machine may have no name for that.
+    git(&demo, &["config", "user.name", "Test"]);
+    git(&demo, &["config", "user.email", "test@example.test"]);
     let user = Git {
         program: "git".into(),
         env: TerminalEnv::default(),
@@ -70,10 +73,15 @@ impl Fixture {
 }
 
 fn pull() -> GitAction {
+    pull_by(PullMode::FastForward)
+}
+
+fn pull_by(mode: PullMode) -> GitAction {
     GitAction::Pull {
         branch: "main".into(),
         remote: "origin".into(),
         upstream: "refs/remotes/origin/main".into(),
+        mode,
     }
 }
 
@@ -234,6 +242,7 @@ fn a_pull_says_when_the_remote_branch_is_gone() {
         branch: "main".into(),
         remote: "origin".into(),
         upstream: "refs/remotes/origin/never".into(),
+        mode: PullMode::Merge,
     };
     let failure = fixture.user.run(&action).unwrap_err();
     assert_eq!(failure.problem, Some(GitProblem::UpstreamGone));
@@ -289,4 +298,183 @@ fn a_push_refused_by_the_server_says_why() {
     let failure = fixture.user.run(&fixture.push_of("main")).unwrap_err();
     assert_eq!(failure.problem, None);
     assert!(failure.message.contains("Closed on Fridays"));
+}
+
+fn parents(root: &Path) -> usize {
+    git(root, &["log", "-1", "--format=%P"]).split(' ').count()
+}
+
+fn subjects(root: &Path, count: usize) -> Vec<String> {
+    let count = format!("-{count}");
+    let log = git(root, &["log", &count, "--format=%s"]);
+    log.lines().map(str::to_owned).collect()
+}
+
+impl Fixture {
+    fn operation(&self) -> Option<Operation> {
+        GixRepository::open(&self.demo)
+            .unwrap()
+            .operation()
+            .unwrap()
+    }
+
+    /// Both sides change the README: here, and on the server.
+    fn diverge_on_readme(&self) {
+        let other = self.demo.parent().unwrap().join("other");
+        self.push_elsewhere("Prepare");
+        std::fs::write(other.join("README.md"), "theirs\n").unwrap();
+        git(&other, &["commit", "-q", "-am", "Theirs"]);
+        git(&other, &["push", "-q", "origin", "main"]);
+        std::fs::write(self.demo.join("README.md"), "mine\n").unwrap();
+        git(&self.demo, &["commit", "-q", "-am", "Mine"]);
+    }
+
+    fn resolve_readme(&self, text: &str) {
+        std::fs::write(self.demo.join("README.md"), text).unwrap();
+        let stage = GitAction::Stage {
+            paths: vec!["README.md".into()],
+        };
+        self.user.run(&stage).unwrap();
+    }
+}
+
+#[test]
+fn a_merge_pull_joins_diverged_branches() {
+    let fixture = fixture();
+    fixture.push_elsewhere("From elsewhere");
+    commit(&fixture.demo, "Mine");
+    fixture.user.run(&pull_by(PullMode::Merge)).unwrap();
+    assert_eq!(parents(&fixture.demo), 2);
+    assert_eq!(fixture.operation(), None);
+}
+
+#[test]
+fn a_merge_pull_only_moves_forward_when_it_can() {
+    let fixture = fixture();
+    git(&fixture.demo, &["config", "merge.ff", "false"]);
+    fixture.push_elsewhere("From elsewhere");
+    fixture.user.run(&pull_by(PullMode::Merge)).unwrap();
+    assert_eq!(last(&fixture.demo, "main"), "From elsewhere");
+    assert_eq!(parents(&fixture.demo), 1);
+}
+
+#[test]
+fn a_rebase_pull_puts_the_local_commits_on_top() {
+    let fixture = fixture();
+    fixture.push_elsewhere("From elsewhere");
+    commit(&fixture.demo, "Mine");
+    fixture.user.run(&pull_by(PullMode::Rebase)).unwrap();
+    assert_eq!(subjects(&fixture.demo, 2), ["Mine", "From elsewhere"]);
+    assert_eq!(parents(&fixture.demo), 1);
+}
+
+#[test]
+fn a_pull_with_nothing_new_changes_nothing() {
+    let fixture = fixture();
+    commit(&fixture.demo, "Mine");
+    for mode in [PullMode::Merge, PullMode::Rebase] {
+        fixture.user.run(&pull_by(mode)).unwrap();
+        assert_eq!(subjects(&fixture.demo, 1), ["Mine"]);
+    }
+}
+
+#[test]
+fn a_conflicting_merge_leaves_the_files_to_resolve() {
+    let fixture = fixture();
+    fixture.diverge_on_readme();
+    let failure = fixture.user.run(&pull_by(PullMode::Merge)).unwrap_err();
+    assert!(failure.done, "{}", failure.message);
+    assert_eq!(failure.files, ["README.md"]);
+    let merging = Operation {
+        kind: OperationKind::Merge,
+        step: None,
+    };
+    assert_eq!(fixture.operation(), Some(merging));
+}
+
+#[test]
+fn a_conflicting_rebase_says_how_far_it_is() {
+    let fixture = fixture();
+    fixture.diverge_on_readme();
+    commit(&fixture.demo, "Mine again");
+    let failure = fixture.user.run(&pull_by(PullMode::Rebase)).unwrap_err();
+    assert!(failure.done, "{}", failure.message);
+    assert_eq!(failure.files, ["README.md"]);
+    let rebasing = Operation {
+        kind: OperationKind::Rebase,
+        step: Some((1, 2)),
+    };
+    assert_eq!(fixture.operation(), Some(rebasing));
+}
+
+#[test]
+fn an_abort_brings_the_branch_back() {
+    for kind in [OperationKind::Merge, OperationKind::Rebase] {
+        let fixture = fixture();
+        fixture.diverge_on_readme();
+        let mode = match kind {
+            OperationKind::Merge => PullMode::Merge,
+            OperationKind::Rebase => PullMode::Rebase,
+        };
+        fixture.user.run(&pull_by(mode)).unwrap_err();
+        fixture.user.run(&GitAction::Abort(kind)).unwrap();
+        assert_eq!(fixture.operation(), None);
+        assert_eq!(last(&fixture.demo, "main"), "Mine");
+        assert_eq!(git(&fixture.demo, &["status", "--porcelain"]), "");
+    }
+}
+
+#[test]
+fn continuing_a_resolved_merge_commits_it() {
+    let fixture = fixture();
+    fixture.diverge_on_readme();
+    fixture.user.run(&pull_by(PullMode::Merge)).unwrap_err();
+    fixture.resolve_readme("both\n");
+    let merge = GitAction::Continue(OperationKind::Merge);
+    fixture.user.run(&merge).unwrap();
+    assert_eq!(fixture.operation(), None);
+    assert_eq!(parents(&fixture.demo), 2);
+    let readme = git(&fixture.demo, &["show", "HEAD:README.md"]);
+    assert_eq!(readme, "both");
+}
+
+#[test]
+fn continuing_a_rebase_goes_to_the_next_conflict() {
+    let fixture = fixture();
+    fixture.diverge_on_readme();
+    std::fs::write(fixture.demo.join("README.md"), "mine again\n").unwrap();
+    git(&fixture.demo, &["commit", "-q", "-am", "Mine again"]);
+    fixture.user.run(&pull_by(PullMode::Rebase)).unwrap_err();
+    fixture.resolve_readme("both\n");
+    let rebase = GitAction::Continue(OperationKind::Rebase);
+    let failure = fixture.user.run(&rebase).unwrap_err();
+    assert!(failure.done, "{}", failure.message);
+    assert_eq!(failure.files, ["README.md"]);
+    let step = fixture.operation().unwrap().step;
+    assert_eq!(step, Some((2, 2)));
+    fixture.resolve_readme("all\n");
+    fixture.user.run(&rebase).unwrap();
+    assert_eq!(fixture.operation(), None);
+    assert_eq!(subjects(&fixture.demo, 3), ["Mine again", "Mine", "Theirs"]);
+}
+
+#[test]
+fn continuing_with_conflicts_left_changes_nothing() {
+    let fixture = fixture();
+    fixture.diverge_on_readme();
+    fixture.user.run(&pull_by(PullMode::Merge)).unwrap_err();
+    let merge = GitAction::Continue(OperationKind::Merge);
+    let failure = fixture.user.run(&merge).unwrap_err();
+    assert!(!failure.done);
+    assert!(fixture.operation().is_some());
+}
+
+#[test]
+fn skipping_drops_the_commit_in_conflict() {
+    let fixture = fixture();
+    fixture.diverge_on_readme();
+    fixture.user.run(&pull_by(PullMode::Rebase)).unwrap_err();
+    fixture.user.run(&GitAction::SkipCommit).unwrap();
+    assert_eq!(fixture.operation(), None);
+    assert_eq!(subjects(&fixture.demo, 1), ["Theirs"]);
 }

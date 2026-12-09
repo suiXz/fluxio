@@ -3,7 +3,7 @@
 use std::sync::atomic::Ordering;
 
 use fluxio_core::{Head, RefKind};
-use fluxio_git::actions::GitAction;
+use fluxio_git::actions::{GitAction, PullMode};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
@@ -36,12 +36,23 @@ impl RepoView {
         }
     }
 
-    fn head_state(&self) -> Option<&BranchState> {
+    pub(super) fn head_state(&self) -> Option<&BranchState> {
         self.snapshot()?.head_state()
     }
 
-    /// Brings the new commits of the followed branch.
+    /// Brings the new commits of the followed branch, as the Pull button does here.
     pub fn pull(&mut self, cx: &mut Context<Self>) {
+        self.pull_by(self.pull_mode, cx);
+    }
+
+    /// Makes `mode` the choice of the Pull button, and pulls.
+    pub fn choose_pull_mode(&mut self, mode: PullMode, cx: &mut Context<Self>) {
+        self.keep_pull_mode(mode);
+        self.pull(cx);
+    }
+
+    /// Pulls once with `mode`, whatever the button does.
+    pub fn pull_by(&mut self, mode: PullMode, cx: &mut Context<Self>) {
         let Some(state) = self.head_state() else {
             return;
         };
@@ -55,6 +66,7 @@ impl RepoView {
             branch,
             remote: upstream.remote.clone(),
             upstream: upstream.full_name.clone(),
+            mode,
         };
         self.run_action(action, cx);
     }
@@ -257,17 +269,30 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
     let pull = with_count(t!("pull.button").into_owned(), "↓", behind);
     let push = with_count(t!("push.button").into_owned(), "↑", ahead);
     let entity = cx.entity().downgrade();
+    let current = view.pull_mode;
     let menu = Button::new("pull-menu-button")
         .icon(icons::MORE)
         .ghost()
         .xsmall()
         .dropdown_menu(move |menu, _, _| {
-            let entity = entity.clone();
-            menu.item(
-                PopupMenuItem::new(t!("fetch.menu")).on_click(move |_, _, cx| {
-                    let _ = entity.update(cx, |view, cx| view.fetch(cx));
-                }),
-            )
+            let fetch = entity.clone();
+            let menu = menu
+                .item(
+                    PopupMenuItem::new(t!("fetch.menu")).on_click(move |_, _, cx| {
+                        let _ = fetch.update(cx, |view, cx| view.fetch(cx));
+                    }),
+                )
+                .separator();
+            PullMode::ALL.into_iter().fold(menu, |menu, mode| {
+                let entity = entity.clone();
+                menu.item(
+                    PopupMenuItem::new(mode_name(mode))
+                        .checked(mode == current)
+                        .on_click(move |_, _, cx| {
+                            let _ = entity.update(cx, |view, cx| view.choose_pull_mode(mode, cx));
+                        }),
+                )
+            })
         });
     let item =
         |id, icon, text: String, usable, action| button(view, id, icon, text, usable, action, cx);
@@ -283,6 +308,7 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
             has_branch,
             |view, _, cx| view.pull(cx),
         ))
+        .children(mode_tag(current, cx))
         .child(div().id("pull-menu").test_support().child(menu))
         .child(item(
             "push",
@@ -312,6 +338,32 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
             view.newest_stash().is_some(),
             |view, _, cx| view.pop_stash(cx),
         ))
+}
+
+/// Entry of the Pull menu.
+fn mode_name(mode: PullMode) -> String {
+    match mode {
+        PullMode::Merge => t!("pull.mode.merge"),
+        PullMode::FastForward => t!("pull.mode.ff"),
+        PullMode::Rebase => t!("pull.mode.rebase"),
+    }
+    .into_owned()
+}
+
+/// What the Pull button does, when it is not the default; git's own words in every language.
+fn mode_tag(mode: PullMode, cx: &Context<RepoView>) -> Option<impl IntoElement> {
+    (mode != PullMode::default()).then(|| {
+        div()
+            .id("pull-mode")
+            .test_support()
+            .aria_label(mode.code())
+            .px_1()
+            .rounded_sm()
+            .bg(cx.theme().muted)
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .child(mode.code())
+    })
 }
 
 type Action = fn(&mut RepoView, &mut Window, &mut Context<RepoView>);

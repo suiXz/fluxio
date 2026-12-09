@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use fluxio_core::{CommitId, PushTarget};
+use fluxio_core::{CommitId, OperationKind, PushTarget};
 
 use crate::programs::TerminalEnv;
 
@@ -21,6 +21,32 @@ const FOREIGN: [&str; 4] = [
     "GIT_INDEX_FILE",
     "GIT_COMMON_DIR",
 ];
+
+/// How a pull brings the commits of the followed branch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PullMode {
+    /// Moves forward when it can, merges otherwise.
+    #[default]
+    Merge,
+    FastForward,
+    Rebase,
+}
+
+impl PullMode {
+    pub const ALL: [PullMode; 3] = [PullMode::Merge, PullMode::FastForward, PullMode::Rebase];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            PullMode::Merge => "merge",
+            PullMode::FastForward => "ff",
+            PullMode::Rebase => "rebase",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<PullMode> {
+        PullMode::ALL.into_iter().find(|mode| mode.code() == code)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GitAction {
@@ -49,13 +75,20 @@ pub enum GitAction {
     },
     /// Reads every remote again; the local branches and the files do not change.
     Fetch,
-    /// Fetches from the remote, then moves the current branch forward to the one it follows.
+    /// Fetches from the remote, then brings the commits of the followed branch to the current one.
     Pull {
         branch: String,
         remote: String,
         /// Full name of the followed branch, as seen here.
         upstream: String,
+        mode: PullMode,
     },
+    /// Stops a merge or a rebase and puts everything back as it was before.
+    Abort(OperationKind),
+    /// Goes on with a merge or a rebase once its conflicts are resolved and staged.
+    Continue(OperationKind),
+    /// Drops the commit a rebase stopped on, and goes on.
+    SkipCommit,
     /// Sends one branch; git refuses when the remote has commits the branch does not.
     Push {
         branch: String,
@@ -121,6 +154,7 @@ impl GitAction {
                 branch,
                 remote,
                 upstream,
+                ..
             } => vec![branch, remote, upstream],
             GitAction::Push { branch, target } => vec![branch, &target.remote, &target.branch],
             _ => Vec::new(),
@@ -183,10 +217,14 @@ impl GitAction {
 
     /// Whether the action may leave conflicts in the files.
     pub fn may_conflict(&self) -> bool {
-        matches!(
-            self,
-            GitAction::StashApply { .. } | GitAction::StashPop { .. }
-        )
+        match self {
+            GitAction::Pull { mode, .. } => *mode != PullMode::FastForward,
+            GitAction::StashApply { .. }
+            | GitAction::StashPop { .. }
+            | GitAction::Continue(_)
+            | GitAction::SkipCommit => true,
+            _ => false,
+        }
     }
 
     fn args(&self) -> Vec<&str> {
@@ -208,6 +246,11 @@ impl GitAction {
             GitAction::Fetch => vec!["fetch", "--all"],
             // Followed by the merge.
             GitAction::Pull { remote, .. } => vec!["fetch", remote],
+            GitAction::Abort(OperationKind::Merge) => vec!["merge", "--abort"],
+            GitAction::Abort(OperationKind::Rebase) => vec!["rebase", "--abort"],
+            GitAction::Continue(OperationKind::Merge) => vec!["merge", "--continue"],
+            GitAction::Continue(OperationKind::Rebase) => vec!["rebase", "--continue"],
+            GitAction::SkipCommit => vec!["rebase", "--skip"],
             // Followed by what to send.
             GitAction::Push { target, .. } => {
                 let mut args = vec!["push", "--porcelain"];
@@ -335,14 +378,17 @@ impl Git {
             return Err(GitProblem::HeadMoved.into());
         }
         if let GitAction::Pull {
-            branch, upstream, ..
+            branch,
+            upstream,
+            mode,
+            ..
         } = action
         {
             if !self.is_on(branch) {
                 return Err(GitProblem::OtherBranch.into());
             }
             self.launch(self.command().args(action.args()), None, cancelled)?;
-            return self.fast_forward(branch, upstream);
+            return self.bring(branch, upstream, *mode);
         }
         let mut command = self.command();
         command.args(action.args());
@@ -422,8 +468,8 @@ impl Git {
         Err(failure(&said))
     }
 
-    /// Moves the current branch to a commit that comes after it; never stopped halfway.
-    fn fast_forward(&self, branch: &str, upstream: &str) -> Result<(), GitFailure> {
+    /// Brings the commits of `upstream` to the current branch; never stopped halfway.
+    fn bring(&self, branch: &str, upstream: &str, mode: PullMode) -> Result<(), GitFailure> {
         // The branch may have changed during the fetch.
         if !self.is_on(branch) {
             return Err(GitProblem::OtherBranch.into());
@@ -439,12 +485,27 @@ impl Git {
         if leads(upstream, "HEAD") {
             return Ok(());
         }
-        if !leads("HEAD", upstream) {
-            return Err(GitProblem::Diverged.into());
+        let args = match mode {
+            PullMode::FastForward if !leads("HEAD", upstream) => {
+                return Err(GitProblem::Diverged.into());
+            }
+            PullMode::FastForward => vec!["merge", "--ff-only", upstream],
+            // Whatever the user's settings: the button says what it does.
+            PullMode::Merge => vec!["merge", "--ff", "--no-edit", upstream],
+            PullMode::Rebase => vec!["rebase", upstream],
+        };
+        let conflicts_before = !self.conflicts().is_empty();
+        let Err(mut failure) =
+            self.launch(self.command().args(args), None, &AtomicBool::new(false))
+        else {
+            return Ok(());
+        };
+        let conflicts = self.conflicts();
+        if !conflicts_before && !conflicts.is_empty() {
+            failure.done = true;
+            failure.files = conflicts;
         }
-        let mut merge = self.command();
-        merge.args(["merge", "--ff-only", upstream]);
-        self.launch(&mut merge, None, &AtomicBool::new(false))
+        Err(failure)
     }
 
     fn is_on(&self, branch: &str) -> bool {

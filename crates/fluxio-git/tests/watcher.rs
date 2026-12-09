@@ -146,3 +146,19 @@ fn fires_after_pack_refs() {
     git(dir.path(), &["pack-refs", "--all"]);
     assert!(history_changed(&rx));
 }
+
+#[test]
+fn a_merge_or_rebase_started_or_ended_elsewhere_changes_the_history() {
+    for name in ["MERGE_HEAD", "rebase-merge", "rebase-apply"] {
+        let dir = repo_with_one_commit();
+        let repo = GixRepository::open(dir.path()).unwrap();
+        let (_watcher, rx) = watch(&repo);
+        while rx.recv_timeout(Duration::from_millis(800)).is_ok() {}
+        let path = dir.path().join(".git").join(name);
+        match name {
+            "MERGE_HEAD" => std::fs::write(&path, "x").unwrap(),
+            _ => std::fs::create_dir(&path).unwrap(),
+        }
+        assert!(history_changed(&rx), "{name}");
+    }
+}

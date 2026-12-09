@@ -98,6 +98,9 @@ impl fluxio_core::RepositoryReader for FlakyReader {
     fn tracking(&self) -> Result<Vec<fluxio_core::Tracking>, fluxio_core::ReadError> {
         self.inner.tracking()
     }
+    fn operation(&self) -> Result<Option<fluxio_core::Operation>, fluxio_core::ReadError> {
+        self.inner.operation()
+    }
     fn commits(&self) -> Result<Vec<fluxio_core::Commit>, fluxio_core::ReadError> {
         self.check()?;
         self.inner.commits()

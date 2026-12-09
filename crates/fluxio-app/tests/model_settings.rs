@@ -204,3 +204,27 @@ fn hidden_refs_are_kept_by_repository_until_it_is_removed() {
     settings.forget(&a);
     assert!(settings.hidden_refs.is_empty());
 }
+
+#[test]
+fn the_pull_mode_is_kept_by_repository_until_it_is_removed() {
+    use fluxio_git::actions::PullMode;
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (PathBuf::from("/repos/a"), PathBuf::from("/repos/b"));
+    let mut settings = Settings::default();
+    assert_eq!(settings.pull_mode(&a), PullMode::Merge);
+    settings.set_pull_mode(&a, PullMode::Rebase);
+    settings.set_pull_mode(&b, PullMode::FastForward);
+    settings.save(dir.path()).unwrap();
+    let mut loaded = Settings::load(dir.path());
+    assert_eq!(loaded.pull_mode(&a), PullMode::Rebase);
+    assert_eq!(loaded.pull_mode(&b), PullMode::FastForward);
+    loaded.forget(&a);
+    assert_eq!(loaded.pull_mode(&a), PullMode::Merge);
+    // A value from another version pulls as at first.
+    let file = dir.path().join("settings.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("\"ff\"", "\"octopus\"")).unwrap();
+    let loaded = Settings::load(dir.path());
+    assert_eq!(loaded.pull_mode(&b), PullMode::Merge);
+    assert_eq!(loaded.pull_mode(&a), PullMode::Rebase);
+}

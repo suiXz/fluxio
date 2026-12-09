@@ -1,0 +1,147 @@
+//! Says that a merge or a rebase waits for the user, and ends it.
+
+use fluxio_core::{ChangeArea, ChangeStatus, Operation, OperationKind};
+use fluxio_git::actions::GitAction;
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::{AnyElement, Context, SharedString, TestSupportExt, div, prelude::*};
+use rust_i18n::t;
+
+use super::branch_actions::{Look, button};
+use super::repo_view::RepoView;
+use crate::open_with::{AppKind, current_app, working_file};
+
+impl RepoView {
+    fn operation(&self) -> Option<Operation> {
+        self.snapshot()?.operation
+    }
+
+    /// Files git left for the user to resolve.
+    fn conflicts(&self) -> Vec<String> {
+        let files = self.working.files(ChangeArea::Unstaged).iter();
+        let files = files.filter(|file| file.status == ChangeStatus::Conflicted);
+        files.map(|file| file.path.clone()).collect()
+    }
+
+    pub fn abort_operation(&mut self, cx: &mut Context<Self>) {
+        if let Some(operation) = self.operation() {
+            self.run_action(GitAction::Abort(operation.kind), cx);
+        }
+    }
+
+    pub fn continue_operation(&mut self, cx: &mut Context<Self>) {
+        if let Some(operation) = self.operation() {
+            self.run_action(GitAction::Continue(operation.kind), cx);
+        }
+    }
+
+    pub fn skip_commit(&mut self, cx: &mut Context<Self>) {
+        self.run_action(GitAction::SkipCommit, cx);
+    }
+
+    /// Opens every file in conflict in the editor chosen in Settings.
+    fn open_conflicts(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = current_app(AppKind::Editor, cx) else {
+            return;
+        };
+        for path in self.conflicts() {
+            if let Some(file) = working_file(self.path(), &path) {
+                editor.open(&file, cx);
+            }
+        }
+    }
+}
+
+/// Where the operation is, then what is left to do.
+fn summary(operation: Operation, conflicts: usize) -> String {
+    let what = match (operation.kind, operation.step) {
+        (OperationKind::Merge, _) => t!("operation.merge.title"),
+        (OperationKind::Rebase, Some((step, total))) => {
+            t!("operation.rebase.step", step = step, total = total)
+        }
+        (OperationKind::Rebase, None) => t!("operation.rebase.title"),
+    };
+    let state = match conflicts {
+        0 => t!("operation.resolved"),
+        1 => t!("operation.conflicts.one", count = conflicts),
+        _ => t!("operation.conflicts.other", count = conflicts),
+    };
+    t!("operation.summary", what = what, state = state).into_owned()
+}
+
+pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyElement> {
+    let operation = view.operation()?;
+    let conflicts = view.conflicts().len();
+    let text = SharedString::from(summary(operation, conflicts));
+    let theme = cx.theme();
+    let warning = theme.warning;
+    let usable = !view.is_acting();
+    let look = |usable: bool, look: Look| if usable { look } else { Look::Off };
+    let editor = current_app(AppKind::Editor, cx).filter(|_| conflicts > 0);
+    let open = editor.map(|editor| {
+        let text = t!("operation.open", name = editor.name);
+        button("operation-open", text, Look::Plain, cx, |view, _, cx| {
+            view.open_conflicts(cx)
+        })
+    });
+    let skip = (operation.kind == OperationKind::Rebase).then(|| {
+        let text = t!("operation.skip");
+        button(
+            "operation-skip",
+            text,
+            look(usable, Look::Plain),
+            cx,
+            |view, _, cx| view.skip_commit(cx),
+        )
+    });
+    let abort = button(
+        "operation-abort",
+        t!("operation.abort"),
+        look(usable, Look::Plain),
+        cx,
+        |view, _, cx| view.abort_operation(cx),
+    );
+    let go_on = button(
+        "operation-continue",
+        t!("operation.continue"),
+        look(usable && conflicts == 0, Look::Main),
+        cx,
+        |view, _, cx| view.continue_operation(cx),
+    );
+    Some(
+        div()
+            .id("operation")
+            .test_support()
+            .flex_none()
+            .px_3()
+            .py_2()
+            .flex()
+            .items_center()
+            .gap_3()
+            .bg(warning.opacity(0.12))
+            .border_b_1()
+            .border_color(theme.border)
+            .text_sm()
+            .child(
+                div()
+                    .id("operation-text")
+                    .test_support()
+                    .aria_label(text.clone())
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(text),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .gap_2()
+                    .text_xs()
+                    .children(open)
+                    .children(skip)
+                    .child(abort)
+                    .child(go_on),
+            )
+            .into_any_element(),
+    )
+}

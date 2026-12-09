@@ -13,6 +13,7 @@ pub mod highlight;
 pub mod icons;
 pub mod line_staging;
 pub mod notifications;
+pub mod operation_banner;
 pub mod refs_panel;
 pub mod repo_view;
 pub mod search_bar;
