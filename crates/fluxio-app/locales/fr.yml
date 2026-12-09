@@ -338,3 +338,5 @@ conflict.busy.text: "Une autre action est en cours : rien n’a été écrit. R�
 conflict.edited_outside.title: "%{path} a déjà été modifié"
 conflict.edited_outside.text: "Il n’a plus de marqueurs de conflit : il a été retouché ailleurs. Enregistre à nouveau pour le remplacer par ce résultat."
 conflict.not_a_file: "Ce n’est pas un simple fichier du dépôt."
+conflict.unsaved.title: "Choix non enregistrés"
+conflict.unsaved.text: "Le résultat de ce fichier n’est pas enregistré. Refais le même geste pour le quitter et abandonner tes choix."
