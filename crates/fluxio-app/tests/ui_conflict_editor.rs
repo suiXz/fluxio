@@ -204,7 +204,10 @@ fn typing_in_a_block_counts_as_a_choice(cx: &mut TestAppContext) {
     f.click(cx, "operation-resolve");
     f.click(cx, "conflict-result");
     // Inside the block, not after it.
-    f.press(cx, "cmd-up");
+    // The same keys on every system: to the first line, then into the block.
+    for _ in 0..20 {
+        f.press(cx, "up");
+    }
     f.press(cx, "down");
     f.press(cx, "right");
     cx.update_window(f.handle, |_, window, cx| {
