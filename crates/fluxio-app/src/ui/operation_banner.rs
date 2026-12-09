@@ -12,7 +12,7 @@ use crate::open_with::{AppKind, current_app, working_file};
 
 impl RepoView {
     fn operation(&self) -> Option<Operation> {
-        self.snapshot()?.operation
+        self.snapshot()?.operation.clone()
     }
 
     /// Files git left for the user to resolve.
@@ -35,7 +35,19 @@ impl RepoView {
     }
 
     pub fn skip_commit(&mut self, cx: &mut Context<Self>) {
-        self.run_action(GitAction::SkipCommit, cx);
+        if let Some(operation) = self.operation() {
+            self.run_action(GitAction::SkipCommit(operation.kind), cx);
+        }
+    }
+
+    pub fn keep_empty_commit(&mut self, cx: &mut Context<Self>) {
+        self.run_action(GitAction::KeepEmpty, cx);
+    }
+
+    /// A cherry-pick whose changes are already here: nothing is left to commit.
+    fn is_empty_pick(&self, operation: &Operation, conflicts: usize) -> bool {
+        let staged = self.working.files(ChangeArea::Staged).is_empty();
+        operation.kind == OperationKind::CherryPick && conflicts == 0 && staged
     }
 
     /// Opens every file in conflict in the editor chosen in Settings.
@@ -52,15 +64,19 @@ impl RepoView {
 }
 
 /// Where the operation is, then what is left to do.
-fn summary(operation: Operation, conflicts: usize) -> String {
+fn summary(operation: &Operation, conflicts: usize, empty: bool) -> String {
+    let sha = operation.commit.as_ref().map_or("", |id| id.short());
     let what = match (operation.kind, operation.step) {
         (OperationKind::Merge, _) => t!("operation.merge.title"),
         (OperationKind::Rebase, Some((step, total))) => {
             t!("operation.rebase.step", step = step, total = total)
         }
         (OperationKind::Rebase, None) => t!("operation.rebase.title"),
+        (OperationKind::CherryPick, _) => t!("operation.cherry_pick.title", sha = sha),
+        (OperationKind::Revert, _) => t!("operation.revert.title", sha = sha),
     };
     let state = match conflicts {
+        _ if empty => t!("operation.empty"),
         0 => t!("operation.resolved"),
         1 => t!("operation.conflicts.one", count = conflicts),
         _ => t!("operation.conflicts.other", count = conflicts),
@@ -71,7 +87,8 @@ fn summary(operation: Operation, conflicts: usize) -> String {
 pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyElement> {
     let operation = view.operation()?;
     let conflicts = view.conflicts().len();
-    let text = SharedString::from(summary(operation, conflicts));
+    let empty = view.is_empty_pick(&operation, conflicts);
+    let text = SharedString::from(summary(&operation, conflicts, empty));
     let theme = cx.theme();
     let warning = theme.warning;
     let usable = !view.is_acting();
@@ -93,7 +110,21 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
             |view, window, cx| view.resolve_first(window, cx),
         )
     });
-    let skip = (operation.kind == OperationKind::Rebase).then(|| {
+    let skips = matches!(
+        operation.kind,
+        OperationKind::Rebase | OperationKind::CherryPick
+    );
+    let keep = empty.then(|| {
+        let text = t!("operation.keep_empty");
+        button(
+            "operation-keep-empty",
+            text,
+            look(usable, Look::Plain),
+            cx,
+            |view, _, cx| view.keep_empty_commit(cx),
+        )
+    });
+    let skip = skips.then(|| {
         let text = t!("operation.skip");
         button(
             "operation-skip",
@@ -117,6 +148,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
         cx,
         |view, _, cx| view.continue_operation(cx),
     );
+    let go_on = (!empty).then_some(go_on);
     Some(
         div()
             .id("operation")
@@ -150,8 +182,9 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
                     .children(resolve)
                     .children(open)
                     .children(skip)
+                    .children(keep)
                     .child(abort)
-                    .child(go_on),
+                    .children(go_on),
             )
             .into_any_element(),
     )

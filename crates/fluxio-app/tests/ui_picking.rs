@@ -1,0 +1,208 @@
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::{git, open_demo, with_git};
+use fluxio_app::ui::repo_view::RepoView;
+use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
+use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext};
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    demo: PathBuf,
+    handle: AnyWindowHandle,
+    view: Entity<RepoView>,
+}
+
+fn open(cx: &mut TestAppContext, prepare: impl FnOnce(&Path)) -> Fixture {
+    let (dir, demo, handle, view) = open_demo(cx);
+    cx.update(with_git);
+    git(&demo, &["config", "user.name", "Test"]);
+    git(&demo, &["config", "user.email", "test@example.test"]);
+    prepare(&demo);
+    let fixture = Fixture {
+        _dir: dir,
+        demo,
+        handle,
+        view,
+    };
+    fixture.reload(cx);
+    fixture
+}
+
+impl Fixture {
+    fn reload(&self, cx: &mut TestAppContext) {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(5));
+        cx.update(|cx| self.view.update(cx, |view, cx| view.reload(cx)));
+        cx.run_until_parked();
+        self.label(cx, "toolbar");
+        cx.run_until_parked();
+    }
+
+    fn row_of(&self, cx: &mut TestAppContext, summary: &str) -> usize {
+        cx.update(|cx| {
+            let snapshot = self.view.read(cx).snapshot().unwrap();
+            let mut commits = snapshot.commits.iter();
+            commits.position(|c| c.summary == summary).unwrap()
+        })
+    }
+
+    /// Right-clicks the commit.
+    fn open_menu(&self, cx: &mut TestAppContext, summary: &str) {
+        let row = self.row_of(cx, summary);
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.right_click(("commit-row", row), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn has_entry(&self, cx: &mut TestAppContext, label: &str) -> bool {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.try_find_by_label(label).is_some()
+        })
+        .unwrap()
+    }
+
+    fn choose(&self, cx: &mut TestAppContext, label: &str) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let centre = window.find_by_label(label).bounds().center();
+            window.pointer_move(centre, None, cx);
+            window.pointer_down(centre, MouseButton::Left, cx);
+            window.pointer_up(centre, MouseButton::Left, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        self.reload(cx);
+    }
+
+    fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        self.reload(cx);
+    }
+
+    fn label(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> Option<String> {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let element = window.try_find(id)?;
+            Some(element.label().unwrap_or_default().to_owned())
+        })
+        .unwrap()
+    }
+
+    fn last(&self) -> String {
+        git(&self.demo, &["log", "-1", "--format=%s"])
+    }
+}
+
+#[gpui_kit::test]
+fn a_commit_of_another_branch_is_cherry_picked(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.open_menu(cx, "Add CSV export");
+    fixture.choose(cx, "Cherry-pick onto main");
+    assert_eq!(fixture.last(), "Add CSV export");
+    let title = fixture.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("Commit copied"));
+}
+
+#[gpui_kit::test]
+fn a_commit_already_in_the_branch_is_greyed(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.open_menu(cx, "Fix date format");
+    assert!(fixture.has_entry(cx, "Cherry-pick onto main — already in main"));
+    assert!(!fixture.has_entry(cx, "Cherry-pick onto main"));
+}
+
+#[gpui_kit::test]
+fn staged_files_stop_the_cherry_pick(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        std::fs::write(demo.join("staged.txt"), "staged\n").unwrap();
+        git(demo, &["add", "staged.txt"]);
+    });
+    fixture.open_menu(cx, "Add CSV export");
+    fixture.choose(cx, "Cherry-pick onto main");
+    assert_eq!(fixture.last(), "Local work not pushed");
+    let title = fixture.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("The cherry-pick failed"));
+    assert!(fixture.label(cx, ("notification-stash", 0usize)).is_some());
+}
+
+#[gpui_kit::test]
+fn a_merge_commit_asks_whose_changes_to_copy(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(demo, &["switch", "-q", "feature/login"]);
+        git(
+            demo,
+            &[
+                "merge",
+                "-q",
+                "--no-ff",
+                "-m",
+                "Merge export",
+                "feature/export",
+            ],
+        );
+        git(demo, &["switch", "-q", "main"]);
+    });
+    fixture.open_menu(cx, "Merge export");
+    fixture.choose(cx, "Cherry-pick onto main");
+    let title = fixture.label(cx, "prompt-title").unwrap_or_default();
+    assert!(title.starts_with("Cherry-pick the merge "), "{title}");
+    assert_eq!(
+        fixture.label(cx, "prompt-confirm").as_deref(),
+        Some("Changes from feature/export")
+    );
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.last(), "Merge export");
+    assert!(fixture.demo.join("src/export.php").exists());
+}
+
+#[gpui_kit::test]
+fn a_commit_of_the_branch_is_reverted(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.open_menu(cx, "Add CSV export");
+    assert!(fixture.has_entry(cx, "Revert This Commit — not in main"));
+    fixture.open_menu(cx, "Fix date format");
+    fixture.choose(cx, "Revert This Commit");
+    assert_eq!(fixture.last(), "Revert \"Fix date format\"");
+    let title = fixture.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("Commit reverted"));
+}
+
+#[gpui_kit::test]
+fn reverting_a_merge_names_the_branch_it_takes_away(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(
+            demo,
+            &[
+                "merge",
+                "-q",
+                "--no-ff",
+                "-m",
+                "Merge export",
+                "feature/export",
+            ],
+        );
+    });
+    fixture.open_menu(cx, "Merge export");
+    fixture.choose(cx, "Revert This Commit");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(
+        title.as_deref(),
+        Some("Revert the merge of feature/export?")
+    );
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.last(), "Revert \"Merge export\"");
+    assert!(!fixture.demo.join("src/export.php").exists());
+}

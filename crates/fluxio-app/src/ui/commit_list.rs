@@ -11,6 +11,7 @@ use rust_i18n::t;
 use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
 use super::graph_cell::{AVATAR, CellContent, NodeStyle, graph_cell, lane_hsla};
 use super::icons;
+use super::picking::{PickEntry, pick_menu};
 use super::refs_panel::stash_entries;
 use super::repo_view::{ROW_HEIGHT, RepoView};
 use super::{scrolling, working, zoomed};
@@ -239,6 +240,7 @@ fn commit_menu(
     is_head: bool,
     stash: Option<GitRef>,
     compare: Option<(String, WeakEntity<RepoView>, usize)>,
+    picks: Vec<PickEntry>,
 ) -> PopupMenu {
     let copy = |label: SharedString, text: &str| {
         let text = text.to_owned();
@@ -260,6 +262,9 @@ fn commit_menu(
         }
     }
     let (view, at) = create_branch;
+    if !picks.is_empty() {
+        menu = pick_menu(menu, picks, &view);
+    }
     if is_head {
         let view = view.clone();
         menu = menu
@@ -454,6 +459,10 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 let name = view.read(cx).compare_base_label()?;
                 Some((name, entity.clone(), row))
             });
+            let picks = match (&stash, entity.upgrade()) {
+                (None, Some(view)) => view.read(cx).pick_entries(&id),
+                _ => Vec::new(),
+            };
             commit_menu(
                 menu,
                 &copies,
@@ -461,6 +470,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 is_head,
                 stash.clone(),
                 compare,
+                picks,
             )
         })
         .into_any_element()

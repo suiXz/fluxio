@@ -79,6 +79,7 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::LocalChanges => t!("pull.local_changes"),
         GitProblem::PushRejected => t!("push.rejected"),
         GitProblem::RemoteMoved => t!("push.force.moved"),
+        GitProblem::StagedChanges => t!("pick.staged"),
         GitProblem::CannotRun(program, cause) => {
             t!("error.cannot_run", program = program, error = cause)
         }

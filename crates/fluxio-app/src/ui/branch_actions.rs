@@ -36,13 +36,15 @@ pub enum Prompt {
 
 /// Asks before something that is hard to undo.
 pub struct Confirm {
-    title: String,
-    text: String,
-    button: String,
+    pub(super) title: String,
+    pub(super) text: String,
+    pub(super) button: String,
     /// Shown under the text, as git writes them.
-    lines: Vec<String>,
+    pub(super) lines: Vec<String>,
     /// Done one after the other; a failure stops them.
-    actions: Vec<GitAction>,
+    pub(super) actions: Vec<GitAction>,
+    /// A second answer, with its own button and actions.
+    pub(super) other: Option<(String, Vec<GitAction>)>,
 }
 
 /// Asks for the name of a branch, new or renamed.
@@ -87,8 +89,12 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::StashPop { .. } => t!("stash.pop.failed"),
         GitAction::StashDrop { .. } => t!("stash.drop.failed"),
         GitAction::Abort(_) => t!("operation.abort_failed"),
-        GitAction::Continue(_) | GitAction::SkipCommit => t!("operation.continue_failed"),
+        GitAction::Continue(_) | GitAction::SkipCommit(_) | GitAction::KeepEmpty => {
+            t!("operation.continue_failed")
+        }
         GitAction::ResolveWhole { path, .. } => t!("conflict.whole_failed", path = path),
+        GitAction::CherryPick { .. } => t!("pick.cherry_pick_failed"),
+        GitAction::Revert { .. } => t!("pick.revert_failed"),
     }
     .into_owned()
 }
@@ -97,7 +103,11 @@ fn failure_title(action: &GitAction) -> String {
 fn leaves_operation(action: &GitAction) -> bool {
     matches!(
         action,
-        GitAction::Pull { .. } | GitAction::Continue(_) | GitAction::SkipCommit
+        GitAction::Pull { .. }
+            | GitAction::Continue(_)
+            | GitAction::SkipCommit(_)
+            | GitAction::CherryPick { .. }
+            | GitAction::Revert { .. }
     )
 }
 
@@ -193,6 +203,7 @@ impl RepoView {
 
     pub fn ask_delete(&mut self, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
         let confirm = Confirm {
+            other: None,
             lines: Vec::new(),
             title: t!("branch.delete.title", name = branch).into_owned(),
             text: t!("branch.delete.text").into_owned(),
@@ -206,6 +217,7 @@ impl RepoView {
 
     pub fn ask_drop(&mut self, stash: &GitRef, window: &mut Window, cx: &mut Context<Self>) {
         let confirm = Confirm {
+            other: None,
             lines: Vec::new(),
             title: t!("stash.drop.title", name = stash.name).into_owned(),
             text: t!("stash.drop.text").into_owned(),
@@ -228,6 +240,7 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         let confirm = Confirm {
+            other: None,
             lines: Vec::new(),
             title: t!("push.follow.title", name = branch, new = new).into_owned(),
             text: t!("push.follow.text", name = branch, old = old, new = new).into_owned(),
@@ -274,6 +287,7 @@ impl RepoView {
             count => t!("push.force.removed.other", count = count, name = name),
         };
         let confirm = Confirm {
+            other: None,
             title: t!("push.force.title", branch = branch, name = name).into_owned(),
             text: text.into_owned(),
             button: t!("push.force.button").into_owned(),
@@ -323,6 +337,7 @@ impl RepoView {
             paths: paths.to_vec(),
         });
         let confirm = Confirm {
+            other: None,
             lines: Vec::new(),
             title: title.into_owned(),
             text: text.into_owned(),
@@ -395,6 +410,27 @@ impl RepoView {
             self.list_focus.focus(window, cx);
             self.run_action(action, cx);
         }
+    }
+
+    /// Takes the second answer of a confirmation.
+    pub fn confirm_other(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_acting() {
+            return;
+        }
+        let Some(Prompt::Confirm(confirm)) = &mut self.prompt else {
+            return;
+        };
+        let Some((_, actions)) = confirm.other.take() else {
+            return;
+        };
+        let mut actions = actions.into_iter();
+        let Some(first) = actions.next() else {
+            return;
+        };
+        self.queue = actions.collect();
+        self.close_prompt(cx);
+        self.list_focus.focus(window, cx);
+        self.run_action(first, cx);
     }
 
     pub fn close_prompt(&mut self, cx: &mut Context<Self>) {
@@ -578,25 +614,39 @@ pub(super) fn render_prompt(
                         .children(confirm.lines.clone()),
                 )
             })
-            .child(buttons([
-                button(
+            .child(buttons(
+                [button(
                     "prompt-cancel",
                     t!("branch.cancel"),
                     Look::Plain,
                     cx,
                     |view, _, cx| view.close_prompt(cx),
-                ),
-                button(
+                )]
+                .into_iter()
+                .chain(confirm.other.as_ref().map(|(text, _)| {
+                    button(
+                        "prompt-other",
+                        text.clone(),
+                        Look::Plain,
+                        cx,
+                        |view, window, cx| view.confirm_other(window, cx),
+                    )
+                }))
+                .chain([button(
                     "prompt-confirm",
                     confirm.button.clone(),
                     match confirm.actions.first() {
-                        Some(GitAction::Push { .. }) => Look::Main,
+                        Some(
+                            GitAction::Push { .. }
+                            | GitAction::CherryPick { .. }
+                            | GitAction::Revert { .. },
+                        ) => Look::Main,
                         _ => Look::Danger,
                     },
                     cx,
                     |view, window, cx| view.confirm_prompt(window, cx),
-                ),
-            ]))
+                )]),
+            ))
             .into_any_element(),
     };
     Some(
