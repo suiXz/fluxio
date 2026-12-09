@@ -3,8 +3,8 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Sizable, v_virtual_list};
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, Div, FocusHandle, MouseButton, SharedString,
-    TestSupportExt, WeakEntity, Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, Div, FocusHandle, MouseButton,
+    SharedString, TestSupportExt, WeakEntity, Window, div, prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -315,7 +315,7 @@ pub(super) fn row_frame(
         .items_center()
         .pr(zoomed(COLUMN_GAP))
         .text_sm()
-        .child(refs_cell(usize::MAX, &[], row.lane, dark))
+        .child(refs_cell(usize::MAX, &[], row.lane, dark, None))
         .child(graph_cell(
             usize::MAX,
             row,
@@ -408,7 +408,13 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             view.list_focus.focus(window, cx);
             view.select_row(row, cx);
         }))
-        .child(refs_cell(row, &snapshot.labels[row], lane, dark))
+        .child(refs_cell(
+            row,
+            &snapshot.labels[row],
+            lane,
+            dark,
+            Some(entity.clone()),
+        ))
         .child({
             let (metrics, width) = graph_metrics(snapshot.max_lanes);
             let content = CellContent {
@@ -477,14 +483,21 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
 }
 
 /// First ref of the row, then "+N" for the others, linked to the node by a thin line.
-fn refs_cell(row: usize, labels: &[RefLabel], lane: usize, dark: bool) -> AnyElement {
+/// A double click on it checks out that first branch.
+fn refs_cell(
+    row: usize,
+    labels: &[RefLabel],
+    lane: usize,
+    dark: bool,
+    view: Option<WeakEntity<RepoView>>,
+) -> AnyElement {
     let cell = div()
         .w(zoomed(REFS_WIDTH))
         .h_full()
         .flex_none()
         .flex()
         .items_center();
-    let Some(first) = labels.first() else {
+    let Some(first) = labels.first().cloned() else {
         return cell.into_any_element();
     };
     let text = match labels.len() {
@@ -517,6 +530,13 @@ fn refs_cell(row: usize, labels: &[RefLabel], lane: usize, dark: bool) -> AnyEle
                 .px_1()
                 .rounded_sm()
                 .bg(color.opacity(0.35))
+                .when_some(view, |label, view| {
+                    label.on_click(move |event: &ClickEvent, _, cx| {
+                        if event.click_count() == 2 {
+                            let _ = view.update(cx, |view, cx| view.switch_to_label(&first, cx));
+                        }
+                    })
+                })
                 .child(format!("{}{}{}", glyphs.0, text, glyphs.1)),
         )
         .child(div().flex_1().h(px(1.)).bg(color.opacity(0.6)))
