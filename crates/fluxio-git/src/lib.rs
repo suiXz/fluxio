@@ -8,6 +8,7 @@ mod history;
 mod operation;
 pub mod programs;
 mod refs;
+pub mod three_way;
 mod track;
 mod tracking;
 mod walk;
