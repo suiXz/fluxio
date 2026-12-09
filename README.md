@@ -42,7 +42,8 @@ by step; see the [roadmap](#roadmap).
 - Stage, unstage or discard files; stage hunks or single lines from the diff; commit and amend.
 - Stash, pop, apply and drop.
 - Side panel with local branches grouped in folders, remotes, stashes and tags, plus a filter.
-- Check out a branch (double click), create, rename or delete one (right click).
+- Check out a branch with a double click on it in the side panel or on its label in the graph;
+  create, rename or delete one (right click).
 - A toolbar with *Pull*, *Push*, *Branch*, *Stash* and *Pop*; commits to pull and to push show as
   ↓ and ↑, there and next to each local branch.
 - Fetch every remote; pull by merge, fast-forward only or rebase, chosen for each repository; push,

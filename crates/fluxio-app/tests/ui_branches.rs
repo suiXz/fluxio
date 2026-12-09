@@ -340,3 +340,77 @@ fn without_git_the_message_leads_to_settings(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| cx.windows().len()), 2);
     assert_eq!(current(&fixture.demo), "main");
 }
+
+impl Fixture {
+    fn row_of(&self, cx: &mut TestAppContext, summary: &str) -> usize {
+        cx.update(|cx| {
+            let commits = &self.view.read(cx).snapshot().unwrap().commits;
+            commits.iter().position(|c| c.summary == summary).unwrap()
+        })
+    }
+
+    fn double_click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.double_click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_a_graph_label_switches(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let row = fixture.row_of(cx, "Publish docs");
+    fixture.double_click(cx, ("ref-label", row));
+    assert_eq!(current(&fixture.demo), "gh-pages");
+    cx.update(|cx| assert!(!fixture.view.read(cx).is_acting()));
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_a_remote_label_uses_the_local_branch(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let row = fixture.row_of(cx, "Tweak export on remote");
+    assert_eq!(
+        fixture.label(cx, ("ref-label", row)).as_deref(),
+        Some("feature/export")
+    );
+    fixture.double_click(cx, ("ref-label", row));
+    assert_eq!(current(&fixture.demo), "feature/export");
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_a_remote_only_label_tracks_it(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    git(&fixture.demo, &["branch", "-qD", "feature/export"]);
+    cx.update(|cx| fixture.view.update(cx, |view, cx| view.reload(cx)));
+    cx.run_until_parked();
+    let row = fixture.row_of(cx, "Tweak export on remote");
+    fixture.double_click(cx, ("ref-label", row));
+    assert_eq!(current(&fixture.demo), "feature/export");
+    let upstream = git(&fixture.demo, &["rev-parse", "--abbrev-ref", "@{u}"]);
+    assert_eq!(upstream, "origin/feature/export");
+}
+
+#[gpui_kit::test]
+fn one_click_on_a_graph_label_does_not_switch(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let row = fixture.row_of(cx, "Publish docs");
+    fixture.click(cx, ("ref-label", row));
+    assert_eq!(current(&fixture.demo), "main");
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_a_tag_label_does_nothing(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let row = fixture.row_of(cx, "Rename config");
+    assert_eq!(
+        fixture.label(cx, ("ref-label", row)).as_deref(),
+        Some("v1.0")
+    );
+    fixture.double_click(cx, ("ref-label", row));
+    assert_eq!(current(&fixture.demo), "main");
+    assert_eq!(fixture.label(cx, "prompt"), None);
+}
