@@ -7,7 +7,7 @@ use fluxio_core::{
     ThreeWay,
 };
 use gix::bstr::ByteSlice;
-use gix::index::entry::Stage;
+use gix::index::entry::{Mode, Stage};
 
 use crate::convert::backend;
 use crate::diff::is_binary;
@@ -15,14 +15,21 @@ use crate::three_way::three_way;
 
 pub(crate) fn conflict(repo: &gix::Repository, path: &str) -> Result<ConflictFile, ReadError> {
     let index = repo.index_or_empty().map_err(backend)?;
-    let blob = |stage| -> Result<Option<Vec<u8>>, ReadError> {
+    // A link or a submodule is not text to merge, whatever its content.
+    let mut whole_only = false;
+    let mut blob = |stage| -> Result<Option<Vec<u8>>, ReadError> {
         let Some(entry) = index.entry_by_path_and_stage(path.as_bytes().as_bstr(), stage) else {
             return Ok(None);
         };
+        whole_only |= !matches!(entry.mode, Mode::FILE | Mode::FILE_EXECUTABLE);
         let object = repo.find_object(entry.id).map_err(backend)?;
         Ok(Some(object.detach().data))
     };
     let (base, ours, theirs) = (blob(Stage::Base)?, blob(Stage::Ours)?, blob(Stage::Theirs)?);
+    let versions = [Stage::Base, Stage::Ours, Stage::Theirs].map(|stage| {
+        let entry = index.entry_by_path_and_stage(path.as_bytes().as_bstr(), stage);
+        entry.map(|entry| entry.id.to_string())
+    });
     if ours.is_none() && theirs.is_none() {
         return Err(ReadError::NotInConflict(path.to_owned()));
     }
@@ -40,6 +47,7 @@ pub(crate) fn conflict(repo: &gix::Repository, path: &str) -> Result<ConflictFil
             let base = base.unwrap_or_default();
             let texts = [&base, ours, theirs].map(|data| text_of(data));
             match texts {
+                _ if whole_only => ConflictShape::Binary,
                 [Some(base), Some(ours), Some(theirs)] => {
                     let three = three_way(base, ours, theirs);
                     ConflictShape::Text(if left_is_ours { three } else { swapped(three) })
@@ -54,14 +62,17 @@ pub(crate) fn conflict(repo: &gix::Repository, path: &str) -> Result<ConflictFil
         right,
         left_is_ours,
         shape,
+        versions,
     })
 }
 
-/// The text of a file that can be shown; none for a binary or for text that is not UTF-8.
+/// The text of a file that can be shown; none for a binary, for text that is not UTF-8, or for
+/// the pointer git-lfs keeps in place of a large file.
 fn text_of(data: &[u8]) -> Option<&str> {
-    (!is_binary(data))
+    let text = (!is_binary(data))
         .then(|| std::str::from_utf8(data).ok())
-        .flatten()
+        .flatten()?;
+    (!text.starts_with("version https://git-lfs.github.com/spec/")).then_some(text)
 }
 
 /// The same blocks, the sides exchanged.

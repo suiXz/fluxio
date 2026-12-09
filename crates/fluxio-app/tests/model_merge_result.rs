@@ -145,3 +145,77 @@ fn the_file_is_complete_once_no_block_is_open() {
     assert!(result.is_complete());
     assert_eq!(result.text(), "a\nB1\nc\nboth\n");
 }
+
+#[test]
+fn a_composed_character_only_edits_its_block() {
+    // A dead key reports the whole text as replaced: only the real change counts.
+    let three = sample();
+    let mut result = MergeResult::new(&three);
+    let block = result.blocks()[0].range.clone();
+    let mut after = result.text().to_owned();
+    after.insert(block.start + 1, 'ê');
+    let old_len = result.text().len();
+    result.edited(0, old_len, after.len(), &after);
+    assert_eq!(result.blocks()[0].state, BlockState::Edited);
+    assert_eq!(&result.text()[result.blocks()[0].range.clone()], "bê\n");
+}
+
+#[test]
+fn a_composed_character_elsewhere_edits_nothing() {
+    let three = three_way("a\nb\nc\nd\n", "a\nB1\nc\nd\n", "a\nB2\nc\nd\n");
+    let mut result = MergeResult::new(&three);
+    let mut after = result.text().to_owned();
+    after.insert(after.len() - 1, 'ô');
+    let old_len = result.text().len();
+    result.edited(0, old_len, after.len(), &after);
+    assert_eq!(result.blocks()[0].state, BlockState::Open);
+}
+
+#[test]
+fn an_edit_across_two_blocks_keeps_them_apart() {
+    let three = three_way("a\nb\nc\nd\n", "a\nB1\nc\nD1\n", "a\nB2\nc\nD2\n");
+    let mut result = MergeResult::new(&three);
+    let (first, second) = (
+        result.blocks()[0].range.clone(),
+        result.blocks()[1].range.clone(),
+    );
+    type_in(&mut result, first.start..second.end, "x");
+    let [a, b] = [&result.blocks()[0].range, &result.blocks()[1].range];
+    assert!(a.end <= b.start, "{a:?} {b:?}");
+    result.take(1, Side::Right, &three);
+    assert_eq!(result.text(), "a\nxD2\n");
+    assert_eq!(&result.text()[result.blocks()[0].range.clone()], "x");
+}
+
+#[test]
+fn both_sides_without_a_final_newline_stay_on_their_lines() {
+    let three = three_way("a\nb", "a\nmine", "a\ntheirs");
+    let mut result = MergeResult::new(&three);
+    result.take_both(0, Side::Left, &three);
+    assert_eq!(result.text(), "a\nmine\ntheirs");
+}
+
+#[test]
+fn undoing_an_arrow_opens_the_block_again() {
+    let three = sample();
+    let mut result = MergeResult::new(&three);
+    let original = result.text()[result.blocks()[0].range.clone()].to_owned();
+    result.take(0, Side::Right, &three);
+    // ⌘Z puts the lines back as they were.
+    let block = result.blocks()[0].range.clone();
+    type_in(&mut result, block, &original);
+    assert_eq!(result.blocks()[0].state, BlockState::Open);
+    assert_eq!(result.open_count(), 1);
+}
+
+#[test]
+fn undoing_typing_returns_to_the_choice_before() {
+    let three = sample();
+    let mut result = MergeResult::new(&three);
+    result.take(0, Side::Left, &three);
+    let block = result.blocks()[0].range.clone();
+    type_in(&mut result, block.start + 1..block.start + 1, "z");
+    assert_eq!(result.blocks()[0].state, BlockState::Edited);
+    type_in(&mut result, block.start + 1..block.start + 2, "");
+    assert_eq!(result.blocks()[0].state, BlockState::Taken(Side::Left));
+}

@@ -221,3 +221,45 @@ fn a_file_deleted_on_one_side_can_be_kept_or_deleted() {
         assert_eq!(kept, expected);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_or_a_large_file_pointer_is_chosen_whole() {
+    let f = fixture();
+    let link = |dir: &Path, target: &str| {
+        let _ = std::fs::remove_file(dir.join("link"));
+        std::os::unix::fs::symlink(target, dir.join("link")).unwrap();
+    };
+    link(&f.other, "base");
+    git(&f.other, &["add", "link"]);
+    git(&f.other, &["commit", "-q", "-m", "Base"]);
+    git(&f.other, &["push", "-q", "origin", "main"]);
+    git(&f.demo, &["pull", "-q", "--ff-only"]);
+    link(&f.other, "theirs");
+    git(&f.other, &["commit", "-q", "-am", "Theirs"]);
+    git(&f.other, &["push", "-q", "origin", "main"]);
+    link(&f.demo, "mine");
+    git(&f.demo, &["commit", "-q", "-am", "Mine"]);
+    git(&f.demo, &["fetch", "-q"]);
+    try_git(&f.demo, &["merge", "origin/main"]);
+    let file = f.reader().conflict("link").unwrap();
+    assert_eq!(file.shape, ConflictShape::Binary);
+
+    let pointer = |oid: char| {
+        format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 12\n",
+            oid.to_string().repeat(64)
+        )
+    };
+    let g = fixture();
+    let (base, theirs, mine) = (pointer('a'), pointer('b'), pointer('c'));
+    g.diverge(
+        "photo.jpg",
+        base.as_bytes(),
+        Some(theirs.as_bytes()),
+        mine.as_bytes(),
+    );
+    try_git(&g.demo, &["merge", "origin/main"]);
+    let file = g.reader().conflict("photo.jpg").unwrap();
+    assert_eq!(file.shape, ConflictShape::Binary);
+}

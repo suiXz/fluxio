@@ -948,6 +948,7 @@ impl RepoView {
                     self.expand_head_folder(&snapshot.head);
                 }
                 self.set_snapshot(snapshot);
+                self.recheck_conflict(cx);
                 if let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) {
                     search.state = SearchState::new(&snapshot.commits, &search.state.query);
                 }

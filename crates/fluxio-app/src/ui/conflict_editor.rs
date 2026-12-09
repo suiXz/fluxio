@@ -12,7 +12,7 @@ use fluxio_git::actions::{GitAction, GitStage};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{
     Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEditsEvent,
-    LineDecoration, LineDecorationCollection, LineDecorationProvider,
+    LineDecoration, LineDecorationCollection, LineDecorationProvider, Rope, RopeExt,
 };
 use gpui_kit::{
     AnyElement, Context, Entity, Hsla, Pixels, SharedString, Subscription, Task, TestSupportExt,
@@ -25,6 +25,7 @@ use super::highlight::language_for;
 use super::repo_view::RepoView;
 use crate::i18n::explain_read_error;
 use crate::model::merge_result::{BlockState, MergeResult, Side};
+use crate::open_with::working_file;
 
 #[derive(Clone, Copy)]
 enum Choice {
@@ -56,6 +57,8 @@ pub struct OpenConflict {
     disk: Option<Vec<u8>>,
     /// The user was told the file changed on disk: the next save overwrites it.
     overwrite_asked: bool,
+    /// The file on disk had no conflict markers left when it was read.
+    outside: bool,
     columns: Option<Columns>,
     result: Option<MergeResult>,
     _load: Option<Task<()>>,
@@ -102,6 +105,37 @@ impl RepoView {
     /// Shows a file in conflict in place of the commit list.
     pub fn open_conflict(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
         self.close_diff(cx);
+        self.load_conflict(path, cx);
+        self.diff_focus.focus(window, cx);
+    }
+
+    /// Reads the file again, from scratch, when git changed its versions.
+    pub(super) fn recheck_conflict(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = self.conflict.as_ref() else {
+            return;
+        };
+        let Some(Ok(shown)) = &open.file else {
+            return;
+        };
+        let (path, versions) = (open.path.clone(), shown.versions.clone());
+        let reader = self.reader.clone();
+        let wanted = path.clone();
+        let task = cx.background_spawn(async move { reader.conflict(&wanted) });
+        cx.spawn(async move |this, cx| {
+            let Ok(file) = task.await else {
+                return;
+            };
+            let _ = this.update(cx, |view, cx| {
+                let same_file = view.conflict_path() == Some(path.as_str());
+                if same_file && file.versions != versions {
+                    view.load_conflict(path, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn load_conflict(&mut self, path: String, cx: &mut Context<Self>) {
         let reader = self.reader.clone();
         let wanted = path.clone();
         let file = self.path().join(&path);
@@ -114,6 +148,12 @@ impl RepoView {
                 let Some(open) = view.conflict.as_mut().filter(|o| o.path == wanted) else {
                     return;
                 };
+                // Without markers, the file was already worked on elsewhere.
+                let markers = |text: &[u8]| {
+                    text.split(|b| *b == b'\n')
+                        .any(|l| l.starts_with(b"<<<<<<<"))
+                };
+                open.outside = disk.as_deref().is_some_and(|text| !markers(text));
                 open.disk = disk;
                 match file {
                     Err(ReadError::NotInConflict(_)) => view.conflict = None,
@@ -127,11 +167,11 @@ impl RepoView {
             file: None,
             disk: None,
             overwrite_asked: false,
+            outside: false,
             columns: None,
             result: None,
             _load: Some(load),
         });
-        self.diff_focus.focus(window, cx);
         cx.notify();
     }
 
@@ -263,21 +303,48 @@ impl RepoView {
     /// Writes the result and marks the file resolved, then goes to the next file in conflict.
     pub fn save_conflict(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = self.path().to_path_buf();
-        let Some(open) = self.conflict.as_mut() else {
+        let Some(open) = self.conflict.as_ref() else {
             return;
         };
         let complete = open.result.as_ref().is_some_and(MergeResult::is_complete);
-        let Some(columns) = open.columns.as_ref().filter(|_| complete) else {
+        if open.columns.is_none() || !complete {
+            return;
+        }
+        let path = open.path.clone();
+        if self.is_acting() {
+            self.say_busy(cx);
+            return;
+        }
+        let Some(open) = self.conflict.as_mut() else {
             return;
         };
-        let path = open.path.clone();
+        let Some(columns) = open.columns.as_ref() else {
+            return;
+        };
         let file = root.join(&path);
+        // Only a plain file of the repository: never through a link.
+        let plain = std::fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_file());
+        if working_file(&root, &path).is_none() || !plain {
+            let title = t!("conflict.save_failed", path = path).into_owned();
+            self.show_failure(title, t!("conflict.not_a_file").into_owned(), cx);
+            return;
+        }
         let text = columns.middle.read(cx).value().to_string();
         let changed = std::fs::read(&file).ok() != open.disk;
-        if changed && !open.overwrite_asked {
+        if (changed || open.outside) && !open.overwrite_asked {
             open.overwrite_asked = true;
-            let title = t!("conflict.changed_on_disk.title", path = path).into_owned();
-            self.show_failure(title, t!("conflict.changed_on_disk.text").into_owned(), cx);
+            let (title, text) = match changed {
+                true => (
+                    "conflict.changed_on_disk.title",
+                    "conflict.changed_on_disk.text",
+                ),
+                false => (
+                    "conflict.edited_outside.title",
+                    "conflict.edited_outside.text",
+                ),
+            };
+            let title = t!(title, path = path).into_owned();
+            self.show_failure(title, t!(text).into_owned(), cx);
             return;
         }
         if let Err(err) = std::fs::write(&file, text) {
@@ -311,6 +378,10 @@ impl RepoView {
             false => GitStage::Theirs,
         });
         let path = open.path.clone();
+        if self.is_acting() {
+            self.say_busy(cx);
+            return;
+        }
         self.run_action(
             GitAction::ResolveWhole {
                 path: path.clone(),
@@ -323,6 +394,12 @@ impl RepoView {
             Some(next) => self.open_conflict(next, window, cx),
             None => self.close_conflict(cx),
         }
+    }
+
+    /// Git runs one action at a time: nothing is written while another one is running.
+    fn say_busy(&mut self, cx: &mut Context<Self>) {
+        let title = t!("conflict.busy.title").into_owned();
+        self.show_failure(title, t!("conflict.busy.text").into_owned(), cx);
     }
 
     /// Opens the file in conflict before or after this one.
@@ -390,7 +467,7 @@ impl RepoView {
         let ConflictShape::Text(three) = &file.shape else {
             return;
         };
-        let text = columns.middle.read(cx).value().to_string();
+        let rope = columns.middle.read(cx).text();
         let mut sides: [Bands; 3] = Default::default();
         let mut empty = Vec::new();
         for block in result.blocks() {
@@ -401,10 +478,7 @@ impl RepoView {
             match block.range.is_empty() {
                 true => empty.push(GutterDecoration::new(block.range.clone()).with_color(color)),
                 false => {
-                    let last = row_at(&text, block.range.end - 1);
-                    sides[1]
-                        .0
-                        .push((row_at(&text, block.range.start)..last + 1, color));
+                    sides[1].0.push((rows_of(rope, &block.range), color));
                 }
             }
         }
@@ -653,9 +727,17 @@ fn actions(view: &RepoView, open: &OpenConflict, cx: &Context<RepoView>) -> AnyE
         .into_any_element()
 }
 
-/// The row of an offset in a text.
-fn row_at(text: &str, offset: usize) -> usize {
-    text[..offset.min(text.len())].matches('\n').count()
+/// The rows a non-empty range of the text covers; a range ending a line stops on it.
+fn rows_of(rope: &Rope, range: &Range<usize>) -> Range<usize> {
+    let (start, end) = (
+        rope.offset_to_point(range.start),
+        rope.offset_to_point(range.end),
+    );
+    let last = match end.column == 0 && end.row > start.row {
+        true => end.row - 1,
+        false => end.row,
+    };
+    start.row..last + 1
 }
 
 const ARROW: f32 = 22.;
@@ -670,7 +752,11 @@ fn arrows(
     let (ConflictShape::Text(three), Some(result)) = (&file.shape, &open.result) else {
         return Vec::new();
     };
-    let middle_text = columns.middle.read(cx).value().to_string();
+    let rope = columns.middle.read(cx).text();
+    let (middle_rows, last_row) = (
+        |offset| rope.offset_to_point(offset).row,
+        rope.offset_to_point(rope.len()).row,
+    );
     let place = |state: &Entity<EditorState>, row: usize, last: usize, right_edge: bool| {
         let bounds = state.read(cx).row_bounds(row.min(last))?;
         let x: Pixels = match right_edge {
@@ -696,8 +782,8 @@ fn arrows(
         );
         let middle = place(
             &columns.middle,
-            row_at(&middle_text, block.range.start),
-            row_at(&middle_text, middle_text.len()),
+            middle_rows(block.range.start),
+            last_row,
             true,
         );
         let items = [

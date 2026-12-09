@@ -411,3 +411,136 @@ fn a_stash_in_conflict_opens_in_the_editor_too(cx: &mut TestAppContext) {
         Some("Other version")
     );
 }
+
+/// `file` goes from `base` to `theirs` on the server and to `mine` here, then a pull stops on it.
+fn open_diverged(
+    cx: &mut TestAppContext,
+    file: &str,
+    base: &str,
+    theirs: &str,
+    mine: &str,
+) -> Fixture {
+    let (dir, demo, handle, view) = open_demo(cx);
+    cx.update(with_git);
+    git(
+        &demo,
+        &["branch", "-q", "--set-upstream-to", "origin/main", "main"],
+    );
+    git(&demo, &["config", "user.name", "Test"]);
+    git(&demo, &["config", "user.email", "test@example.test"]);
+    git(&demo, &["push", "-q", "origin", "main"]);
+    let parent = demo.parent().unwrap();
+    git(parent, &["clone", "-q", "origin.git", "other"]);
+    let other = parent.join("other");
+    std::fs::write(other.join(file), base).unwrap();
+    git(&other, &["add", file]);
+    git(&other, &["commit", "-q", "-m", "Base"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+    git(&demo, &["pull", "-q", "--ff-only"]);
+    std::fs::write(other.join(file), theirs).unwrap();
+    git(&other, &["commit", "-q", "-am", "Theirs"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+    std::fs::write(demo.join(file), mine).unwrap();
+    git(&demo, &["commit", "-q", "-am", "Mine"]);
+    let f = Fixture {
+        _dir: dir,
+        demo,
+        handle,
+        view,
+    };
+    f.reload(cx);
+    f.click(cx, "pull");
+    f
+}
+
+#[gpui_kit::test]
+fn a_conflict_ending_in_an_accent_opens_and_paints(cx: &mut TestAppContext) {
+    let f = open_diverged(cx, "fin.txt", "a\nfin é", "a\nfin è", "a\nfin ê");
+    f.click(cx, "operation-resolve");
+    assert_eq!(f.blocks(cx), [BlockState::Open]);
+    f.click(cx, ("conflict-take-left", 0usize));
+    assert_eq!(f.text(cx).as_deref(), Some("a\nfin ê"));
+}
+
+#[gpui_kit::test]
+fn save_waits_while_git_is_busy(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    let before = f.on_disk("README.md");
+    cx.update_window(f.handle, |_, window, cx| {
+        f.view.update(cx, |view, cx| {
+            view.fetch(cx);
+            view.save_conflict(window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(f.on_disk("README.md"), before);
+    let header = f.label(cx, "conflict-file").unwrap();
+    assert!(header.starts_with("README.md — "), "{header}");
+    let titles: Vec<_> = (0..3usize)
+        .filter_map(|i| f.label(cx, ("notification-title", i)))
+        .collect();
+    assert!(titles.iter().any(|t| t == "Git is busy"), "{titles:?}");
+}
+
+#[gpui_kit::test]
+fn save_asks_before_replacing_work_done_outside(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    // Resolved by hand in another editor, without the markers.
+    std::fs::write(f.demo.join("README.md"), "done by hand\n").unwrap();
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    f.click(cx, "conflict-save");
+    assert_eq!(f.on_disk("README.md"), "done by hand\n");
+    let title = f.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("README.md was already edited"));
+    f.click(cx, "conflict-save");
+    assert_eq!(f.on_disk("README.md"), "a\nmine\nc\n");
+}
+
+#[gpui_kit::test]
+fn new_versions_from_a_terminal_replace_the_open_ones(cx: &mut TestAppContext) {
+    let (dir, demo, handle, view) = open_demo(cx);
+    cx.update(with_git);
+    conflicting_on(&demo, &["README.md"]);
+    std::fs::write(demo.join("README.md"), "a\nmine 2\nc\n").unwrap();
+    git(&demo, &["commit", "-q", "-am", "Mine 2"]);
+    git(&demo, &["fetch", "-q"]);
+    let run = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&demo)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_EDITOR", ":")
+            .output()
+            .unwrap()
+    };
+    assert!(!run(&["rebase", "origin/main"]).status.success());
+    let f = Fixture {
+        _dir: dir,
+        demo: demo.clone(),
+        handle,
+        view,
+    };
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(5));
+    f.reload(cx);
+    f.click(cx, "operation-resolve");
+    assert_eq!(
+        f.label(cx, "conflict-left-title").as_deref(),
+        Some("main · Mine")
+    );
+    // The user goes on in a terminal; the next commit stops on the same file.
+    std::fs::write(demo.join("README.md"), "a\ntheirs\nc\n").unwrap();
+    git(&demo, &["add", "README.md"]);
+    assert!(!run(&["rebase", "--continue"]).status.success());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(5));
+    f.reload(cx);
+    assert_eq!(
+        f.label(cx, "conflict-left-title").as_deref(),
+        Some("main · Mine 2")
+    );
+}
