@@ -467,6 +467,11 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
                     view.pull_by(PullMode::Rebase, cx)
                 }),
             ],
+            GitProblem::LocalChanges => &[(
+                "notification-stash-pull",
+                "pull.stash_and_rebase",
+                |view, _, cx| view.pull_stashed(cx),
+            )],
             GitProblem::RemoteMoved => &[("notification-fetch", "fetch.button", |view, _, cx| {
                 view.fetch(cx)
             })],
