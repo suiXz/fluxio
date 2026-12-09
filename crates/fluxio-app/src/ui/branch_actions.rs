@@ -94,6 +94,7 @@ fn failure_title(action: &GitAction) -> String {
         }
         GitAction::ResolveWhole { path, .. } => t!("conflict.whole_failed", path = path),
         GitAction::CherryPick { .. } => t!("pick.cherry_pick_failed"),
+        GitAction::Revert { .. } => t!("pick.revert_failed"),
     }
     .into_owned()
 }
@@ -106,6 +107,7 @@ fn leaves_operation(action: &GitAction) -> bool {
             | GitAction::Continue(_)
             | GitAction::SkipCommit(_)
             | GitAction::CherryPick { .. }
+            | GitAction::Revert { .. }
     )
 }
 
@@ -634,7 +636,11 @@ pub(super) fn render_prompt(
                     "prompt-confirm",
                     confirm.button.clone(),
                     match confirm.actions.first() {
-                        Some(GitAction::Push { .. } | GitAction::CherryPick { .. }) => Look::Main,
+                        Some(
+                            GitAction::Push { .. }
+                            | GitAction::CherryPick { .. }
+                            | GitAction::Revert { .. },
+                        ) => Look::Main,
                         _ => Look::Danger,
                     },
                     cx,

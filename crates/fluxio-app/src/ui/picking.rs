@@ -15,6 +15,7 @@ use super::repo_view::RepoView;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
     CherryPick(CommitId),
+    Revert(CommitId),
 }
 
 /// An entry of the commit menu, greyed with its reason when it cannot be used.
@@ -64,11 +65,19 @@ impl RepoView {
         let busy = self.busy_reason();
         let inside = self.head_contains(id);
         let already = inside.then(|| t!("pick.already_in", name = head).into_owned());
-        vec![PickEntry {
-            label: t!("pick.cherry_pick", name = head).into_owned(),
-            reason: busy.or(already),
-            pick: Pick::CherryPick(id.clone()),
-        }]
+        let absent = (!inside).then(|| t!("pick.not_in", name = head).into_owned());
+        vec![
+            PickEntry {
+                label: t!("pick.cherry_pick", name = head).into_owned(),
+                reason: busy.clone().or(already),
+                pick: Pick::CherryPick(id.clone()),
+            },
+            PickEntry {
+                label: t!("pick.revert").into_owned(),
+                reason: busy.or(absent),
+                pick: Pick::Revert(id.clone()),
+            },
+        ]
     }
 
     pub fn start_pick(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
@@ -77,6 +86,7 @@ impl RepoView {
         }
         match pick {
             Pick::CherryPick(id) => self.cherry_pick(id, window, cx),
+            Pick::Revert(id) => self.revert(id, window, cx),
         }
     }
 
@@ -87,6 +97,7 @@ impl RepoView {
         }
         let title = match pick {
             Pick::CherryPick(_) => t!("pick.cherry_pick_failed"),
+            Pick::Revert(_) => t!("pick.revert_failed"),
         };
         let failure = Failure {
             files_text: String::new(),
@@ -126,6 +137,42 @@ impl RepoView {
                 t!("pick.merge_commit.from", name = name(&parents[0])).into_owned(),
                 vec![pick(2)],
             )),
+        };
+        self.prompt = Some(Prompt::Confirm(confirm));
+        self.prompt_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn revert(&mut self, id: CommitId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(commit) = self.commit_of(&id) else {
+            return;
+        };
+        let parents = commit.parents.clone();
+        if parents.len() < 2 {
+            let action = GitAction::Revert {
+                commit: id,
+                mainline: None,
+            };
+            self.run_action(action, cx);
+            return;
+        }
+        // Undone against the branch it was merged into: what the other side brought goes away.
+        let name = self.commit_name(&parents[1]);
+        let confirm = Confirm {
+            title: t!("pick.revert_merge.title", name = name).into_owned(),
+            text: t!(
+                "pick.revert_merge.text",
+                name = name,
+                head = self.head_name()
+            )
+            .into_owned(),
+            button: t!("pick.revert_merge.confirm").into_owned(),
+            lines: Vec::new(),
+            actions: vec![GitAction::Revert {
+                commit: id,
+                mainline: Some(1),
+            }],
+            other: None,
         };
         self.prompt = Some(Prompt::Confirm(confirm));
         self.prompt_focus.focus(window, cx);

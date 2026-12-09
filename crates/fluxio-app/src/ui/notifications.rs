@@ -267,6 +267,7 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::CherryPick { commit, .. } => {
             (t!("pick.cherry_pick_done"), commit.short().to_owned())
         }
+        GitAction::Revert { commit, .. } => (t!("pick.revert_done"), commit.short().to_owned()),
         GitAction::ResolveWhole { path, keep: None } => (t!("conflict.deleted"), path.clone()),
         GitAction::ResolveWhole { path, .. } => (t!("conflict.kept"), path.clone()),
         // Announced once the repository is read again, or by the caller.

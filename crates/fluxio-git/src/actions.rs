@@ -104,6 +104,12 @@ pub enum GitAction {
         commit: CommitId,
         mainline: Option<u8>,
     },
+    /// Undoes the changes of a commit with a new commit; a merge commit is undone against
+    /// the parent given.
+    Revert {
+        commit: CommitId,
+        mainline: Option<u8>,
+    },
     /// Resolves a file in conflict with one whole version, or by deleting it.
     ResolveWhole {
         path: String,
@@ -240,7 +246,7 @@ impl GitAction {
     /// Commit the action applies, given by its id.
     fn commit(&self) -> Option<&CommitId> {
         match self {
-            GitAction::CherryPick { commit, .. } => Some(commit),
+            GitAction::CherryPick { commit, .. } | GitAction::Revert { commit, .. } => Some(commit),
             _ => None,
         }
     }
@@ -263,7 +269,8 @@ impl GitAction {
             | GitAction::StashPop { .. }
             | GitAction::Continue(_)
             | GitAction::SkipCommit(_)
-            | GitAction::CherryPick { .. } => true,
+            | GitAction::CherryPick { .. }
+            | GitAction::Revert { .. } => true,
             _ => false,
         }
     }
@@ -291,6 +298,17 @@ impl GitAction {
             GitAction::Continue(kind) => vec![command_of(*kind), "--continue"],
             GitAction::SkipCommit(kind) => vec![command_of(*kind), "--skip"],
             GitAction::KeepEmpty => vec!["commit", "--allow-empty", "--no-edit"],
+            GitAction::Revert { commit, mainline } => {
+                let mut args = vec!["revert", "--no-edit"];
+                args.extend(
+                    parent_number(*mainline)
+                        .map(|n| ["-m", n])
+                        .into_iter()
+                        .flatten(),
+                );
+                args.push(commit.as_str());
+                args
+            }
             GitAction::CherryPick { commit, mainline } => {
                 let mut args = vec!["cherry-pick"];
                 args.extend(
