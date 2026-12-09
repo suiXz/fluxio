@@ -3,6 +3,31 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.12.0] - 2026-12-09
+
+### Added
+
+- A toolbar above the graph: the current branch and the one it follows, then *Pull*, *Push*,
+  *Branch*, *Stash* and *Pop*. Commits to pull and to push show as ↓ and ↑ on the buttons and next
+  to each local branch.
+- Pull by merge (when needed), fast-forward only, or rebase, chosen in the *Pull* menu for each
+  repository. A fast-forward pull on a branch that has diverged changes nothing and offers a merge or
+  a rebase.
+- Push the current branch; the first push creates it on the remote and follows it. A branch started
+  from another one is never pushed onto it without asking.
+- Force push, from the *Push* menu or when a push is refused. It lists the commits the remote branch
+  would lose and uses `--force-with-lease`: when the server has moved since the last fetch, nothing
+  is sent.
+- A merge or rebase stopped by conflicts shows a banner: open the files in your editor, mark each one
+  resolved, then *Continue*, *Abort*, or *Skip this commit* during a rebase. It also shows for a
+  merge or rebase started in a terminal.
+- Messages stack at the bottom right of the graph and leave after ten seconds, or stay while the
+  pointer is on them; errors stay until closed. They replace the error windows.
+
+### Changed
+
+- *Fetch* moved from the side panel to the *Pull* menu, and *Stash* to the toolbar.
+
 ## [0.11.0] - 2026-12-08
 
 ### Added
@@ -222,6 +247,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.12.0]: https://github.com/suiXz/fluxio/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/suiXz/fluxio/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/suiXz/fluxio/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/suiXz/fluxio/compare/v0.8.0...v0.9.0
