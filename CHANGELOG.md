@@ -3,6 +3,22 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.13.0] - 2026-12-09
+
+### Added
+
+- Resolve conflicts in Fluxio, on three columns: your work on the left, the result in the middle,
+  what comes in on the right, each named by its branch and commit. Open it with a click on a file in
+  conflict, or with *Resolve in Fluxio* in the banner.
+- Everything git merges by itself is already in the result. Each conflict left shows in yellow:
+  » or « takes one side, ⇅ takes both and swaps their order. The result is an editor: typing in a
+  conflict counts as choosing it, and ⌘Z makes it to choose again.
+- *Save and Mark Resolved* writes the file, stages it and opens the next file in conflict. It warns
+  before replacing a file changed or resolved elsewhere, and waits while git is busy.
+- A file deleted on one side, a binary file, a link or a large-file pointer: keep one version, or
+  delete the file.
+- A stash applied with conflicts opens in the editor too.
+
 ## [0.12.0] - 2026-12-09
 
 ### Added
@@ -247,6 +263,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.13.0]: https://github.com/suiXz/fluxio/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/suiXz/fluxio/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/suiXz/fluxio/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/suiXz/fluxio/compare/v0.9.0...v0.10.0
