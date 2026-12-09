@@ -108,6 +108,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::CherryPick { .. } => t!("pick.cherry_pick_failed"),
         GitAction::Revert { .. } => t!("pick.revert_failed"),
         GitAction::Merge { .. } => t!("merge.failed"),
+        GitAction::UndoTo { .. } => t!("undo.failed"),
     }
     .into_owned()
 }
@@ -513,6 +514,7 @@ impl RepoView {
             return;
         }
         self.changing_index = action.is_index_only();
+        self.before_undoable(&action);
         self._slow = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SLOW).await;
             let _ = this.update(cx, |view, cx| {
@@ -575,8 +577,13 @@ impl RepoView {
                         {
                             view.committed(message, cx);
                         }
-                        if let Some((title, text)) = sent.or_else(|| done_message(&asked)) {
+                        if let Some((title, text)) = view.undone_message() {
                             view.announce(title, text, cx);
+                        } else if let Some((title, text)) = sent.or_else(|| done_message(&asked)) {
+                            match view.ends_undoable(&asked) {
+                                true => view.announce_undoable(title, text, cx),
+                                false => view.announce(title, text, cx),
+                            }
                         }
                         if let Some(next) = view.queue.pop_front() {
                             view.run_action(next, cx);
@@ -590,6 +597,7 @@ impl RepoView {
                             failure.message = explain_git_problem(problem);
                         }
                         view.queue.clear();
+                        view.undone = None;
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
                         view.follow_head &= done;
                         if done && leaves_operation(&asked) {

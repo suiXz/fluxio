@@ -101,6 +101,13 @@ impl Fixture {
         .unwrap()
     }
 
+    /// Undoes from the Repository menu.
+    fn undo(&self, cx: &mut TestAppContext) {
+        cx.update(|cx| self.view.update(cx, |view, cx| view.undo_last(cx)));
+        cx.run_until_parked();
+        self.reload(cx);
+    }
+
     fn last(&self) -> String {
         git(&self.demo, &["log", "-1", "--format=%s"])
     }
@@ -265,4 +272,46 @@ fn a_branch_already_merged_is_greyed(cx: &mut TestAppContext) {
     });
     fixture.right_click(cx, "ref:old");
     assert!(fixture.has_entry(cx, "Merge old into main… — already in main"));
+}
+
+#[gpui_kit::test]
+fn a_cherry_pick_is_undone_from_its_message(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.open_menu(cx, "Add CSV export");
+    fixture.choose(cx, "Cherry-pick onto main");
+    assert!(fixture.label(cx, ("notification-undo", 0usize)).is_some());
+    fixture.click(cx, ("notification-undo", 0usize));
+    assert_eq!(fixture.last(), "Local work not pushed");
+    let title = fixture.label(cx, ("notification-title", 1usize));
+    assert_eq!(title.as_deref(), Some("Cherry-pick undone"));
+}
+
+#[gpui_kit::test]
+fn nothing_is_undone_once_the_branch_moved(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.open_menu(cx, "Add CSV export");
+    fixture.choose(cx, "Cherry-pick onto main");
+    git(
+        &fixture.demo,
+        &["commit", "--allow-empty", "-m", "Later work"],
+    );
+    fixture.reload(cx);
+    fixture.undo(cx);
+    assert_eq!(fixture.last(), "Later work");
+    let title = fixture.label(cx, ("notification-title", 1usize));
+    assert_eq!(title.as_deref(), Some("Nothing to undo"));
+}
+
+#[gpui_kit::test]
+fn a_pushed_cherry_pick_is_undone_by_a_revert(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.open_menu(cx, "Add CSV export");
+    fixture.choose(cx, "Cherry-pick onto main");
+    git(
+        &fixture.demo,
+        &["update-ref", "refs/remotes/origin/main", "HEAD"],
+    );
+    fixture.reload(cx);
+    fixture.undo(cx);
+    assert_eq!(fixture.last(), "Revert \"Add CSV export\"");
 }

@@ -346,3 +346,51 @@ fn a_conflicting_merge_waits_for_the_files() {
         .unwrap();
     assert!(fixture.clean());
 }
+
+fn undo(fixture: &Fixture, branch: &str, from: &str, to: &str) -> GitAction {
+    GitAction::UndoTo {
+        branch: branch.into(),
+        from: fixture.id(from),
+        to: fixture.id(to),
+    }
+}
+
+#[test]
+fn undoing_brings_the_branch_back_and_keeps_the_changes() {
+    let fixture = fixture();
+    let before = fixture.id("main");
+    let pick = GitAction::CherryPick {
+        commit: fixture.id("side"),
+        mainline: None,
+    };
+    fixture.user.run(&pick).unwrap();
+    std::fs::write(fixture.demo.join("other.txt"), "kept\n").unwrap();
+    let action = undo(&fixture, "main", "main", "main~1");
+    fixture.user.run(&action).unwrap();
+    assert_eq!(fixture.id("main"), before);
+    assert!(!fixture.demo.join("side.txt").exists());
+    assert!(fixture.demo.join("other.txt").exists());
+}
+
+#[test]
+fn undoing_is_refused_once_the_branch_has_moved() {
+    let fixture = fixture();
+    let action = undo(&fixture, "main", "main~1", "main~1");
+    let failure = fixture.user.run(&action).unwrap_err();
+    assert_eq!(failure.problem, Some(GitProblem::HeadMoved));
+    let other = undo(&fixture, "side", "main", "main~1");
+    let failure = fixture.user.run(&other).unwrap_err();
+    assert_eq!(failure.problem, Some(GitProblem::HeadMoved));
+}
+
+#[test]
+fn undoing_never_loses_a_change_in_progress() {
+    let fixture = fixture();
+    let before = fixture.id("main");
+    std::fs::write(fixture.demo.join("README.md"), "changed\n").unwrap();
+    let action = undo(&fixture, "main", "main", "main~1");
+    fixture.user.run(&action).unwrap_err();
+    assert_eq!(fixture.id("main"), before);
+    let readme = std::fs::read_to_string(fixture.demo.join("README.md")).unwrap();
+    assert_eq!(readme, "changed\n");
+}

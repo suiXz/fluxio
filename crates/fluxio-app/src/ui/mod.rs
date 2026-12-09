@@ -24,6 +24,7 @@ pub mod setup;
 pub mod tab_bar;
 pub mod theme;
 pub mod toolbar;
+pub mod undo;
 pub mod welcome;
 pub mod working;
 pub mod workspace;
