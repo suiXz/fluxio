@@ -185,7 +185,7 @@ impl Fixture {
     }
 
     fn unmerged(&self) -> bool {
-        git(&self.demo, &["diff", "--name-only", "--diff-filter=U"]) != ""
+        !git(&self.demo, &["diff", "--name-only", "--diff-filter=U"]).is_empty()
     }
 }
 
