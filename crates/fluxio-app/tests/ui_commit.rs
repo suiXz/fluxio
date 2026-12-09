@@ -229,9 +229,9 @@ fn a_refused_commit_keeps_the_message(cx: &mut TestAppContext) {
     // As if another git was at work.
     std::fs::write(fixture.demo.join(".git/index.lock"), "").unwrap();
     fixture.click(cx, "commit-button");
-    let title = fixture.label(cx, "prompt-title");
+    let title = fixture.label(cx, ("notification-title", 0usize));
     assert_eq!(title.as_deref(), Some("The commit failed"));
-    fixture.click(cx, "prompt-close");
+    fixture.click(cx, ("notification-close", 0usize));
     assert_eq!(fixture.draft(cx), draft("Refused", ""));
 }
 
@@ -401,9 +401,9 @@ fn a_stash_in_conflict_names_the_files_and_stays(cx: &mut TestAppContext) {
         git(demo, &["commit", "-q", "-am", "Other"]);
     });
     fixture.choose(cx, "ref:stash@{0}", "Pop");
-    let title = fixture.label(cx, "prompt-title");
+    let title = fixture.label(cx, ("notification-title", 0usize));
     assert_eq!(title.as_deref(), Some("The stash is in conflict"));
-    let files = fixture.label(cx, "prompt-files");
+    let files = fixture.label(cx, ("notification-files", 0usize));
     assert_eq!(files.as_deref(), Some("README.md"));
     assert_eq!(fixture.stashes().len(), 1);
 }
@@ -511,7 +511,7 @@ fn a_file_saved_meanwhile_is_not_staged_by_mistake(cx: &mut TestAppContext) {
     // Not read again yet: the diff on screen is the old one.
     std::fs::write(fixture.demo.join("README.md"), "all new\n").unwrap();
     fixture.click(cx, ("take-hunk", 0usize));
-    let title = fixture.label(cx, "prompt-title");
+    let title = fixture.label(cx, ("notification-title", 0usize));
     assert_eq!(title.as_deref(), Some("The stage failed"));
     assert!(fixture.staged_lines().is_empty());
 }
