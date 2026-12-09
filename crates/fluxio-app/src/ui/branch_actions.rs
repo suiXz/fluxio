@@ -23,6 +23,8 @@ use crate::i18n::{edit_menu, explain_git_problem};
 
 const CARD_WIDTH: f32 = 440.0;
 const NAMES_AT_ONCE: usize = 500;
+/// More commits than this are counted, not listed.
+const MAX_LISTED: usize = 20;
 /// An action shorter than this is not announced.
 const SLOW: Duration = Duration::from_millis(400);
 
@@ -37,6 +39,8 @@ pub struct Confirm {
     title: String,
     text: String,
     button: String,
+    /// Shown under the text, as git writes them.
+    lines: Vec<String>,
     /// Done one after the other; a failure stops them.
     actions: Vec<GitAction>,
 }
@@ -72,7 +76,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Delete { branch } => t!("branch.failed.delete", name = branch),
         GitAction::Fetch => t!("fetch.failed"),
         GitAction::Pull { .. } => t!("pull.failed"),
-        GitAction::Push { .. } => t!("push.failed"),
+        GitAction::Push { .. } | GitAction::ForcePush { .. } => t!("push.failed"),
         GitAction::Stage { .. } | GitAction::Patch { reverse: false, .. } => t!("stage.failed"),
         GitAction::Unstage { .. } | GitAction::Patch { .. } => t!("unstage.failed"),
         GitAction::Restore { .. } | GitAction::Clean { .. } => t!("discard.failed"),
@@ -182,6 +186,7 @@ impl RepoView {
 
     pub fn ask_delete(&mut self, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
         let confirm = Confirm {
+            lines: Vec::new(),
             title: t!("branch.delete.title", name = branch).into_owned(),
             text: t!("branch.delete.text").into_owned(),
             button: t!("branch.delete.confirm").into_owned(),
@@ -194,6 +199,7 @@ impl RepoView {
 
     pub fn ask_drop(&mut self, stash: &GitRef, window: &mut Window, cx: &mut Context<Self>) {
         let confirm = Confirm {
+            lines: Vec::new(),
             title: t!("stash.drop.title", name = stash.name).into_owned(),
             text: t!("stash.drop.text").into_owned(),
             button: t!("stash.drop.confirm").into_owned(),
@@ -215,10 +221,61 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         let confirm = Confirm {
+            lines: Vec::new(),
             title: t!("push.follow.title", name = branch, new = new).into_owned(),
             text: t!("push.follow.text", name = branch, old = old, new = new).into_owned(),
             button: t!("push.button").into_owned(),
             actions: vec![action],
+        };
+        self.ask(confirm, window, cx);
+    }
+
+    /// Asks before replacing the remote branch, with the commits it would lose there.
+    pub fn ask_force_push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(snapshot) = self.snapshot() else {
+            return;
+        };
+        let Some(state) = snapshot.head_state() else {
+            return;
+        };
+        let branch = state.tracking.branch.clone();
+        let Some(target) = state.tracking.push.clone() else {
+            let text = t!("push.no_remote").into_owned();
+            self.show_failure(t!("push.failed").into_owned(), text, cx);
+            return;
+        };
+        let name = format!("{}/{}", target.remote, target.branch);
+        let full_name = format!("refs/remotes/{name}");
+        let seen = snapshot.refs.iter().find(|r| r.full_name == full_name);
+        let expected = seen.map(|r| r.target.clone());
+        let head = snapshot.head.target();
+        let removed = match (&expected, head) {
+            (Some(theirs), Some(ours)) => snapshot.only_in(theirs, ours),
+            _ => Vec::new(),
+        };
+        let mut lines: Vec<String> = removed
+            .iter()
+            .take(MAX_LISTED)
+            .map(|c| format!("{} {}", c.id.short(), c.summary))
+            .collect();
+        if removed.len() > MAX_LISTED {
+            lines.push(format!("+{}", removed.len() - MAX_LISTED));
+        }
+        let text = match removed.len() {
+            0 => t!("push.force.none", name = name),
+            1 => t!("push.force.removed.one", count = 1, name = name),
+            count => t!("push.force.removed.other", count = count, name = name),
+        };
+        let confirm = Confirm {
+            title: t!("push.force.title", branch = branch, name = name).into_owned(),
+            text: text.into_owned(),
+            button: t!("push.force.button").into_owned(),
+            lines,
+            actions: vec![GitAction::ForcePush {
+                branch,
+                target,
+                expected,
+            }],
         };
         self.ask(confirm, window, cx);
     }
@@ -259,6 +316,7 @@ impl RepoView {
             paths: paths.to_vec(),
         });
         let confirm = Confirm {
+            lines: Vec::new(),
             title: title.into_owned(),
             text: text.into_owned(),
             button: t!("discard.confirm").into_owned(),
@@ -488,7 +546,29 @@ pub(super) fn render_prompt(
         Prompt::Name(prompt) => name_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
             .child(title(confirm.title.clone()))
-            .child(confirm.text.clone())
+            .child(
+                div()
+                    .id("prompt-text")
+                    .test_support()
+                    .aria_label(confirm.text.clone())
+                    .child(confirm.text.clone()),
+            )
+            .when(!confirm.lines.is_empty(), |card| {
+                card.child(
+                    div()
+                        .id("prompt-list")
+                        .test_support()
+                        .aria_label(confirm.lines.join("\n"))
+                        .max_h(zoomed(180.))
+                        .overflow_y_scroll()
+                        .p_2()
+                        .rounded_md()
+                        .bg(cx.theme().muted)
+                        .font_family("Monaco")
+                        .text_xs()
+                        .children(confirm.lines.clone()),
+                )
+            })
             .child(buttons([
                 button(
                     "prompt-cancel",

@@ -478,3 +478,69 @@ fn skipping_drops_the_commit_in_conflict() {
     assert_eq!(fixture.operation(), None);
     assert_eq!(subjects(&fixture.demo, 1), ["Theirs"]);
 }
+
+impl Fixture {
+    fn force_push(&self, expected: Option<&str>) -> GitAction {
+        let target = self.tracking("main").push.unwrap();
+        GitAction::ForcePush {
+            branch: "main".into(),
+            target,
+            expected: expected.map(fluxio_core::CommitId::new),
+        }
+    }
+
+    fn seen(&self, name: &str) -> String {
+        git(&self.demo, &["rev-parse", name])
+    }
+}
+
+#[test]
+fn a_force_push_replaces_what_was_seen_on_the_remote() {
+    let fixture = fixture();
+    fixture.push_elsewhere("From elsewhere");
+    commit(&fixture.demo, "Mine");
+    fixture.user.run(&GitAction::Fetch).unwrap();
+    let seen = fixture.seen("origin/main");
+    fixture.user.run(&fixture.force_push(Some(&seen))).unwrap();
+    assert_eq!(last(&fixture.origin, "main"), "Mine");
+}
+
+#[test]
+fn a_force_push_is_refused_when_the_remote_moved_since() {
+    let fixture = fixture();
+    commit(&fixture.demo, "Mine");
+    let seen = fixture.seen("origin/main");
+    fixture.push_elsewhere("From elsewhere");
+    let failure = fixture
+        .user
+        .run(&fixture.force_push(Some(&seen)))
+        .unwrap_err();
+    assert_eq!(failure.problem, Some(GitProblem::RemoteMoved));
+    assert_eq!(last(&fixture.origin, "main"), "From elsewhere");
+}
+
+#[test]
+fn a_force_push_of_a_branch_never_seen_needs_it_to_be_absent() {
+    let fixture = fixture();
+    let target = fixture.tracking("gh-pages").push.unwrap();
+    let pages = |expected| GitAction::ForcePush {
+        branch: "gh-pages".into(),
+        target: target.clone(),
+        expected,
+    };
+    let other = fixture.demo.parent().unwrap().join("pages");
+    let parent = fixture.demo.parent().unwrap();
+    git(parent, &["clone", "-q", "origin.git", "pages"]);
+    git(&other, &["switch", "-q", "--orphan", "gh-pages"]);
+    commit(&other, "Their pages");
+    git(&other, &["push", "-q", "origin", "gh-pages"]);
+    let failure = fixture.user.run(&pages(None)).unwrap_err();
+    assert_eq!(failure.problem, Some(GitProblem::RemoteMoved));
+    assert_eq!(last(&fixture.origin, "gh-pages"), "Their pages");
+    let theirs = git(&fixture.origin, &["rev-parse", "gh-pages"]);
+    fixture
+        .user
+        .run(&pages(Some(fluxio_core::CommitId::new(&theirs))))
+        .unwrap();
+    assert_eq!(last(&fixture.origin, "gh-pages"), "Publish docs");
+}

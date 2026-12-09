@@ -294,6 +294,31 @@ impl RepoSnapshot {
         from.map_or(0, |from| History::new(commits).divergence(from, &kept).0)
     }
 
+    /// Commits `theirs` has and `ours` does not, newest first.
+    pub fn only_in(&self, theirs: &CommitId, ours: &CommitId) -> Vec<&Commit> {
+        let commits = self.all.as_deref().unwrap_or(&self.commits);
+        let index: HashMap<&CommitId, usize> = commits
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (&c.id, i))
+            .collect();
+        let reach = |from: &CommitId| {
+            let mut seen = HashSet::new();
+            let mut stack: Vec<usize> = index.get(from).copied().into_iter().collect();
+            while let Some(row) = stack.pop() {
+                if seen.insert(row) {
+                    let parents = commits[row].parents.iter();
+                    stack.extend(parents.filter_map(|p| index.get(p).copied()));
+                }
+            }
+            seen
+        };
+        let kept = reach(ours);
+        let mut rows: Vec<usize> = reach(theirs).difference(&kept).copied().collect();
+        rows.sort_unstable();
+        rows.into_iter().map(|row| &commits[row]).collect()
+    }
+
     pub fn row_of(&self, id: &CommitId) -> Option<usize> {
         self.index.get(id).copied()
     }

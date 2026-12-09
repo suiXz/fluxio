@@ -76,6 +76,7 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::Diverged => t!("pull.diverged"),
         GitProblem::UpstreamGone => t!("pull.upstream_gone"),
         GitProblem::PushRejected => t!("push.rejected"),
+        GitProblem::RemoteMoved => t!("push.force.moved"),
         GitProblem::CannotRun(program, cause) => {
             t!("error.cannot_run", program = program, error = cause)
         }
