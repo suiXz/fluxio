@@ -136,3 +136,15 @@ fn a_large_file_is_split_quickly() {
     );
     assert_covers(&t);
 }
+
+#[test]
+fn lines_both_sides_share_at_the_edges_stay_out_of_the_conflict() {
+    // Like git: a file both added, the same first and last lines.
+    let t = three_way("", "a\nmine\nc\n", "a\ntheirs\nc\n");
+    use ChunkKind::*;
+    assert_eq!(kinds(&t), [Both, Conflict, Both]);
+    let conflict = &t.chunks[1];
+    assert_eq!(t.ours[conflict.ours.clone()], ["mine\n"]);
+    assert_eq!(t.theirs[conflict.theirs.clone()], ["theirs\n"]);
+    assert_covers(&t);
+}

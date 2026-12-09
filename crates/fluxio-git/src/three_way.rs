@@ -92,12 +92,16 @@ pub fn three_way(base: &str, ours: &str, theirs: &str) -> ThreeWay {
             }
             _ => ChunkKind::Conflict,
         };
-        three.chunks.push(Chunk {
+        let chunk = Chunk {
             kind,
             base: at_base..end,
             ours: at_ours..ours_end,
             theirs: at_theirs..theirs_end,
-        });
+        };
+        match kind {
+            ChunkKind::Conflict => push_trimmed(&mut three, chunk),
+            _ => three.chunks.push(chunk),
+        }
         (at_base, at_ours, at_theirs) = (end, ours_end, theirs_end);
     }
     if at_base < three.base.len() {
@@ -110,4 +114,45 @@ pub fn three_way(base: &str, ours: &str, theirs: &str) -> ThreeWay {
         });
     }
     three
+}
+
+/// Pushes a conflict without the lines both sides share at its start and end, as git does.
+fn push_trimmed(three: &mut ThreeWay, chunk: Chunk) {
+    let (ours, theirs) = (chunk.ours.clone(), chunk.theirs.clone());
+    let same = |a: usize, b: usize| three.ours[a] == three.theirs[b];
+    let shorter = ours.len().min(theirs.len());
+    let head = (0..shorter)
+        .take_while(|&i| same(ours.start + i, theirs.start + i))
+        .count();
+    let tail = (0..shorter - head)
+        .take_while(|&i| same(ours.end - 1 - i, theirs.end - 1 - i))
+        .count();
+    let both = |base: usize, ours: Range<usize>, theirs: Range<usize>| Chunk {
+        kind: ChunkKind::Both,
+        base: base..base,
+        ours,
+        theirs,
+    };
+    if head > 0 {
+        let start = chunk.base.start;
+        three.chunks.push(both(
+            start,
+            ours.start..ours.start + head,
+            theirs.start..theirs.start + head,
+        ));
+    }
+    three.chunks.push(Chunk {
+        kind: ChunkKind::Conflict,
+        base: chunk.base.clone(),
+        ours: ours.start + head..ours.end - tail,
+        theirs: theirs.start + head..theirs.end - tail,
+    });
+    if tail > 0 {
+        let end = chunk.base.end;
+        three.chunks.push(both(
+            end,
+            ours.end - tail..ours.end,
+            theirs.end - tail..theirs.end,
+        ));
+    }
 }

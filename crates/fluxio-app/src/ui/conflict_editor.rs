@@ -154,9 +154,8 @@ impl RepoView {
         let Some(path) = self.conflict_path() else {
             return;
         };
-        let operation = self.snapshot().and_then(|s| s.operation);
-        let listed = !self.conflicted_paths().iter().any(|p| p == path);
-        if operation.is_none() || listed {
+        // A stash applied with conflicts leaves no merge in progress: only the list tells.
+        if !self.conflicted_paths().iter().any(|p| p == path) {
             self.close_conflict(cx);
         }
     }

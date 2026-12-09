@@ -135,8 +135,8 @@ fn an_open_block_shows_the_original_text(cx: &mut TestAppContext) {
     let f = open(cx, &["README.md"]);
     f.click(cx, "operation-resolve");
     assert_eq!(f.blocks(cx), [BlockState::Open]);
-    // Both rewrote the whole README: it shows as it was before.
-    let before = "# Demo\n\nA demo repository.\n";
+    // Both kept "a" and "c" around their change: between them, the README as it was.
+    let before = "a\n# Demo\n\nA demo repository.\nc\n";
     assert_eq!(f.text(cx).as_deref(), Some(before));
 }
 
@@ -192,9 +192,9 @@ fn both_sides_one_after_the_other(cx: &mut TestAppContext) {
     let f = open(cx, &["README.md"]);
     f.click(cx, "operation-resolve");
     f.click(cx, ("conflict-both", 0usize));
-    assert_eq!(f.text(cx).as_deref(), Some("a\nmine\nc\na\ntheirs\nc\n"));
+    assert_eq!(f.text(cx).as_deref(), Some("a\nmine\ntheirs\nc\n"));
     f.click(cx, ("conflict-both", 0usize));
-    assert_eq!(f.text(cx).as_deref(), Some("a\ntheirs\nc\na\nmine\nc\n"));
+    assert_eq!(f.text(cx).as_deref(), Some("a\ntheirs\nmine\nc\n"));
     assert_eq!(f.blocks(cx), [BlockState::Both(Side::Right)]);
 }
 
@@ -205,6 +205,7 @@ fn typing_in_a_block_counts_as_a_choice(cx: &mut TestAppContext) {
     f.click(cx, "conflict-result");
     // Inside the block, not after it.
     f.press(cx, "cmd-up");
+    f.press(cx, "down");
     f.press(cx, "right");
     cx.update_window(f.handle, |_, window, cx| {
         window.render_frame(cx);
@@ -348,4 +349,65 @@ fn a_file_deleted_on_one_side_is_kept_or_deleted_whole(cx: &mut TestAppContext) 
     assert!(!f.demo.join("README.md").exists());
     let unmerged = git(&f.demo, &["diff", "--name-only", "--diff-filter=U"]);
     assert_eq!(unmerged, "");
+}
+
+#[gpui_kit::test]
+fn save_keeps_windows_line_endings(cx: &mut TestAppContext) {
+    let (dir, demo, handle, view) = open_demo(cx);
+    cx.update(with_git);
+    git(
+        &demo,
+        &["branch", "-q", "--set-upstream-to", "origin/main", "main"],
+    );
+    git(&demo, &["config", "user.name", "Test"]);
+    git(&demo, &["config", "user.email", "test@example.test"]);
+    let parent = demo.parent().unwrap();
+    git(parent, &["clone", "-q", "origin.git", "other"]);
+    let other = parent.join("other");
+    std::fs::write(other.join("dos.txt"), "a\r\ntheirs\r\nc\r\n").unwrap();
+    git(&other, &["add", "dos.txt"]);
+    git(&other, &["commit", "-q", "-m", "Theirs"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+    std::fs::write(demo.join("dos.txt"), "a\r\nmine\r\nc\r\n").unwrap();
+    git(&demo, &["add", "dos.txt"]);
+    git(&demo, &["commit", "-q", "-m", "Mine"]);
+    let f = Fixture {
+        _dir: dir,
+        demo,
+        handle,
+        view,
+    };
+    f.reload(cx);
+    f.click(cx, "pull");
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-both", 0usize));
+    f.click(cx, "conflict-save");
+    let saved = std::fs::read(f.demo.join("dos.txt")).unwrap();
+    assert_eq!(saved, b"a\r\nmine\r\ntheirs\r\nc\r\n");
+}
+
+#[gpui_kit::test]
+fn a_stash_in_conflict_opens_in_the_editor_too(cx: &mut TestAppContext) {
+    let (dir, demo, handle, view) = open_demo(cx);
+    cx.update(with_git);
+    git(&demo, &["config", "user.name", "Test"]);
+    git(&demo, &["config", "user.email", "test@example.test"]);
+    // The newest stash changes the README; the branch changes it differently.
+    std::fs::write(demo.join("README.md"), "# Demo\n\nChanged on the branch.\n").unwrap();
+    git(&demo, &["commit", "-q", "-am", "Change the README"]);
+    let f = Fixture {
+        _dir: dir,
+        demo,
+        handle,
+        view,
+    };
+    f.reload(cx);
+    f.click(cx, "stash-pop");
+    f.click(cx, "working-row");
+    f.click(cx, ("unstaged-file", 0usize));
+    assert!(f.label(cx, "conflict-left").is_some());
+    assert_eq!(
+        f.label(cx, "conflict-right-title").as_deref(),
+        Some("Other version")
+    );
 }
