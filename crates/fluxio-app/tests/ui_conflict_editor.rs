@@ -547,3 +547,159 @@ fn new_versions_from_a_terminal_replace_the_open_ones(cx: &mut TestAppContext) {
         Some("main · Mine 2")
     );
 }
+
+/// Undo, as the text field binds it on this system.
+const UNDO: &str = if cfg!(target_os = "macos") {
+    "cmd-z"
+} else {
+    "ctrl-z"
+};
+
+impl Fixture {
+    fn notification_titles(&self, cx: &mut TestAppContext) -> Vec<String> {
+        (0..5usize)
+            .filter_map(|i| self.label(cx, ("notification-title", i)))
+            .collect()
+    }
+}
+
+#[gpui_kit::test]
+fn escape_asks_before_dropping_choices(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    f.press(cx, "escape");
+    assert!(f.label(cx, "conflict-editor").is_some());
+    let titles = f.notification_titles(cx);
+    assert!(titles.iter().any(|t| t == "Unsaved choices"), "{titles:?}");
+    f.press(cx, "escape");
+    assert_eq!(f.label(cx, "conflict-editor"), None);
+}
+
+#[gpui_kit::test]
+fn another_file_asks_before_dropping_choices(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md", "NOTES.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    f.click(cx, "conflict-next-file");
+    let header = f.label(cx, "conflict-file").unwrap();
+    assert!(header.starts_with("NOTES.md — "), "{header}");
+    assert_eq!(f.blocks(cx), [BlockState::Taken(Side::Left)]);
+    f.click(cx, "conflict-next-file");
+    let header = f.label(cx, "conflict-file").unwrap();
+    assert!(header.starts_with("README.md — "), "{header}");
+}
+
+#[gpui_kit::test]
+fn a_diff_asks_before_dropping_choices(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    let files = git(&f.demo, &["ls-files"]);
+    let other = files
+        .lines()
+        .find(|p| *p != "README.md")
+        .unwrap()
+        .to_owned();
+    std::fs::write(f.demo.join(&other), "changed\n").unwrap();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(5));
+    f.reload(cx);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    let row = (0..5usize)
+        .find(|i| {
+            f.label(cx, ("stage-file", *i))
+                .is_some_and(|l| l.ends_with(&format!(" {other}")))
+        })
+        .expect("the other file is listed");
+    f.click(cx, ("unstaged-file", row));
+    assert!(f.label(cx, "conflict-editor").is_some());
+    f.click(cx, ("unstaged-file", row));
+    assert_eq!(f.label(cx, "conflict-editor"), None);
+}
+
+#[gpui_kit::test]
+fn a_new_choice_asks_again(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    f.press(cx, "escape");
+    f.click(cx, ("conflict-take-right", 0usize));
+    f.press(cx, "escape");
+    assert!(f.label(cx, "conflict-editor").is_some());
+}
+
+#[gpui_kit::test]
+fn an_undone_choice_leaves_without_asking(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    f.click(cx, "conflict-result");
+    f.press(cx, UNDO);
+    assert_eq!(f.blocks(cx), [BlockState::Open]);
+    f.press(cx, "escape");
+    assert_eq!(f.label(cx, "conflict-editor"), None);
+}
+
+impl Fixture {
+    fn double_click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.double_click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_save_does_not_overwrite(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    std::fs::write(f.demo.join("README.md"), "changed\n").unwrap();
+    f.double_click(cx, "conflict-save");
+    assert_eq!(f.on_disk("README.md"), "changed\n");
+    let titles = f.notification_titles(cx);
+    assert!(
+        titles.iter().any(|t| t == "README.md changed on disk"),
+        "{titles:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_second_change_on_disk_asks_again(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    std::fs::write(f.demo.join("README.md"), "changed\n").unwrap();
+    f.click(cx, "conflict-save");
+    std::fs::write(f.demo.join("README.md"), "changed again\n").unwrap();
+    f.click(cx, "conflict-save");
+    assert_eq!(f.on_disk("README.md"), "changed again\n");
+    f.click(cx, "conflict-save");
+    assert_eq!(f.on_disk("README.md"), "a\nmine\nc\n");
+}
+
+#[gpui_kit::test]
+fn a_new_choice_asks_again_before_overwriting(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    std::fs::write(f.demo.join("README.md"), "changed\n").unwrap();
+    f.click(cx, "conflict-save");
+    f.click(cx, ("conflict-take-right", 0usize));
+    f.click(cx, "conflict-save");
+    assert_eq!(f.on_disk("README.md"), "changed\n");
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_next_file_steps_once(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md", "NOTES.md", "TODO.md"]);
+    f.click(cx, "operation-resolve");
+    let first = f.label(cx, "conflict-file").unwrap();
+    assert!(first.contains("file 1 of 3"), "{first}");
+    f.double_click(cx, "conflict-next-file");
+    let header = f.label(cx, "conflict-file").unwrap();
+    assert!(header.contains("file 2 of 3"), "{header}");
+}

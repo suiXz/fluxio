@@ -338,3 +338,5 @@ conflict.busy.text: "Another action is running: nothing was written. Try again i
 conflict.edited_outside.title: "%{path} was already edited"
 conflict.edited_outside.text: "It has no conflict markers left: it was worked on elsewhere. Save again to replace it with this result."
 conflict.not_a_file: "It is not a plain file of the repository."
+conflict.unsaved.title: "Unsaved choices"
+conflict.unsaved.text: "The result of this file is not saved. Do the same again to leave it and drop your choices."

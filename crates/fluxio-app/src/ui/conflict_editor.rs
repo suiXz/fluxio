@@ -55,10 +55,12 @@ pub struct OpenConflict {
     file: Option<Result<ConflictFile, String>>,
     /// The file on disk when it was read, to notice a change made elsewhere.
     disk: Option<Vec<u8>>,
-    /// The user was told the file changed on disk: the next save overwrites it.
-    overwrite_asked: bool,
+    /// The file on disk when the user was told it changed: a save overwrites only that.
+    overwrite_asked: Option<Option<Vec<u8>>>,
     /// The file on disk had no conflict markers left when it was read.
     outside: bool,
+    /// The user was told that leaving drops their choices: the next try leaves.
+    leave_asked: bool,
     columns: Option<Columns>,
     result: Option<MergeResult>,
     _load: Option<Task<()>>,
@@ -69,6 +71,8 @@ pub(super) struct Columns {
     pub middle: Entity<EditorState>,
     pub right: Entity<EditorState>,
     marks: [LineDecorationCollection; 3],
+    /// The result as it was opened, to tell whether leaving loses anything.
+    opened: String,
     empty_marks: GutterDecorationCollection,
     /// Changes Fluxio made itself, whose edit events are not the user's.
     pub(super) pending: VecDeque<(usize, usize, usize)>,
@@ -102,8 +106,37 @@ impl RepoView {
         files.map(|file| file.path.clone()).collect()
     }
 
-    /// Shows a file in conflict in place of the commit list.
+    /// The result was changed since the file was opened, and not saved.
+    pub fn conflict_unsaved(&self, cx: &gpui_kit::App) -> bool {
+        let columns = self
+            .conflict
+            .as_ref()
+            .and_then(|open| open.columns.as_ref());
+        columns.is_some_and(|c| c.middle.read(cx).value().as_ref() as &str != c.opened)
+    }
+
+    /// Whether the open file may be left: nothing would be lost, or the user was already told.
+    pub(super) fn may_leave_conflict(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.conflict_unsaved(cx) {
+            return true;
+        }
+        let Some(open) = self.conflict.as_mut() else {
+            return true;
+        };
+        if open.leave_asked {
+            return true;
+        }
+        open.leave_asked = true;
+        let title = t!("conflict.unsaved.title").into_owned();
+        self.show_failure(title, t!("conflict.unsaved.text").into_owned(), cx);
+        false
+    }
+
+    /// Shows a file in conflict in place of the commit list, once the open one may be left.
     pub fn open_conflict(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.may_leave_conflict(cx) {
+            return;
+        }
         self.close_diff(cx);
         self.load_conflict(path, cx);
         self.diff_focus.focus(window, cx);
@@ -166,8 +199,9 @@ impl RepoView {
             path,
             file: None,
             disk: None,
-            overwrite_asked: false,
+            overwrite_asked: None,
             outside: false,
+            leave_asked: false,
             columns: None,
             result: None,
             _load: Some(load),
@@ -238,12 +272,14 @@ impl RepoView {
             view.on_result_edited(event, cx);
         });
         let observed = [&left, &middle, &right].map(|e| cx.observe(e, |_, _, cx| cx.notify()));
+        let opened = result.text().to_owned();
         open.result = Some(result);
         open.columns = Some(Columns {
             left,
             middle,
             right,
             marks,
+            opened,
             empty_marks,
             pending: VecDeque::new(),
             asked_frame: Cell::new(false),
@@ -330,9 +366,10 @@ impl RepoView {
             return;
         }
         let text = columns.middle.read(cx).value().to_string();
-        let changed = std::fs::read(&file).ok() != open.disk;
-        if (changed || open.outside) && !open.overwrite_asked {
-            open.overwrite_asked = true;
+        let now = std::fs::read(&file).ok();
+        let changed = now != open.disk;
+        if (changed || open.outside) && open.overwrite_asked.as_ref() != Some(&now) {
+            open.overwrite_asked = Some(now);
             let (title, text) = match changed {
                 true => (
                     "conflict.changed_on_disk.title",
@@ -360,7 +397,11 @@ impl RepoView {
         );
         let next = self.conflicted_paths().into_iter().find(|p| *p != path);
         match next {
-            Some(next) => self.open_conflict(next, window, cx),
+            // Saved: nothing is lost by leaving.
+            Some(next) => {
+                self.conflict = None;
+                self.open_conflict(next, window, cx)
+            }
             None => self.close_conflict(cx),
         }
     }
@@ -425,6 +466,9 @@ impl RepoView {
         let Some(open) = self.conflict.as_mut() else {
             return;
         };
+        // A warning is about the result it saw.
+        open.leave_asked = false;
+        open.overwrite_asked = None;
         let (Some(columns), Some(result)) = (open.columns.as_mut(), open.result.as_mut()) else {
             return;
         };
