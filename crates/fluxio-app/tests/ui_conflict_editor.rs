@@ -3,7 +3,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::{git, open_demo, with_git};
-use fluxio_app::model::merge_result::BlockState;
+use fluxio_app::model::merge_result::{BlockState, Side};
 use fluxio_app::ui::repo_view::RepoView;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
@@ -163,4 +163,151 @@ fn the_editor_closes_when_the_file_is_resolved_elsewhere(cx: &mut TestAppContext
     f.click(cx, "operation-resolve");
     f.click(cx, ("stage-file", 0usize));
     assert_eq!(f.label(cx, "conflict-editor"), None);
+}
+
+impl Fixture {
+    fn on_disk(&self, file: &str) -> String {
+        std::fs::read_to_string(self.demo.join(file)).unwrap()
+    }
+
+    fn status(&self) -> String {
+        git(&self.demo, &["status", "--porcelain"])
+    }
+}
+
+#[gpui_kit::test]
+fn an_arrow_takes_a_side(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-right", 0usize));
+    assert_eq!(f.text(cx).as_deref(), Some("a\ntheirs\nc\n"));
+    assert_eq!(f.blocks(cx), [BlockState::Taken(Side::Right)]);
+    f.click(cx, ("conflict-take-left", 0usize));
+    assert_eq!(f.text(cx).as_deref(), Some("a\nmine\nc\n"));
+    assert_eq!(f.blocks(cx), [BlockState::Taken(Side::Left)]);
+}
+
+#[gpui_kit::test]
+fn both_sides_one_after_the_other(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-both", 0usize));
+    assert_eq!(f.text(cx).as_deref(), Some("a\nmine\nc\na\ntheirs\nc\n"));
+    f.click(cx, ("conflict-both", 0usize));
+    assert_eq!(f.text(cx).as_deref(), Some("a\ntheirs\nc\na\nmine\nc\n"));
+    assert_eq!(f.blocks(cx), [BlockState::Both(Side::Right)]);
+}
+
+#[gpui_kit::test]
+fn typing_in_a_block_counts_as_a_choice(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, "conflict-result");
+    // Inside the block, not after it.
+    f.press(cx, "cmd-up");
+    f.press(cx, "right");
+    cx.update_window(f.handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.input("x", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(f.blocks(cx), [BlockState::Edited]);
+    assert!(f.text(cx).unwrap().contains('x'));
+}
+
+#[gpui_kit::test]
+fn save_is_off_while_a_block_is_open(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    let before = f.on_disk("README.md");
+    f.click(cx, "conflict-save");
+    assert_eq!(f.on_disk("README.md"), before);
+    assert!(f.label(cx, "conflict-editor").is_some());
+}
+
+#[gpui_kit::test]
+fn save_writes_stages_and_goes_to_the_next_file(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md", "NOTES.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-right", 0usize));
+    f.click(cx, "conflict-save");
+    assert_eq!(f.on_disk("NOTES.md"), "a\ntheirs\nc\n");
+    let status = f.status();
+    let staged = |l: &str| l == "M  NOTES.md";
+    assert!(status.lines().any(staged), "{status}");
+    let header = f.label(cx, "conflict-file").unwrap();
+    assert!(header.starts_with("README.md — "), "{header}");
+    assert!(header.contains("file 1 of 1"), "{header}");
+}
+
+#[gpui_kit::test]
+fn saving_the_last_file_closes_and_lets_continue(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-right", 0usize));
+    f.click(cx, "conflict-save");
+    assert_eq!(f.label(cx, "conflict-editor"), None);
+    let banner = f.label(cx, "operation-text");
+    let text = "Merge in progress: conflicts resolved, ready to continue";
+    assert_eq!(banner.as_deref(), Some(text));
+}
+
+#[gpui_kit::test]
+fn save_asks_before_overwriting_a_file_changed_on_disk(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    std::fs::write(f.demo.join("README.md"), "changed\n").unwrap();
+    f.click(cx, "conflict-save");
+    assert_eq!(f.on_disk("README.md"), "changed\n");
+    let title = f.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("README.md changed on disk"));
+    f.click(cx, "conflict-save");
+    assert_eq!(f.on_disk("README.md"), "a\nmine\nc\n");
+}
+
+#[gpui_kit::test]
+fn a_rebase_moving_to_the_next_commit_leaves_nothing_stale(cx: &mut TestAppContext) {
+    let (dir, demo, handle, view) = open_demo(cx);
+    cx.update(with_git);
+    conflicting_on(&demo, &["README.md"]);
+    std::fs::write(demo.join("README.md"), "a\nmine 2\nc\n").unwrap();
+    git(&demo, &["commit", "-q", "-am", "Mine 2"]);
+    git(&demo, &["fetch", "-q"]);
+    // Started in a terminal: git stops on the first commit in conflict.
+    let rebase = std::process::Command::new("git")
+        .current_dir(&demo)
+        .args(["rebase", "origin/main"])
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_EDITOR", ":")
+        .output()
+        .unwrap();
+    assert!(!rebase.status.success());
+    let f = Fixture {
+        _dir: dir,
+        demo,
+        handle,
+        view,
+    };
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(5));
+    f.reload(cx);
+    f.click(cx, "operation-resolve");
+    assert_eq!(
+        f.label(cx, "conflict-left-title").as_deref(),
+        Some("main · Mine")
+    );
+    // The server's version: the next commit, which changes "mine", stops on it again.
+    f.click(cx, ("conflict-take-right", 0usize));
+    f.click(cx, "conflict-save");
+    f.click(cx, "operation-continue");
+    // The next commit stops on README too: the editor is closed, and opens on fresh versions.
+    assert_eq!(f.label(cx, "conflict-editor"), None);
+    f.click(cx, "operation-resolve");
+    assert_eq!(
+        f.label(cx, "conflict-left-title").as_deref(),
+        Some("main · Mine 2")
+    );
+    assert_eq!(f.blocks(cx), [BlockState::Open]);
 }
