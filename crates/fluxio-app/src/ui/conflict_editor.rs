@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use fluxio_core::{
-    ChangeArea, ChangeStatus, ConflictFile, ConflictShape, OperationKind, ReadError,
+    ChangeArea, ChangeStatus, ChunkKind, ConflictFile, ConflictShape, OperationKind, ReadError,
 };
 use fluxio_git::actions::{GitAction, GitStage};
 use gpui_kit::component::ActiveTheme;
@@ -28,6 +28,7 @@ use super::branch_actions::{Look, button};
 use super::highlight::language_for;
 use super::repo_view::RepoView;
 use crate::i18n::explain_read_error;
+use crate::model::line_map::LineMap;
 use crate::model::merge_result::{BlockState, MergeResult, Side};
 use crate::open_with::working_file;
 
@@ -82,8 +83,18 @@ pub(super) struct Columns {
     pub(super) pending: VecDeque<(usize, usize, usize)>,
     /// A second frame was asked for, once, so that the arrows find the lines laid out.
     asked_frame: Cell<bool>,
+    /// Vertical scroll of each column when last seen, in pixels.
+    scrolled: Cell<[f64; 3]>,
+    /// The column was scrolled by Fluxio to follow another: its next move is not the user's.
+    driven: Cell<[bool; 3]>,
     _edits: Subscription,
     _observed: [Subscription; 3],
+}
+
+impl Columns {
+    fn states(&self) -> [&Entity<EditorState>; 3] {
+        [&self.left, &self.middle, &self.right]
+    }
 }
 
 impl RepoView {
@@ -275,7 +286,12 @@ impl RepoView {
         let edits = cx.subscribe(&middle, |view, _, event: &InputEditsEvent, cx| {
             view.on_result_edited(event, cx);
         });
-        let observed = [&left, &middle, &right].map(|e| cx.observe(e, |_, _, cx| cx.notify()));
+        let observed = [(&left, 0), (&middle, 1), (&right, 2)].map(|(e, column)| {
+            cx.observe(e, move |view, _, cx| {
+                view.follow_scroll(column, cx);
+                cx.notify()
+            })
+        });
         let opened = result.text().to_owned();
         open.result = Some(result);
         open.columns = Some(Columns {
@@ -287,6 +303,8 @@ impl RepoView {
             empty_marks,
             pending: VecDeque::new(),
             asked_frame: Cell::new(false),
+            scrolled: Cell::new([0.; 3]),
+            driven: Cell::new([false; 3]),
             _edits: edits,
             _observed: observed,
         });
@@ -298,6 +316,81 @@ impl RepoView {
             ConflictShape::Text(three) => Some(three),
             _ => None,
         }
+    }
+
+    /// The first row shown in each column, with its fraction scrolled past.
+    pub fn conflict_top_rows(&self, cx: &gpui_kit::App) -> Option<[f64; 3]> {
+        let columns = self.conflict.as_ref()?.columns.as_ref()?;
+        let mut rows = [0.; 3];
+        for (row, state) in rows.iter_mut().zip(columns.states()) {
+            let state = state.read(cx);
+            *row = -state.scroll_y_f64() / f64::from(f32::from(state.line_height()?));
+        }
+        Some(rows)
+    }
+
+    /// The rows that face each other: the edges of every chunk, in the three columns.
+    fn line_map(&self, cx: &gpui_kit::App) -> Option<LineMap> {
+        let three = self.three()?;
+        let open = self.conflict.as_ref()?;
+        let (columns, result) = (open.columns.as_ref()?, open.result.as_ref()?);
+        let rope = columns.middle.read(cx).text();
+        let row = |offset: usize| rope.offset_to_point(offset).row;
+        let mut blocks = result.blocks().iter().peekable();
+        let (mut anchors, mut middle) = (Vec::new(), 0);
+        for (index, chunk) in three.chunks.iter().enumerate() {
+            let (start, end) = match blocks.next_if(|b| b.chunk == index) {
+                Some(block) => (row(block.range.start), row(block.range.end)),
+                None => {
+                    let lines = match chunk.kind {
+                        ChunkKind::Theirs => chunk.theirs.len(),
+                        _ => chunk.ours.len(),
+                    };
+                    (middle, middle + lines)
+                }
+            };
+            anchors.push([chunk.ours.start, start, chunk.theirs.start]);
+            anchors.push([chunk.ours.end, end, chunk.theirs.end]);
+            middle = end;
+        }
+        Some(LineMap::new(anchors))
+    }
+
+    /// When the user scrolls one column, the two others follow to the lines facing its top.
+    fn follow_scroll(&mut self, column: usize, cx: &mut Context<Self>) {
+        let Some(columns) = self.conflict.as_ref().and_then(|o| o.columns.as_ref()) else {
+            return;
+        };
+        let states = columns.states();
+        let (mut seen, mut driven) = (columns.scrolled.get(), columns.driven.get());
+        let leader = states[column].read(cx);
+        let (y, height) = (leader.scroll_y_f64(), leader.line_height());
+        if (y - seen[column]).abs() < 0.5 {
+            return;
+        }
+        seen[column] = y;
+        columns.scrolled.set(seen);
+        // Where Fluxio put it, maybe clamped at the end: nothing to pass on.
+        if std::mem::take(&mut driven[column]) {
+            columns.driven.set(driven);
+            return;
+        }
+        let (Some(height), Some(map)) = (height, self.line_map(cx)) else {
+            return;
+        };
+        let height = f64::from(f32::from(height));
+        let row = -y / height;
+        for other in (0..3).filter(|c| *c != column) {
+            let target = (-map.map(column, other, row) * height).min(0.);
+            if (target - seen[other]).abs() < 0.5 {
+                continue;
+            }
+            seen[other] = target;
+            driven[other] = true;
+            states[other].update(cx, |state, cx| state.set_scroll_y_f64(target, cx));
+        }
+        columns.scrolled.set(seen);
+        columns.driven.set(driven);
     }
 
     /// Puts a side, or both, in place of a conflict of the result.
