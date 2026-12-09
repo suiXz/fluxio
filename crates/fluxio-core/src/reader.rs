@@ -2,6 +2,7 @@ use crate::commit::{Commit, CommitDetails, CommitId};
 use crate::diff::{
     ChangeArea, DiffLine, FileBlame, FileChange, FileDiff, FileRevision, WorkingChanges,
 };
+use crate::operation::Operation;
 use crate::refs::{GitRef, Head, Tracking};
 
 #[derive(Debug, thiserror::Error)]
@@ -26,6 +27,8 @@ pub trait RepositoryReader: Send + Sync {
     fn refs(&self) -> Result<Vec<GitRef>, ReadError>;
     /// One entry per local branch.
     fn tracking(&self) -> Result<Vec<Tracking>, ReadError>;
+    /// The merge or rebase waiting for the user, if any.
+    fn operation(&self) -> Result<Option<Operation>, ReadError>;
     /// Unordered; each commit once.
     fn commits(&self) -> Result<Vec<Commit>, ReadError>;
     /// Changes compared to the first parent (an empty tree for a root commit), sorted by path.

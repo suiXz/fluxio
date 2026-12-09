@@ -2,8 +2,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use fluxio_core::{
-    Commit, CommitId, GitRef, GraphBuilder, GraphRow, Head, ReadError, RefKind, RepositoryReader,
-    order_commits,
+    Commit, CommitId, GitRef, GraphBuilder, GraphRow, Head, Operation, ReadError, RefKind,
+    RepositoryReader, order_commits,
 };
 
 use super::branch_state::{BranchState, History, branch_states};
@@ -36,6 +36,8 @@ pub struct RepoSnapshot {
     pub rows: Vec<GraphRow>,
     pub labels: Vec<Vec<RefLabel>>,
     pub max_lanes: usize,
+    /// The merge or rebase waiting for the user.
+    pub operation: Option<Operation>,
     index: HashMap<CommitId, usize>,
     stash_rows: HashSet<usize>,
     /// Lanes carrying a stash link in each row, below the stash itself.
@@ -58,15 +60,9 @@ impl RepoSnapshot {
         // Settings that cannot be read only hide how far the remotes are.
         let tracking = reader.tracking().unwrap_or_default();
         let branches = Arc::new(branch_states(tracking, &refs, &head, &commits));
-        Ok(Self::build(
-            head,
-            refs,
-            commits,
-            branches,
-            HashSet::new(),
-            None,
-            false,
-        ))
+        let mut snapshot = Self::build(head, refs, commits, branches, HashSet::new(), None, false);
+        snapshot.operation = reader.operation().unwrap_or_default();
+        Ok(snapshot)
     }
 
     /// The same history without the commits that only hidden refs reach.
@@ -80,28 +76,21 @@ impl RepoSnapshot {
             .all
             .clone()
             .unwrap_or_else(|| Arc::new(self.commits.clone()));
-        if hidden.is_empty() {
-            let commits = all.as_ref().clone();
-            return Self::build(
-                self.head.clone(),
-                self.refs.clone(),
-                commits,
-                self.branches.clone(),
-                hidden,
-                None,
-                self.has_working(),
-            );
-        }
-        let commits = reachable(&all, &self.refs, &hidden, &self.head);
-        Self::build(
+        let (commits, all) = match hidden.is_empty() {
+            true => (all.as_ref().clone(), None),
+            false => (reachable(&all, &self.refs, &hidden, &self.head), Some(all)),
+        };
+        let mut snapshot = Self::build(
             self.head.clone(),
             self.refs.clone(),
             commits,
             self.branches.clone(),
             hidden,
-            Some(all),
+            all,
             self.has_working(),
-        )
+        );
+        snapshot.operation = self.operation;
+        snapshot
     }
 
     /// The same history with or without the row of the uncommitted changes.
@@ -109,7 +98,8 @@ impl RepoSnapshot {
         if working == self.has_working() {
             return self;
         }
-        Self::build(
+        let operation = self.operation;
+        let mut snapshot = Self::build(
             self.head,
             self.refs,
             self.commits,
@@ -117,7 +107,9 @@ impl RepoSnapshot {
             self.hidden,
             self.all,
             working,
-        )
+        );
+        snapshot.operation = operation;
+        snapshot
     }
 
     /// Whether a remote branch has this commit.
@@ -251,6 +243,7 @@ impl RepoSnapshot {
             rows,
             labels,
             max_lanes,
+            operation: None,
             index,
             stash_rows,
             stash_links,
@@ -274,11 +267,31 @@ impl RepoSnapshot {
         }
     }
 
-    /// Commits that came with the move from `old` to HEAD.
-    pub fn added_since(&self, old: &CommitId) -> usize {
+    /// Commits that `from`, a ref given by its full name, or HEAD without it, has and that HEAD
+    /// did not have in `old`.
+    pub fn added_since(&self, old: &RepoSnapshot, from: Option<&str>) -> usize {
         let commits = self.all.as_deref().unwrap_or(&self.commits);
-        let added = |head| History::new(commits).divergence(head, &[old]).0;
-        self.head.target().map_or(0, added)
+        let here: HashSet<&CommitId> = commits.iter().map(|c| &c.id).collect();
+        // A rebase leaves the old commits behind: their nearest ancestors still here stand for them.
+        let before = old.all.as_deref().unwrap_or(&old.commits);
+        let parents: HashMap<&CommitId, &[CommitId]> = before
+            .iter()
+            .map(|c| (&c.id, c.parents.as_slice()))
+            .collect();
+        let mut stack: Vec<&CommitId> = old.head.target().into_iter().collect();
+        let (mut kept, mut seen) = (Vec::new(), HashSet::new());
+        while let Some(id) = stack.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            match here.contains(id) {
+                true => kept.push(id),
+                false => stack.extend(parents.get(id).copied().unwrap_or_default()),
+            }
+        }
+        let from = from.and_then(|name| self.refs.iter().find(|r| r.full_name == name));
+        let from = from.map(|r| &r.target).or(self.head.target());
+        from.map_or(0, |from| History::new(commits).divergence(from, &kept).0)
     }
 
     pub fn row_of(&self, id: &CommitId) -> Option<usize> {

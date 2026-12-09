@@ -14,6 +14,9 @@ pub enum WatchError {
     Notify(#[from] notify::Error),
 }
 
+/// Files and folders git leaves while a merge or a rebase waits for the user.
+const OPERATIONS: [&str; 3] = ["MERGE_HEAD", "rebase-merge", "rebase-apply"];
+
 /// What changed in a repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RepoChange {
@@ -92,8 +95,13 @@ impl Paths {
     fn change(&self, path: &Path) -> Option<RepoChange> {
         if path.starts_with(&self.git_dir) || path.starts_with(&self.common_dir) {
             let is_lock = path.extension().is_some_and(|ext| ext == "lock");
-            let is_history =
-                path == self.head || path == self.packed_refs || path.starts_with(&self.refs);
+            let is_operation = OPERATIONS
+                .iter()
+                .any(|name| path == self.git_dir.join(name));
+            let is_history = path == self.head
+                || path == self.packed_refs
+                || path.starts_with(&self.refs)
+                || is_operation;
             return match is_lock {
                 false if is_history => Some(RepoChange::History),
                 false if path == self.index => Some(RepoChange::Files),

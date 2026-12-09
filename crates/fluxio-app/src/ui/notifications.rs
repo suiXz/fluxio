@@ -1,10 +1,12 @@
 //! Messages stacked over the graph: what was done leaves by itself, what failed waits to be closed.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
+use fluxio_core::OperationKind;
 use fluxio_core::{CommitId, GitRef, RefKind};
-use fluxio_git::actions::{GitAction, GitFailure, GitProblem};
+use fluxio_git::actions::{GitAction, GitFailure, GitProblem, PullMode};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
     AnyElement, Context, ElementId, SharedString, Task, TestSupportExt, Window, div, prelude::*,
@@ -15,6 +17,7 @@ use rust_i18n::t;
 use super::branch_actions::{Look, button};
 use super::repo_view::RepoView;
 use super::zoomed;
+use crate::model::snapshot::RepoSnapshot;
 
 const WIDTH: f32 = 340.0;
 const TIME: Duration = Duration::from_secs(10);
@@ -51,8 +54,8 @@ pub(super) struct Failure {
 pub(super) enum News {
     /// Remote branches and tags.
     Fetched(HashMap<String, CommitId>),
-    /// The commit of HEAD.
-    Pulled(CommitId),
+    /// The repository as it was.
+    Pulled(Arc<RepoSnapshot>),
 }
 
 /// The messages of one repository, the oldest first.
@@ -180,10 +183,7 @@ impl RepoView {
     pub(super) fn news_of(&self, action: &GitAction) -> Option<News> {
         match action {
             GitAction::Fetch => Some(News::Fetched(self.fetched_refs())),
-            GitAction::Pull { .. } => {
-                let head = self.snapshot()?.head.target()?;
-                Some(News::Pulled(head.clone()))
-            }
+            GitAction::Pull { .. } => self.shared_snapshot().map(News::Pulled),
             _ => None,
         }
     }
@@ -195,8 +195,15 @@ impl RepoView {
         }
     }
 
-    fn announce_pull(&mut self, before: &CommitId, cx: &mut Context<Self>) {
-        let added = self.snapshot().map_or(0, |s| s.added_since(before));
+    fn announce_pull(&mut self, before: &RepoSnapshot, cx: &mut Context<Self>) {
+        // Counted on the followed branch: a merge or a rebase also makes commits here.
+        let upstream = self
+            .head_state()
+            .and_then(|state| state.tracking.upstream.as_ref());
+        let upstream = upstream.map(|upstream| upstream.full_name.clone());
+        let added = self
+            .snapshot()
+            .map_or(0, |s| s.added_since(before, upstream.as_deref()));
         let (title, text) = match added {
             0 => (t!("pull.nothing"), t!("pull.up_to_date")),
             1 => (t!("pull.done"), t!("pull.added.one", count = added)),
@@ -253,6 +260,11 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::StashApply { .. } => (t!("stash.apply.done"), String::new()),
         GitAction::StashPop { .. } => (t!("stash.pop.done"), String::new()),
         GitAction::StashDrop { .. } => (t!("stash.drop.done"), String::new()),
+        GitAction::Abort(OperationKind::Merge) => (t!("operation.merge.aborted"), String::new()),
+        GitAction::Abort(OperationKind::Rebase) => (t!("operation.rebase.aborted"), String::new()),
+        GitAction::Continue(OperationKind::Merge) => (t!("operation.merge.done"), String::new()),
+        GitAction::Continue(OperationKind::Rebase) => (t!("operation.rebase.done"), String::new()),
+        GitAction::SkipCommit => (t!("operation.skipped"), String::new()),
         // Announced once the repository is read again, or by the caller.
         GitAction::Fetch | GitAction::Pull { .. } | GitAction::Push { .. } => return None,
         // These show in the lists of files.
@@ -408,14 +420,39 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
     let said = || failure.message.lines().map(str::to_owned).collect();
     if let Some(problem) = &failure.problem {
         let mut body = vec![plain_text(id, failure.message.clone().into(), cx)];
-        if *problem == GitProblem::PushRejected {
+        let pulls: &[(&str, PullMode)] = match problem {
+            GitProblem::PushRejected => &[("notification-pull", PullMode::FastForward)],
+            GitProblem::Diverged => &[
+                ("notification-merge", PullMode::Merge),
+                ("notification-rebase", PullMode::Rebase),
+            ],
+            _ => &[],
+        };
+        let buttons = pulls.iter().map(|&(name, mode)| {
             let pull = move |view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>| {
                 view.close_notification(id, cx);
-                view.pull(cx);
+                match name {
+                    "notification-pull" => view.pull(cx),
+                    _ => view.pull_by(mode, cx),
+                }
             };
-            let text = t!("pull.button");
-            let id = ("notification-pull", id);
-            body.push(button_row(button(id, text, Look::Plain, cx, pull)));
+            let text = match name {
+                "notification-pull" => t!("pull.button"),
+                "notification-merge" => t!("pull.merge_now"),
+                _ => t!("pull.rebase_now"),
+            };
+            button((name, id), text, Look::Plain, cx, pull)
+        });
+        let buttons: Vec<_> = buttons.collect();
+        if !buttons.is_empty() {
+            body.push(
+                div()
+                    .flex()
+                    .gap_2()
+                    .text_xs()
+                    .children(buttons)
+                    .into_any_element(),
+            );
         }
         return body;
     }

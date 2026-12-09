@@ -2,8 +2,10 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use common::{git, open_demo, resize, with_git};
+use common::{choose_in_menu, git, open_demo, resize, with_git};
+use fluxio_app::settings::Settings;
 use fluxio_app::ui::repo_view::RepoView;
+use fluxio_git::actions::PullMode;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
 
@@ -33,6 +35,19 @@ fn open(cx: &mut TestAppContext, prepare: impl FnOnce(&Path)) -> Fixture {
 fn follow(demo: &Path) {
     let upstream = ["branch", "-q", "--set-upstream-to", "origin/main", "main"];
     git(demo, &upstream);
+}
+
+/// Fluxio's git commits for merges and rebases, and a test machine may have no name for that.
+fn identity(demo: &Path) {
+    git(demo, &["config", "user.name", "Test"]);
+    git(demo, &["config", "user.email", "test@example.test"]);
+}
+
+/// `main` and `origin/main` both have commits of their own.
+fn diverged(demo: &Path) {
+    follow(demo);
+    identity(demo);
+    push_elsewhere(demo);
 }
 
 fn push_elsewhere(demo: &Path) {
@@ -170,18 +185,49 @@ fn a_pull_says_what_it_brought(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_refused_push_offers_the_pull(cx: &mut TestAppContext) {
-    let fixture = open(cx, |demo| {
-        follow(demo);
-        push_elsewhere(demo);
-    });
+    let fixture = open(cx, diverged);
     fixture.click(cx, "push");
     assert_eq!(fixture.said(cx, 0).0, "The push failed");
     assert_eq!(fixture.on_origin("main"), "Elsewhere 2");
     fixture.click(cx, ("notification-pull", 0usize));
-    // Both have new commits: nothing moves, but the counts are known.
-    assert_eq!(fixture.said(cx, 1).0, "The pull failed");
-    assert_eq!(fixture.label(cx, "pull").as_deref(), Some("Pull ↓2"));
-    assert_eq!(fixture.label(cx, "counts:main").as_deref(), Some("↓2 ↑1"));
+    // Merged: the commit of the merge is to push too.
+    assert_eq!(fixture.said(cx, 1), pair("Pull done", "2 new commits."));
+    assert_eq!(fixture.label(cx, "counts:main").as_deref(), Some("↑2"));
+}
+
+#[gpui_kit::test]
+fn the_pull_menu_chooses_how_this_repository_pulls(cx: &mut TestAppContext) {
+    let fixture = open(cx, diverged);
+    assert_eq!(fixture.label(cx, "pull-mode"), None);
+    choose_in_menu(cx, fixture.handle, "pull-menu", "Pull (rebase)");
+    assert_eq!(fixture.said(cx, 0), pair("Pull done", "2 new commits."));
+    let log = git(&fixture.demo, &["log", "-3", "--format=%s"]);
+    assert_eq!(log, "Local work not pushed\nElsewhere 2\nElsewhere 1");
+    assert_eq!(fixture.label(cx, "pull-mode").as_deref(), Some("rebase"));
+    let settings = Settings::load(&fixture._dir.path().join("settings"));
+    let modes: Vec<&String> = settings.pull_modes.values().collect();
+    assert_eq!(modes, ["rebase"]);
+    assert_eq!(PullMode::from_code(modes[0]), Some(PullMode::Rebase));
+    // Back to the start: nothing is shown on the button.
+    choose_in_menu(cx, fixture.handle, "pull-menu", "Pull (merge if needed)");
+    assert_eq!(fixture.label(cx, "pull-mode"), None);
+}
+
+#[gpui_kit::test]
+fn a_fast_forward_pull_offers_merge_and_rebase_once_diverged(cx: &mut TestAppContext) {
+    let fixture = open(cx, diverged);
+    choose_in_menu(cx, fixture.handle, "pull-menu", "Pull (fast-forward only)");
+    assert_eq!(fixture.said(cx, 0).0, "The pull failed");
+    assert_eq!(fixture.label(cx, "pull-mode").as_deref(), Some("ff"));
+    let last = git(&fixture.demo, &["log", "-1", "--format=%s"]);
+    assert_eq!(last, "Local work not pushed");
+    assert!(fixture.label(cx, ("notification-merge", 0usize)).is_some());
+    fixture.click(cx, ("notification-rebase", 0usize));
+    assert_eq!(fixture.said(cx, 1), pair("Pull done", "2 new commits."));
+    let log = git(&fixture.demo, &["log", "-2", "--format=%s"]);
+    assert_eq!(log, "Local work not pushed\nElsewhere 2");
+    // Done once: the button keeps its choice.
+    assert_eq!(fixture.label(cx, "pull-mode").as_deref(), Some("ff"));
 }
 
 #[gpui_kit::test]

@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use fluxio_git::actions::PullMode;
+
 const FILE: &str = "settings.json";
 const MAX_RECENT: usize = 15;
 const ZOOM_STEP: f32 = 0.1;
@@ -34,6 +36,8 @@ pub struct Settings {
     pub hidden_refs: BTreeMap<PathBuf, BTreeSet<String>>,
     /// Commit message being written in each repository.
     pub drafts: BTreeMap<PathBuf, Draft>,
+    /// How each repository pulls, as given by `PullMode::code`, when it is not the default.
+    pub pull_modes: BTreeMap<PathBuf, String>,
 }
 
 /// A commit message that is not committed yet.
@@ -69,6 +73,7 @@ impl Default for Settings {
             session: Session::default(),
             hidden_refs: BTreeMap::new(),
             drafts: BTreeMap::new(),
+            pull_modes: BTreeMap::new(),
         }
     }
 }
@@ -250,6 +255,23 @@ impl Settings {
         self.recent.retain(|path| path != repo);
         self.hidden_refs.remove(repo);
         self.drafts.remove(repo);
+        self.pull_modes.remove(repo);
+    }
+
+    /// An unknown value pulls as at first.
+    pub fn pull_mode(&self, repo: &Path) -> PullMode {
+        let code = self.pull_modes.get(repo);
+        code.and_then(|code| PullMode::from_code(code))
+            .unwrap_or_default()
+    }
+
+    pub fn set_pull_mode(&mut self, repo: &Path, mode: PullMode) {
+        if mode == PullMode::default() {
+            self.pull_modes.remove(repo);
+        } else {
+            self.pull_modes
+                .insert(repo.to_path_buf(), mode.code().to_owned());
+        }
     }
 
     /// Replaces the commit message being written in `repo`.

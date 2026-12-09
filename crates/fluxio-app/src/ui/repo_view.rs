@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use fluxio_git::actions::GitAction;
+use fluxio_git::actions::{GitAction, PullMode};
 use fluxio_git::{RepoChange, RepositoryWatcher};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -33,7 +33,10 @@ use super::file_history::FileHistory;
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
 use super::working::Working;
-use super::{BASE_REM, blame_view, commit_list, detail_panel, refs_panel, search_bar, toolbar};
+use super::{
+    BASE_REM, blame_view, commit_list, detail_panel, operation_banner, refs_panel, search_bar,
+    toolbar,
+};
 use crate::i18n::{explain_read_error, sync_placeholder};
 use crate::model::ref_tree::{PanelRow, SectionKind, folder_key, panel_rows, ref_tree};
 use crate::model::search::SearchState;
@@ -95,6 +98,8 @@ pub struct RepoView {
     pub(super) network: Option<Arc<AtomicBool>>,
     /// What to announce once the repository is read again.
     pub(super) news: Option<News>,
+    /// What the Pull button does in this repository.
+    pub(super) pull_mode: PullMode,
     pub(super) notifications: Notifications,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
@@ -210,6 +215,7 @@ impl RepoView {
         });
         let settings = Settings::load(settings_dir);
         let form = CommitForm::new(settings.drafts.get(&path).cloned(), window, cx);
+        let pull_mode = settings.pull_mode(&path);
         let mut view = Self {
             reader,
             hidden_keys: settings.hidden_refs.get(&path).cloned().unwrap_or_default(),
@@ -236,6 +242,7 @@ impl RepoView {
             changing_index: false,
             network: None,
             news: None,
+            pull_mode,
             notifications: Notifications::default(),
             list_focus,
             scroll: VirtualListScrollHandle::new(),
@@ -387,6 +394,10 @@ impl RepoView {
 
     pub fn snapshot(&self) -> Option<&RepoSnapshot> {
         self.snapshot.as_deref()
+    }
+
+    pub(super) fn shared_snapshot(&self) -> Option<Arc<RepoSnapshot>> {
+        self.snapshot.clone()
     }
 
     pub fn selected_row(&self) -> Option<usize> {
@@ -891,6 +902,14 @@ impl RepoView {
     }
 
     /// Remembers the refs hidden from this repository's graph; other settings are reloaded first.
+    /// Makes `mode` what the Pull button does here, from now on.
+    pub(super) fn keep_pull_mode(&mut self, mode: PullMode) {
+        let mut settings = Settings::load(&self.settings_dir);
+        settings.set_pull_mode(&self.path, mode);
+        let _ = settings.save(&self.settings_dir);
+        self.pull_mode = mode;
+    }
+
     fn keep_hidden_keys(&mut self, keys: BTreeSet<String>) {
         if keys == self.hidden_keys {
             return;
@@ -1367,6 +1386,7 @@ impl Render for RepoView {
                     .flex()
                     .flex_col()
                     .child(toolbar::render(self, cx))
+                    .children(operation_banner::render(self, cx))
                     .children(banner)
                     .children(filter_banner)
                     .child(div().flex_1().min_h_0().child(layout))

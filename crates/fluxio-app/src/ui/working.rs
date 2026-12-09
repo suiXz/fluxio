@@ -336,14 +336,25 @@ fn file_row(
         ChangeArea::Staged => "staged-file",
     };
     let path = change.path.clone();
-    let (button, sign, verb) = match area {
-        ChangeArea::Unstaged => ("stage-file", "+", t!("stage.file")),
-        ChangeArea::Staged => ("unstage-file", "−", t!("unstage.file")),
+    let conflict = change.status == ChangeStatus::Conflicted;
+    let (button, sign, label) = match area {
+        // Staging a file in conflict is how git learns it is resolved.
+        ChangeArea::Unstaged if conflict => (
+            "stage-file",
+            "✓",
+            t!("working.mark_resolved", path = path).into_owned(),
+        ),
+        ChangeArea::Unstaged => ("stage-file", "+", format!("{} {path}", t!("stage.file"))),
+        ChangeArea::Staged => (
+            "unstage-file",
+            "−",
+            format!("{} {path}", t!("unstage.file")),
+        ),
     };
     let toggled = path.clone();
     let button = small_button(
         (button, index).into(),
-        format!("{verb} {path}"),
+        label,
         sign,
         cx,
         move |view, _, cx| view.toggle_staged(area, &toggled, cx),

@@ -82,8 +82,18 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::StashApply { .. } => t!("stash.apply.failed"),
         GitAction::StashPop { .. } => t!("stash.pop.failed"),
         GitAction::StashDrop { .. } => t!("stash.drop.failed"),
+        GitAction::Abort(_) => t!("operation.abort_failed"),
+        GitAction::Continue(_) | GitAction::SkipCommit => t!("operation.continue_failed"),
     }
     .into_owned()
+}
+
+/// Whether the banner over the graph already says that conflicts are left.
+fn leaves_operation(action: &GitAction) -> bool {
+    matches!(
+        action,
+        GitAction::Pull { .. } | GitAction::Continue(_) | GitAction::SkipCommit
+    )
 }
 
 impl RepoView {
@@ -417,6 +427,11 @@ impl RepoView {
                         view.queue.clear();
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
                         view.follow_head &= done;
+                        if done && leaves_operation(&asked) {
+                            // The files to resolve, next to the banner that says what is left.
+                            view.open_working_panel(cx);
+                            return;
+                        }
                         let title = if done { done_title } else { title };
                         let overwritten = t!("branch.failed.files").into_owned();
                         let files_text = if done { files_text } else { overwritten };
