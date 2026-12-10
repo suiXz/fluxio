@@ -115,6 +115,7 @@ fn render_row(
         } => {
             let toggled = key.clone();
             line(ElementId::Name(format!("folder:{key}").into()), *depth)
+                .test_support()
                 .on_click(cx.listener(move |view, _, _, cx| view.toggle_folder(&toggled, cx)))
                 .child(format!("{} {name}", if *expanded { "▾" } else { "▸" }))
                 .into_any_element()
