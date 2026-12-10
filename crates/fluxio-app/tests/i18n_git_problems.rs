@@ -26,7 +26,7 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
         english,
         [
             "Git does not accept this name.",
-            "Another commit was made in the meantime: nothing was amended.",
+            "Another commit was made in the meantime: nothing was changed.",
             "This stash does not exist any more.",
             "Another branch was checked out in the meantime: nothing was changed.",
             "Your branch and the remote one both have new commits. Your branch was not changed.",
