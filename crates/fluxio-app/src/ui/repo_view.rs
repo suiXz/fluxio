@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use fluxio_git::actions::{GitAction, PullMode};
+use fluxio_git::actions::{GitAction, MergeMode, PullMode};
 use fluxio_git::{RepoChange, RepositoryWatcher};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -33,6 +33,7 @@ use super::diff_view::{self, DiffDocument};
 use super::file_history::FileHistory;
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
+use super::undo::{UndoKind, Undoable};
 use super::working::Working;
 use super::{
     BASE_REM, blame_view, commit_list, detail_panel, operation_banner, refs_panel, search_bar,
@@ -101,6 +102,14 @@ pub struct RepoView {
     pub(super) news: Option<News>,
     /// What the Pull button does in this repository.
     pub(super) pull_mode: PullMode,
+    /// How a merge started from the graph joins, in this repository.
+    pub(super) merge_mode: MergeMode,
+    /// The last merge asked for, offered again with a merge commit when it cannot move forward.
+    pub(super) last_merge: Option<GitAction>,
+    /// The last cherry-pick, revert or merge started here, while it can be undone.
+    pub(super) undoable: Option<Undoable>,
+    /// What was just undone, announced once the repository is read again.
+    pub(super) undone: Option<(UndoKind, String, String)>,
     pub(super) notifications: Notifications,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
@@ -219,6 +228,7 @@ impl RepoView {
         let settings = Settings::load(settings_dir);
         let form = CommitForm::new(settings.drafts.get(&path).cloned(), window, cx);
         let pull_mode = settings.pull_mode(&path);
+        let merge_mode = settings.merge_mode(&path);
         let mut view = Self {
             reader,
             hidden_keys: settings.hidden_refs.get(&path).cloned().unwrap_or_default(),
@@ -246,6 +256,10 @@ impl RepoView {
             network: None,
             news: None,
             pull_mode,
+            merge_mode,
+            last_merge: None,
+            undoable: None,
+            undone: None,
             notifications: Notifications::default(),
             list_focus,
             scroll: VirtualListScrollHandle::new(),
@@ -827,6 +841,7 @@ impl RepoView {
         let rows = snapshot.commits.len() + usize::from(snapshot.has_working());
         self.row_sizes = row_sizes(rows, self.zoom);
         self.snapshot = Some(Arc::new(snapshot));
+        self.settle_undoable();
     }
 
     /// Reads the repository again in the background, keeping the selected commit when it still exists.
@@ -916,6 +931,14 @@ impl RepoView {
         settings.set_pull_mode(&self.path, mode);
         let _ = settings.save(&self.settings_dir);
         self.pull_mode = mode;
+    }
+
+    /// Makes `mode` the one the merge window starts with here.
+    pub(super) fn keep_merge_mode(&mut self, mode: MergeMode) {
+        let mut settings = Settings::load(&self.settings_dir);
+        settings.set_merge_mode(&self.path, mode);
+        let _ = settings.save(&self.settings_dir);
+        self.merge_mode = mode;
     }
 
     fn keep_hidden_keys(&mut self, keys: BTreeSet<String>) {
@@ -1414,6 +1437,7 @@ impl Render for RepoView {
             .size_full()
             .key_context(REPO_VIEW)
             .on_action(cx.listener(Self::on_toggle_refs))
+            .on_action(cx.listener(Self::on_undo_last))
             .on_action(cx.listener(Self::on_close_overlay))
             .on_action(cx.listener(Self::on_search))
             .on_action(cx.listener(Self::on_focus_refs_filter))

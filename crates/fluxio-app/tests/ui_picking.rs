@@ -101,6 +101,13 @@ impl Fixture {
         .unwrap()
     }
 
+    /// Undoes from the Repository menu.
+    fn undo(&self, cx: &mut TestAppContext) {
+        cx.update(|cx| self.view.update(cx, |view, cx| view.undo_last(cx)));
+        cx.run_until_parked();
+        self.reload(cx);
+    }
+
     fn last(&self) -> String {
         git(&self.demo, &["log", "-1", "--format=%s"])
     }
@@ -233,4 +240,106 @@ fn reverting_a_merge_names_the_branch_it_takes_away(cx: &mut TestAppContext) {
     fixture.click(cx, "prompt-confirm");
     assert_eq!(fixture.last(), "Revert \"Merge export\"");
     assert!(!fixture.demo.join("src/export.php").exists());
+}
+
+impl Fixture {
+    fn right_click(&self, cx: &mut TestAppContext, target: impl Into<ElementId>) {
+        let target = target.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.right_click(target, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn a_branch_is_merged_with_a_commit_when_it_diverged(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.open_menu(cx, "Add logo");
+    fixture.choose(cx, "Merge feature/export into main…");
+    assert_eq!(
+        fixture.label(cx, "prompt-title").as_deref(),
+        Some("Merge feature/export into main")
+    );
+    assert_eq!(
+        fixture.label(cx, "merge-count").as_deref(),
+        Some("2 commits come in.")
+    );
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.last(), "Merge branch 'feature/export'");
+    let parents = git(&fixture.demo, &["log", "-1", "--format=%P"]);
+    assert_eq!(parents.split(' ').count(), 2);
+}
+
+#[gpui_kit::test]
+fn fast_forward_only_offers_a_merge_commit(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(demo, &["branch", "export", "feature/export"]);
+    });
+    fixture.right_click(cx, "ref:export");
+    fixture.choose(cx, "Merge export into main…");
+    fixture.click(cx, ("merge-mode", 2usize));
+    assert_eq!(
+        fixture.label(cx, ("merge-mode", 2usize)).as_deref(),
+        Some("◉ Fast-forward only")
+    );
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.last(), "Local work not pushed");
+    let title = fixture.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("The merge failed"));
+    fixture.click(cx, ("notification-merge-commit", 0usize));
+    assert_eq!(fixture.last(), "Merge branch 'export'");
+}
+
+#[gpui_kit::test]
+fn a_branch_already_merged_is_greyed(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(demo, &["branch", "old", "main~2"]);
+    });
+    fixture.right_click(cx, "ref:old");
+    assert!(fixture.has_entry(cx, "Merge old into main… — already in main"));
+}
+
+#[gpui_kit::test]
+fn a_cherry_pick_is_undone_from_its_message(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.open_menu(cx, "Add CSV export");
+    fixture.choose(cx, "Cherry-pick onto main");
+    assert!(fixture.label(cx, ("notification-undo", 0usize)).is_some());
+    fixture.click(cx, ("notification-undo", 0usize));
+    assert_eq!(fixture.last(), "Local work not pushed");
+    let title = fixture.label(cx, ("notification-title", 1usize));
+    assert_eq!(title.as_deref(), Some("Cherry-pick undone"));
+}
+
+#[gpui_kit::test]
+fn nothing_is_undone_once_the_branch_moved(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.open_menu(cx, "Add CSV export");
+    fixture.choose(cx, "Cherry-pick onto main");
+    git(
+        &fixture.demo,
+        &["commit", "--allow-empty", "-m", "Later work"],
+    );
+    fixture.reload(cx);
+    fixture.undo(cx);
+    assert_eq!(fixture.last(), "Later work");
+    let title = fixture.label(cx, ("notification-title", 1usize));
+    assert_eq!(title.as_deref(), Some("Nothing to undo"));
+}
+
+#[gpui_kit::test]
+fn a_pushed_cherry_pick_is_undone_by_a_revert(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    fixture.open_menu(cx, "Add CSV export");
+    fixture.choose(cx, "Cherry-pick onto main");
+    git(
+        &fixture.demo,
+        &["update-ref", "refs/remotes/origin/main", "HEAD"],
+    );
+    fixture.reload(cx);
+    fixture.undo(cx);
+    assert_eq!(fixture.last(), "Revert \"Add CSV export\"");
 }

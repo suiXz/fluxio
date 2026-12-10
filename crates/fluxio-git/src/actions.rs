@@ -48,6 +48,46 @@ impl PullMode {
     }
 }
 
+/// How a merge started from the graph joins the branches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MergeMode {
+    /// Moves forward when it can, makes a merge commit otherwise.
+    #[default]
+    Auto,
+    /// Always makes a merge commit.
+    NoFastForward,
+    /// Only moves forward; refused when the branches have diverged.
+    FastForwardOnly,
+}
+
+impl MergeMode {
+    pub const ALL: [MergeMode; 3] = [
+        MergeMode::Auto,
+        MergeMode::NoFastForward,
+        MergeMode::FastForwardOnly,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            MergeMode::Auto => "auto",
+            MergeMode::NoFastForward => "no-ff",
+            MergeMode::FastForwardOnly => "ff-only",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<MergeMode> {
+        MergeMode::ALL.into_iter().find(|mode| mode.code() == code)
+    }
+
+    fn flag(self) -> &'static str {
+        match self {
+            MergeMode::Auto => "--ff",
+            MergeMode::NoFastForward => "--no-ff",
+            MergeMode::FastForwardOnly => "--ff-only",
+        }
+    }
+}
+
 /// A version of a file in conflict, as git numbers them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GitStage {
@@ -89,6 +129,8 @@ pub enum GitAction {
         /// Full name of the followed branch, as seen here.
         upstream: String,
         mode: PullMode,
+        /// Puts the changed files aside during a rebase, then brings them back.
+        stash: bool,
     },
     /// Stops an operation and puts everything back as it was before.
     Abort(OperationKind),
@@ -103,6 +145,19 @@ pub enum GitAction {
     CherryPick {
         commit: CommitId,
         mainline: Option<u8>,
+    },
+    /// Joins a commit to the current branch; `message` is the one of the merge commit, if any.
+    Merge {
+        commit: CommitId,
+        mode: MergeMode,
+        message: String,
+    },
+    /// Brings `branch` back from `from` to `to`, keeping the uncommitted changes; refused when
+    /// the branch is not current or has moved since, or when a change would be lost.
+    UndoTo {
+        branch: String,
+        from: CommitId,
+        to: CommitId,
     },
     /// Undoes the changes of a commit with a new commit; a merge commit is undone against
     /// the parent given.
@@ -183,6 +238,7 @@ impl GitAction {
             | GitAction::Delete { branch } => vec![branch],
             GitAction::Track { branch, remote_ref } => vec![branch, remote_ref],
             GitAction::Rename { from, to } => vec![from, to],
+            GitAction::UndoTo { branch, .. } => vec![branch],
             GitAction::Pull {
                 branch,
                 remote,
@@ -246,7 +302,10 @@ impl GitAction {
     /// Commit the action applies, given by its id.
     fn commit(&self) -> Option<&CommitId> {
         match self {
-            GitAction::CherryPick { commit, .. } | GitAction::Revert { commit, .. } => Some(commit),
+            GitAction::CherryPick { commit, .. }
+            | GitAction::Revert { commit, .. }
+            | GitAction::Merge { commit, .. }
+            | GitAction::UndoTo { to: commit, .. } => Some(commit),
             _ => None,
         }
     }
@@ -270,7 +329,8 @@ impl GitAction {
             | GitAction::Continue(_)
             | GitAction::SkipCommit(_)
             | GitAction::CherryPick { .. }
-            | GitAction::Revert { .. } => true,
+            | GitAction::Revert { .. }
+            | GitAction::Merge { .. } => true,
             _ => false,
         }
     }
@@ -298,6 +358,21 @@ impl GitAction {
             GitAction::Continue(kind) => vec![command_of(*kind), "--continue"],
             GitAction::SkipCommit(kind) => vec![command_of(*kind), "--skip"],
             GitAction::KeepEmpty => vec!["commit", "--allow-empty", "--no-edit"],
+            // Never --hard: a file changed since is kept, or the reset is refused.
+            GitAction::UndoTo { to, .. } => vec!["reset", "--keep", to.as_str()],
+            // The message is the value of -m, whatever it starts with.
+            GitAction::Merge {
+                commit,
+                mode,
+                message,
+            } => vec![
+                "merge",
+                mode.flag(),
+                "--no-edit",
+                "-m",
+                message,
+                commit.as_str(),
+            ],
             GitAction::Revert { commit, mainline } => {
                 let mut args = vec!["revert", "--no-edit"];
                 args.extend(
@@ -418,10 +493,14 @@ pub enum GitProblem {
     Diverged,
     /// The followed branch does not exist any more.
     UpstreamGone,
+    /// Changed files keep a rebase from starting.
+    LocalChanges,
     /// The remote has commits the pushed branch does not.
     PushRejected,
     /// The remote branch is not the one seen here any more: a force push would lose more.
     RemoteMoved,
+    /// A merge asked to only move forward meets branches that have diverged.
+    CannotFastForward,
     /// Files are staged: they would end up in the result.
     StagedChanges,
     /// The program, and why it does not run.
@@ -488,6 +567,7 @@ impl Git {
             branch,
             upstream,
             mode,
+            stash,
             ..
         } = action
         {
@@ -495,7 +575,28 @@ impl Git {
                 return Err(GitProblem::OtherBranch.into());
             }
             self.launch(self.command().args(action.args()), None, cancelled)?;
-            return self.bring(branch, upstream, *mode);
+            return self.bring(branch, upstream, *mode, *stash);
+        }
+        if let GitAction::UndoTo { branch, from, .. } = action {
+            let head = self.read(&["rev-parse", "HEAD"]);
+            if !self.is_on(branch) || head.as_deref() != Some(from.as_str()) {
+                return Err(GitProblem::HeadMoved.into());
+            }
+        }
+        if let GitAction::Merge {
+            commit,
+            mode: MergeMode::FastForwardOnly,
+            ..
+        } = action
+        {
+            let leads = |from: &str, to: &str| {
+                let args = ["merge-base", "--is-ancestor", from, to];
+                self.read(&args).is_some()
+            };
+            let (commit, head) = (commit.as_str(), "HEAD");
+            if !leads(commit, head) && !leads(head, commit) {
+                return Err(GitProblem::CannotFastForward.into());
+            }
         }
         if let GitAction::ResolveWhole {
             path,
@@ -598,7 +699,13 @@ impl Git {
     }
 
     /// Brings the commits of `upstream` to the current branch; never stopped halfway.
-    fn bring(&self, branch: &str, upstream: &str, mode: PullMode) -> Result<(), GitFailure> {
+    fn bring(
+        &self,
+        branch: &str,
+        upstream: &str,
+        mode: PullMode,
+        stash: bool,
+    ) -> Result<(), GitFailure> {
         // The branch may have changed during the fetch.
         if !self.is_on(branch) {
             return Err(GitProblem::OtherBranch.into());
@@ -621,8 +728,10 @@ impl Git {
             PullMode::FastForward => vec!["merge", "--ff-only", upstream],
             // Whatever the user's settings: the button says what it does.
             PullMode::Merge => vec!["merge", "--ff", "--no-edit", upstream],
+            PullMode::Rebase if stash => vec!["rebase", "--autostash", upstream],
             PullMode::Rebase => vec!["rebase", upstream],
         };
+        let head = self.read(&["rev-parse", "HEAD"]);
         let conflicts_before = !self.conflicts().is_empty();
         let Err(mut failure) =
             self.launch(self.command().args(args), None, &AtomicBool::new(false))
@@ -633,8 +742,27 @@ impl Git {
         if !conflicts_before && !conflicts.is_empty() {
             failure.done = true;
             failure.files = conflicts;
+        } else if mode == PullMode::Rebase && self.stays(branch, head) && self.has_changes() {
+            // Git says it in the user's language; the files can be put aside.
+            return Err(GitProblem::LocalChanges.into());
         }
         Err(failure)
+    }
+
+    /// Whether `branch` is still checked out, on `head`: nothing was started.
+    fn stays(&self, branch: &str, head: Option<String>) -> bool {
+        self.is_on(branch) && self.read(&["rev-parse", "HEAD"]) == head
+    }
+
+    /// Whether files git follows are changed, staged or not.
+    fn has_changes(&self) -> bool {
+        let args = [
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--ignore-submodules",
+        ];
+        self.read(&args).is_some_and(|said| !said.is_empty())
     }
 
     fn is_on(&self, branch: &str) -> bool {

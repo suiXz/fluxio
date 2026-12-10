@@ -53,6 +53,15 @@ impl RepoView {
 
     /// Pulls once with `mode`, whatever the button does.
     pub fn pull_by(&mut self, mode: PullMode, cx: &mut Context<Self>) {
+        self.pull_with(mode, false, cx);
+    }
+
+    /// Rebases on the followed branch with the changed files put aside, then brought back.
+    pub fn pull_stashed(&mut self, cx: &mut Context<Self>) {
+        self.pull_with(PullMode::Rebase, true, cx);
+    }
+
+    fn pull_with(&mut self, mode: PullMode, stash: bool, cx: &mut Context<Self>) {
         let Some(state) = self.head_state() else {
             return;
         };
@@ -67,6 +76,7 @@ impl RepoView {
             remote: upstream.remote.clone(),
             upstream: upstream.full_name.clone(),
             mode,
+            stash,
         };
         self.run_action(action, cx);
     }

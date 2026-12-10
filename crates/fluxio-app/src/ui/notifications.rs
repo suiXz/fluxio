@@ -31,6 +31,8 @@ struct Notification {
     id: usize,
     title: String,
     body: Body,
+    /// Offers to undo what was just done.
+    undo: bool,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -75,6 +77,7 @@ impl Notifications {
             id: self.next_id,
             title,
             body,
+            undo: false,
             left,
             hovered: false,
         });
@@ -106,6 +109,20 @@ impl RepoView {
     /// Says that something was done, for a few seconds.
     pub fn announce(&mut self, title: String, text: String, cx: &mut Context<Self>) {
         self.notifications.push(title, Body::Text(text));
+        cx.notify();
+    }
+
+    /// Says that something was done, with a button to undo it.
+    pub(super) fn announce_undoable(
+        &mut self,
+        title: String,
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.notifications.push(title, Body::Text(text));
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.undo = true;
+        }
         cx.notify();
     }
 
@@ -268,13 +285,15 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
             (t!("pick.cherry_pick_done"), commit.short().to_owned())
         }
         GitAction::Revert { commit, .. } => (t!("pick.revert_done"), commit.short().to_owned()),
+        GitAction::Merge { message, .. } => (t!("merge.done"), first_line(message)),
         GitAction::ResolveWhole { path, keep: None } => (t!("conflict.deleted"), path.clone()),
         GitAction::ResolveWhole { path, .. } => (t!("conflict.kept"), path.clone()),
         // Announced once the repository is read again, or by the caller.
         GitAction::Fetch
         | GitAction::Pull { .. }
         | GitAction::Push { .. }
-        | GitAction::ForcePush { .. } => return None,
+        | GitAction::ForcePush { .. }
+        | GitAction::UndoTo { .. } => return None,
         // These show in the lists of files.
         GitAction::Stage { .. }
         | GitAction::Unstage { .. }
@@ -405,6 +424,18 @@ fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
             Body::Text(text) => vec![plain_text(id, text.clone().into(), cx)],
             Body::Failure(failure) => failure_body(id, failure, cx),
         })
+        .children(item.undo.then(|| {
+            button_row(button(
+                ("notification-undo", id),
+                t!("undo.button"),
+                Look::Plain,
+                cx,
+                move |view, _, cx| {
+                    view.close_notification(id, cx);
+                    view.undo_last(cx);
+                },
+            ))
+        }))
         .children(left.map(|left| {
             div()
                 .absolute()
@@ -466,9 +497,19 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
                     view.pull_by(PullMode::Rebase, cx)
                 }),
             ],
+            GitProblem::LocalChanges => &[(
+                "notification-stash-pull",
+                "pull.stash_and_rebase",
+                |view, _, cx| view.pull_stashed(cx),
+            )],
             GitProblem::RemoteMoved => &[("notification-fetch", "fetch.button", |view, _, cx| {
                 view.fetch(cx)
             })],
+            GitProblem::CannotFastForward => &[(
+                "notification-merge-commit",
+                "merge.with_commit",
+                |view, _, cx| view.merge_with_commit(cx),
+            )],
             GitProblem::StagedChanges => {
                 &[("notification-stash", "pick.stash", |view, window, cx| {
                     view.ask_stash(window, cx)

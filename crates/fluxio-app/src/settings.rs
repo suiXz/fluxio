@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use fluxio_git::actions::PullMode;
+use fluxio_git::actions::{MergeMode, PullMode};
 
 const FILE: &str = "settings.json";
 const MAX_RECENT: usize = 15;
@@ -38,6 +38,8 @@ pub struct Settings {
     pub drafts: BTreeMap<PathBuf, Draft>,
     /// How each repository pulls, as given by `PullMode::code`, when it is not the default.
     pub pull_modes: BTreeMap<PathBuf, String>,
+    /// How each repository merges from the graph, as given by `MergeMode::code`, when not the default.
+    pub merge_modes: BTreeMap<PathBuf, String>,
 }
 
 /// A commit message that is not committed yet.
@@ -74,6 +76,7 @@ impl Default for Settings {
             hidden_refs: BTreeMap::new(),
             drafts: BTreeMap::new(),
             pull_modes: BTreeMap::new(),
+            merge_modes: BTreeMap::new(),
         }
     }
 }
@@ -256,6 +259,7 @@ impl Settings {
         self.hidden_refs.remove(repo);
         self.drafts.remove(repo);
         self.pull_modes.remove(repo);
+        self.merge_modes.remove(repo);
     }
 
     /// An unknown value pulls as at first.
@@ -270,6 +274,22 @@ impl Settings {
             self.pull_modes.remove(repo);
         } else {
             self.pull_modes
+                .insert(repo.to_path_buf(), mode.code().to_owned());
+        }
+    }
+
+    /// An unknown value merges as at first.
+    pub fn merge_mode(&self, repo: &Path) -> MergeMode {
+        let code = self.merge_modes.get(repo);
+        code.and_then(|code| MergeMode::from_code(code))
+            .unwrap_or_default()
+    }
+
+    pub fn set_merge_mode(&mut self, repo: &Path, mode: MergeMode) {
+        if mode == MergeMode::default() {
+            self.merge_modes.remove(repo);
+        } else {
+            self.merge_modes
                 .insert(repo.to_path_buf(), mode.code().to_owned());
         }
     }

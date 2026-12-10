@@ -8,8 +8,9 @@ use gpui_kit::TestAppContext;
 fn menus_are_in_english(cx: &mut TestAppContext) {
     cx.update(|cx| {
         install_menus(cx);
-        assert_eq!(menu_names(cx), ["Fluxio", "File", "View"]);
+        assert_eq!(menu_names(cx), ["Fluxio", "File", "View", "Repository"]);
         assert!(menu_items(cx, "Fluxio").contains(&"Quit Fluxio".to_string()));
         assert!(menu_items(cx, "View").contains(&"Actual Size (100%)".to_string()));
+        assert!(menu_items(cx, "Repository").contains(&"Undo Last Action".to_string()));
     });
 }

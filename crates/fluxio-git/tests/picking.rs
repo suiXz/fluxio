@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use common::{git, make_demo};
 use fluxio_core::{CommitId, Operation, OperationKind, RepositoryReader};
 use fluxio_git::GixRepository;
-use fluxio_git::actions::{Git, GitAction};
+use fluxio_git::actions::{Git, GitAction, GitProblem, MergeMode};
 use fluxio_git::programs::TerminalEnv;
 
 struct Fixture {
@@ -279,4 +279,118 @@ fn a_conflicting_revert_leaves_the_files_to_resolve() {
     let failure = fixture.user.run(&action).unwrap_err();
     assert!(failure.done, "{}", failure.message);
     assert_eq!(fixture.operation().unwrap().kind, OperationKind::Revert);
+}
+
+fn merge(fixture: &Fixture, rev: &str, mode: MergeMode, message: &str) -> GitAction {
+    GitAction::Merge {
+        commit: fixture.id(rev),
+        mode,
+        message: message.into(),
+    }
+}
+
+#[test]
+fn a_merge_that_can_move_forward_does() {
+    let fixture = fixture();
+    git(&fixture.demo, &["switch", "-q", "-c", "behind", "main~1"]);
+    let action = merge(&fixture, "main", MergeMode::Auto, "Merge main");
+    fixture.user.run(&action).unwrap();
+    assert_eq!(fixture.id("behind"), fixture.id("main"));
+}
+
+#[test]
+fn a_merge_commit_is_made_when_asked_or_needed() {
+    for mode in [MergeMode::Auto, MergeMode::NoFastForward] {
+        let fixture = fixture();
+        git(&fixture.demo, &["switch", "-q", "-c", "other", "main~1"]);
+        write_commit(&fixture.demo, "other.txt", "other\n", "Other file");
+        let action = merge(&fixture, "side", mode, "Merge side into other");
+        fixture.user.run(&action).unwrap();
+        assert_eq!(fixture.subject(), "Merge side into other");
+        let parents = git(&fixture.demo, &["log", "-1", "--format=%P"]);
+        assert_eq!(parents.split(' ').count(), 2);
+    }
+}
+
+#[test]
+fn fast_forward_only_refuses_diverged_branches() {
+    let fixture = fixture();
+    let before = fixture.id("main");
+    let action = merge(&fixture, "side", MergeMode::FastForwardOnly, "Merge side");
+    let failure = fixture.user.run(&action).unwrap_err();
+    assert_eq!(failure.problem, Some(GitProblem::CannotFastForward));
+    assert_eq!(fixture.id("main"), before);
+}
+
+#[test]
+fn a_message_like_an_option_stays_a_message() {
+    let fixture = fixture();
+    git(&fixture.demo, &["switch", "-q", "-c", "other", "main~1"]);
+    write_commit(&fixture.demo, "other.txt", "other\n", "Other file");
+    let action = merge(&fixture, "side", MergeMode::NoFastForward, "--abort");
+    fixture.user.run(&action).unwrap();
+    assert_eq!(fixture.subject(), "--abort");
+}
+
+#[test]
+fn a_conflicting_merge_waits_for_the_files() {
+    let fixture = fixture();
+    let action = merge(&fixture, "side", MergeMode::Auto, "Merge side");
+    let failure = fixture.user.run(&action).unwrap_err();
+    assert!(failure.done, "{}", failure.message);
+    assert_eq!(failure.files, ["README.md"]);
+    assert_eq!(fixture.operation().unwrap().kind, OperationKind::Merge);
+    fixture
+        .user
+        .run(&GitAction::Abort(OperationKind::Merge))
+        .unwrap();
+    assert!(fixture.clean());
+}
+
+fn undo(fixture: &Fixture, branch: &str, from: &str, to: &str) -> GitAction {
+    GitAction::UndoTo {
+        branch: branch.into(),
+        from: fixture.id(from),
+        to: fixture.id(to),
+    }
+}
+
+#[test]
+fn undoing_brings_the_branch_back_and_keeps_the_changes() {
+    let fixture = fixture();
+    let before = fixture.id("main");
+    let pick = GitAction::CherryPick {
+        commit: fixture.id("side"),
+        mainline: None,
+    };
+    fixture.user.run(&pick).unwrap();
+    std::fs::write(fixture.demo.join("other.txt"), "kept\n").unwrap();
+    let action = undo(&fixture, "main", "main", "main~1");
+    fixture.user.run(&action).unwrap();
+    assert_eq!(fixture.id("main"), before);
+    assert!(!fixture.demo.join("side.txt").exists());
+    assert!(fixture.demo.join("other.txt").exists());
+}
+
+#[test]
+fn undoing_is_refused_once_the_branch_has_moved() {
+    let fixture = fixture();
+    let action = undo(&fixture, "main", "main~1", "main~1");
+    let failure = fixture.user.run(&action).unwrap_err();
+    assert_eq!(failure.problem, Some(GitProblem::HeadMoved));
+    let other = undo(&fixture, "side", "main", "main~1");
+    let failure = fixture.user.run(&other).unwrap_err();
+    assert_eq!(failure.problem, Some(GitProblem::HeadMoved));
+}
+
+#[test]
+fn undoing_never_loses_a_change_in_progress() {
+    let fixture = fixture();
+    let before = fixture.id("main");
+    std::fs::write(fixture.demo.join("README.md"), "changed\n").unwrap();
+    let action = undo(&fixture, "main", "main", "main~1");
+    fixture.user.run(&action).unwrap_err();
+    assert_eq!(fixture.id("main"), before);
+    let readme = std::fs::read_to_string(fixture.demo.join("README.md")).unwrap();
+    assert_eq!(readme, "changed\n");
 }
