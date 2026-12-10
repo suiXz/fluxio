@@ -424,3 +424,34 @@ fn a_refused_push_offers_the_force_push(cx: &mut TestAppContext) {
     fixture.click(cx, "prompt-cancel");
     assert_eq!(fixture.on_origin("main"), "Elsewhere 2");
 }
+
+#[gpui_kit::test]
+fn a_stopped_fetch_ends_at_once_and_says_nothing(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        follow(demo);
+        push_elsewhere(demo);
+        // The remote takes its time: only the stop can end the fetch early.
+        git(
+            demo,
+            &[
+                "config",
+                "remote.origin.uploadpack",
+                "sleep 30; git-upload-pack",
+            ],
+        );
+    });
+    let before = git(&fixture.demo, &["rev-parse", "origin/main"]);
+    let started = std::time::Instant::now();
+    cx.update(|cx| {
+        fixture.view.update(cx, |view, cx| {
+            view.fetch(cx);
+            assert!(view.is_on_network());
+            view.stop_network();
+        })
+    });
+    cx.run_until_parked();
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
+    cx.update(|cx| assert!(!fixture.view.read(cx).is_on_network()));
+    assert_eq!(git(&fixture.demo, &["rev-parse", "origin/main"]), before);
+    assert_eq!(fixture.said(cx, 0), pair("", ""));
+}

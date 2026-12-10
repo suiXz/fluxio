@@ -88,3 +88,52 @@ fn section_rows_span_the_panel(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn clicking_a_section_folds_and_unfolds_it(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, _view) = open_demo(cx);
+    for shown in [false, true] {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("section:Local", cx);
+            window.render_frame(cx);
+            assert_eq!(window.try_find("ref:main").is_some(), shown);
+            assert!(window.find("section:Remote").visible());
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn clicking_a_folder_opens_and_closes_it(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, _view) = open_demo(cx);
+    for shown in [true, false] {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("folder:Local:feature", cx);
+            window.render_frame(cx);
+            assert_eq!(window.try_find("ref:feature/export").is_some(), shown);
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn cmd_alt_f_shows_the_panel_and_types_in_its_filter(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.press("cmd-j", cx);
+        window.render_frame(cx);
+        window.press("cmd-alt-f", cx);
+    })
+    .unwrap();
+    cx.update(|cx| assert!(view.read(cx).refs_panel_visible()));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.input("export", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("ref:gh-pages").is_none());
+        assert!(window.find("ref:feature/export").visible());
+    })
+    .unwrap();
+}

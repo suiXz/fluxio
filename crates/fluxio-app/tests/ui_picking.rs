@@ -176,6 +176,34 @@ fn a_merge_commit_asks_whose_changes_to_copy(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_other_button_copies_the_changes_of_the_merged_into_side(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        for side in ["left", "right"] {
+            git(demo, &["switch", "-q", "-c", side, "main"]);
+            std::fs::write(demo.join(format!("{side}.txt")), side).unwrap();
+            git(demo, &["add", "."]);
+            git(demo, &["commit", "-q", "-m", &format!("Add {side}")]);
+        }
+        git(demo, &["switch", "-q", "left"]);
+        git(
+            demo,
+            &["merge", "-q", "--no-ff", "-m", "Merge right", "right"],
+        );
+        git(demo, &["switch", "-q", "main"]);
+    });
+    fixture.open_menu(cx, "Merge right");
+    fixture.choose(cx, "Cherry-pick onto main");
+    // `left` moved to the merge: its first parent has no name left.
+    let first = git(&fixture.demo, &["rev-parse", "--short", "left~1"]);
+    let other = fixture.label(cx, "prompt-other");
+    assert_eq!(other, Some(format!("Changes from {first}")));
+    fixture.click(cx, "prompt-other");
+    assert_eq!(fixture.last(), "Merge right");
+    assert!(fixture.demo.join("left.txt").exists());
+    assert!(!fixture.demo.join("right.txt").exists());
+}
+
+#[gpui_kit::test]
 fn a_commit_of_the_branch_is_reverted(cx: &mut TestAppContext) {
     let fixture = open(cx, |_| {});
     fixture.open_menu(cx, "Add CSV export");
