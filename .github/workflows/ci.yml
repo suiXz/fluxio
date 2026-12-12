@@ -49,6 +49,34 @@ jobs:
       - name: Tests
         run: cargo test --workspace
 
+  coverage:
+    name: Test coverage
+    runs-on: ubuntu-latest
+    env:
+      # Debug info is not needed to count lines: the build stays small enough for the runner.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the Linux libraries GPUI needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc g++ clang libfontconfig-dev libwayland-dev libwebkit2gtk-4.1-dev \
+            libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan1
+
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup component add llvm-tools-preview
+
+      - uses: taiki-e/install-action@cargo-llvm-cov
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Coverage
+        run: make coverage
+
   dependencies:
     name: Dependency licenses and advisories
     runs-on: ubuntu-latest

@@ -1,10 +1,16 @@
-.PHONY: check linux demo perf graph install
+.PHONY: check coverage linux demo perf graph install
 
 check:
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets -- -D warnings
 	INSTA_UPDATE=no cargo test --workspace
 	cargo deny check
+
+# Fails when the tests run less than this share of the lines: raise it when coverage goes up.
+COVERAGE_MIN := 94
+
+coverage:
+	INSTA_UPDATE=no cargo llvm-cov --workspace --summary-only --fail-under-lines $(COVERAGE_MIN)
 
 linux:
 	docker build -t fluxio-linux -f docker/Dockerfile .

@@ -138,6 +138,7 @@ Install the extra tools once: `cargo install --locked cargo-deny cargo-insta`.
 | Command | What it does |
 |---|---|
 | `make check` | Formatting, clippy, all tests and dependency licenses — run it before every commit |
+| `make coverage` | Runs the tests with `cargo llvm-cov` and fails under 94 % of the lines (needs `cargo install cargo-llvm-cov` and `rustup component add llvm-tools-preview`) |
 | `make linux` | The same checks in a Linux container (Docker or OrbStack) |
 | `make demo` | Rebuilds the demo repository in `.demo/` |
 | `make perf` | Times commit ordering and lane layout on 50,000 commits (release build) |
