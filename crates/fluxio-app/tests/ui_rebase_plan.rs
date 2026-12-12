@@ -307,3 +307,127 @@ fn a_click_chooses_the_row(cx: &mut TestAppContext) {
     fixture.press(cx, "d");
     assert_eq!(fixture.actions(cx)[2], RebaseAction::Drop);
 }
+
+impl Fixture {
+    /// Replaces the text of the message box shown under `label`.
+    fn write_message(&self, cx: &mut TestAppContext, label: &str, text: &str) {
+        self.choose(cx, label);
+        cx.update_window(self.handle, |_, window, cx| {
+            window.press(
+                if cfg!(target_os = "macos") {
+                    "cmd-a"
+                } else {
+                    "ctrl-a"
+                },
+                cx,
+            );
+            window.input(text, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn message(&self, rev: &str) -> String {
+        git(&self.demo, &["log", "-1", "--format=%B", rev])
+            .trim_end()
+            .to_owned()
+    }
+}
+
+#[gpui_kit::test]
+fn a_squash_joins_the_row_below_with_the_message_written(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.plan_from(cx, "Report skeleton");
+    fixture.press(cx, "down");
+    fixture.press(cx, "s");
+    assert_eq!(
+        fixture.label(cx, "plan-summary").as_deref(),
+        Some("4 commits → 3 · 1 joined")
+    );
+    assert!(fixture.has(cx, "Message of the joined commit"));
+    // Letters typed in the box stay in it.
+    fixture.write_message(
+        cx,
+        "Message of the joined commit",
+        "Filters and export\n\nboth",
+    );
+    assert_eq!(fixture.actions(cx)[0], RebaseAction::Pick);
+    fixture.click(cx, "plan-start");
+    fixture.reload(cx);
+    assert_eq!(
+        fixture.log(),
+        [
+            "Report polish",
+            "Filters and export",
+            "Report totals",
+            "Report skeleton"
+        ]
+    );
+    assert_eq!(fixture.message("HEAD~1"), "Filters and export\n\nboth");
+}
+
+#[gpui_kit::test]
+fn a_fixup_keeps_the_message_below(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.plan_from(cx, "Report skeleton");
+    fixture.press(cx, "f");
+    assert!(!fixture.has(cx, "Message of the joined commit"));
+    fixture.click(cx, "plan-start");
+    fixture.reload(cx);
+    assert_eq!(fixture.log()[0], "Report export button");
+    assert_eq!(fixture.log().len(), 4);
+}
+
+#[gpui_kit::test]
+fn a_reword_starts_once_the_message_changes(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.plan_from(cx, "Report skeleton");
+    fixture.press(cx, "r");
+    assert!(fixture.has(cx, "New message"));
+    fixture.click(cx, "plan-start");
+    assert!(fixture.is_open(cx));
+    fixture.write_message(cx, "New message", "Polish the report");
+    assert_eq!(
+        fixture.label(cx, "plan-summary").as_deref(),
+        Some("4 commits → 4 · 1 message changed")
+    );
+    fixture.click(cx, "plan-start");
+    fixture.reload(cx);
+    assert_eq!(fixture.message("HEAD"), "Polish the report");
+}
+
+#[gpui_kit::test]
+fn a_squash_with_nothing_under_it_cannot_start(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    let before = report(&fixture.demo);
+    fixture.plan_from(cx, "Report skeleton");
+    fixture.click(cx, ("plan-row", 3usize));
+    fixture.press(cx, "s");
+    assert!(fixture.label(cx, ("plan-alone", 3usize)).is_some());
+    fixture.click(cx, "plan-start");
+    assert!(fixture.is_open(cx));
+    assert_eq!(report(&fixture.demo), before);
+}
+
+#[gpui_kit::test]
+fn the_commit_menu_opens_the_plan_already_set(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.open_menu(cx, "Report filters");
+    fixture.choose(cx, "Squash into the Commit Before");
+    assert_eq!(fixture.summaries(cx).len(), 4);
+    assert_eq!(fixture.actions(cx)[2], RebaseAction::Squash);
+    let selected = cx.update(|cx| fixture.view.read(cx).plan_selection());
+    assert_eq!(selected, Some(2));
+    fixture.press(cx, "escape");
+
+    fixture.open_menu(cx, "Report polish");
+    fixture.choose(cx, "Drop This Commit…");
+    assert_eq!(fixture.actions(cx), [RebaseAction::Drop]);
+    fixture.press(cx, "escape");
+
+    fixture.open_menu(cx, "Initial commit");
+    assert!(fixture.has(
+        cx,
+        "Squash into the Commit Before — Nothing comes before this commit."
+    ));
+}

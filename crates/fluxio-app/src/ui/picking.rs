@@ -23,6 +23,12 @@ pub enum Pick {
     },
     /// The commits of the current branch after this one, rearranged in a plan.
     Rebase(CommitId),
+    /// The same plan, from `base`, with `commit` already given an action.
+    RebaseWith {
+        base: CommitId,
+        commit: CommitId,
+        action: fluxio_core::RebaseAction,
+    },
 }
 
 /// An entry of the commit menu, greyed with its reason when it cannot be used.
@@ -95,6 +101,7 @@ impl RepoView {
         ];
         entries.extend(merges);
         entries.push(self.rebase_entry(id));
+        entries.extend(self.rebase_shortcuts(id));
         entries
     }
 
@@ -141,10 +148,15 @@ impl RepoView {
     }
 
     pub fn start_pick(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
-        if let Pick::Rebase(base) = pick {
-            // Nothing runs yet: the plan opens, and git says itself what stops it.
-            self.open_plan(base, window, cx);
-            return;
+        // Nothing runs yet: the plan opens, and git says itself what stops it.
+        match pick {
+            Pick::Rebase(base) => return self.open_plan(base, window, cx),
+            Pick::RebaseWith {
+                base,
+                commit,
+                action,
+            } => return self.open_plan_with(base, &commit, action, window, cx),
+            _ => {}
         }
         if self.is_acting() || self.refuse_staged(&pick, cx) {
             return;
@@ -153,7 +165,7 @@ impl RepoView {
             Pick::CherryPick(id) => self.cherry_pick(id, window, cx),
             Pick::Revert(id) => self.revert(id, window, cx),
             Pick::Merge { commit, name } => self.merge(commit, name, window, cx),
-            Pick::Rebase(_) => {}
+            Pick::Rebase(_) | Pick::RebaseWith { .. } => {}
         }
     }
 
@@ -166,7 +178,7 @@ impl RepoView {
             Pick::CherryPick(_) => t!("pick.cherry_pick_failed"),
             Pick::Revert(_) => t!("pick.revert_failed"),
             Pick::Merge { .. } => t!("merge.failed"),
-            Pick::Rebase(_) => t!("rebase.failed"),
+            Pick::Rebase(_) | Pick::RebaseWith { .. } => t!("rebase.failed"),
         };
         let failure = Failure {
             files_text: String::new(),

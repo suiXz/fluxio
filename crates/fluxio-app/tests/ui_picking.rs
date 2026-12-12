@@ -208,6 +208,10 @@ fn a_commit_of_the_branch_is_reverted(cx: &mut TestAppContext) {
     let fixture = open(cx, |_| {});
     fixture.open_menu(cx, "Add CSV export");
     assert!(fixture.has_entry(cx, "Revert This Commit — not in main"));
+    // The menu is long: closed first, so that it does not cover the next row.
+    cx.update_window(fixture.handle, |_, window, cx| window.press("escape", cx))
+        .unwrap();
+    cx.run_until_parked();
     fixture.open_menu(cx, "Fix date format");
     fixture.choose(cx, "Revert This Commit");
     assert_eq!(fixture.last(), "Revert \"Fix date format\"");

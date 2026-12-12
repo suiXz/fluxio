@@ -1,14 +1,17 @@
 //! The plan of an interactive rebase, arranged in place of the graph before git runs it.
 
+use std::collections::HashMap;
+
 use fluxio_core::{CommitId, Head, RebaseAction, RebasePlan};
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::{
-    AnyElement, Context, FocusHandle, KeyDownEvent, Render, SharedString, TestSupportExt, Window,
-    div, prelude::*,
+    AnyElement, Context, Entity, FocusHandle, KeyDownEvent, Render, SharedString, TestSupportExt,
+    Window, div, prelude::*,
 };
 use rust_i18n::t;
 
@@ -18,13 +21,16 @@ use super::repo_view::RepoView;
 use crate::i18n::explain_read_error;
 
 /// Actions offered in the plan.
-const OFFERED: [RebaseAction; 3] = [RebaseAction::Pick, RebaseAction::Edit, RebaseAction::Drop];
+const OFFERED: [RebaseAction; 6] = RebaseAction::ALL;
 
 /// The plan being arranged, and its chosen row.
 pub struct OpenPlan {
     pub plan: RebasePlan,
     pub selected: usize,
     pub focus: FocusHandle,
+    /// The message box of each group that gets a message, by its first commit, with the text it
+    /// was given: it follows the group while the user has not typed in it.
+    editors: HashMap<CommitId, (Entity<TextareaState>, String)>,
 }
 
 /// A row being moved with the mouse; also what follows the pointer.
@@ -58,6 +64,55 @@ impl RepoView {
             reason: self.rebase_reason(id),
             pick: Pick::Rebase(id.clone()),
         }
+    }
+
+    /// Reword, squash, fixup and drop of one commit: the plan opens already set.
+    pub fn rebase_shortcuts(&self, id: &CommitId) -> Vec<PickEntry> {
+        let parent = |id: &CommitId| {
+            self.commit_by_id(id)
+                .and_then(|c| c.parents.first().cloned())
+        };
+        let first = || Some(t!("rebase.first_commit").into_owned());
+        let entry = |label: String, base: Option<CommitId>, action| match base {
+            Some(base) => PickEntry {
+                label,
+                reason: self.rebase_reason(&base),
+                pick: Pick::RebaseWith {
+                    base,
+                    commit: id.clone(),
+                    action,
+                },
+            },
+            None => PickEntry {
+                label,
+                reason: first(),
+                pick: Pick::Rebase(id.clone()),
+            },
+        };
+        let before = parent(id);
+        let before_before = before.as_ref().and_then(parent);
+        vec![
+            entry(
+                t!("rebase.reword_menu").into_owned(),
+                before.clone(),
+                RebaseAction::Reword,
+            ),
+            entry(
+                t!("rebase.squash_menu").into_owned(),
+                before_before.clone(),
+                RebaseAction::Squash,
+            ),
+            entry(
+                t!("rebase.fixup_menu").into_owned(),
+                before_before,
+                RebaseAction::Fixup,
+            ),
+            entry(
+                t!("rebase.drop_menu").into_owned(),
+                before,
+                RebaseAction::Drop,
+            ),
+        ]
     }
 
     /// Why the commits after `id` cannot be rebased, read from the graph already loaded.
@@ -110,6 +165,7 @@ impl RepoView {
                     plan,
                     selected: 0,
                     focus,
+                    editors: HashMap::new(),
                 });
                 self.show_step(0, cx);
             }
@@ -120,6 +176,28 @@ impl RepoView {
             }
         }
         cx.notify();
+    }
+
+    /// Opens the plan with `commit` already given `action`, and chosen.
+    pub fn open_plan_with(
+        &mut self,
+        base: CommitId,
+        commit: &CommitId,
+        action: RebaseAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_plan(base, window, cx);
+        let index = self.plan.as_ref().and_then(|open| {
+            open.plan
+                .steps
+                .iter()
+                .position(|step| &step.commit == commit)
+        });
+        if let Some(index) = index {
+            self.set_step_action(index, action, cx);
+            self.select_step(index, cx);
+        }
     }
 
     pub fn close_plan(&mut self, cx: &mut Context<Self>) {
@@ -196,10 +274,14 @@ impl RepoView {
         );
     }
 
-    fn on_plan_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_plan_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = &self.plan else {
             return;
         };
+        // Keys typed in a message box are its own.
+        if !open.focus.is_focused(window) {
+            return;
+        }
         let (selected, last) = (open.selected, open.plan.steps.len().saturating_sub(1));
         let keys = &event.keystroke;
         let (alt, plain) = (keys.modifiers.alt, !keys.modifiers.modified());
@@ -216,6 +298,56 @@ impl RepoView {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+/// Rows whose group gets a message written in the plan: the reworded ones and the squashed groups.
+fn message_roots(plan: &RebasePlan) -> Vec<usize> {
+    (0..plan.steps.len())
+        .filter(|&index| plan.group_root(index) == Some(index))
+        .filter(|&root| plan.steps[root].action == RebaseAction::Reword || plan.has_squash(root))
+        .collect()
+}
+
+impl RepoView {
+    /// Gives each group its message box, and the plan what is typed in them.
+    fn sync_messages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = &mut self.plan else {
+            return;
+        };
+        let roots = message_roots(&open.plan);
+        let ids: Vec<CommitId> = roots
+            .iter()
+            .map(|&r| open.plan.steps[r].commit.clone())
+            .collect();
+        open.editors.retain(|id, _| ids.contains(id));
+        for (root, id) in roots.into_iter().zip(ids) {
+            let mut default = open.plan.steps[root].message.trim_end().to_owned();
+            if open.plan.has_squash(root) {
+                let mut fresh = open.plan.clone();
+                fresh.steps[root].new_message = None;
+                default = fresh.group_message(root);
+            }
+            let (editor, given) = open.editors.entry(id).or_insert_with(|| {
+                let editor = cx.new(|cx| {
+                    TextareaState::new(window, cx)
+                        .auto_grow(2, 8)
+                        .default_value(default.clone())
+                });
+                (editor, default.clone())
+            });
+            // Untouched: it follows the commits joined to the group.
+            if editor.read(cx).value().as_ref() == given.as_str() && *given != default {
+                editor.update(cx, |editor, cx| {
+                    editor.set_value(default.clone(), window, cx)
+                });
+                *given = default;
+            }
+            let text = editor.read(cx).value().to_string();
+            if open.plan.steps[root].new_message.as_deref() != Some(text.as_str()) {
+                open.plan.set_message(root, text);
+            }
         }
     }
 }
@@ -240,9 +372,19 @@ fn summary_text(plan: &RebasePlan) -> String {
         .into_owned(),
     ];
     parts.extend(counted(
+        summary.squashed,
+        "rebase.squashed.one",
+        "rebase.squashed.other",
+    ));
+    parts.extend(counted(
         summary.dropped,
         "rebase.dropped.one",
         "rebase.dropped.other",
+    ));
+    parts.extend(counted(
+        summary.reworded,
+        "rebase.reworded.one",
+        "rebase.reworded.other",
     ));
     parts.extend(counted(
         summary.stops,
@@ -262,7 +404,13 @@ fn action_color(action: RebaseAction, cx: &Context<RepoView>) -> gpui_kit::Hsla 
     }
 }
 
-pub(super) fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> AnyElement {
+pub(super) fn render(
+    view: &mut RepoView,
+    window: &mut Window,
+    cx: &mut Context<RepoView>,
+) -> AnyElement {
+    view.sync_messages(window, cx);
+    let view = &*view;
     let Some(open) = &view.plan else {
         return div().into_any_element();
     };
@@ -294,7 +442,19 @@ pub(super) fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>
     let title = t!("rebase.title", head = head).into_owned();
     let subtitle = t!("rebase.subtitle", sha = plan.base.short()).into_owned();
     let entity = cx.entity().downgrade();
-    let rows = plan.steps.iter().enumerate().map(|(index, step)| {
+    let roots = message_roots(plan);
+    let group_color = cx.theme().info;
+    let danger = cx.theme().danger;
+    let rows = plan.steps.iter().enumerate().flat_map(|(index, step)| {
+        let root = plan.group_root(index);
+        let grouped = match root {
+            Some(root) if root != index => true,
+            Some(root) => {
+                (0..root).any(|i| plan.steps[i].action.joins() && plan.group_root(i) == Some(root))
+            }
+            None => false,
+        };
+        let alone = step.action.joins() && root.is_none();
         let author = view
             .commit_by_id(&step.commit)
             .map(|c| c.author.name.clone())
@@ -326,11 +486,47 @@ pub(super) fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>
                 .text_color(cx.theme().warning)
                 .child(t!("rebase.stop_here"))
         });
+        let alone = alone.then(|| {
+            div()
+                .id(("plan-alone", index))
+                .test_support()
+                .aria_label(t!("rebase.nothing_under").into_owned())
+                .flex_none()
+                .text_xs()
+                .text_color(danger)
+                .child(t!("rebase.nothing_under"))
+        });
+        let message = roots.contains(&index).then(|| {
+            let editor = open
+                .editors
+                .get(&step.commit)
+                .map(|(editor, _)| editor.clone());
+            let label = if plan.has_squash(index) {
+                t!("rebase.squash_message")
+            } else {
+                t!("rebase.new_message")
+            };
+            div()
+                .id(("plan-message", index))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .pl_8()
+                .pr_3()
+                .py_2()
+                .border_b_1()
+                .border_color(border)
+                .border_l_2()
+                .text_xs()
+                .child(div().text_color(group_color).child(label.clone()))
+                .children(editor.map(|editor| Textarea::new(&editor).aria_label(label)))
+                .into_any_element()
+        });
         let dragged = DraggedStep {
             from: index,
             text: step.summary.clone().into(),
         };
-        div()
+        let row = div()
             .id(("plan-row", index))
             .test_support()
             .aria_label(spoken)
@@ -341,6 +537,7 @@ pub(super) fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>
             .px_3()
             .border_b_1()
             .border_color(border)
+            .when(grouped, |row| row.border_l_2().border_color(group_color))
             .when(index == open.selected, |row| row.bg(selected_bg))
             .hover(move |row| row.bg(hover))
             .cursor_pointer()
@@ -371,8 +568,10 @@ pub(super) fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>
                     .child(step.summary.clone()),
             )
             .children(stop)
+            .children(alone)
             .child(div().flex_none().text_xs().text_color(muted).child(author))
-            .into_any_element()
+            .into_any_element();
+        std::iter::once(row).chain(message)
     });
     let base_row = div()
         .id("plan-base")
