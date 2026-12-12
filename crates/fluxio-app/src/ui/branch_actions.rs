@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use fluxio_core::{ChangeArea, ChangeStatus, CommitId, FileChange, GitRef, RefKind};
+use fluxio_core::{ChangeArea, ChangeStatus, CommitId, FileChange, GitRef, OperationKind, RefKind};
 use fluxio_git::actions::{Git, GitAction, MergeMode, is_branch_name};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -109,7 +109,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::CherryPick { .. } => t!("pick.cherry_pick_failed"),
         GitAction::Revert { .. } => t!("pick.revert_failed"),
         GitAction::Merge { .. } => t!("merge.failed"),
-        GitAction::UndoTo { .. } => t!("undo.failed"),
+        GitAction::UndoTo { .. } | GitAction::MoveBranch { .. } => t!("undo.failed"),
         GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => t!("rebase.failed"),
     }
     .into_owned()
@@ -544,6 +544,9 @@ impl RepoView {
             if rebases || matches!(action, GitAction::Pull { .. }) {
                 self.last_rebase = rebases.then(|| action.clone());
             }
+            if rebases {
+                self.offer_force_push = self.rewrites_pushed(&action);
+            }
         }
         if self.is_acting() {
             // Quick clicks on files follow one another; anything else waits for the user.
@@ -582,7 +585,9 @@ impl RepoView {
         let cancelled = Arc::new(AtomicBool::new(false));
         self.network = action.uses_network().then(|| cancelled.clone());
         let news = self.news_of(&action);
-        let sent = self.push_message(&action);
+        let sent = self
+            .push_message(&action)
+            .or_else(|| self.rebase_message(&action));
         let stop = cancelled.clone();
         let git = ready_git(cx);
         self._action = Some(cx.spawn(async move |this, cx| {
@@ -617,12 +622,20 @@ impl RepoView {
                         {
                             view.committed(message, cx);
                         }
+                        let ended = view.rebase_ended(&asked);
+                        let force = ended && std::mem::take(&mut view.offer_force_push);
+                        if matches!(asked, GitAction::Abort(OperationKind::Rebase)) {
+                            view.offer_force_push = false;
+                        }
                         if let Some((title, text)) = view.undone_message() {
                             view.announce(title, text, cx);
                         } else if let Some((title, text)) = sent.or_else(|| done_message(&asked)) {
                             match view.ends_undoable(&asked) {
                                 true => view.announce_undoable(title, text, cx),
                                 false => view.announce(title, text, cx),
+                            }
+                            if force {
+                                view.offer_force_push_on_last(cx);
                             }
                         }
                         if let Some(next) = view.queue.pop_front() {
@@ -639,6 +652,9 @@ impl RepoView {
                         view.queue.clear();
                         view.undone = None;
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
+                        if !(done && leaves_operation(&asked)) {
+                            view.offer_force_push = false;
+                        }
                         view.follow_head &= done;
                         if done && leaves_operation(&asked) {
                             // The files to resolve, next to the banner that says what is left.

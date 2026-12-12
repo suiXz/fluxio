@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use fluxio_core::{CommitId, Head, RebaseAction, RebasePlan};
+use fluxio_core::{CommitId, Head, OperationKind, RebaseAction, RebasePlan};
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Sizable;
@@ -337,6 +337,65 @@ impl RepoView {
             ),
             _ => self.pull_stashed(cx),
         }
+    }
+
+    /// Commits a rebase replays: those of its plan, or all of the branch's own.
+    fn replayed(&self, action: &GitAction) -> Vec<CommitId> {
+        match action {
+            GitAction::RebaseInteractive { plan, .. } => {
+                plan.steps.iter().map(|s| s.commit.clone()).collect()
+            }
+            GitAction::Rebase { onto, .. } => self
+                .snapshot()
+                .and_then(|s| Some(s.only_in(s.head.target()?, onto)))
+                .map(|own| own.iter().map(|c| c.id.clone()).collect())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether the rebase rewrites commits a remote already has.
+    pub(super) fn rewrites_pushed(&self, action: &GitAction) -> bool {
+        let Some(snapshot) = self.snapshot() else {
+            return false;
+        };
+        self.replayed(action)
+            .iter()
+            .any(|id| snapshot.is_pushed(id))
+    }
+
+    /// What is said once a rebase has run: how many commits came out of how many.
+    pub(super) fn rebase_message(&self, action: &GitAction) -> Option<(String, String)> {
+        let (before, after) = match action {
+            GitAction::RebaseInteractive { plan, .. } => {
+                let summary = plan.summary();
+                (summary.before, summary.after)
+            }
+            GitAction::Rebase { .. } => {
+                let count = self.replayed(action).len();
+                (count, count)
+            }
+            _ => return None,
+        };
+        let name = self.head_name();
+        let text = t!(
+            "rebase.done_text",
+            before = before,
+            after = after,
+            name = name
+        );
+        Some((t!("rebase.done").into_owned(), text.into_owned()))
+    }
+
+    /// Whether a success of `action` ends a rebase.
+    pub(super) fn rebase_ended(&self, action: &GitAction) -> bool {
+        matches!(
+            action,
+            GitAction::Rebase { .. }
+                | GitAction::RebaseInteractive { .. }
+                | GitAction::Continue(OperationKind::Rebase)
+                | GitAction::SkipCommit(OperationKind::Rebase)
+        )
     }
 
     /// Other local branches on the commits of the plan, with their commit.
