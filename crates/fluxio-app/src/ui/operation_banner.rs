@@ -1,6 +1,6 @@
 //! Says that a merge or a rebase waits for the user, and ends it.
 
-use fluxio_core::{ChangeArea, ChangeStatus, Operation, OperationKind};
+use fluxio_core::{ChangeArea, ChangeStatus, Operation, OperationKind, Stop};
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{AnyElement, Context, SharedString, TestSupportExt, div, prelude::*};
@@ -84,11 +84,43 @@ fn summary(operation: &Operation, conflicts: usize, empty: bool) -> String {
     t!("operation.summary", what = what, state = state).into_owned()
 }
 
+/// A rebase stopped on an `edit`: which commit, and what Continue does with the staged files.
+fn edit_stop(view: &RepoView, operation: &Operation) -> Option<(String, String)> {
+    let Some(Stop::Edit(id)) = &operation.stopped else {
+        return None;
+    };
+    let title = view.commit_title(id).unwrap_or_default();
+    let (step, total) = operation.step.unwrap_or((0, 0));
+    let text = t!(
+        "operation.rebase.edit",
+        sha = id.short(),
+        title = title,
+        step = step,
+        total = total
+    );
+    let note = t!("operation.rebase.edit_note", sha = id.short());
+    Some((text.into_owned(), note.into_owned()))
+}
+
 pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyElement> {
     let operation = view.operation()?;
     let conflicts = view.conflicts().len();
     let empty = view.is_empty_pick(&operation, conflicts);
-    let text = SharedString::from(summary(&operation, conflicts, empty));
+    let stop = edit_stop(view, &operation).filter(|_| conflicts == 0);
+    let text = SharedString::from(match &stop {
+        Some((text, _)) => text.clone(),
+        None => summary(&operation, conflicts, empty),
+    });
+    let note = stop.map(|(_, note)| {
+        div()
+            .id("operation-note")
+            .test_support()
+            .aria_label(note.clone())
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .child(note)
+    });
+    let editing = note.is_some();
     let theme = cx.theme();
     let warning = theme.warning;
     let usable = !view.is_acting();
@@ -110,10 +142,12 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
             |view, window, cx| view.resolve_first(window, cx),
         )
     });
-    let skips = matches!(
-        operation.kind,
-        OperationKind::Rebase | OperationKind::CherryPick
-    );
+    // Skipping an edit stop would drop the commit with the changes made to it.
+    let skips = !editing
+        && matches!(
+            operation.kind,
+            OperationKind::Rebase | OperationKind::CherryPick
+        );
     let keep = empty.then(|| {
         let text = t!("operation.keep_empty");
         button(
@@ -165,13 +199,19 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
             .text_sm()
             .child(
                 div()
-                    .id("operation-text")
-                    .test_support()
-                    .aria_label(text.clone())
                     .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .child(text),
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("operation-text")
+                            .test_support()
+                            .aria_label(text.clone())
+                            .truncate()
+                            .child(text),
+                    )
+                    .children(note),
             )
             .child(
                 div()
