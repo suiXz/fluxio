@@ -413,7 +413,7 @@ impl RepoView {
         self.ask(confirm, window, cx);
     }
 
-    fn ask(&mut self, confirm: Confirm, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn ask(&mut self, confirm: Confirm, window: &mut Window, cx: &mut Context<Self>) {
         self.prompt = Some(Prompt::Confirm(confirm));
         self.prompt_focus.focus(window, cx);
         cx.notify();
@@ -535,6 +535,15 @@ impl RepoView {
     pub fn run_action(&mut self, action: GitAction, cx: &mut Context<Self>) {
         if matches!(action, GitAction::Merge { .. }) && !self.is_acting() {
             self.last_merge = Some(action.clone());
+        }
+        if !self.is_acting() {
+            let rebases = matches!(
+                action,
+                GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. }
+            );
+            if rebases || matches!(action, GitAction::Pull { .. }) {
+                self.last_rebase = rebases.then(|| action.clone());
+            }
         }
         if self.is_acting() {
             // Quick clicks on files follow one another; anything else waits for the user.

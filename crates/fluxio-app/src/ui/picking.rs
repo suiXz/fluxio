@@ -23,6 +23,12 @@ pub enum Pick {
     },
     /// The commits of the current branch after this one, rearranged in a plan.
     Rebase(CommitId),
+    /// The current branch replayed on a branch, as it is or through a plan.
+    RebaseOnto {
+        onto: CommitId,
+        name: String,
+        interactive: bool,
+    },
     /// The same plan, from `base`, with `commit` already given an action.
     RebaseWith {
         base: CommitId,
@@ -156,6 +162,11 @@ impl RepoView {
                 commit,
                 action,
             } => return self.open_plan_with(base, &commit, action, window, cx),
+            Pick::RebaseOnto {
+                onto,
+                name,
+                interactive,
+            } => return self.rebase_onto(onto, name, interactive, window, cx),
             _ => {}
         }
         if self.is_acting() || self.refuse_staged(&pick, cx) {
@@ -165,7 +176,7 @@ impl RepoView {
             Pick::CherryPick(id) => self.cherry_pick(id, window, cx),
             Pick::Revert(id) => self.revert(id, window, cx),
             Pick::Merge { commit, name } => self.merge(commit, name, window, cx),
-            Pick::Rebase(_) | Pick::RebaseWith { .. } => {}
+            Pick::Rebase(_) | Pick::RebaseWith { .. } | Pick::RebaseOnto { .. } => {}
         }
     }
 
@@ -178,7 +189,9 @@ impl RepoView {
             Pick::CherryPick(_) => t!("pick.cherry_pick_failed"),
             Pick::Revert(_) => t!("pick.revert_failed"),
             Pick::Merge { .. } => t!("merge.failed"),
-            Pick::Rebase(_) | Pick::RebaseWith { .. } => t!("rebase.failed"),
+            Pick::Rebase(_) | Pick::RebaseWith { .. } | Pick::RebaseOnto { .. } => {
+                t!("rebase.failed")
+            }
         };
         let failure = Failure {
             files_text: String::new(),

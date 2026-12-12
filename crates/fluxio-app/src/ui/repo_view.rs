@@ -107,6 +107,8 @@ pub struct RepoView {
     pub(super) merge_mode: MergeMode,
     /// The last merge asked for, offered again with a merge commit when it cannot move forward.
     pub(super) last_merge: Option<GitAction>,
+    /// The last rebase asked for, offered again with the changed files put aside.
+    pub(super) last_rebase: Option<GitAction>,
     /// The last cherry-pick, revert or merge started here, while it can be undone.
     pub(super) undoable: Option<Undoable>,
     /// What was just undone, announced once the repository is read again.
@@ -261,6 +263,7 @@ impl RepoView {
             pull_mode,
             merge_mode,
             last_merge: None,
+            last_rebase: None,
             undoable: None,
             undone: None,
             notifications: Notifications::default(),

@@ -177,9 +177,15 @@ fn render_row(
                         let view = view.read(cx);
                         view.merge_entry(&menu_ref.target, Some(menu_ref.name.clone()))
                     });
-                let menu = match merge {
-                    Some(entry) => pick_menu(menu, vec![entry], &entity).separator(),
-                    None => menu,
+                let rebases = entity
+                    .upgrade()
+                    .filter(|_| merges && !is_current)
+                    .map(|view| view.read(cx).rebase_onto_entries(&menu_ref))
+                    .unwrap_or_default();
+                let entries: Vec<_> = merge.into_iter().chain(rebases).collect();
+                let menu = match entries.is_empty() {
+                    false => pick_menu(menu, entries, &entity).separator(),
+                    true => menu,
                 };
                 let item = |key: &str, action: fn(&mut RepoView, &str, &mut Context<RepoView>)| {
                     let (entity, name) = (entity.clone(), ref_name.clone());

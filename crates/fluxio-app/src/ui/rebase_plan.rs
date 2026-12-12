@@ -28,6 +28,11 @@ pub struct OpenPlan {
     pub plan: RebasePlan,
     pub selected: usize,
     pub focus: FocusHandle,
+    /// Where the commits go: the base itself, or the tip of another branch, by its name.
+    pub onto: CommitId,
+    pub onto_name: Option<String>,
+    /// Whether the other branches on these commits move with them.
+    pub move_branches: bool,
     /// The message box of each group that gets a message, by its first commit, with the text it
     /// was given: it follows the group while the user has not typed in it.
     editors: HashMap<CommitId, (Entity<TextareaState>, String)>,
@@ -53,6 +58,14 @@ impl Render for DraggedStep {
             .text_color(theme.foreground)
             .text_sm()
             .child(self.text.clone())
+    }
+}
+
+impl OpenPlan {
+    /// Something to do: a changed plan, or another place to replay it, and no problem.
+    pub fn can_start(&self) -> bool {
+        let moves = self.plan.is_changed() || self.onto != self.plan.base;
+        moves && self.plan.problems().is_empty()
     }
 }
 
@@ -162,6 +175,18 @@ impl RepoView {
 
     /// Shows the commits after `base` in place of the graph.
     pub fn open_plan(&mut self, base: CommitId, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_plan_onto(base.clone(), base, None, window, cx);
+    }
+
+    /// The plan of the commits after `base`, to be replayed on `onto`.
+    fn open_plan_onto(
+        &mut self,
+        base: CommitId,
+        onto: CommitId,
+        onto_name: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match self.reader.rebase_plan(&base) {
             Ok(plan) if !plan.steps.is_empty() => {
                 let focus = cx.focus_handle();
@@ -170,6 +195,9 @@ impl RepoView {
                     plan,
                     selected: 0,
                     focus,
+                    onto,
+                    onto_name,
+                    move_branches: false,
                     editors: HashMap::new(),
                 });
                 self.show_step(0, cx);
@@ -263,20 +291,179 @@ impl RepoView {
         let Some(open) = &self.plan else {
             return;
         };
-        if self.is_acting() || !open.plan.is_changed() || !open.plan.problems().is_empty() {
+        if self.is_acting() || !open.can_start() {
             return;
         }
-        let plan = open.plan.clone();
+        let (plan, onto) = (open.plan.clone(), open.onto.clone());
+        let branches = match open.move_branches {
+            true => self.branches_on_plan(),
+            false => Vec::new(),
+        };
         self.close_plan(cx);
         self.run_action(
             GitAction::RebaseInteractive {
-                onto: plan.base.clone(),
+                onto,
                 plan,
-                branches: Vec::new(),
+                branches,
                 autostash: false,
             },
             cx,
         );
+    }
+
+    /// Runs the last rebase again, the changed files put aside meanwhile; else the pull.
+    pub fn retry_stashed(&mut self, cx: &mut Context<Self>) {
+        match self.last_rebase.take() {
+            Some(GitAction::Rebase { onto, .. }) => self.run_action(
+                GitAction::Rebase {
+                    onto,
+                    autostash: true,
+                },
+                cx,
+            ),
+            Some(GitAction::RebaseInteractive {
+                onto,
+                plan,
+                branches,
+                ..
+            }) => self.run_action(
+                GitAction::RebaseInteractive {
+                    onto,
+                    plan,
+                    branches,
+                    autostash: true,
+                },
+                cx,
+            ),
+            _ => self.pull_stashed(cx),
+        }
+    }
+
+    /// Other local branches on the commits of the plan, with their commit.
+    pub fn branches_on_plan(&self) -> Vec<(String, CommitId)> {
+        let (Some(open), Some(snapshot)) = (&self.plan, self.snapshot()) else {
+            return Vec::new();
+        };
+        let current = match &snapshot.head {
+            Head::Branch { name, .. } => Some(name.as_str()),
+            _ => None,
+        };
+        let mut found: Vec<(String, CommitId)> = snapshot
+            .refs
+            .iter()
+            .filter(|r| r.kind == fluxio_core::RefKind::LocalBranch)
+            .filter(|r| Some(r.name.as_str()) != current)
+            .filter(|r| open.plan.steps.iter().any(|s| s.commit == r.target))
+            .map(|r| (r.name.clone(), r.target.clone()))
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// Commits of the plan that the followed branch already has.
+    fn pushed_count(&self) -> usize {
+        let (Some(open), Some(state)) = (&self.plan, self.head_state()) else {
+            return 0;
+        };
+        match state.on_remote {
+            true => open.plan.steps.len().saturating_sub(state.ahead),
+            false => 0,
+        }
+    }
+
+    pub fn toggle_move_branches(&mut self, cx: &mut Context<Self>) {
+        if let Some(open) = &mut self.plan {
+            open.move_branches = !open.move_branches;
+            cx.notify();
+        }
+    }
+
+    /// Entries of a branch's menu that replay the current branch on it.
+    pub fn rebase_onto_entries(&self, git_ref: &fluxio_core::GitRef) -> Vec<PickEntry> {
+        let head = self.head_name();
+        let name = git_ref.name.clone();
+        let reason = self.onto_reason(&git_ref.target, &name);
+        let entry = |label: String, interactive| PickEntry {
+            label,
+            reason: reason.clone(),
+            pick: Pick::RebaseOnto {
+                onto: git_ref.target.clone(),
+                name: name.clone(),
+                interactive,
+            },
+        };
+        vec![
+            entry(
+                t!("rebase.onto_menu", head = head, name = name).into_owned(),
+                false,
+            ),
+            entry(
+                t!("rebase.onto_interactive_menu", head = head, name = name).into_owned(),
+                true,
+            ),
+        ]
+    }
+
+    /// The commit the current branch left `tip` from: the newest of its own that `tip` has.
+    fn fork_point(&self, tip: &CommitId) -> Option<CommitId> {
+        let snapshot = self.snapshot()?;
+        let head = snapshot.head.target()?;
+        let own: std::collections::HashSet<&CommitId> = snapshot
+            .only_in(head, tip)
+            .into_iter()
+            .map(|c| &c.id)
+            .collect();
+        let mut current = head.clone();
+        while own.contains(&current) {
+            current = self.commit_by_id(&current)?.parents.first()?.clone();
+        }
+        Some(current)
+    }
+
+    fn onto_reason(&self, tip: &CommitId, name: &str) -> Option<String> {
+        let snapshot = self.snapshot()?;
+        let head = snapshot.head.target()?;
+        if snapshot.only_in(tip, head).is_empty() {
+            let text = t!("rebase.already_on", head = self.head_name(), name = name);
+            return Some(text.into_owned());
+        }
+        let base = self.fork_point(tip)?;
+        self.rebase_reason(&base)
+    }
+
+    /// Replays the current branch on `onto`: after a question, or through a plan.
+    pub fn rebase_onto(
+        &mut self,
+        onto: CommitId,
+        name: String,
+        interactive: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(base) = self.fork_point(&onto) else {
+            return;
+        };
+        if interactive {
+            self.open_plan_onto(base, onto, Some(name), window, cx);
+            return;
+        }
+        let head = self.head_name();
+        let count = self
+            .snapshot()
+            .and_then(|s| Some(s.only_in(s.head.target()?, &onto).len()))
+            .unwrap_or(0);
+        let confirm = super::branch_actions::Confirm {
+            title: t!("rebase.onto_title", head = head, name = name).into_owned(),
+            text: t!("rebase.onto_text", count = count, name = name).into_owned(),
+            button: t!("rebase.onto_confirm").into_owned(),
+            lines: Vec::new(),
+            actions: vec![GitAction::Rebase {
+                onto,
+                autostash: false,
+            }],
+            other: None,
+        };
+        self.ask(confirm, window, cx);
     }
 
     fn on_plan_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -429,7 +616,7 @@ pub(super) fn render(
     );
     let drop_border = theme.drag_border;
     let head = view.head_name();
-    let usable = !view.is_acting() && plan.is_changed() && plan.problems().is_empty();
+    let usable = !view.is_acting() && open.can_start();
     let cancel = button(
         "plan-cancel",
         t!("rebase.cancel"),
@@ -444,7 +631,54 @@ pub(super) fn render(
         cx,
         |view, _, cx| view.start_rebase(cx),
     );
-    let title = t!("rebase.title", head = head).into_owned();
+    let title = match &open.onto_name {
+        Some(name) => t!("rebase.title_onto", head = head, name = name).into_owned(),
+        None => t!("rebase.title", head = head).into_owned(),
+    };
+    let pushed = view.pushed_count();
+    let upstream = view
+        .head_state()
+        .and_then(|s| s.tracking.upstream.as_ref())
+        .map(|u| u.name.clone())
+        .unwrap_or_default();
+    let pushed = (pushed > 0).then(|| {
+        let text = t!("rebase.pushed", count = pushed, upstream = upstream).into_owned();
+        div()
+            .id("plan-pushed")
+            .test_support()
+            .aria_label(text.clone())
+            .child(text)
+    });
+    let branches = view.branches_on_plan();
+    let moving = (!branches.is_empty()).then(|| {
+        let names: Vec<&str> = branches.iter().map(|(name, _)| name.as_str()).collect();
+        let mark = if open.move_branches { "☑" } else { "☐" };
+        let text = t!("rebase.move_branches", names = names.join(", ")).into_owned();
+        div()
+            .id("plan-move-branches")
+            .test_support()
+            .aria_label(format!("{mark} {text}"))
+            .flex()
+            .gap_2()
+            .cursor_pointer()
+            .on_click(cx.listener(|view, _, _, cx| view.toggle_move_branches(cx)))
+            .child(mark)
+            .child(text)
+    });
+    let warning = cx.theme().warning;
+    let warnings = (pushed.is_some() || moving.is_some()).then(|| {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .bg(warning.opacity(0.12))
+            .text_xs()
+            .children(pushed)
+            .children(moving)
+    });
     let subtitle = t!("rebase.subtitle", sha = plan.base.short()).into_owned();
     let entity = cx.entity().downgrade();
     let roots = message_roots(plan);
@@ -628,6 +862,7 @@ pub(super) fn render(
                 )
                 .child(div().flex().gap_2().text_xs().child(cancel).child(start)),
         )
+        .children(warnings)
         .child(
             div()
                 .id("plan-rows")
