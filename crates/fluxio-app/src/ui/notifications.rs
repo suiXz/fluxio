@@ -33,6 +33,8 @@ struct Notification {
     body: Body,
     /// Offers to undo what was just done.
     undo: bool,
+    /// Offers to force push the commits just rewritten.
+    force_push: bool,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -78,6 +80,7 @@ impl Notifications {
             title,
             body,
             undo: false,
+            force_push: false,
             left,
             hovered: false,
         });
@@ -122,6 +125,14 @@ impl RepoView {
         self.notifications.push(title, Body::Text(text));
         if let Some(item) = self.notifications.items.last_mut() {
             item.undo = true;
+        }
+        cx.notify();
+    }
+
+    /// Adds a Force push button to the last message.
+    pub(super) fn offer_force_push_on_last(&mut self, cx: &mut Context<Self>) {
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.force_push = true;
         }
         cx.notify();
     }
@@ -294,6 +305,7 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         | GitAction::Push { .. }
         | GitAction::ForcePush { .. }
         | GitAction::UndoTo { .. }
+        | GitAction::MoveBranch { .. }
         | GitAction::Rebase { .. }
         | GitAction::RebaseInteractive { .. } => return None,
         // These show in the lists of files.
@@ -435,6 +447,18 @@ fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
                 move |view, _, cx| {
                     view.close_notification(id, cx);
                     view.undo_last(cx);
+                },
+            ))
+        }))
+        .children(item.force_push.then(|| {
+            button_row(button(
+                ("notification-force-push", id),
+                t!("push.force.offer"),
+                Look::Plain,
+                cx,
+                move |view, window, cx| {
+                    view.close_notification(id, cx);
+                    view.ask_force_push(window, cx);
                 },
             ))
         }))

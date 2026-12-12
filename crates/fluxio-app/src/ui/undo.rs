@@ -1,6 +1,6 @@
-//! Undoes the last cherry-pick, revert or merge started here, while nothing has moved since.
+//! Undoes the last cherry-pick, revert, merge or rebase started here, while nothing has moved since.
 
-use fluxio_core::{CommitId, Head, OperationKind};
+use fluxio_core::{CommitId, Head, OperationKind, RefKind};
 use fluxio_git::actions::GitAction;
 use gpui_kit::{Context, Window};
 use rust_i18n::t;
@@ -13,6 +13,7 @@ pub enum UndoKind {
     CherryPick,
     Revert,
     Merge,
+    Rebase,
 }
 
 /// What the branch was before the action, and after it once known.
@@ -22,6 +23,8 @@ pub struct Undoable {
     branch: String,
     before: CommitId,
     after: Option<CommitId>,
+    /// Other branches the action moved, with their commit before it, and after it once known.
+    others: Vec<(String, CommitId, Option<CommitId>)>,
 }
 
 impl UndoKind {
@@ -30,6 +33,9 @@ impl UndoKind {
             GitAction::CherryPick { .. } => Some(UndoKind::CherryPick),
             GitAction::Revert { .. } => Some(UndoKind::Revert),
             GitAction::Merge { .. } => Some(UndoKind::Merge),
+            GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => {
+                Some(UndoKind::Rebase)
+            }
             _ => None,
         }
     }
@@ -39,11 +45,19 @@ impl RepoView {
     /// Remembers where the branch is before an action that can be undone.
     pub(super) fn before_undoable(&mut self, action: &GitAction) {
         match action {
+            GitAction::SkipCommit(OperationKind::Rebase) if self.undoes(UndoKind::Rebase) => {}
             GitAction::Abort(_) | GitAction::SkipCommit(_) => self.undoable = None,
             GitAction::Continue(_) | GitAction::KeepEmpty => {}
             _ => {
                 let Some(kind) = UndoKind::of(action) else {
                     return;
+                };
+                let others = match action {
+                    GitAction::RebaseInteractive { branches, .. } => branches
+                        .iter()
+                        .map(|(name, before)| (name.clone(), before.clone(), None))
+                        .collect(),
+                    _ => Vec::new(),
                 };
                 let head = self.snapshot().map(|s| s.head.clone());
                 self.undoable = match head {
@@ -52,6 +66,7 @@ impl RepoView {
                         branch: name,
                         before: target,
                         after: None,
+                        others,
                     }),
                     _ => None,
                 };
@@ -61,12 +76,15 @@ impl RepoView {
 
     /// Whether a success of `action` can be undone, to offer it in its message.
     pub(super) fn ends_undoable(&self, action: &GitAction) -> bool {
-        let finishes = matches!(
-            action,
+        let finishes = match action {
             GitAction::Continue(
-                OperationKind::Merge | OperationKind::CherryPick | OperationKind::Revert
-            ) | GitAction::KeepEmpty
-        );
+                OperationKind::Merge | OperationKind::CherryPick | OperationKind::Revert,
+            )
+            | GitAction::KeepEmpty => true,
+            GitAction::Continue(OperationKind::Rebase)
+            | GitAction::SkipCommit(OperationKind::Rebase) => self.undoes(UndoKind::Rebase),
+            _ => false,
+        };
         self.undoable.is_some() && (finishes || UndoKind::of(action).is_some())
     }
 
@@ -92,9 +110,43 @@ impl RepoView {
             self.undoable = None;
             return;
         }
+        let tip = |name: &str| {
+            let local = snapshot
+                .refs
+                .iter()
+                .filter(|r| r.kind == RefKind::LocalBranch);
+            local
+                .filter(|r| r.name == name)
+                .map(|r| r.target.clone())
+                .next()
+        };
+        let moved: Vec<Option<CommitId>> = undoable.others.iter().map(|o| tip(&o.0)).collect();
         if let Some(undoable) = &mut self.undoable {
             undoable.after = Some(after);
+            for (other, now) in undoable.others.iter_mut().zip(moved) {
+                other.2 = now;
+            }
         }
+    }
+
+    fn undoes(&self, kind: UndoKind) -> bool {
+        self.undoable.as_ref().is_some_and(|u| u.kind == kind)
+    }
+
+    /// Puts back the other branches the action moved, after the current one.
+    fn others_back(&self) -> Vec<GitAction> {
+        let Some(undoable) = &self.undoable else {
+            return Vec::new();
+        };
+        let moved = undoable.others.iter().filter_map(|(name, before, after)| {
+            let after = after.as_ref().filter(|after| *after != before)?;
+            Some(GitAction::MoveBranch {
+                branch: name.clone(),
+                from: after.clone(),
+                to: before.clone(),
+            })
+        });
+        moved.collect()
     }
 
     /// The action that undoes the last one, if the branch is still where it left it.
@@ -117,6 +169,9 @@ impl RepoView {
             });
         }
         // Shared already: a new commit undoes it, if the action made a single one.
+        if undoable.kind == UndoKind::Rebase {
+            return None;
+        }
         let commit = snapshot.commits.iter().find(|c| &c.id == after)?;
         if commit.parents.first() != Some(&undoable.before) {
             return None;
@@ -137,9 +192,11 @@ impl RepoView {
             self.announce(t!("undo.nothing").into_owned(), text, cx);
             return;
         };
+        let others = self.others_back();
         let undone = self.undoable.take();
         if let (GitAction::UndoTo { branch, to, .. }, Some(undone)) = (&action, undone) {
             self.undone = Some((undone.kind, branch.clone(), to.short().to_owned()));
+            self.queue.extend(others);
         }
         self.run_action(action, cx);
     }
@@ -151,6 +208,7 @@ impl RepoView {
             UndoKind::CherryPick => t!("undo.cherry_pick"),
             UndoKind::Revert => t!("undo.revert"),
             UndoKind::Merge => t!("undo.merge"),
+            UndoKind::Rebase => t!("undo.rebase"),
         };
         let text = t!("undo.back", name = branch, sha = sha);
         Some((title.into_owned(), text.into_owned()))

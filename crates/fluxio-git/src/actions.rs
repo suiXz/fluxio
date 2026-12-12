@@ -163,6 +163,12 @@ pub enum GitAction {
         from: CommitId,
         to: CommitId,
     },
+    /// Puts back `branch`, not the current one, from `from` to `to`; refused once it has moved.
+    MoveBranch {
+        branch: String,
+        from: CommitId,
+        to: CommitId,
+    },
     /// Undoes the changes of a commit with a new commit; a merge commit is undone against
     /// the parent given.
     Revert {
@@ -255,7 +261,9 @@ impl GitAction {
             | GitAction::Delete { branch } => vec![branch],
             GitAction::Track { branch, remote_ref } => vec![branch, remote_ref],
             GitAction::Rename { from, to } => vec![from, to],
-            GitAction::UndoTo { branch, .. } => vec![branch],
+            GitAction::UndoTo { branch, .. } | GitAction::MoveBranch { branch, .. } => {
+                vec![branch]
+            }
             GitAction::RebaseInteractive { branches, .. } => {
                 branches.iter().map(|(branch, _)| branch.as_str()).collect()
             }
@@ -326,6 +334,7 @@ impl GitAction {
             | GitAction::Revert { commit, .. }
             | GitAction::Merge { commit, .. }
             | GitAction::UndoTo { to: commit, .. }
+            | GitAction::MoveBranch { to: commit, .. }
             | GitAction::Rebase { onto: commit, .. }
             | GitAction::RebaseInteractive { onto: commit, .. } => Some(commit),
             _ => None,
@@ -384,6 +393,9 @@ impl GitAction {
             GitAction::KeepEmpty => vec!["commit", "--allow-empty", "--no-edit"],
             // Never --hard: a file changed since is kept, or the reset is refused.
             GitAction::UndoTo { to, .. } => vec!["reset", "--keep", to.as_str()],
+            GitAction::MoveBranch { branch, to, .. } => {
+                vec!["branch", "--force", branch, to.as_str()]
+            }
             // The message is the value of -m, whatever it starts with.
             GitAction::Merge {
                 commit,
@@ -640,6 +652,17 @@ impl Git {
             }
             self.launch(self.command().args(action.args()), None, cancelled)?;
             return self.bring(branch, upstream, *mode, *stash);
+        }
+        if let GitAction::MoveBranch { branch, from, .. } = action {
+            let tip = self.read(&[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("refs/heads/{branch}"),
+            ]);
+            if tip.as_deref() != Some(from.as_str()) {
+                return Err(GitProblem::HeadMoved.into());
+            }
         }
         if let GitAction::UndoTo { branch, from, .. } = action {
             let head = self.read(&["rev-parse", "HEAD"]);

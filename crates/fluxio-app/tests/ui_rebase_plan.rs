@@ -605,3 +605,63 @@ fn a_rebase_refused_for_changed_files_runs_again_stashed(cx: &mut TestAppContext
     let content = std::fs::read_to_string(fixture.demo.join("README.md")).unwrap();
     assert_eq!(content, "changed\n");
 }
+
+#[gpui_kit::test]
+fn the_end_says_what_came_out_and_undo_brings_it_all_back(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    let before = git(&fixture.demo, &["rev-parse", "HEAD"]);
+    git(&fixture.demo, &["branch", "report-wip", "HEAD~1"]);
+    let wip = git(&fixture.demo, &["rev-parse", "report-wip"]);
+    fixture.reload(cx);
+    fixture.plan_from(cx, "Report skeleton");
+    // The filters join the totals: the commits above get new ids.
+    fixture.click(cx, ("plan-row", 2usize));
+    fixture.press(cx, "s");
+    fixture.click(cx, "plan-move-branches");
+    fixture.click(cx, "plan-start");
+    fixture.reload(cx);
+    assert_eq!(
+        fixture.label(cx, ("notification-title", 0usize)).as_deref(),
+        Some("Rebase done")
+    );
+    assert_eq!(
+        fixture.label(cx, ("notification-text", 0usize)).as_deref(),
+        Some("4 commits → 3 on feature/report")
+    );
+    assert!(
+        fixture
+            .label(cx, ("notification-force-push", 0usize))
+            .is_none()
+    );
+    assert_ne!(git(&fixture.demo, &["rev-parse", "report-wip"]), wip);
+    fixture.click(cx, ("notification-undo", 0usize));
+    fixture.reload(cx);
+    assert_eq!(git(&fixture.demo, &["rev-parse", "HEAD"]), before);
+    assert_eq!(git(&fixture.demo, &["rev-parse", "report-wip"]), wip);
+    assert_eq!(
+        fixture.label(cx, ("notification-title", 1usize)).as_deref(),
+        Some("Rebase undone")
+    );
+}
+
+#[gpui_kit::test]
+fn a_rebase_of_pushed_commits_offers_a_force_push(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/export");
+    git(
+        &fixture.demo,
+        &["branch", "-q", "-u", "origin/feature/export"],
+    );
+    fixture.reload(cx);
+    fixture.open_menu(cx, "Merge branch 'feature/login'");
+    fixture.choose(cx, "Interactive rebase of feature/export from here…");
+    fixture.press(cx, "d");
+    fixture.click(cx, "plan-start");
+    fixture.reload(cx);
+    assert_eq!(
+        fixture.label(cx, ("notification-title", 0usize)).as_deref(),
+        Some("Rebase done")
+    );
+    fixture.click(cx, ("notification-force-push", 0usize));
+    let title = fixture.label(cx, "prompt-title").unwrap_or_default();
+    assert!(title.contains("origin/feature/export"), "{title}");
+}
