@@ -394,3 +394,18 @@ fn undoing_never_loses_a_change_in_progress() {
     let readme = std::fs::read_to_string(fixture.demo.join("README.md")).unwrap();
     assert_eq!(readme, "changed\n");
 }
+
+#[test]
+fn another_branch_is_put_back_while_it_has_not_moved() {
+    let fixture = fixture();
+    let before = fixture.id("side~1");
+    let back = GitAction::MoveBranch {
+        branch: "side".into(),
+        from: fixture.id("side"),
+        to: before.clone(),
+    };
+    fixture.user.run(&back).unwrap();
+    assert_eq!(fixture.id("side"), before);
+    let failure = fixture.user.run(&back).unwrap_err();
+    assert_eq!(failure.problem, Some(GitProblem::HeadMoved));
+}
