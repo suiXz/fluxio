@@ -3,6 +3,39 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.14.0] - 2026-12-12
+
+### Added
+
+- Cherry-pick a commit onto the current branch (right click on it). For a merge commit, Fluxio asks
+  whose changes to copy.
+- Revert a commit of the current branch (right click on it). For a merge commit, Fluxio names the
+  branch whose changes it takes away.
+- Merge a branch or a commit into the current branch (right click on it, in the graph or the side
+  panel). The merge window shows how many commits come in, the way to join (fast-forward when
+  possible, always a merge commit, or fast-forward only), kept for each repository, and the message
+  of the merge commit.
+- An entry that cannot apply stays greyed in the menu, with its reason next to it: already in the
+  branch, no branch checked out, an operation in progress.
+- Staged files stop a cherry-pick, a revert or a merge before it starts, with a button to stash them.
+- A cherry-pick or a revert stopped by conflicts shows the banner and opens in the conflict editor,
+  as a merge does, also when started in a terminal. A cherry-pick that became empty can be skipped
+  or kept as an empty commit.
+- *Undo* in the message after a cherry-pick, a revert or a merge, and *Undo Last Action* in the new
+  *Repository* menu: the branch goes back where it was while it has not moved since, or a revert is
+  made when the commit was already pushed.
+- Check out a branch with a double click on its label in the graph.
+- Conflict editor: ⌥↓ / ⌥↑ go to the next or previous conflict, ⌥⌘← / ⌥⌘→ / ⌥⌘B take a side or
+  both, ⌘S saves; the three columns scroll together.
+- When changed files keep a rebase pull from starting, *Stash and rebase* runs it with
+  `--autostash`.
+
+### Fixed
+
+- The conflict editor asks before losing unsaved choices (Esc, another file, a diff), and a double
+  click on *Save* no longer gets past the warning about a file changed on disk.
+- After a rebase pull, the selection follows HEAD instead of staying on the old commit.
+
 ## [0.13.0] - 2026-12-09
 
 ### Added
@@ -263,6 +296,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.14.0]: https://github.com/suiXz/fluxio/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/suiXz/fluxio/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/suiXz/fluxio/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/suiXz/fluxio/compare/v0.10.0...v0.11.0
