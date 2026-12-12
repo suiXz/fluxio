@@ -21,6 +21,8 @@ pub enum Pick {
         commit: CommitId,
         name: Option<String>,
     },
+    /// The commits of the current branch after this one, rearranged in a plan.
+    Rebase(CommitId),
 }
 
 /// An entry of the commit menu, greyed with its reason when it cannot be used.
@@ -92,6 +94,7 @@ impl RepoView {
             },
         ];
         entries.extend(merges);
+        entries.push(self.rebase_entry(id));
         entries
     }
 
@@ -138,6 +141,11 @@ impl RepoView {
     }
 
     pub fn start_pick(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        if let Pick::Rebase(base) = pick {
+            // Nothing runs yet: the plan opens, and git says itself what stops it.
+            self.open_plan(base, window, cx);
+            return;
+        }
         if self.is_acting() || self.refuse_staged(&pick, cx) {
             return;
         }
@@ -145,6 +153,7 @@ impl RepoView {
             Pick::CherryPick(id) => self.cherry_pick(id, window, cx),
             Pick::Revert(id) => self.revert(id, window, cx),
             Pick::Merge { commit, name } => self.merge(commit, name, window, cx),
+            Pick::Rebase(_) => {}
         }
     }
 
@@ -157,6 +166,7 @@ impl RepoView {
             Pick::CherryPick(_) => t!("pick.cherry_pick_failed"),
             Pick::Revert(_) => t!("pick.revert_failed"),
             Pick::Merge { .. } => t!("merge.failed"),
+            Pick::Rebase(_) => t!("rebase.failed"),
         };
         let failure = Failure {
             files_text: String::new(),
