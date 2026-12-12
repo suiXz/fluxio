@@ -3,8 +3,8 @@
 **A fast, visual Git GUI — free, native on macOS, written in Rust.**
 
 Today Fluxio shows a repository (graph, uncommitted changes, diffs, file history, blame), commits,
-stashes, acts on branches, pulls, pushes, cherry-picks, reverts, merges and resolves conflicts. The
-rest comes next, step by step; see the [roadmap](#roadmap).
+stashes, acts on branches, pulls, pushes, cherry-picks, reverts, merges, rebases interactively and
+resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadmap).
 
 <p>
   <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, with three repositories in tabs and a merge stopped on conflicts: the conflict editor shows your version, the result and the incoming version side by side, with an arrow in front of each conflict">
@@ -52,8 +52,13 @@ rest comes next, step by step; see the [roadmap](#roadmap).
   commit into it (right click). A merge window shows how many commits come in, lets you choose
   fast-forward or a merge commit, and edit its message. An entry that cannot apply stays greyed,
   with its reason.
-- Undo the last cherry-pick, revert or merge, from its message or the *Repository* menu: the branch
-  goes back where it was, or a revert is made if it was already pushed.
+- Interactive rebase without a text editor: right click on a commit, or on a branch to rebase onto
+  it, and the graph gives way to a plan of the commits. Reorder them by dragging or with ⌥↑ / ⌥↓,
+  and pick, reword, edit, squash, fixup or drop each one (P R E S F D); squash and reword messages
+  are written in place. The plan warns about commits already pushed, can move the other branches
+  on these commits, and the rebase can stop on a commit to edit it.
+- Undo the last cherry-pick, revert, merge or rebase, from its message or the *Repository* menu: the
+  branch goes back where it was, or a revert is made if it was already pushed.
 - Merges, rebases, cherry-picks and reverts stopped by conflicts: a banner to continue, skip a
   commit or abort, and a conflict editor on three columns, your work, the result and what comes in,
   with an arrow to take each side, keyboard shortcuts and columns that scroll together; or open the
@@ -80,7 +85,7 @@ rest comes next, step by step; see the [roadmap](#roadmap).
 
 ## Status
 
-Early days: **v0.14**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+Early days: **v0.15**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
 macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
 Windows will come later.
 
@@ -89,8 +94,7 @@ Windows will come later.
 The goal is a complete Git GUI. None of this exists yet; the order may change, and there are no
 dates.
 
-1. Interactive rebase.
-2. Tags, worktrees, submodules and the reflog.
+1. Tags, worktrees, submodules and the reflog.
 
 Actions run your own `git`, so your hooks, configuration, keys and signatures apply as they do in a
 terminal. You choose which `git` at the first launch, and can change it in Settings.
@@ -132,7 +136,8 @@ Run `make install` again after pulling new changes.
 | ⌘W / ⇧⌘W | Close the tab / the window |
 | ⌃Tab / ⌃⇧Tab | Next / previous tab |
 | ⌘1 to ⌘8, ⌘9 | Show a tab by its position, or the last one |
-| Esc | Close the search, the blame, the diff, the conflict editor, the file history, the comparison or the newest message |
+| ↑ / ↓, ⌥↑ / ⌥↓, P R E S F D, ↵ | In a rebase plan: choose a commit, move it, set its action, start |
+| Esc | Close the rebase plan, the search, the blame, the diff, the conflict editor, the file history, the comparison or the newest message |
 | ⌘= / ⌘− / ⌘0 | Zoom in / out / reset |
 | ⌘↵ | Commit, from the message |
 | ⌘, | Settings (theme, language, git, editor and terminal) |
