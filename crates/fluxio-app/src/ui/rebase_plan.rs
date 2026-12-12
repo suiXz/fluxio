@@ -143,6 +143,11 @@ impl RepoView {
         None
     }
 
+    /// The first line of a commit's message, when the graph has it.
+    pub(super) fn commit_title(&self, id: &CommitId) -> Option<String> {
+        self.commit_by_id(id).map(|c| c.summary.clone())
+    }
+
     fn commit_by_id(&self, id: &CommitId) -> Option<&fluxio_core::Commit> {
         self.snapshot()?.commits.iter().find(|c| &c.id == id)
     }

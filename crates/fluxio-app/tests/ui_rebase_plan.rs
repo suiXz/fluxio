@@ -431,3 +431,54 @@ fn the_commit_menu_opens_the_plan_already_set(cx: &mut TestAppContext) {
         "Squash into the Commit Before — Nothing comes before this commit."
     ));
 }
+
+#[gpui_kit::test]
+fn an_edit_stops_and_continue_adds_the_staged_files(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.plan_from(cx, "Report skeleton");
+    fixture.press(cx, "down");
+    fixture.press(cx, "e");
+    fixture.click(cx, "plan-start");
+    fixture.reload(cx);
+    let sha = git(&fixture.demo, &["rev-parse", "--short=7", "HEAD"]);
+    assert_eq!(
+        fixture.label(cx, "operation-text"),
+        Some(format!(
+            "Rebase stopped to edit {sha} Report export button (commit 3 of 4)"
+        ))
+    );
+    assert!(fixture.label(cx, "operation-note").is_some());
+    assert!(fixture.label(cx, "operation-skip").is_none());
+
+    std::fs::write(fixture.demo.join("extra.txt"), "extra\n").unwrap();
+    git(&fixture.demo, &["add", "extra.txt"]);
+    fixture.reload(cx);
+    fixture.click(cx, "operation-continue");
+    fixture.reload(cx);
+    assert!(fixture.label(cx, "operation").is_none());
+    let files = git(
+        &fixture.demo,
+        &["show", "--format=", "--name-only", "HEAD~1"],
+    );
+    assert!(files.lines().any(|f| f == "extra.txt"), "{files}");
+    assert_eq!(fixture.log()[1], "Report export button");
+}
+
+#[gpui_kit::test]
+fn an_edit_stop_started_in_a_terminal_shows_the_same_banner(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    let output = std::process::Command::new("git")
+        .current_dir(&fixture.demo)
+        .args(["rebase", "-i", "HEAD~2"])
+        // sed -i differs between macOS and Linux.
+        .env(
+            "GIT_SEQUENCE_EDITOR",
+            "perl -pi -e 's/^pick/edit/ if $. == 1'",
+        )
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    fixture.reload(cx);
+    let text = fixture.label(cx, "operation-text").unwrap_or_default();
+    assert!(text.starts_with("Rebase stopped to edit"), "{text}");
+}
