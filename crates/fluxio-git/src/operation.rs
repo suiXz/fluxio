@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use fluxio_core::{CommitId, Operation, OperationKind};
+use fluxio_core::{CommitId, Operation, OperationKind, Stop};
 use gix::state::InProgress;
 
 pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
@@ -25,7 +25,23 @@ pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
         OperationKind::Revert => head_file(git_dir, "REVERT_HEAD"),
         _ => None,
     };
-    Some(Operation { kind, step, commit })
+    let stopped = match kind {
+        OperationKind::Rebase => edit_stop(repo),
+        _ => None,
+    };
+    Some(Operation {
+        kind,
+        step,
+        commit,
+        stopped,
+    })
+}
+
+/// Git notes the commit to amend only when it stops on an `edit`.
+fn edit_stop(repo: &gix::Repository) -> Option<Stop> {
+    let amend = head_file(repo.git_dir(), "rebase-merge/amend")?;
+    let head = repo.head_id().ok()?.detach().to_string();
+    (amend.as_str() == head).then_some(Stop::Edit(amend))
 }
 
 fn head_file(git_dir: &Path, name: &str) -> Option<CommitId> {

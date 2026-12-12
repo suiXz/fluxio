@@ -150,6 +150,13 @@ impl fluxio_core::RepositoryReader for FlakyReader {
     ) -> Result<fluxio_core::FileBlame, fluxio_core::ReadError> {
         self.inner.blame(id, path)
     }
+    fn rebase_plan(
+        &self,
+        base: &fluxio_core::CommitId,
+    ) -> Result<fluxio_core::RebasePlan, fluxio_core::ReadError> {
+        self.check()?;
+        self.inner.rebase_plan(base)
+    }
     fn working_changes(&self) -> Result<fluxio_core::WorkingChanges, fluxio_core::ReadError> {
         self.check()?;
         self.inner.working_changes()

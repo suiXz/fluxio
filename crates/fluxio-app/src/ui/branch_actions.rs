@@ -110,6 +110,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Revert { .. } => t!("pick.revert_failed"),
         GitAction::Merge { .. } => t!("merge.failed"),
         GitAction::UndoTo { .. } => t!("undo.failed"),
+        GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => t!("rebase.failed"),
     }
     .into_owned()
 }
@@ -124,6 +125,8 @@ fn leaves_operation(action: &GitAction) -> bool {
             | GitAction::CherryPick { .. }
             | GitAction::Revert { .. }
             | GitAction::Merge { .. }
+            | GitAction::Rebase { .. }
+            | GitAction::RebaseInteractive { .. }
     )
 }
 

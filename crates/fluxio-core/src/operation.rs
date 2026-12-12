@@ -16,4 +16,13 @@ pub struct Operation {
     pub step: Option<(usize, usize)>,
     /// For a cherry-pick or a revert: the commit being applied.
     pub commit: Option<CommitId>,
+    /// Why git stopped, when it is not for a conflict.
+    pub stopped: Option<Stop>,
+}
+
+/// A stop asked for by the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// A rebase stopped on this commit for the user to change it.
+    Edit(CommitId),
 }

@@ -293,7 +293,9 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         | GitAction::Pull { .. }
         | GitAction::Push { .. }
         | GitAction::ForcePush { .. }
-        | GitAction::UndoTo { .. } => return None,
+        | GitAction::UndoTo { .. }
+        | GitAction::Rebase { .. }
+        | GitAction::RebaseInteractive { .. } => return None,
         // These show in the lists of files.
         GitAction::Stage { .. }
         | GitAction::Unstage { .. }

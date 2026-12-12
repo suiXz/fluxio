@@ -6,6 +6,7 @@ mod diff;
 pub mod graph;
 mod operation;
 mod reader;
+mod rebase;
 mod refs;
 
 pub use commit::{Commit, CommitDetails, CommitId, Signature, Timestamp};
@@ -15,6 +16,7 @@ pub use diff::{
     FileRevision, Hunk, LineEnding, LineKind, WorkingChanges,
 };
 pub use graph::{GraphBuilder, GraphRow, Segment, layout, order_commits, render_ascii};
-pub use operation::{Operation, OperationKind};
+pub use operation::{Operation, OperationKind, Stop};
 pub use reader::{ReadError, RepositoryReader};
+pub use rebase::{PlanProblem, PlanSummary, RebaseAction, RebasePlan, RebaseStep};
 pub use refs::{GitRef, Head, PushTarget, RefKind, Tracking, Upstream};

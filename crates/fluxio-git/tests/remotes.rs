@@ -437,6 +437,7 @@ fn a_conflicting_merge_leaves_the_files_to_resolve() {
         kind: OperationKind::Merge,
         step: None,
         commit: None,
+        stopped: None,
     };
     assert_eq!(fixture.operation(), Some(merging));
 }
@@ -453,6 +454,7 @@ fn a_conflicting_rebase_says_how_far_it_is() {
         kind: OperationKind::Rebase,
         step: Some((1, 2)),
         commit: None,
+        stopped: None,
     };
     assert_eq!(fixture.operation(), Some(rebasing));
 }

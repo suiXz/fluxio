@@ -53,6 +53,8 @@ pub fn explain_read_error(error: &ReadError) -> String {
         ReadError::FileUnchanged(_) | ReadError::FileChanged(_) => t!("lines.changed"),
         ReadError::NotSplittable(_) => t!("lines.whole_only"),
         ReadError::NotInConflict(path) => t!("conflict.resolved_elsewhere", path = path),
+        ReadError::MergeInRange(id) => t!("error.merge_in_range", sha = id.short()),
+        ReadError::NotAncestor(id) => t!("error.not_ancestor", sha = id.short()),
         ReadError::Backend(cause) => t!("error.read", error = cause),
     }
     .into_owned()
@@ -81,6 +83,7 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::RemoteMoved => t!("push.force.moved"),
         GitProblem::StagedChanges => t!("pick.staged"),
         GitProblem::CannotFastForward => t!("merge.diverged"),
+        GitProblem::InvalidPlan => t!("rebase.invalid_plan"),
         GitProblem::CannotRun(program, cause) => {
             t!("error.cannot_run", program = program, error = cause)
         }
