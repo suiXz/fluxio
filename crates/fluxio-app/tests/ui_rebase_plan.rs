@@ -50,6 +50,16 @@ impl Fixture {
         })
     }
 
+    fn ref_menu(&self, cx: &mut TestAppContext, name: &str) {
+        let id = ElementId::Name(format!("ref:{name}").into());
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.right_click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
     fn open_menu(&self, cx: &mut TestAppContext, summary: &str) {
         let row = self.row_of(cx, summary);
         cx.update_window(self.handle, |_, window, cx| {
@@ -481,4 +491,117 @@ fn an_edit_stop_started_in_a_terminal_shows_the_same_banner(cx: &mut TestAppCont
     fixture.reload(cx);
     let text = fixture.label(cx, "operation-text").unwrap_or_default();
     assert!(text.starts_with("Rebase stopped to edit"), "{text}");
+}
+
+fn is_ancestor(demo: &Path, older: &str, newer: &str) -> bool {
+    std::process::Command::new("git")
+        .current_dir(demo)
+        .args(["merge-base", "--is-ancestor", older, newer])
+        .status()
+        .unwrap()
+        .success()
+}
+
+#[gpui_kit::test]
+fn a_branch_menu_rebases_the_current_branch_onto_it(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.ref_menu(cx, "main");
+    fixture.choose(cx, "Rebase feature/report onto main…");
+    assert_eq!(
+        fixture.label(cx, "prompt-title").as_deref(),
+        Some("Rebase feature/report onto main")
+    );
+    fixture.click(cx, "prompt-confirm");
+    fixture.reload(cx);
+    assert!(is_ancestor(&fixture.demo, "main", "HEAD"));
+    assert_eq!(fixture.log().len(), 5);
+}
+
+#[gpui_kit::test]
+fn an_interactive_rebase_onto_a_branch_opens_the_plan(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.ref_menu(cx, "main");
+    fixture.choose(cx, "Interactive Rebase of feature/report onto main…");
+    assert_eq!(
+        fixture.label(cx, "plan-title").as_deref(),
+        Some("Interactive rebase of feature/report onto main")
+    );
+    assert_eq!(fixture.summaries(cx).len(), 5);
+    // Replaying onto another branch starts even with nothing changed.
+    fixture.click(cx, "plan-start");
+    fixture.reload(cx);
+    assert!(!fixture.is_open(cx));
+    assert!(is_ancestor(&fixture.demo, "main", "HEAD"));
+    assert_eq!(fixture.log().len(), 5);
+}
+
+#[gpui_kit::test]
+fn a_branch_already_contained_is_greyed(cx: &mut TestAppContext) {
+    let fixture = open(cx, "main");
+    git(&fixture.demo, &["branch", "old", "main~2"]);
+    fixture.reload(cx);
+    fixture.ref_menu(cx, "old");
+    assert!(fixture.has(
+        cx,
+        "Rebase main onto old… — main already has every commit of old."
+    ));
+}
+
+#[gpui_kit::test]
+fn the_plan_warns_about_pushed_commits(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/export");
+    git(
+        &fixture.demo,
+        &["branch", "-q", "-u", "origin/feature/export"],
+    );
+    fixture.reload(cx);
+    fixture.open_menu(cx, "Merge branch 'feature/login'");
+    fixture.choose(cx, "Interactive rebase of feature/export from here…");
+    let warning = fixture.label(cx, "plan-pushed").unwrap_or_default();
+    assert!(
+        warning.starts_with("2 of these commits are already on origin/feature/export"),
+        "{warning}"
+    );
+}
+
+#[gpui_kit::test]
+fn other_branches_on_the_commits_can_move_with_them(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    git(&fixture.demo, &["branch", "report-wip", "HEAD~2"]);
+    fixture.reload(cx);
+    fixture.ref_menu(cx, "main");
+    fixture.choose(cx, "Interactive Rebase of feature/report onto main…");
+    assert_eq!(
+        fixture.label(cx, "plan-move-branches").as_deref(),
+        Some("☐ Also move the branches on these commits: report-wip")
+    );
+    fixture.click(cx, "plan-move-branches");
+    assert!(
+        fixture
+            .label(cx, "plan-move-branches")
+            .unwrap_or_default()
+            .starts_with("☑")
+    );
+    fixture.click(cx, "plan-start");
+    fixture.reload(cx);
+    assert!(is_ancestor(&fixture.demo, "main", "report-wip"));
+    let wip = git(&fixture.demo, &["log", "-1", "--format=%s", "report-wip"]);
+    assert_eq!(wip.trim(), "Report filters");
+}
+
+#[gpui_kit::test]
+fn a_rebase_refused_for_changed_files_runs_again_stashed(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    std::fs::write(fixture.demo.join("README.md"), "changed\n").unwrap();
+    fixture.reload(cx);
+    fixture.plan_from(cx, "Report skeleton");
+    fixture.press(cx, "d");
+    fixture.click(cx, "plan-start");
+    fixture.reload(cx);
+    assert_eq!(fixture.log().len(), 5);
+    fixture.click(cx, ("notification-stash-pull", 0usize));
+    fixture.reload(cx);
+    assert_eq!(fixture.log().len(), 4);
+    let content = std::fs::read_to_string(fixture.demo.join("README.md")).unwrap();
+    assert_eq!(content, "changed\n");
 }
