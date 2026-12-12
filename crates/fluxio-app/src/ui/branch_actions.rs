@@ -20,6 +20,7 @@ use super::working::files_label;
 use super::zoomed;
 use crate::git_choice::ready_git;
 use crate::i18n::{edit_menu, explain_git_problem};
+use crate::model::snapshot::{LabelKind, RefLabel};
 
 const CARD_WIDTH: f32 = 440.0;
 const NAMES_AT_ONCE: usize = 500;
@@ -141,6 +142,33 @@ impl RepoView {
         if let Some(action) = self.switch_action(git_ref) {
             self.run_action(action, cx);
         }
+    }
+
+    /// Checks out the branch a graph label names; a tag label does nothing.
+    pub fn switch_to_label(&mut self, label: &RefLabel, cx: &mut Context<Self>) {
+        if let Some(git_ref) = self.label_ref(label) {
+            self.switch_to(&git_ref, cx);
+        }
+    }
+
+    /// The branch behind a graph label, the local one when there is one.
+    fn label_ref(&self, label: &RefLabel) -> Option<GitRef> {
+        let LabelKind::Branch { local, remote, .. } = &label.kind else {
+            return None;
+        };
+        let (name, local) = match remote {
+            Some(remote) if !local => (format!("{remote}/{}", label.text), false),
+            _ => (label.text.clone(), true),
+        };
+        let refs = self.snapshot()?.refs.iter();
+        let kind_fits = |kind: &RefKind| match kind {
+            RefKind::LocalBranch => local,
+            RefKind::RemoteBranch { .. } => !local,
+            _ => false,
+        };
+        refs.filter(|r| r.name == name)
+            .find(|r| kind_fits(&r.kind))
+            .cloned()
     }
 
     fn switch_action(&self, git_ref: &GitRef) -> Option<GitAction> {
