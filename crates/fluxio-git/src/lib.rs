@@ -8,6 +8,7 @@ mod diff;
 mod history;
 mod operation;
 pub mod programs;
+mod rebase;
 mod refs;
 pub mod three_way;
 mod track;
@@ -22,8 +23,8 @@ pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
     ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, FileBlame, FileChange,
-    FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RepositoryReader, Tracking,
-    WorkingChanges,
+    FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RebasePlan, RepositoryReader,
+    Tracking, WorkingChanges,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -132,6 +133,10 @@ impl RepositoryReader for GixRepository {
 
     fn blame(&self, id: &CommitId, path: &str) -> Result<FileBlame, ReadError> {
         blame::blame(&self.local(), id, path)
+    }
+
+    fn rebase_plan(&self, base: &CommitId) -> Result<RebasePlan, ReadError> {
+        rebase::plan(&self.local(), base)
     }
 
     fn working_changes(&self) -> Result<WorkingChanges, ReadError> {

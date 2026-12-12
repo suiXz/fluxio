@@ -63,6 +63,9 @@ impl RepositoryReader for CountingReader {
     fn blame(&self, id: &CommitId, path: &str) -> Result<FileBlame, ReadError> {
         self.inner.blame(id, path)
     }
+    fn rebase_plan(&self, base: &CommitId) -> Result<fluxio_core::RebasePlan, ReadError> {
+        self.inner.rebase_plan(base)
+    }
     fn working_changes(&self) -> Result<fluxio_core::WorkingChanges, ReadError> {
         self.inner.working_changes()
     }

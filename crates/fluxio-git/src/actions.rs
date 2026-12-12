@@ -7,9 +7,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use fluxio_core::{CommitId, OperationKind, PushTarget};
+use fluxio_core::{CommitId, OperationKind, PushTarget, RebasePlan};
 
 use crate::programs::TerminalEnv;
+use crate::rebase::shell_quote;
+
+/// Folder of the git directory where an interactive rebase keeps its plan and messages.
+const REBASE_FILES: &str = "fluxio-rebase";
 
 const CHECK_EVERY: Duration = Duration::from_millis(20);
 const LAST_WORDS: Duration = Duration::from_secs(1);
@@ -165,6 +169,19 @@ pub enum GitAction {
         commit: CommitId,
         mainline: Option<u8>,
     },
+    /// Replays the current branch on `onto` as the plan says; `branches` are moved along with
+    /// the commits they are on; `autostash` puts the changed files aside meanwhile.
+    RebaseInteractive {
+        onto: CommitId,
+        plan: RebasePlan,
+        branches: Vec<(String, CommitId)>,
+        autostash: bool,
+    },
+    /// Replays the current branch on `onto`, every commit as it is.
+    Rebase {
+        onto: CommitId,
+        autostash: bool,
+    },
     /// Resolves a file in conflict with one whole version, or by deleting it.
     ResolveWhole {
         path: String,
@@ -239,6 +256,9 @@ impl GitAction {
             GitAction::Track { branch, remote_ref } => vec![branch, remote_ref],
             GitAction::Rename { from, to } => vec![from, to],
             GitAction::UndoTo { branch, .. } => vec![branch],
+            GitAction::RebaseInteractive { branches, .. } => {
+                branches.iter().map(|(branch, _)| branch.as_str()).collect()
+            }
             GitAction::Pull {
                 branch,
                 remote,
@@ -305,7 +325,9 @@ impl GitAction {
             GitAction::CherryPick { commit, .. }
             | GitAction::Revert { commit, .. }
             | GitAction::Merge { commit, .. }
-            | GitAction::UndoTo { to: commit, .. } => Some(commit),
+            | GitAction::UndoTo { to: commit, .. }
+            | GitAction::Rebase { onto: commit, .. }
+            | GitAction::RebaseInteractive { onto: commit, .. } => Some(commit),
             _ => None,
         }
     }
@@ -330,7 +352,9 @@ impl GitAction {
             | GitAction::SkipCommit(_)
             | GitAction::CherryPick { .. }
             | GitAction::Revert { .. }
-            | GitAction::Merge { .. } => true,
+            | GitAction::Merge { .. }
+            | GitAction::Rebase { .. }
+            | GitAction::RebaseInteractive { .. } => true,
             _ => false,
         }
     }
@@ -393,6 +417,34 @@ impl GitAction {
                         .flatten(),
                 );
                 args.push(commit.as_str());
+                args
+            }
+            // Whatever the user's settings: the plan says it all.
+            GitAction::Rebase { onto, autostash }
+            | GitAction::RebaseInteractive {
+                onto, autostash, ..
+            } => {
+                let mut args = vec![
+                    "-c",
+                    "rebase.updateRefs=false",
+                    "-c",
+                    "rebase.autoSquash=false",
+                ];
+                args.extend(["-c", "rebase.missingCommitsCheck=ignore", "rebase"]);
+                if matches!(self, GitAction::RebaseInteractive { .. }) {
+                    args.extend(["--interactive", "--no-rebase-merges"]);
+                }
+                args.push(if *autostash {
+                    "--autostash"
+                } else {
+                    "--no-autostash"
+                });
+                if let GitAction::RebaseInteractive { plan, .. } = self {
+                    // The commits of the plan are the ones after its base, whatever `onto` is.
+                    args.extend(["--onto", onto.as_str(), plan.base.as_str()]);
+                } else {
+                    args.push(onto.as_str());
+                }
                 args
             }
             GitAction::ResolveWhole { path, keep: None } => {
@@ -503,6 +555,8 @@ pub enum GitProblem {
     CannotFastForward,
     /// Files are staged: they would end up in the result.
     StagedChanges,
+    /// The plan of a rebase cannot run: a squash with nothing under it, or nothing kept.
+    InvalidPlan,
     /// The program, and why it does not run.
     CannotRun(String, String),
 }
@@ -553,6 +607,16 @@ impl Git {
             && !is_commit_id(commit)
         {
             return Err(GitProblem::InvalidName(commit.to_string()).into());
+        }
+        if let GitAction::RebaseInteractive { plan, branches, .. } = action {
+            let ids = plan.steps.iter().map(|step| &step.commit);
+            let ids = ids.chain(branches.iter().map(|(_, id)| id));
+            if let Some(id) = ids.chain([&plan.base]).find(|id| !is_commit_id(id)) {
+                return Err(GitProblem::InvalidName(id.to_string()).into());
+            }
+            if !plan.problems().is_empty() {
+                return Err(GitProblem::InvalidPlan.into());
+            }
         }
         if matches!(action, GitAction::Stage { paths } | GitAction::Unstage { paths } | GitAction::Restore { paths } | GitAction::Clean { paths } if paths.is_empty())
         {
@@ -607,6 +671,12 @@ impl Git {
             let stage = ["--literal-pathspecs", "add", "--", path];
             return self.launch(self.command().args(stage), None, cancelled);
         }
+        if matches!(
+            action,
+            GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. }
+        ) {
+            return self.rebase(action, cancelled);
+        }
         let mut command = self.command();
         command.args(action.args());
         if let Some(stash) = action.stash() {
@@ -630,7 +700,14 @@ impl Git {
             command.arg(format!("refs/heads/{branch}:refs/heads/{}", target.branch));
         }
         let conflicts_before = action.may_conflict() && !self.conflicts().is_empty();
-        let Err(mut failure) = self.launch(&mut command, action.input(), cancelled) else {
+        let result = self.launch(&mut command, action.input(), cancelled);
+        if let GitAction::Abort(OperationKind::Rebase)
+        | GitAction::Continue(OperationKind::Rebase)
+        | GitAction::SkipCommit(OperationKind::Rebase) = action
+        {
+            self.tidy_rebase();
+        }
+        let Err(mut failure) = result else {
             return Ok(());
         };
         if is_rejected(&failure.message) {
@@ -696,6 +773,79 @@ impl Git {
         // A program started by a hook may keep the pipe open after git has ended.
         let said = said.map(|text| text.recv_timeout(LAST_WORDS).unwrap_or_default());
         Err(failure(&said))
+    }
+
+    /// Starts a rebase; an interactive one gets its plan through `GIT_SEQUENCE_EDITOR`.
+    fn rebase(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
+        let mut command = self.command();
+        if let GitAction::RebaseInteractive { plan, branches, .. } = action {
+            let todo = self.write_plan(plan, branches).map_err(|err| {
+                let program = self.program.display().to_string();
+                GitFailure::from(GitProblem::CannotRun(program, err.to_string()))
+            })?;
+            command.env("GIT_SEQUENCE_EDITOR", format!("cp {}", shell_quote(&todo)));
+        }
+        command.args(action.args());
+        let head = self.read(&["rev-parse", "HEAD"]);
+        let branch = self.read(&["symbolic-ref", "--short", "HEAD"]);
+        let result = self.launch(&mut command, None, cancelled);
+        let running = self.rebase_running();
+        if !running {
+            self.tidy_rebase();
+        }
+        let Err(mut failure) = result else {
+            return Ok(());
+        };
+        let stays = branch.is_some_and(|branch| self.stays(&branch, head));
+        if running {
+            failure.done = true;
+            failure.files = self.conflicts();
+        } else if stays && self.has_changes() {
+            return Err(GitProblem::LocalChanges.into());
+        }
+        Err(failure)
+    }
+
+    /// Writes the todo file and the messages; gives the path of the todo file.
+    fn write_plan(
+        &self,
+        plan: &RebasePlan,
+        branches: &[(String, CommitId)],
+    ) -> std::io::Result<String> {
+        let dir = self
+            .rebase_files()
+            .ok_or_else(|| std::io::Error::other("no git directory"))?;
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        std::fs::create_dir_all(&dir)?;
+        let file = |root: usize| dir.join(format!("message-{root}"));
+        for (root, message) in plan.messages() {
+            std::fs::write(file(root), message)?;
+        }
+        let quoted = |root: usize| shell_quote(&file(root).to_string_lossy());
+        let todo = dir.join("todo");
+        std::fs::write(&todo, plan.todo(&quoted, branches))?;
+        Ok(todo.to_string_lossy().into_owned())
+    }
+
+    fn rebase_files(&self) -> Option<PathBuf> {
+        let git_dir = self.read(&["rev-parse", "--absolute-git-dir"])?;
+        Some(PathBuf::from(git_dir).join(REBASE_FILES))
+    }
+
+    fn rebase_running(&self) -> bool {
+        let dir = self.read(&["rev-parse", "--git-path", "rebase-merge"]);
+        dir.is_some_and(|dir| self.root.join(dir).exists())
+    }
+
+    /// Removes the plan and its messages once no rebase needs them.
+    fn tidy_rebase(&self) {
+        if !self.rebase_running()
+            && let Some(dir) = self.rebase_files()
+        {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     /// Brings the commits of `upstream` to the current branch; never stopped halfway.

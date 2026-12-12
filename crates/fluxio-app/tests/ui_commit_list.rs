@@ -140,6 +140,9 @@ impl RepositoryReader for FailingReader {
     fn blame(&self, _: &CommitId, _: &str) -> Result<fluxio_core::FileBlame, ReadError> {
         Err(failure())
     }
+    fn rebase_plan(&self, _: &CommitId) -> Result<fluxio_core::RebasePlan, ReadError> {
+        Err(failure())
+    }
     fn working_changes(&self) -> Result<fluxio_core::WorkingChanges, ReadError> {
         Err(failure())
     }

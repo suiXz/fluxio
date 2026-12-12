@@ -4,6 +4,7 @@ use crate::diff::{
     ChangeArea, DiffLine, FileBlame, FileChange, FileDiff, FileRevision, WorkingChanges,
 };
 use crate::operation::Operation;
+use crate::rebase::RebasePlan;
 use crate::refs::{GitRef, Head, Tracking};
 
 #[derive(Debug, thiserror::Error)]
@@ -20,6 +21,11 @@ pub enum ReadError {
     NotInConflict(String),
     #[error("{0} can only be taken as a whole")]
     NotSplittable(String),
+    /// A merge sits between the commit and HEAD.
+    #[error("merge commit {0} is in the range")]
+    MergeInRange(CommitId),
+    #[error("commit {0} is not under HEAD")]
+    NotAncestor(CommitId),
     #[error("git backend error: {0}")]
     Backend(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -55,6 +61,8 @@ pub trait RepositoryReader: Send + Sync {
     /// Who last changed each line of a file, as of commit `id`; a file that `id` deletes is read
     /// as it was just before.
     fn blame(&self, id: &CommitId, path: &str) -> Result<FileBlame, ReadError>;
+    /// The commits after `base` up to HEAD, newest first, all picked; refused across a merge.
+    fn rebase_plan(&self, base: &CommitId) -> Result<RebasePlan, ReadError>;
     /// What is not committed yet; nothing in a bare repository.
     fn working_changes(&self) -> Result<WorkingChanges, ReadError>;
     /// Diff of one uncommitted file: from the index to the disk, or from HEAD to the index.
