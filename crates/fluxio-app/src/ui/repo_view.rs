@@ -33,6 +33,7 @@ use super::diff_view::{self, DiffDocument};
 use super::file_history::FileHistory;
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
+use super::rebase_plan::{self, OpenPlan};
 use super::undo::{UndoKind, Undoable};
 use super::working::Working;
 use super::{
@@ -130,6 +131,8 @@ pub struct RepoView {
     pub(super) blame: Option<OpenBlame>,
     /// The file in conflict being resolved, in place of the commit list.
     pub(super) conflict: Option<OpenConflict>,
+    /// The plan of an interactive rebase, in place of the commit list.
+    pub(super) plan: Option<OpenPlan>,
     pub(super) _blame_load: Option<Task<()>>,
     pub(super) blame_scroll: VirtualListScrollHandle,
     pub(super) refs_scroll: VirtualListScrollHandle,
@@ -277,6 +280,7 @@ impl RepoView {
             diff_scroll: VirtualListScrollHandle::new(),
             blame: None,
             conflict: None,
+            plan: None,
             _blame_load: None,
             blame_scroll: VirtualListScrollHandle::new(),
             refs_scroll: VirtualListScrollHandle::new(),
@@ -1049,6 +1053,8 @@ impl RepoView {
     fn on_close_overlay(&mut self, _: &CloseOverlay, _: &mut Window, cx: &mut Context<Self>) {
         if self.prompt.is_some() {
             self.close_prompt(cx);
+        } else if self.plan.is_some() && self.diff.is_none() && self.blame.is_none() {
+            self.close_plan(cx);
         } else if self.conflict.is_some() {
             if self.may_leave_conflict(cx) {
                 self.close_conflict(cx);
@@ -1320,7 +1326,9 @@ impl Render for RepoView {
                 self.drop_stale_conflict(cx);
                 let diff_open =
                     self.diff.is_some() || self.blame.is_some() || self.conflict.is_some();
-                let center = if self.conflict.is_some() {
+                let center = if self.plan.is_some() && !diff_open {
+                    rebase_plan::render(self, window, cx)
+                } else if self.conflict.is_some() {
                     conflict_editor::render(self, window, cx)
                 } else if self.blame.is_some() {
                     blame_view::render(self, window, cx)

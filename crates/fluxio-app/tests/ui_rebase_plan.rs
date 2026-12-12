@@ -1,0 +1,309 @@
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::{git, open_demo, with_git};
+use fluxio_app::ui::repo_view::RepoView;
+use fluxio_core::RebaseAction;
+use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
+use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext};
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    demo: PathBuf,
+    handle: AnyWindowHandle,
+    view: Entity<RepoView>,
+}
+
+/// The demo on `feature/report`: five commits in a row after main's "Add config".
+fn open(cx: &mut TestAppContext, branch: &str) -> Fixture {
+    let (dir, demo, handle, view) = open_demo(cx);
+    cx.update(with_git);
+    git(&demo, &["config", "user.name", "Test"]);
+    git(&demo, &["config", "user.email", "test@example.test"]);
+    git(&demo, &["switch", "-q", branch]);
+    let fixture = Fixture {
+        _dir: dir,
+        demo,
+        handle,
+        view,
+    };
+    fixture.reload(cx);
+    fixture
+}
+
+impl Fixture {
+    fn reload(&self, cx: &mut TestAppContext) {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(5));
+        cx.update(|cx| self.view.update(cx, |view, cx| view.reload(cx)));
+        cx.run_until_parked();
+        self.label(cx, "toolbar");
+        cx.run_until_parked();
+    }
+
+    fn row_of(&self, cx: &mut TestAppContext, summary: &str) -> usize {
+        cx.update(|cx| {
+            let snapshot = self.view.read(cx).snapshot().unwrap();
+            let mut commits = snapshot.commits.iter();
+            commits.position(|c| c.summary == summary).unwrap()
+        })
+    }
+
+    fn open_menu(&self, cx: &mut TestAppContext, summary: &str) {
+        let row = self.row_of(cx, summary);
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.right_click(("commit-row", row), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn has(&self, cx: &mut TestAppContext, label: &str) -> bool {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.try_find_by_label(label).is_some()
+        })
+        .unwrap()
+    }
+
+    fn choose(&self, cx: &mut TestAppContext, label: &str) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let centre = window.find_by_label(label).bounds().center();
+            window.pointer_move(centre, None, cx);
+            window.pointer_down(centre, MouseButton::Left, cx);
+            window.pointer_up(centre, MouseButton::Left, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    /// Opens the plan of the commits after `summary`.
+    fn plan_from(&self, cx: &mut TestAppContext, summary: &str) {
+        self.open_menu(cx, summary);
+        self.choose(cx, "Interactive rebase of feature/report from here…");
+    }
+
+    fn press(&self, cx: &mut TestAppContext, key: &str) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn label(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> Option<String> {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let element = window.try_find(id)?;
+            Some(element.label().unwrap_or_default().to_owned())
+        })
+        .unwrap()
+    }
+
+    fn summaries(&self, cx: &mut TestAppContext) -> Vec<String> {
+        cx.update(|cx| {
+            let view = self.view.read(cx);
+            let plan = view.rebase_plan().expect("plan open");
+            plan.steps.iter().map(|s| s.summary.clone()).collect()
+        })
+    }
+
+    fn actions(&self, cx: &mut TestAppContext) -> Vec<RebaseAction> {
+        cx.update(|cx| {
+            let plan = self.view.read(cx).rebase_plan().cloned().unwrap();
+            plan.steps.iter().map(|s| s.action).collect()
+        })
+    }
+
+    fn is_open(&self, cx: &mut TestAppContext) -> bool {
+        cx.update(|cx| self.view.read(cx).rebase_plan().is_some())
+    }
+
+    fn log(&self) -> Vec<String> {
+        let log = git(&self.demo, &["log", "--format=%s", "main..HEAD"]);
+        log.lines().map(str::to_owned).collect()
+    }
+}
+
+fn report(demo: &Path) -> Vec<String> {
+    let log = git(demo, &["log", "--format=%s", "main..HEAD"]);
+    log.lines().map(str::to_owned).collect()
+}
+
+#[gpui_kit::test]
+fn the_plan_lists_the_commits_after_the_one_chosen_newest_first(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.plan_from(cx, "Report skeleton");
+    assert_eq!(
+        fixture.summaries(cx),
+        [
+            "Report polish",
+            "Report export button",
+            "Report filters",
+            "Report totals"
+        ]
+    );
+    assert_eq!(
+        fixture.label(cx, "plan-title").as_deref(),
+        Some("Interactive rebase of feature/report")
+    );
+    assert_eq!(
+        fixture.label(cx, "plan-summary").as_deref(),
+        Some("4 commits → 4")
+    );
+    assert!(fixture.label(cx, "plan-base").is_some());
+    // The chosen row shows in the detail panel.
+    let shown = cx.update(|cx| {
+        let view = fixture.view.read(cx);
+        view.detail().map(|d| d.commit.summary.clone())
+    });
+    assert_eq!(shown.as_deref(), Some("Report polish"));
+}
+
+#[gpui_kit::test]
+fn the_entry_is_greyed_with_its_reason(cx: &mut TestAppContext) {
+    let fixture = open(cx, "main");
+    fixture.open_menu(cx, "Local work not pushed");
+    assert!(fixture.has(
+        cx,
+        "Interactive rebase of main from here… — No commit comes after this one."
+    ));
+    fixture.press(cx, "escape");
+    fixture.open_menu(cx, "Rename config");
+    assert!(fixture.has(
+        cx,
+        "Interactive rebase of main from here… — A merge is in the range: it cannot be kept yet."
+    ));
+    fixture.press(cx, "escape");
+    fixture.open_menu(cx, "Merge topics a, b and c");
+    assert!(fixture.has(cx, "Interactive rebase of main from here…"));
+}
+
+#[gpui_kit::test]
+fn keys_choose_actions_and_move_rows(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.plan_from(cx, "Report skeleton");
+    // Squash is not offered yet.
+    fixture.press(cx, "s");
+    fixture.press(cx, "d");
+    fixture.press(cx, "down");
+    fixture.press(cx, "e");
+    assert_eq!(
+        fixture.actions(cx),
+        [
+            RebaseAction::Drop,
+            RebaseAction::Edit,
+            RebaseAction::Pick,
+            RebaseAction::Pick
+        ]
+    );
+    assert_eq!(
+        fixture.label(cx, "plan-summary").as_deref(),
+        Some("4 commits → 3 · 1 dropped · 1 stop")
+    );
+    fixture.press(cx, "e");
+    fixture.press(cx, "p");
+    fixture.press(cx, "alt-down");
+    fixture.press(cx, "alt-down");
+    fixture.press(cx, "alt-down");
+    assert_eq!(
+        fixture.summaries(cx),
+        [
+            "Report polish",
+            "Report filters",
+            "Report totals",
+            "Report export button"
+        ]
+    );
+    fixture.press(cx, "alt-up");
+    assert_eq!(fixture.summaries(cx)[2], "Report export button");
+}
+
+#[gpui_kit::test]
+fn start_runs_the_plan_and_shows_the_graph_again(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.plan_from(cx, "Report skeleton");
+    fixture.press(cx, "d");
+    fixture.click(cx, "plan-start");
+    fixture.reload(cx);
+    assert!(!fixture.is_open(cx));
+    assert_eq!(
+        fixture.log(),
+        [
+            "Report export button",
+            "Report filters",
+            "Report totals",
+            "Report skeleton"
+        ]
+    );
+}
+
+#[gpui_kit::test]
+fn an_untouched_plan_does_not_start(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    let before = report(&fixture.demo);
+    fixture.plan_from(cx, "Report skeleton");
+    fixture.press(cx, "enter");
+    fixture.click(cx, "plan-start");
+    assert!(fixture.is_open(cx));
+    fixture.press(cx, "d");
+    fixture.press(cx, "p");
+    fixture.press(cx, "enter");
+    assert!(fixture.is_open(cx));
+    assert_eq!(report(&fixture.demo), before);
+}
+
+#[gpui_kit::test]
+fn escape_and_cancel_close_the_plan_without_running_it(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    let before = report(&fixture.demo);
+    fixture.plan_from(cx, "Report skeleton");
+    fixture.press(cx, "d");
+    fixture.press(cx, "escape");
+    assert!(!fixture.is_open(cx));
+    fixture.plan_from(cx, "Report skeleton");
+    assert_eq!(fixture.actions(cx)[0], RebaseAction::Pick);
+    fixture.click(cx, "plan-cancel");
+    assert!(!fixture.is_open(cx));
+    fixture.reload(cx);
+    assert_eq!(report(&fixture.demo), before);
+}
+
+#[gpui_kit::test]
+fn a_row_dragged_onto_another_takes_its_place(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.plan_from(cx, "Report skeleton");
+    cx.update_window(fixture.handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.drag_to(("plan-row", 3usize), ("plan-row", 0usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(fixture.summaries(cx)[0], "Report totals");
+}
+
+#[gpui_kit::test]
+fn a_click_chooses_the_row(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.plan_from(cx, "Report skeleton");
+    fixture.click(cx, ("plan-row", 2usize));
+    let selected = cx.update(|cx| fixture.view.read(cx).plan_selection());
+    assert_eq!(selected, Some(2));
+    fixture.press(cx, "d");
+    assert_eq!(fixture.actions(cx)[2], RebaseAction::Drop);
+}

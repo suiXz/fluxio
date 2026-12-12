@@ -1,0 +1,455 @@
+//! The plan of an interactive rebase, arranged in place of the graph before git runs it.
+
+use fluxio_core::{CommitId, Head, RebaseAction, RebasePlan};
+use fluxio_git::actions::GitAction;
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::Sizable;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::{
+    AnyElement, Context, FocusHandle, KeyDownEvent, Render, SharedString, TestSupportExt, Window,
+    div, prelude::*,
+};
+use rust_i18n::t;
+
+use super::branch_actions::{Look, button};
+use super::picking::{Pick, PickEntry};
+use super::repo_view::RepoView;
+use crate::i18n::explain_read_error;
+
+/// Actions offered in the plan.
+const OFFERED: [RebaseAction; 3] = [RebaseAction::Pick, RebaseAction::Edit, RebaseAction::Drop];
+
+/// The plan being arranged, and its chosen row.
+pub struct OpenPlan {
+    pub plan: RebasePlan,
+    pub selected: usize,
+    pub focus: FocusHandle,
+}
+
+/// A row being moved with the mouse; also what follows the pointer.
+#[derive(Clone)]
+struct DraggedStep {
+    from: usize,
+    text: SharedString,
+}
+
+impl Render for DraggedStep {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div()
+            .px_3()
+            .py_1()
+            .rounded_sm()
+            .border_1()
+            .border_color(theme.drag_border)
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .text_sm()
+            .child(self.text.clone())
+    }
+}
+
+impl RepoView {
+    /// The commit menu entry that rebases the current branch from `id`.
+    pub fn rebase_entry(&self, id: &CommitId) -> PickEntry {
+        PickEntry {
+            label: t!("rebase.menu", head = self.head_name()).into_owned(),
+            reason: self.rebase_reason(id),
+            pick: Pick::Rebase(id.clone()),
+        }
+    }
+
+    /// Why the commits after `id` cannot be rebased, read from the graph already loaded.
+    fn rebase_reason(&self, id: &CommitId) -> Option<String> {
+        let snapshot = self.snapshot()?;
+        if snapshot.operation.is_some() {
+            return Some(t!("pick.busy").into_owned());
+        }
+        let Head::Branch { target: head, .. } = &snapshot.head else {
+            return Some(t!("rebase.detached").into_owned());
+        };
+        if head == id {
+            return Some(t!("rebase.is_head").into_owned());
+        }
+        let mut current = head.clone();
+        while &current != id {
+            let Some(commit) = self.commit_by_id(&current) else {
+                return Some(t!("pick.not_in", name = self.head_name()).into_owned());
+            };
+            if commit.parents.len() > 1 {
+                return Some(t!("rebase.merge_in_range").into_owned());
+            }
+            match commit.parents.first() {
+                Some(parent) => current = parent.clone(),
+                None => return Some(t!("pick.not_in", name = self.head_name()).into_owned()),
+            }
+        }
+        None
+    }
+
+    fn commit_by_id(&self, id: &CommitId) -> Option<&fluxio_core::Commit> {
+        self.snapshot()?.commits.iter().find(|c| &c.id == id)
+    }
+
+    pub fn rebase_plan(&self) -> Option<&RebasePlan> {
+        self.plan.as_ref().map(|open| &open.plan)
+    }
+
+    pub fn plan_selection(&self) -> Option<usize> {
+        self.plan.as_ref().map(|open| open.selected)
+    }
+
+    /// Shows the commits after `base` in place of the graph.
+    pub fn open_plan(&mut self, base: CommitId, window: &mut Window, cx: &mut Context<Self>) {
+        match self.reader.rebase_plan(&base) {
+            Ok(plan) if !plan.steps.is_empty() => {
+                let focus = cx.focus_handle();
+                focus.focus(window, cx);
+                self.plan = Some(OpenPlan {
+                    plan,
+                    selected: 0,
+                    focus,
+                });
+                self.show_step(0, cx);
+            }
+            Ok(_) => {}
+            Err(err) => {
+                let title = t!("rebase.failed").into_owned();
+                self.show_failure(title, explain_read_error(&err), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn close_plan(&mut self, cx: &mut Context<Self>) {
+        self.plan = None;
+        self.refocus_list = true;
+        cx.notify();
+    }
+
+    /// Chooses a row and shows its commit in the detail panel.
+    pub fn select_step(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(open) = &mut self.plan else {
+            return;
+        };
+        if index >= open.plan.steps.len() {
+            return;
+        }
+        open.selected = index;
+        self.show_step(index, cx);
+        cx.notify();
+    }
+
+    fn show_step(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .plan
+            .as_ref()
+            .map(|o| o.plan.steps[index].commit.clone())
+        else {
+            return;
+        };
+        let row = self
+            .snapshot()
+            .and_then(|s| s.commits.iter().position(|c| c.id == id));
+        if let Some(row) = row {
+            self.select_row(row, cx);
+        }
+    }
+
+    pub fn set_step_action(&mut self, index: usize, action: RebaseAction, cx: &mut Context<Self>) {
+        if let Some(open) = &mut self.plan {
+            open.plan.set_action(index, action);
+            cx.notify();
+        }
+    }
+
+    /// Moves a row, keeping it chosen.
+    pub fn move_step(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let Some(open) = &mut self.plan else {
+            return;
+        };
+        if open.plan.move_to(from, to) {
+            open.selected = to;
+            cx.notify();
+        }
+    }
+
+    /// Hands the plan to git, then shows the graph again.
+    pub fn start_rebase(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = &self.plan else {
+            return;
+        };
+        if self.is_acting() || !open.plan.is_changed() || !open.plan.problems().is_empty() {
+            return;
+        }
+        let plan = open.plan.clone();
+        self.close_plan(cx);
+        self.run_action(
+            GitAction::RebaseInteractive {
+                onto: plan.base.clone(),
+                plan,
+                branches: Vec::new(),
+                autostash: false,
+            },
+            cx,
+        );
+    }
+
+    fn on_plan_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = &self.plan else {
+            return;
+        };
+        let (selected, last) = (open.selected, open.plan.steps.len().saturating_sub(1));
+        let keys = &event.keystroke;
+        let (alt, plain) = (keys.modifiers.alt, !keys.modifiers.modified());
+        match keys.key.as_str() {
+            "up" if alt => self.move_step(selected, selected.saturating_sub(1), cx),
+            "down" if alt => self.move_step(selected, (selected + 1).min(last), cx),
+            "up" if plain => self.select_step(selected.saturating_sub(1), cx),
+            "down" if plain => self.select_step(selected + 1, cx),
+            "enter" if plain => self.start_rebase(cx),
+            key if plain => {
+                let action = key.chars().next().and_then(RebaseAction::from_key);
+                if let Some(action) = action.filter(|a| OFFERED.contains(a)) {
+                    self.set_step_action(selected, action, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn counted(count: usize, one: &str, other: &str) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some(t!(one, count = count).into_owned()),
+        _ => Some(t!(other, count = count).into_owned()),
+    }
+}
+
+/// What the plan does, in a line.
+fn summary_text(plan: &RebasePlan) -> String {
+    let summary = plan.summary();
+    let mut parts = vec![
+        t!(
+            "rebase.count",
+            before = summary.before,
+            after = summary.after
+        )
+        .into_owned(),
+    ];
+    parts.extend(counted(
+        summary.dropped,
+        "rebase.dropped.one",
+        "rebase.dropped.other",
+    ));
+    parts.extend(counted(
+        summary.stops,
+        "rebase.stops.one",
+        "rebase.stops.other",
+    ));
+    parts.join(" · ")
+}
+
+fn action_color(action: RebaseAction, cx: &Context<RepoView>) -> gpui_kit::Hsla {
+    let theme = cx.theme();
+    match action {
+        RebaseAction::Pick => theme.foreground,
+        RebaseAction::Edit => theme.warning,
+        RebaseAction::Drop => theme.danger,
+        RebaseAction::Reword | RebaseAction::Squash | RebaseAction::Fixup => theme.info,
+    }
+}
+
+pub(super) fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> AnyElement {
+    let Some(open) = &view.plan else {
+        return div().into_any_element();
+    };
+    let plan = &open.plan;
+    let theme = cx.theme();
+    let (border, muted, selected_bg, hover) = (
+        theme.border,
+        theme.muted_foreground,
+        theme.list_active,
+        theme.list_hover,
+    );
+    let drop_border = theme.drag_border;
+    let head = view.head_name();
+    let usable = !view.is_acting() && plan.is_changed() && plan.problems().is_empty();
+    let cancel = button(
+        "plan-cancel",
+        t!("rebase.cancel"),
+        Look::Plain,
+        cx,
+        |view, _, cx| view.close_plan(cx),
+    );
+    let start = button(
+        "plan-start",
+        t!("rebase.start"),
+        if usable { Look::Main } else { Look::Off },
+        cx,
+        |view, _, cx| view.start_rebase(cx),
+    );
+    let title = t!("rebase.title", head = head).into_owned();
+    let subtitle = t!("rebase.subtitle", sha = plan.base.short()).into_owned();
+    let entity = cx.entity().downgrade();
+    let rows = plan.steps.iter().enumerate().map(|(index, step)| {
+        let author = view
+            .commit_by_id(&step.commit)
+            .map(|c| c.author.name.clone())
+            .unwrap_or_default();
+        let word = step.action.word();
+        let spoken = format!("{word} {} {}", step.commit.short(), step.summary);
+        let dropped = step.action == RebaseAction::Drop;
+        let entity = entity.clone();
+        let menu = Button::new(("plan-action", index))
+            .label(word)
+            .ghost()
+            .xsmall()
+            .text_color(action_color(step.action, cx))
+            .dropdown_menu(move |menu, _, _| {
+                OFFERED.into_iter().fold(menu, |menu, action| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(action.word()).checked(false).on_click(
+                        move |_, _, cx| {
+                            let _ = entity
+                                .update(cx, |view, cx| view.set_step_action(index, action, cx));
+                        },
+                    ))
+                })
+            });
+        let stop = (step.action == RebaseAction::Edit).then(|| {
+            div()
+                .flex_none()
+                .text_xs()
+                .text_color(cx.theme().warning)
+                .child(t!("rebase.stop_here"))
+        });
+        let dragged = DraggedStep {
+            from: index,
+            text: step.summary.clone().into(),
+        };
+        div()
+            .id(("plan-row", index))
+            .test_support()
+            .aria_label(spoken)
+            .flex()
+            .items_center()
+            .gap_3()
+            .h_9()
+            .px_3()
+            .border_b_1()
+            .border_color(border)
+            .when(index == open.selected, |row| row.bg(selected_bg))
+            .hover(move |row| row.bg(hover))
+            .cursor_pointer()
+            .on_click(cx.listener(move |view, _, _, cx| view.select_step(index, cx)))
+            .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+            .drag_over::<DraggedStep>(move |row, _, _, _| {
+                row.border_t_2().border_color(drop_border)
+            })
+            .on_drop(cx.listener(move |view, dragged: &DraggedStep, _, cx| {
+                view.move_step(dragged.from, index, cx)
+            }))
+            .child(div().flex_none().text_color(muted).child("⋮⋮"))
+            .child(div().flex_none().w_20().child(menu))
+            .child(
+                div()
+                    .flex_none()
+                    .w_16()
+                    .font_family("monospace")
+                    .text_color(muted)
+                    .child(step.commit.short().to_owned()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .when(dropped, |text| text.line_through().text_color(muted))
+                    .child(step.summary.clone()),
+            )
+            .children(stop)
+            .child(div().flex_none().text_xs().text_color(muted).child(author))
+            .into_any_element()
+    });
+    let base_row = div()
+        .id("plan-base")
+        .test_support()
+        .flex()
+        .items_center()
+        .gap_3()
+        .h_9()
+        .px_3()
+        .text_color(muted)
+        .child(div().flex_none().w_20().pl_6().child(t!("rebase.base")))
+        .child(
+            div()
+                .flex_none()
+                .w_16()
+                .font_family("monospace")
+                .child(plan.base.short().to_owned()),
+        );
+    let summary = summary_text(plan);
+    div()
+        .id("plan")
+        .test_support()
+        .track_focus(&open.focus)
+        .on_key_down(cx.listener(RepoView::on_plan_key))
+        .size_full()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p_3()
+        .text_sm()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .id("plan-title")
+                                .test_support()
+                                .aria_label(title.clone())
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .child(title),
+                        )
+                        .child(div().text_xs().text_color(muted).child(subtitle)),
+                )
+                .child(div().flex().gap_2().text_xs().child(cancel).child(start)),
+        )
+        .child(
+            div()
+                .id("plan-rows")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .border_1()
+                .border_color(border)
+                .rounded_md()
+                .children(rows)
+                .child(base_row),
+        )
+        .child(
+            div()
+                .flex()
+                .text_xs()
+                .text_color(muted)
+                .child(
+                    div()
+                        .id("plan-summary")
+                        .test_support()
+                        .aria_label(summary.clone())
+                        .flex_1()
+                        .child(summary),
+                )
+                .child(t!("rebase.order")),
+        )
+        .into_any_element()
+}
