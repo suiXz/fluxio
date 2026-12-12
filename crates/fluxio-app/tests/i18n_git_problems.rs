@@ -1,0 +1,48 @@
+use fluxio_app::i18n::{apply_language, explain_git_problem};
+use fluxio_app::settings::Language;
+use fluxio_git::actions::GitProblem;
+
+fn problems() -> Vec<GitProblem> {
+    vec![
+        GitProblem::InvalidName("a..b".into()),
+        GitProblem::HeadMoved,
+        GitProblem::StashGone,
+        GitProblem::OtherBranch,
+        GitProblem::Diverged,
+        GitProblem::UpstreamGone,
+        GitProblem::PushRejected,
+        GitProblem::RemoteMoved,
+        GitProblem::StagedChanges,
+        GitProblem::CannotRun("git".into(), "not found".into()),
+    ]
+}
+
+/// One test only: the language is global to the process.
+#[test]
+fn every_refusal_of_git_is_explained_in_english_and_french() {
+    apply_language(Language::En);
+    let english: Vec<String> = problems().iter().map(explain_git_problem).collect();
+    assert_eq!(
+        english,
+        [
+            "Git does not accept this name.",
+            "Another commit was made in the meantime: nothing was changed.",
+            "This stash does not exist any more.",
+            "Another branch was checked out in the meantime: nothing was changed.",
+            "Your branch and the remote one both have new commits. Your branch was not changed.",
+            "The followed branch does not exist any more on the remote.",
+            "The remote branch has commits that yours does not have. Nothing was sent.",
+            "The remote branch has commits never seen here. Nothing was sent: fetch to see them first.",
+            "Staged files would be mixed with the result. Put them aside first.",
+            "Cannot run git: not found",
+        ]
+    );
+    apply_language(Language::Fr);
+    let french: Vec<String> = problems().iter().map(explain_git_problem).collect();
+    apply_language(Language::En);
+    for (en, fr) in english.iter().zip(&french) {
+        // A missing French text falls back to the English one.
+        assert_ne!(en, fr, "not translated");
+    }
+    assert!(french[9].contains("git") && french[9].contains("not found"));
+}
