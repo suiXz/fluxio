@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use fluxio_core::{
     Commit, CommitId, GitRef, GraphBuilder, GraphRow, Head, Operation, ReadError, RefKind,
-    RepositoryReader, TagInfo, order_commits,
+    RepositoryReader, TagInfo, Worktree, order_commits,
 };
 
 use super::branch_state::{BranchState, History, branch_states};
@@ -41,6 +41,8 @@ pub struct RepoSnapshot {
     pub operation: Option<Operation>,
     /// Every tag with what its object says, sorted by name.
     pub tags: Arc<Vec<TagInfo>>,
+    /// Every worktree of the repository, the main one first.
+    pub worktrees: Arc<Vec<Worktree>>,
     index: HashMap<CommitId, usize>,
     stash_rows: HashSet<usize>,
     /// Lanes carrying a stash link in each row, below the stash itself.
@@ -67,6 +69,8 @@ impl RepoSnapshot {
         snapshot.operation = reader.operation().unwrap_or_default();
         // A tag that cannot be read still shows as a ref, only without its message.
         snapshot.tags = Arc::new(reader.tags().unwrap_or_default());
+        // Worktrees that cannot be read only leave their section out.
+        snapshot.worktrees = Arc::new(reader.worktrees().unwrap_or_default());
         Ok(snapshot)
     }
 
@@ -96,6 +100,7 @@ impl RepoSnapshot {
         );
         snapshot.operation = self.operation.clone();
         snapshot.tags = self.tags.clone();
+        snapshot.worktrees = self.worktrees.clone();
         snapshot
     }
 
@@ -104,7 +109,7 @@ impl RepoSnapshot {
         if working == self.has_working() {
             return self;
         }
-        let (operation, tags) = (self.operation, self.tags);
+        let (operation, tags, worktrees) = (self.operation, self.tags, self.worktrees);
         let mut snapshot = Self::build(
             self.head,
             self.refs,
@@ -116,6 +121,7 @@ impl RepoSnapshot {
         );
         snapshot.operation = operation;
         snapshot.tags = tags;
+        snapshot.worktrees = worktrees;
         snapshot
     }
 
@@ -252,6 +258,7 @@ impl RepoSnapshot {
             max_lanes,
             operation: None,
             tags: Arc::default(),
+            worktrees: Arc::default(),
             index,
             stash_rows,
             stash_links,

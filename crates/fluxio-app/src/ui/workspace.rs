@@ -15,7 +15,7 @@ use super::actions::{
     CloseTab, CloseWindow, LAST_TAB, NewTab, NextTab, OpenRepo, PreviousTab, SelectTab, ZoomIn,
     ZoomOut, ZoomReset,
 };
-use super::repo_view::RepoView;
+use super::repo_view::{RepoEvent, RepoView};
 use super::tab_bar::{self, RepoTab};
 use super::{setup, welcome};
 use crate::i18n::{explain_open_error, sync_placeholder};
@@ -199,6 +199,14 @@ impl Workspace {
         let settings_dir = self.settings_dir.clone();
         let view = cx.new(|cx| RepoView::new(repo, path, &settings_dir, window, cx));
         view.update(cx, |view, cx| view.watch_changes(feed, watcher, cx));
+        cx.subscribe_in(
+            &view,
+            window,
+            |workspace, _, event: &RepoEvent, window, cx| match event {
+                RepoEvent::OpenRepo(path) => workspace.open_recent(path, window, cx),
+            },
+        )
+        .detach();
         view
     }
 
@@ -216,7 +224,7 @@ impl Workspace {
     }
 
     /// Position of the tab on screen; `None` on the welcome screen.
-    pub(super) fn shown_tab(&self) -> Option<usize> {
+    pub fn shown_tab(&self) -> Option<usize> {
         (!self.welcome).then_some(self.active)
     }
 

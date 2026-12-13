@@ -1,0 +1,198 @@
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::{git, open_test_window};
+use fluxio_app::ui::workspace::Workspace;
+use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
+use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext};
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    main: PathBuf,
+    linked: PathBuf,
+    handle: AnyWindowHandle,
+    workspace: Entity<Workspace>,
+}
+
+/// A repository with a linked worktree on `fix/login`, open in a window.
+fn open(cx: &mut TestAppContext) -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let main = root.join("app");
+    std::fs::create_dir(&main).unwrap();
+    git(&main, &["init", "-q", "-b", "main"]);
+    git(&main, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    let linked = root.join("app-fix-login");
+    let path = linked.to_str().unwrap();
+    git(&main, &["worktree", "add", "-q", "-b", "fix/login", path]);
+    let settings = root.join("settings");
+    cx.update(fluxio_app::ui::actions::bind_keys);
+    let (handle, workspace) = open_test_window(cx, |window, cx| {
+        cx.new(|cx| Workspace::new(settings, window, cx))
+    });
+    let fixture = Fixture {
+        _dir: dir,
+        main,
+        linked,
+        handle,
+        workspace,
+    };
+    fixture.open(cx, &fixture.main.clone());
+    fixture
+}
+
+impl Fixture {
+    fn open(&self, cx: &mut TestAppContext, path: &Path) {
+        cx.update_window(self.handle, |_, window, cx| {
+            self.workspace
+                .update(cx, |workspace, cx| workspace.open_recent(path, window, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn row(path: &Path) -> ElementId {
+        ElementId::Name(format!("worktree:{}", path.display()).into())
+    }
+
+    fn shows(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> bool {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.try_find(id).is_some()
+        })
+        .unwrap()
+    }
+
+    fn label(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> String {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.find(id).label().unwrap_or_default().to_owned()
+        })
+        .unwrap()
+    }
+
+    fn double_click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.double_click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    /// Chooses an entry of the menu opened by a right click.
+    fn choose(&self, cx: &mut TestAppContext, target: impl Into<ElementId>, entry: &str) {
+        let target = target.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.right_click(target, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let centre = window.find_by_label(entry).bounds().center();
+            window.pointer_move(centre, None, cx);
+            window.pointer_down(centre, MouseButton::Left, cx);
+            window.pointer_up(centre, MouseButton::Left, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn tabs(&self, cx: &mut TestAppContext) -> Vec<String> {
+        (0..10usize)
+            .map_while(|i| {
+                self.shows(cx, ("tab", i))
+                    .then(|| self.label(cx, ("tab", i)))
+            })
+            .collect()
+    }
+
+    fn shown_tab(&self, cx: &mut TestAppContext) -> Option<usize> {
+        cx.read(|cx| self.workspace.read(cx).shown_tab())
+    }
+}
+
+#[gpui_kit::test]
+fn the_worktrees_section_lists_the_main_and_the_linked_one(cx: &mut TestAppContext) {
+    let f = open(cx);
+    assert!(f.shows(cx, "section:Worktrees"));
+    assert_eq!(f.label(cx, "section:Worktrees"), "Worktrees 2");
+    assert_eq!(
+        f.label(cx, Fixture::row(&f.main)),
+        f.main.display().to_string()
+    );
+    assert!(f.shows(cx, Fixture::row(&f.linked)));
+}
+
+#[gpui_kit::test]
+fn no_worktrees_section_without_a_linked_worktree(cx: &mut TestAppContext) {
+    let f = open(cx);
+    git(&f.main, &["worktree", "remove", f.linked.to_str().unwrap()]);
+    let other = f.main.parent().unwrap().join("alone");
+    std::fs::create_dir(&other).unwrap();
+    git(&other, &["init", "-q", "-b", "main"]);
+    git(&other, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    f.open(cx, &other);
+    assert!(!f.shows(cx, "section:Worktrees"));
+}
+
+#[gpui_kit::test]
+fn a_double_click_opens_the_worktree_in_its_tab(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.double_click(cx, Fixture::row(&f.linked));
+    assert_eq!(f.tabs(cx), ["app", "app-fix-login"]);
+    assert_eq!(f.shown_tab(cx), Some(1));
+    // From the linked worktree, the main one is shown again in its own tab.
+    f.double_click(cx, Fixture::row(&f.main));
+    assert_eq!(f.tabs(cx), ["app", "app-fix-login"]);
+    assert_eq!(f.shown_tab(cx), Some(0));
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_the_current_worktree_does_nothing(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.double_click(cx, Fixture::row(&f.main));
+    assert_eq!(f.tabs(cx), ["app"]);
+}
+
+#[gpui_kit::test]
+fn a_tab_of_a_linked_worktree_is_marked(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.open(cx, &f.linked.clone());
+    assert!(!f.shows(cx, ("tab-worktree", 0usize)));
+    assert_eq!(f.label(cx, ("tab-worktree", 1usize)), "Worktree of app");
+}
+
+#[gpui_kit::test]
+fn a_missing_worktree_says_so(cx: &mut TestAppContext) {
+    let f = open(cx);
+    std::fs::remove_dir_all(&f.linked).unwrap();
+    f.open(cx, &f.main.clone());
+    cx.update_window(f.handle, |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .unwrap();
+    let repo = cx
+        .read(|cx| f.workspace.read(cx).active_repo().cloned())
+        .unwrap();
+    cx.update(|cx| repo.update(cx, |view, cx| view.reload(cx)));
+    cx.run_until_parked();
+    f.double_click(cx, Fixture::row(&f.linked));
+    assert_eq!(f.tabs(cx), ["app"]);
+}
+
+#[gpui_kit::test]
+fn the_menu_opens_the_worktree_and_copies_its_path(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.choose(cx, Fixture::row(&f.linked), "Copy Path");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), f.linked.to_str());
+    f.choose(cx, Fixture::row(&f.linked), "Open in a Tab");
+    assert_eq!(f.tabs(cx), ["app", "app-fix-login"]);
+}

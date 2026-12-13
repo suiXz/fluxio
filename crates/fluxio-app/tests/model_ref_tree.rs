@@ -1,8 +1,12 @@
 mod common;
 
 use common::make_demo;
-use fluxio_app::model::ref_tree::{RefNode, SectionKind, ref_tree};
-use fluxio_core::{GitRef, Head, RepositoryReader};
+use std::path::{Path, PathBuf};
+
+use fluxio_app::model::ref_tree::{
+    RefNode, SectionKind, ref_tree, worktree_label, worktree_section,
+};
+use fluxio_core::{CommitId, GitRef, Head, RepositoryReader, Worktree, WorktreeHead};
 use fluxio_git::GixRepository;
 
 fn demo_refs() -> (tempfile::TempDir, Vec<GitRef>, Head) {
@@ -19,6 +23,7 @@ fn names(nodes: &[RefNode]) -> Vec<String> {
         .map(|n| match n {
             RefNode::Folder { name, .. } => format!("{name}/"),
             RefNode::Leaf { name, .. } => name.clone(),
+            RefNode::Worktree { worktree, .. } => worktree.folder_name(),
         })
         .collect()
 }
@@ -107,4 +112,75 @@ fn colon_targets_a_remote() {
     let (_dir, refs, head) = demo_refs();
     let tree = ref_tree(&refs, &head, "origin:main");
     assert_eq!(counts(&tree), [(SectionKind::Remote, 1)]);
+}
+
+fn worktree(path: &str, head: WorktreeHead, main: bool) -> Worktree {
+    Worktree {
+        path: PathBuf::from(path),
+        head,
+        main,
+        lock: None,
+        missing: false,
+    }
+}
+
+fn three_worktrees() -> Vec<Worktree> {
+    let branch = |name: &str| WorktreeHead::Branch(name.into());
+    vec![
+        worktree("/work/fluxio", branch("main"), true),
+        worktree(
+            "/work/fluxio-bench",
+            WorktreeHead::Detached(CommitId::new("4e8a1c2".repeat(5) + "abcde")),
+            false,
+        ),
+        worktree("/work/fluxio-fix-login", branch("fix/login"), false),
+    ]
+}
+
+#[test]
+fn no_worktree_section_without_a_linked_worktree() {
+    let alone = vec![worktree(
+        "/work/fluxio",
+        WorktreeHead::Branch("main".into()),
+        true,
+    )];
+    assert_eq!(
+        worktree_section(&alone, Path::new("/work/fluxio"), ""),
+        None
+    );
+}
+
+#[test]
+fn the_worktree_section_lists_them_all_and_marks_the_current_one() {
+    let section =
+        worktree_section(&three_worktrees(), Path::new("/work/fluxio-fix-login"), "").unwrap();
+    assert_eq!((section.kind, section.count), (SectionKind::Worktrees, 3));
+    assert_eq!(
+        names(&section.nodes),
+        ["fluxio", "fluxio-bench", "fluxio-fix-login"]
+    );
+    let current: Vec<bool> = section
+        .nodes
+        .iter()
+        .map(|node| matches!(node, RefNode::Worktree { current: true, .. }))
+        .collect();
+    assert_eq!(current, [false, false, true]);
+}
+
+#[test]
+fn the_filter_keeps_the_worktrees_whose_branch_or_folder_matches() {
+    let worktrees = three_worktrees();
+    let here = Path::new("/work/fluxio");
+    let by_branch = worktree_section(&worktrees, here, "LOGIN").unwrap();
+    assert_eq!(names(&by_branch.nodes), ["fluxio-fix-login"]);
+    let by_folder = worktree_section(&worktrees, here, "bench").unwrap();
+    assert_eq!(names(&by_folder.nodes), ["fluxio-bench"]);
+    assert_eq!(worktree_section(&worktrees, here, "nothing"), None);
+}
+
+#[test]
+fn a_worktree_label_is_its_branch_or_its_detached_commit() {
+    let worktrees = three_worktrees();
+    assert_eq!(worktree_label(&worktrees[2]), "fix/login");
+    assert_eq!(worktree_label(&worktrees[1]), "HEAD detached · 4e8a1c2");
 }

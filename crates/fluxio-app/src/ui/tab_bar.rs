@@ -71,6 +71,22 @@ pub fn tab_names(paths: &[&Path]) -> Vec<String> {
         .collect()
 }
 
+/// Folder name of the repository a linked worktree belongs to; `None` for any other folder.
+pub fn worktree_of(path: &Path) -> Option<String> {
+    let link = std::fs::read_to_string(path.join(".git")).ok()?;
+    let git_dir = PathBuf::from(link.strip_prefix("gitdir:")?.trim());
+    // `<repository>/.git/worktrees/<id>`, or `<bare repository>/worktrees/<id>`.
+    let shared = git_dir
+        .parent()
+        .filter(|dir| dir.ends_with("worktrees"))?
+        .parent()?;
+    let repository = match shared.file_name()? == ".git" {
+        true => shared.parent()?,
+        false => shared,
+    };
+    Some(repository.file_name()?.to_string_lossy().into_owned())
+}
+
 pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let names = workspace.tab_names();
     let shown = workspace.shown_tab();
@@ -90,7 +106,13 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
                 name: name.clone(),
                 from: i,
             };
-            tab(("tab", i).into(), name, shown == Some(i), close, cx)
+            let worktree = worktree_of(workspace.tab_path(i));
+            let icon = worktree.as_ref().map(|main| worktree_icon(i, main));
+            tab(("tab", i).into(), name, shown == Some(i), icon, close, cx)
+                .when_some(worktree, |tab, main| {
+                    let tip = SharedString::from(t!("worktree.tab_tip", name = main));
+                    tab.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                })
                 .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
                 // The line shows on which side of this tab the other one will land.
                 .drag_over::<DraggedTab>(move |tab, dragged, _, _| {
@@ -118,7 +140,7 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
             }))
             .into_any_element();
         let name = t!("tabs.new").into_owned();
-        tabs.push(tab("tab-blank".into(), name, true, close, cx).into_any_element());
+        tabs.push(tab("tab-blank".into(), name, true, None, close, cx).into_any_element());
     }
     let theme = cx.theme();
     let (hover, muted) = (theme.list_hover, theme.muted_foreground);
@@ -185,10 +207,22 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
         .into_any_element()
 }
 
+/// Mark of a tab showing a linked worktree.
+fn worktree_icon(i: usize, main: &str) -> AnyElement {
+    div()
+        .id(("tab-worktree", i))
+        .test_support()
+        .aria_label(SharedString::from(t!("worktree.tab_tip", name = main)))
+        .flex_none()
+        .child(Icon::new(icons::WORKTREE).xsmall())
+        .into_any_element()
+}
+
 fn tab(
     id: ElementId,
     name: String,
     shown: bool,
+    icon: Option<AnyElement>,
     close: AnyElement,
     cx: &Context<Workspace>,
 ) -> impl StatefulInteractiveElement + IntoElement + use<> {
@@ -214,6 +248,7 @@ fn tab(
         .when(!shown, |tab| {
             tab.text_color(muted).hover(move |d| d.bg(hover))
         })
+        .children(icon)
         .child(div().flex_1().min_w_0().truncate().child(name))
         .child(close)
 }

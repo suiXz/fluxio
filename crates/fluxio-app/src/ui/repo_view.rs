@@ -41,7 +41,9 @@ use super::{
     toolbar,
 };
 use crate::i18n::{explain_read_error, sync_placeholder};
-use crate::model::ref_tree::{PanelRow, SectionKind, folder_key, panel_rows, ref_tree};
+use crate::model::ref_tree::{
+    PanelRow, SectionKind, folder_key, panel_rows, ref_tree, worktree_section,
+};
 use crate::model::search::SearchState;
 use crate::model::snapshot::RepoSnapshot;
 use crate::settings::{Column, Columns, DiffLayout, Draft, Settings};
@@ -59,6 +61,15 @@ const SETTLE_DELAY: Duration = Duration::from_millis(150);
 
 /// Moment the app started; used by `FLUXIO_TIMING`.
 pub static LAUNCHED_AT: OnceLock<Instant> = OnceLock::new();
+
+/// What a repository asks of the window around it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RepoEvent {
+    /// Shows this repository in its tab, new unless it is open already.
+    OpenRepo(PathBuf),
+}
+
+impl gpui_kit::EventEmitter<RepoEvent> for RepoView {}
 
 pub enum LoadState {
     Loading,
@@ -768,7 +779,9 @@ impl RepoView {
         if self.refs_rows_key.as_ref() != Some(&key) {
             let rows = match &self.snapshot {
                 Some(snapshot) => {
-                    let sections = ref_tree(&snapshot.refs, &snapshot.head, &filter);
+                    let mut sections = ref_tree(&snapshot.refs, &snapshot.head, &filter);
+                    let worktrees = &snapshot.worktrees;
+                    sections.extend(worktree_section(worktrees, &self.path, &filter));
                     let filtering = !filter.trim().is_empty();
                     panel_rows(
                         &sections,
@@ -783,6 +796,13 @@ impl RepoView {
             self.refs_rows_key = Some(key);
         }
         self.refs_rows.clone()
+    }
+
+    /// Opens a worktree of this repository in its tab; the one on screen stays as it is.
+    pub fn open_worktree(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if path != self.path && path.is_dir() {
+            cx.emit(RepoEvent::OpenRepo(path.to_path_buf()));
+        }
     }
 
     pub(super) fn cached_refs_rows(&self) -> Rc<Vec<PanelRow>> {
