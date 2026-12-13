@@ -2,7 +2,7 @@ use fluxio_core::{CommitId, GitRef, GraphRow, RefKind};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme, Sizable, v_virtual_list};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable, v_virtual_list};
 use gpui_kit::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, Div, FocusHandle, MouseButton,
     SharedString, TestSupportExt, WeakEntity, Window, div, prelude::*, px,
@@ -12,6 +12,7 @@ use rust_i18n::t;
 use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
 use super::graph_cell::{AVATAR, CellContent, NodeStyle, graph_cell, lane_hsla};
 use super::icons;
+use super::notifications::home_path;
 use super::picking::{PickEntry, pick_menu};
 use super::refs_panel::stash_entries;
 use super::repo_view::{ROW_HEIGHT, RepoView};
@@ -326,7 +327,7 @@ pub(super) fn row_frame(
         .items_center()
         .pr(zoomed(COLUMN_GAP))
         .text_sm()
-        .child(refs_cell(usize::MAX, &[], row.lane, dark, None, None))
+        .child(refs_cell(usize::MAX, &[], row.lane, dark, None, None, None))
         .child(graph_cell(
             usize::MAX,
             row,
@@ -426,6 +427,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             dark,
             Some(entity.clone()),
             tag_label(snapshot, &snapshot.labels[row]),
+            busy_label(view, &snapshot.labels[row]),
         ))
         .child({
             let (metrics, width) = graph_metrics(snapshot.max_lanes);
@@ -513,6 +515,17 @@ fn tag_label(snapshot: &RepoSnapshot, labels: &[RefLabel]) -> Option<TagLabel> {
     })
 }
 
+/// The other worktree that has the branch of the first label, said on the label.
+fn busy_label(view: &RepoView, labels: &[RefLabel]) -> Option<String> {
+    let first = labels.first()?;
+    let LabelKind::Branch { local: true, .. } = first.kind else {
+        return None;
+    };
+    let snapshot = view.snapshot()?;
+    let worktree = snapshot.worktree_using(&first.text, view.path())?;
+    Some(t!("worktree.used_by", path = home_path(&worktree.path)).into_owned())
+}
+
 fn refs_cell(
     row: usize,
     labels: &[RefLabel],
@@ -520,6 +533,7 @@ fn refs_cell(
     dark: bool,
     view: Option<WeakEntity<RepoView>>,
     tag: Option<TagLabel>,
+    busy: Option<String>,
 ) -> AnyElement {
     let cell = div()
         .w(zoomed(REFS_WIDTH))
@@ -561,15 +575,27 @@ fn refs_cell(
                 .px_1()
                 .rounded_sm()
                 .bg(color.opacity(0.35))
-                .when_some(tag.as_ref().map(|tag| tag.tip.clone()), |label, tip| {
-                    label.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                })
+                .when_some(
+                    tag.as_ref().map(|tag| tag.tip.clone()).or(busy.clone()),
+                    |label, tip| {
+                        label.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    },
+                )
                 .when_some(view, |label, view| {
                     label.on_click(move |event: &ClickEvent, _, cx| {
                         if event.click_count() == 2 {
                             let _ = view.update(cx, |view, cx| view.switch_to_label(&first, cx));
                         }
                     })
+                })
+                .when(busy.is_some(), |label| {
+                    label.flex().items_center().gap_1().child(
+                        div()
+                            .id(("busy-label", row))
+                            .test_support()
+                            .flex_none()
+                            .child(Icon::new(icons::WORKTREE).xsmall()),
+                    )
                 })
                 .child(format!("{}{}{}", glyphs.0, text, glyphs.1))
                 .map(|label| match (tag, view_for_menu) {

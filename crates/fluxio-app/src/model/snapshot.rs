@@ -334,6 +334,12 @@ impl RepoSnapshot {
         rows.into_iter().map(|row| &commits[row]).collect()
     }
 
+    /// The other worktree that has this branch checked out, if any: `here` is the one on screen.
+    pub fn worktree_using(&self, branch: &str, here: &std::path::Path) -> Option<&Worktree> {
+        let mut others = self.worktrees.iter().filter(|w| w.path != here);
+        others.find(|worktree| worktree.branch() == Some(branch))
+    }
+
     /// The tag of that name, with what its object says.
     pub fn tag(&self, name: &str) -> Option<&TagInfo> {
         self.tags.iter().find(|tag| tag.name == name)
