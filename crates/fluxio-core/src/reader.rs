@@ -6,6 +6,7 @@ use crate::diff::{
 use crate::operation::Operation;
 use crate::rebase::RebasePlan;
 use crate::refs::{GitRef, Head, TagInfo, Tracking};
+use crate::worktree::Worktree;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ReadError {
@@ -36,6 +37,10 @@ pub trait RepositoryReader: Send + Sync {
     fn refs(&self) -> Result<Vec<GitRef>, ReadError>;
     /// Every tag with what its object says, sorted by name.
     fn tags(&self) -> Result<Vec<TagInfo>, ReadError> {
+        Ok(Vec::new())
+    }
+    /// Every worktree of the repository, the main one first, then by path.
+    fn worktrees(&self) -> Result<Vec<Worktree>, ReadError> {
         Ok(Vec::new())
     }
     /// One entry per local branch.

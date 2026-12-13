@@ -87,6 +87,14 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::TagExists => t!("tag.exists"),
         GitProblem::TagMoved => t!("tag.moved"),
         GitProblem::TagExistsOnRemote => t!("tag.exists_on_remote"),
+        GitProblem::RelativePath(_) => t!("worktree.relative_path"),
+        GitProblem::BranchInOtherWorktree(path) => {
+            t!("worktree.branch_elsewhere", path = path.display())
+        }
+        GitProblem::FolderNotEmpty(_) => t!("worktree.folder_not_empty"),
+        GitProblem::WorktreeDirty => t!("worktree.dirty"),
+        GitProblem::WorktreeLocked(_) => t!("worktree.locked"),
+        GitProblem::NoSuchWorktree(_) => t!("worktree.not_found"),
         GitProblem::CannotRun(program, cause) => {
             t!("error.cannot_run", program = program, error = cause)
         }

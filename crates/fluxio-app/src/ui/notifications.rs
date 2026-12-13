@@ -303,6 +303,9 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::DeleteTag { name, .. } => (t!("tag.done.delete"), name.clone()),
         GitAction::RestoreTag { name, .. } => (t!("tag.done.restore"), name.clone()),
         GitAction::Detach { tag, .. } => (t!("branch.done.switch"), tag.clone()),
+        GitAction::AddWorktree { path, .. } => (t!("worktree.done.add"), home_path(path)),
+        GitAction::RemoveWorktree { path, .. } => (t!("worktree.done.remove"), home_path(path)),
+        GitAction::PruneWorktrees => (t!("worktree.done.prune"), String::new()),
         // Announced once the repository is read again, or by the caller.
         GitAction::Fetch
         | GitAction::Pull { .. }
@@ -340,6 +343,18 @@ fn finished(kind: OperationKind) -> std::borrow::Cow<'static, str> {
         OperationKind::Rebase => t!("operation.rebase.done"),
         OperationKind::CherryPick => t!("operation.cherry_pick.done"),
         OperationKind::Revert => t!("operation.revert.done"),
+    }
+}
+
+/// A path with `~` for the home folder, as the user knows it.
+pub(super) fn home_path(path: &std::path::Path) -> String {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    match home
+        .as_deref()
+        .and_then(|home| path.strip_prefix(home).ok())
+    {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
     }
 }
 

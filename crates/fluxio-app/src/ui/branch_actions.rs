@@ -121,6 +121,9 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Merge { .. } => t!("merge.failed"),
         GitAction::UndoTo { .. } | GitAction::MoveBranch { .. } => t!("undo.failed"),
         GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => t!("rebase.failed"),
+        GitAction::AddWorktree { .. } => t!("worktree.failed.add"),
+        GitAction::RemoveWorktree { .. } => t!("worktree.failed.remove"),
+        GitAction::PruneWorktrees => t!("worktree.failed.prune"),
     }
     .into_owned()
 }
