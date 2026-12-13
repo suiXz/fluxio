@@ -40,6 +40,8 @@ pub struct Settings {
     pub pull_modes: BTreeMap<PathBuf, String>,
     /// How each repository merges from the graph, as given by `MergeMode::code`, when not the default.
     pub merge_modes: BTreeMap<PathBuf, String>,
+    /// Repositories where a new tag is pushed at once.
+    pub tag_pushes: BTreeSet<PathBuf>,
 }
 
 /// A commit message that is not committed yet.
@@ -77,6 +79,7 @@ impl Default for Settings {
             drafts: BTreeMap::new(),
             pull_modes: BTreeMap::new(),
             merge_modes: BTreeMap::new(),
+            tag_pushes: BTreeSet::new(),
         }
     }
 }
@@ -260,6 +263,19 @@ impl Settings {
         self.drafts.remove(repo);
         self.pull_modes.remove(repo);
         self.merge_modes.remove(repo);
+        self.tag_pushes.remove(repo);
+    }
+
+    /// Whether a new tag of `repo` is pushed at once; not at first.
+    pub fn pushes_new_tags(&self, repo: &Path) -> bool {
+        self.tag_pushes.contains(repo)
+    }
+
+    pub fn set_pushes_new_tags(&mut self, repo: &Path, push: bool) {
+        match push {
+            true => self.tag_pushes.insert(repo.to_path_buf()),
+            false => self.tag_pushes.remove(repo),
+        };
     }
 
     /// An unknown value pulls as at first.

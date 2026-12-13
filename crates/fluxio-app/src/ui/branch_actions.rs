@@ -16,6 +16,7 @@ use rust_i18n::t;
 
 use super::notifications::{Failure, done_message};
 use super::repo_view::RepoView;
+use super::tag_actions::{TagPrompt, tag_card};
 use super::working::files_label;
 use super::zoomed;
 use crate::git_choice::ready_git;
@@ -33,6 +34,7 @@ const SLOW: Duration = Duration::from_millis(400);
 pub enum Prompt {
     Name(NamePrompt),
     Confirm(Confirm),
+    Tag(TagPrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -449,6 +451,7 @@ impl RepoView {
     fn prompted_action(&self, cx: &App) -> Option<GitAction> {
         match self.prompt.as_ref()? {
             Prompt::Confirm(confirm) => confirm.actions.first().cloned(),
+            Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
             Prompt::Name(prompt) => {
                 let name = prompt.input.read(cx).value().trim().to_owned();
                 if matches!(prompt.purpose, Purpose::Stash) {
@@ -487,6 +490,10 @@ impl RepoView {
             }
             if let Some(Prompt::Confirm(confirm)) = &mut self.prompt {
                 self.queue = confirm.actions.drain(..).skip(1).collect();
+            }
+            if let Some(Prompt::Tag(prompt)) = &self.prompt {
+                let actions = self.prompted_tag(prompt, cx).unwrap_or_default();
+                self.queue = actions.into_iter().skip(1).collect();
             }
             self.close_prompt(cx);
             self.list_focus.focus(window, cx);
@@ -715,13 +722,15 @@ pub(super) fn render_prompt(
         .text_sm()
         .on_key_down(
             cx.listener(|view, event: &gpui_kit::KeyDownEvent, window, cx| {
-                if event.keystroke.key == "enter" && !matches!(view.prompt, Some(Prompt::Name(_))) {
+                let typed = matches!(view.prompt, Some(Prompt::Name(_) | Prompt::Tag(_)));
+                if event.keystroke.key == "enter" && !typed {
                     view.confirm_prompt(window, cx);
                 }
             }),
         );
     let card = match prompt {
         Prompt::Name(prompt) => name_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Tag(prompt) => tag_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
             .child(title(confirm.title.clone()))
             .child(
@@ -804,7 +813,7 @@ fn theme_backdrop(cx: &App) -> gpui_kit::Hsla {
     gpui_kit::black().opacity(if cx.theme().is_dark() { 0.5 } else { 0.25 })
 }
 
-fn title(text: impl Into<SharedString>) -> impl IntoElement {
+pub(super) fn title(text: impl Into<SharedString>) -> impl IntoElement {
     let text = text.into();
     div()
         .id("prompt-title")
@@ -867,7 +876,7 @@ pub(super) fn button(
         .into_any_element()
 }
 
-fn buttons(buttons: impl IntoIterator<Item = AnyElement>) -> impl IntoElement {
+pub(super) fn buttons(buttons: impl IntoIterator<Item = AnyElement>) -> impl IntoElement {
     div().pt_1().flex().justify_end().gap_2().children(buttons)
 }
 
