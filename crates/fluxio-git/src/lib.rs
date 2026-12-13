@@ -16,6 +16,7 @@ mod tracking;
 mod walk;
 mod watcher;
 mod working;
+mod worktree;
 
 use std::path::{Path, PathBuf};
 
@@ -24,7 +25,7 @@ pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 use fluxio_core::{
     ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, FileBlame, FileChange,
     FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RebasePlan, RepositoryReader,
-    TagInfo, Tracking, WorkingChanges,
+    TagInfo, Tracking, WorkingChanges, Worktree,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -90,6 +91,10 @@ impl RepositoryReader for GixRepository {
 
     fn tags(&self) -> Result<Vec<TagInfo>, ReadError> {
         refs::tags(&self.local())
+    }
+
+    fn worktrees(&self) -> Result<Vec<Worktree>, ReadError> {
+        worktree::worktrees(&self.local())
     }
 
     fn tracking(&self) -> Result<Vec<Tracking>, ReadError> {

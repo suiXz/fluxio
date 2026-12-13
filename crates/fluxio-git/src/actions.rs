@@ -1,7 +1,7 @@
 //! Acts on a repository with the user's own git, as a command typed in a terminal would.
 
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -97,6 +97,23 @@ impl MergeMode {
 pub enum GitStage {
     Ours,
     Theirs,
+}
+
+/// What a new worktree checks out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorktreeTarget {
+    /// A local branch no other worktree has.
+    Branch(String),
+    NewBranch {
+        name: String,
+        at: CommitId,
+    },
+    /// A new local branch that follows a remote one.
+    Track {
+        name: String,
+        remote_ref: String,
+    },
+    Detached(CommitId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -286,6 +303,19 @@ pub enum GitAction {
         name: String,
         remote: String,
     },
+    /// Adds a worktree in `path`, a folder that is missing or empty.
+    AddWorktree {
+        path: PathBuf,
+        target: WorktreeTarget,
+    },
+    /// Deletes a worktree and its folder; `force` loses its changes, `locked` lifts its lock.
+    RemoveWorktree {
+        path: PathBuf,
+        force: bool,
+        locked: bool,
+    },
+    /// Forgets the worktrees whose folder does not exist any more.
+    PruneWorktrees,
 }
 
 impl GitAction {
@@ -319,6 +349,13 @@ impl GitAction {
                 vec![name, remote]
             }
             GitAction::PushTags { remote } => vec![remote],
+            GitAction::AddWorktree { target, .. } => match target {
+                WorktreeTarget::Branch(name) | WorktreeTarget::NewBranch { name, .. } => {
+                    vec![name]
+                }
+                WorktreeTarget::Track { name, remote_ref } => vec![name, remote_ref],
+                WorktreeTarget::Detached(_) => Vec::new(),
+            },
             _ => Vec::new(),
         }
     }
@@ -390,7 +427,12 @@ impl GitAction {
             | GitAction::CreateTag { at: commit, .. }
             | GitAction::Detach { at: commit, .. }
             | GitAction::DeleteTag { object: commit, .. }
-            | GitAction::RestoreTag { object: commit, .. } => Some(commit),
+            | GitAction::RestoreTag { object: commit, .. }
+            | GitAction::AddWorktree {
+                target:
+                    WorktreeTarget::NewBranch { at: commit, .. } | WorktreeTarget::Detached(commit),
+                ..
+            } => Some(commit),
             _ => None,
         }
     }
@@ -593,6 +635,23 @@ impl GitAction {
             GitAction::PushTag { .. } => vec!["push", "--porcelain"],
             GitAction::PushTags { remote } => vec!["push", "--porcelain", "--tags", remote],
             GitAction::DeleteRemoteTag { .. } => vec!["push", "--porcelain", "--delete"],
+            // Followed by the folder, then the branch or the commit.
+            GitAction::AddWorktree { target, .. } => match target {
+                WorktreeTarget::Branch(_) => vec!["worktree", "add"],
+                WorktreeTarget::NewBranch { name, .. } => vec!["worktree", "add", "-b", name],
+                WorktreeTarget::Track { name, .. } => {
+                    vec!["worktree", "add", "--track", "-b", name]
+                }
+                WorktreeTarget::Detached(_) => vec!["worktree", "add", "--detach"],
+            },
+            // Followed by the folder; a second --force lifts a lock.
+            GitAction::RemoveWorktree { force, locked, .. } => {
+                let mut args = vec!["worktree", "remove"];
+                args.extend((*force || *locked).then_some("--force"));
+                args.extend(locked.then_some("--force"));
+                args
+            }
+            GitAction::PruneWorktrees => vec!["worktree", "prune"],
         }
     }
 }
@@ -646,6 +705,18 @@ pub enum GitProblem {
     TagMoved,
     /// The remote has a tag of that name on another object.
     TagExistsOnRemote,
+    /// A worktree folder must be given in full: a relative one depends on where git runs.
+    RelativePath(PathBuf),
+    /// The branch is checked out in the worktree at this path.
+    BranchInOtherWorktree(PathBuf),
+    /// The folder of a new worktree holds files already.
+    FolderNotEmpty(PathBuf),
+    /// The worktree has changed or new files that a removal would lose.
+    WorktreeDirty,
+    /// The worktree is locked, for this reason (empty when none was given).
+    WorktreeLocked(String),
+    /// No worktree of the repository is in that folder.
+    NoSuchWorktree(PathBuf),
 }
 
 /// What a push did, by tag or branch name.
@@ -787,6 +858,20 @@ impl Git {
         ) {
             return self.push_report(action, cancelled).map(drop);
         }
+        if let GitAction::AddWorktree { path, .. } | GitAction::RemoveWorktree { path, .. } = action
+        {
+            self.check_worktree(action, path)?;
+            let mut command = self.command();
+            command
+                .args(action.args())
+                .arg(path)
+                .args(worktree_tail(action));
+            let mut result = self.launch(&mut command, None, cancelled);
+            if let Err(failure) = &mut result {
+                failure.files.clear();
+            }
+            return result;
+        }
         match action {
             GitAction::CreateTag { name, .. } | GitAction::RestoreTag { name, .. }
                 if self.tag_object(name).is_some() =>
@@ -891,6 +976,62 @@ impl Git {
                 _ => Err(failure),
             },
         }
+    }
+
+    /// Refuses before git does, whatever its language, what would fail or lose work.
+    fn check_worktree(&self, action: &GitAction, path: &Path) -> Result<(), GitFailure> {
+        if !path.is_absolute() {
+            return Err(GitProblem::RelativePath(path.to_path_buf()).into());
+        }
+        let listed = self.listed_worktrees();
+        let same = |other: &Path| same_folder(other, path);
+        match action {
+            GitAction::AddWorktree { target, .. } => {
+                let full =
+                    std::fs::read_dir(path).map_or(path.exists(), |mut f| f.next().is_some());
+                if full {
+                    return Err(GitProblem::FolderNotEmpty(path.to_path_buf()).into());
+                }
+                if let WorktreeTarget::Branch(branch) = target
+                    && let Some(other) = listed.iter().find(|w| w.branch.as_deref() == Some(branch))
+                {
+                    return Err(GitProblem::BranchInOtherWorktree(other.path.clone()).into());
+                }
+            }
+            GitAction::RemoveWorktree { force, locked, .. } => {
+                let Some(worktree) = listed.iter().find(|w| same(&w.path)) else {
+                    return Err(GitProblem::NoSuchWorktree(path.to_path_buf()).into());
+                };
+                if let Some(reason) = &worktree.lock
+                    && !locked
+                {
+                    return Err(GitProblem::WorktreeLocked(reason.clone()).into());
+                }
+                if !force && !locked && path.exists() && self.worktree_changed(path) {
+                    return Err(GitProblem::WorktreeDirty.into());
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The worktrees as git lists them.
+    fn listed_worktrees(&self) -> Vec<ListedWorktree> {
+        let said = self.read(&["worktree", "list", "--porcelain", "-z"]);
+        parse_worktree_list(&said.unwrap_or_default())
+    }
+
+    /// Whether a worktree has changed, staged or new files.
+    fn worktree_changed(&self, path: &Path) -> bool {
+        let mut command = self.command();
+        command
+            .current_dir(path)
+            .args(["status", "--porcelain", "--ignore-submodules"]);
+        let output = command.output();
+        output.map_or(true, |output| {
+            !output.status.success() || !output.stdout.is_empty()
+        })
     }
 
     /// Object a tag is on: its tag object, or its commit for a lightweight one.
@@ -1171,6 +1312,65 @@ fn tag_args(action: &GitAction) -> Vec<String> {
         GitAction::DeleteRemoteTag { name, remote } => vec![remote.clone(), full(name)],
         _ => Vec::new(),
     }
+}
+
+/// What comes after the folder of a new worktree: the branch or the commit to check out.
+fn worktree_tail(action: &GitAction) -> Vec<&str> {
+    match action {
+        GitAction::AddWorktree { target, .. } => match target {
+            WorktreeTarget::Branch(name) => vec![name],
+            WorktreeTarget::NewBranch { at, .. } | WorktreeTarget::Detached(at) => {
+                vec![at.as_str()]
+            }
+            WorktreeTarget::Track { remote_ref, .. } => vec![remote_ref],
+        },
+        _ => Vec::new(),
+    }
+}
+
+/// A worktree as `git worktree list --porcelain` gives it.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ListedWorktree {
+    path: PathBuf,
+    branch: Option<String>,
+    lock: Option<String>,
+}
+
+/// Reads `git worktree list --porcelain -z`: fields ended by NUL, worktrees by an empty field.
+fn parse_worktree_list(said: &str) -> Vec<ListedWorktree> {
+    let mut list = Vec::new();
+    let mut current: Option<ListedWorktree> = None;
+    for field in said.split('\0') {
+        let (key, value) = field.split_once(' ').unwrap_or((field, ""));
+        match key {
+            "worktree" => {
+                list.extend(current.take());
+                current = Some(ListedWorktree {
+                    path: PathBuf::from(value),
+                    ..Default::default()
+                });
+            }
+            "branch" => {
+                if let Some(worktree) = &mut current {
+                    worktree.branch = Some(short_ref(value).to_owned());
+                }
+            }
+            "locked" => {
+                if let Some(worktree) = &mut current {
+                    worktree.lock = Some(value.to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+    list.extend(current);
+    list
+}
+
+/// Whether two paths name the same folder, links and `..` resolved when it exists.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    let resolved = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    a == b || resolved(a) == resolved(b)
 }
 
 /// Reads the lines of `git push --porcelain`: a flag, a tab, `from:to`, a tab, a summary.
