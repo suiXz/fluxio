@@ -16,7 +16,7 @@ use rust_i18n::t;
 
 use super::notifications::{Failure, done_message};
 use super::repo_view::RepoView;
-use super::tag_actions::{TagPrompt, tag_card};
+use super::tag_actions::{TagPrompt, is_tag_push, tag_card, tag_push_message};
 use super::working::files_label;
 use super::zoomed;
 use crate::git_choice::ready_git;
@@ -101,6 +101,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::CreateTag { name, .. } => t!("tag.failed.create", name = name),
         GitAction::DeleteTag { name, .. } => t!("tag.failed.delete", name = name),
         GitAction::RestoreTag { name, .. } => t!("tag.failed.restore", name = name),
+        GitAction::Detach { tag, .. } => t!("branch.failed.switch", name = tag),
         GitAction::Stage { .. } | GitAction::Patch { reverse: false, .. } => t!("stage.failed"),
         GitAction::Unstage { .. } | GitAction::Patch { .. } => t!("unstage.failed"),
         GitAction::Restore { .. } | GitAction::Clean { .. } => t!("discard.failed"),
@@ -612,7 +613,12 @@ impl RepoView {
                         env,
                         root,
                     };
-                    let run = cx.background_spawn(async move { git.run_until(&action, &stop) });
+                    let run = cx.background_spawn(async move {
+                        match is_tag_push(&action) {
+                            true => git.push_report(&action, &stop).map(Some),
+                            false => git.run_until(&action, &stop).map(|()| None),
+                        }
+                    });
                     run.await.map_err(Some)
                 }
                 None => Err(None),
@@ -630,7 +636,10 @@ impl RepoView {
                     view.reload(cx);
                 }
                 match result {
-                    Ok(()) => {
+                    Ok(report) => {
+                        let sent = sent.or_else(|| {
+                            report.and_then(|report| tag_push_message(&asked, &report))
+                        });
                         if let GitAction::Commit { message } | GitAction::Amend { message, .. } =
                             &asked
                         {
@@ -780,6 +789,7 @@ pub(super) fn render_prompt(
                     match confirm.actions.first() {
                         Some(
                             GitAction::Push { .. }
+                            | GitAction::Detach { .. }
                             | GitAction::CherryPick { .. }
                             | GitAction::Revert { .. },
                         ) => Look::Main,

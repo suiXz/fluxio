@@ -207,3 +207,97 @@ fn the_tag_section_creates_on_head_and_the_push_box_is_remembered(cx: &mut TestA
         Some("☑ Push to origin")
     );
 }
+
+impl Fixture {
+    /// Titles and texts of the notifications shown, newest last.
+    fn notifications(&self, cx: &mut TestAppContext) -> Vec<(String, String)> {
+        (0..8usize)
+            .filter_map(|i| {
+                let title = self.label(cx, ("notification-title", i))?;
+                let text = self.label(cx, ("notification-text", i)).unwrap_or_default();
+                Some((title, text))
+            })
+            .collect()
+    }
+}
+
+#[gpui_kit::test]
+fn a_tag_is_pushed_from_its_menu_and_says_so(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    fixture.choose(cx, "ref:v1.0", "Push v1.0 to origin");
+    assert_eq!(git(&fixture.origin, &["tag", "--list", "v1.0"]), "v1.0");
+    let shown = fixture.notifications(cx);
+    assert!(
+        shown.contains(&("Push done".into(), "v1.0 sent to origin.".into())),
+        "{shown:?}"
+    );
+    fixture.choose(cx, "ref:v1.0", "Push v1.0 to origin");
+    let shown = fixture.notifications(cx);
+    assert!(
+        shown.contains(&("Nothing to push".into(), "origin already has v1.0.".into())),
+        "{shown:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn every_tag_is_pushed_from_the_section(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    fixture.choose(cx, "section:Tags", "Push All Tags to origin");
+    assert_eq!(git(&fixture.origin, &["tag", "--list"]), "v0.1\nv1.0");
+    let shown = fixture.notifications(cx);
+    assert!(
+        shown.contains(&("Push done".into(), "2 tags sent to origin.".into())),
+        "{shown:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_tag_is_checked_out_on_no_branch_after_a_warning(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    fixture.choose(cx, "ref:v1.0", "Checkout v1.0");
+    assert_eq!(
+        fixture.label(cx, "prompt-title").as_deref(),
+        Some("Checkout v1.0?")
+    );
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(git(&fixture.demo, &["branch", "--show-current"]), "");
+    let head = git(&fixture.demo, &["rev-parse", "HEAD"]);
+    assert_eq!(head, git(&fixture.demo, &["rev-parse", "v1.0^{commit}"]));
+}
+
+#[gpui_kit::test]
+fn the_tag_label_of_the_graph_has_the_same_menu(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    let row = fixture.row_of(cx, "Add config");
+    fixture.choose(cx, ("ref-label", row), "Push v0.1 to origin");
+    assert_eq!(git(&fixture.origin, &["tag", "--list"]), "v0.1");
+}
+
+#[gpui_kit::test]
+fn a_tag_the_remote_has_elsewhere_is_refused(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    fixture.choose(cx, "ref:v0.1", "Push v0.1 to origin");
+    git(&fixture.demo, &["tag", "--force", "v0.1", "HEAD"]);
+    fixture.view.update(cx, |view, cx| view.reload(cx));
+    cx.run_until_parked();
+    fixture.choose(cx, "ref:v0.1", "Push v0.1 to origin");
+    let shown = fixture.notifications(cx);
+    let refused = "The remote already has a tag of that name on another commit. Nothing was sent.";
+    assert!(shown.iter().any(|(_, text)| text == refused), "{shown:?}");
+}
+
+#[gpui_kit::test]
+fn every_remote_is_offered_the_current_one_first(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    let parent = fixture.demo.parent().unwrap();
+    git(
+        parent,
+        &["clone", "-q", "--bare", "origin.git", "backup.git"],
+    );
+    git(&fixture.demo, &["remote", "add", "backup", "../backup.git"]);
+    git(&fixture.demo, &["fetch", "-q", "backup"]);
+    fixture.view.update(cx, |view, cx| view.reload(cx));
+    cx.run_until_parked();
+    let remotes = cx.update(|cx| fixture.view.read(cx).remotes());
+    assert_eq!(remotes, ["origin", "backup"]);
+}
