@@ -3,6 +3,23 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.17.0] - 2026-12-13
+
+### Added
+
+- Worktrees section in the side panel: the main worktree and the linked ones, with their branch or
+  detached commit, their folder, a lock icon and a note when the folder is gone. A double click or
+  *Open in a Tab* opens a worktree in its own tab, marked with a worktree icon.
+- A branch checked out in another worktree is marked in the side panel and on the graph; checking
+  it out goes to that worktree instead of failing, and it cannot be renamed or deleted from here.
+- New worktree from a branch, a remote branch, a commit or the Worktrees section (right click). The
+  folder is proposed next to the repository, named after it and the branch; a taken branch name or a
+  folder that is not empty is refused before git runs. A box opens the new worktree in a tab.
+- Delete a linked worktree: the window counts the changed and untracked files that would be lost
+  and says when the worktree is locked, then deletes it anyway. Its tab closes first. There is no
+  *Undo*; the branch and its commits stay.
+- Clean up a worktree whose folder is gone, or all of them from the Worktrees section.
+
 ## [0.16.0] - 2026-12-13
 
 ### Added
@@ -334,6 +351,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.17.0]: https://github.com/suiXz/fluxio/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/suiXz/fluxio/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/suiXz/fluxio/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/suiXz/fluxio/compare/v0.13.0...v0.14.0
