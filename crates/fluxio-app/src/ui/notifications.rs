@@ -306,6 +306,11 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::AddWorktree { path, .. } => (t!("worktree.done.add"), home_path(path)),
         GitAction::RemoveWorktree { path, .. } => (t!("worktree.done.remove"), home_path(path)),
         GitAction::PruneWorktrees => (t!("worktree.done.prune"), String::new()),
+        GitAction::UpdateSubmodules { .. } => (t!("submodule.done.update"), String::new()),
+        GitAction::SyncSubmodules => (t!("submodule.done.sync"), String::new()),
+        GitAction::AddSubmodule { path, .. } => (t!("submodule.done.add"), path.clone()),
+        GitAction::RemoveSubmodule { path, .. } => (t!("submodule.done.remove"), path.clone()),
+        GitAction::ResolveSubmodule { path, .. } => (t!("submodule.done.resolve"), path.clone()),
         // Announced once the repository is read again, or by the caller.
         GitAction::Fetch
         | GitAction::Pull { .. }

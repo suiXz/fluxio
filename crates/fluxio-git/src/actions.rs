@@ -316,6 +316,30 @@ pub enum GitAction {
     },
     /// Forgets the worktrees whose folder does not exist any more.
     PruneWorktrees,
+    /// Clones the submodules not cloned yet and checks out the commit the repository expects,
+    /// nested ones included; every submodule when `paths` is empty.
+    UpdateSubmodules {
+        paths: Vec<String>,
+    },
+    /// Copies the URLs of `.gitmodules` to the settings, after one of them has changed.
+    SyncSubmodules,
+    /// Clones `url` in `path`, a folder of the repository that is missing or empty, and stages it.
+    AddSubmodule {
+        url: String,
+        path: String,
+        branch: Option<String>,
+    },
+    /// Takes a submodule out of the repository and deletes its folder; refused when work would be
+    /// lost, unless `force`.
+    RemoveSubmodule {
+        path: String,
+        force: bool,
+    },
+    /// Resolves a submodule in conflict with this commit.
+    ResolveSubmodule {
+        path: String,
+        commit: CommitId,
+    },
 }
 
 impl GitAction {
@@ -356,6 +380,10 @@ impl GitAction {
                 WorktreeTarget::Track { name, remote_ref } => vec![name, remote_ref],
                 WorktreeTarget::Detached(_) => Vec::new(),
             },
+            GitAction::AddSubmodule {
+                branch: Some(branch),
+                ..
+            } => vec![branch],
             _ => Vec::new(),
         }
     }
@@ -371,6 +399,8 @@ impl GitAction {
                 | GitAction::PushTag { .. }
                 | GitAction::PushTags { .. }
                 | GitAction::DeleteRemoteTag { .. }
+                | GitAction::UpdateSubmodules { .. }
+                | GitAction::AddSubmodule { .. }
         )
     }
 
@@ -428,6 +458,7 @@ impl GitAction {
             | GitAction::Detach { at: commit, .. }
             | GitAction::DeleteTag { object: commit, .. }
             | GitAction::RestoreTag { object: commit, .. }
+            | GitAction::ResolveSubmodule { commit, .. }
             | GitAction::AddWorktree {
                 target:
                     WorktreeTarget::NewBranch { at: commit, .. } | WorktreeTarget::Detached(commit),
@@ -652,6 +683,26 @@ impl GitAction {
                 args
             }
             GitAction::PruneWorktrees => vec!["worktree", "prune"],
+            GitAction::UpdateSubmodules { paths } => {
+                let mut args = vec!["submodule", "update", "--init", "--recursive", "--"];
+                args.extend(paths.iter().map(String::as_str));
+                args
+            }
+            GitAction::SyncSubmodules => vec!["submodule", "sync", "--recursive"],
+            GitAction::AddSubmodule { url, path, branch } => {
+                let mut args = vec!["submodule", "add"];
+                if let Some(branch) = branch {
+                    args.extend(["-b", branch]);
+                }
+                args.extend(["--", url, path]);
+                args
+            }
+            // Followed by the removal from the index and the disk.
+            GitAction::RemoveSubmodule { path, .. } => {
+                vec!["submodule", "deinit", "--force", "--", path]
+            }
+            // Followed by the line for the index.
+            GitAction::ResolveSubmodule { .. } => vec!["update-index", "--cacheinfo"],
         }
     }
 }
@@ -717,6 +768,27 @@ pub enum GitProblem {
     WorktreeLocked(String),
     /// No worktree of the repository is in that folder.
     NoSuchWorktree(PathBuf),
+    /// A submodule folder must be inside the repository, given from its top.
+    OutsideRepository(String),
+    /// A submodule needs the address of the repository to clone.
+    EmptyUrl,
+    /// The submodule has changed files, or commits no remote has, that a removal would lose.
+    SubmoduleDirty(SubmoduleWork),
+}
+
+/// Work in a submodule that only its folder holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SubmoduleWork {
+    /// Changed, staged or new files.
+    pub files: usize,
+    /// Commits of its HEAD that no remote branch has.
+    pub unpushed: usize,
+}
+
+impl SubmoduleWork {
+    pub fn is_empty(&self) -> bool {
+        self.files == 0 && self.unpushed == 0
+    }
 }
 
 /// What a push did, by tag or branch name.
@@ -857,6 +929,13 @@ impl Git {
                 | GitAction::DeleteRemoteTag { .. }
         ) {
             return self.push_report(action, cancelled).map(drop);
+        }
+        if let GitAction::UpdateSubmodules { .. }
+        | GitAction::AddSubmodule { .. }
+        | GitAction::RemoveSubmodule { .. }
+        | GitAction::ResolveSubmodule { .. } = action
+        {
+            return self.submodule(action, cancelled);
         }
         if let GitAction::AddWorktree { path, .. } | GitAction::RemoveWorktree { path, .. } = action
         {
@@ -1014,6 +1093,84 @@ impl Git {
             _ => {}
         }
         Ok(())
+    }
+
+    /// Runs a submodule action once Fluxio has checked what git would not.
+    fn submodule(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
+        let outside = |path: &str| GitFailure::from(GitProblem::OutsideRepository(path.to_owned()));
+        let mut command = self.command();
+        command.args(action.args());
+        match action {
+            GitAction::UpdateSubmodules { paths } => {
+                if let Some(path) = paths.iter().find(|path| !is_inside(path)) {
+                    return Err(outside(path));
+                }
+            }
+            GitAction::AddSubmodule { url, path, .. } => {
+                if url.trim().is_empty() {
+                    return Err(GitProblem::EmptyUrl.into());
+                }
+                if !is_inside(path) {
+                    return Err(outside(path));
+                }
+                let folder = self.root.join(path);
+                let full =
+                    std::fs::read_dir(&folder).map_or(folder.exists(), |mut f| f.next().is_some());
+                if full {
+                    return Err(GitProblem::FolderNotEmpty(folder).into());
+                }
+            }
+            GitAction::RemoveSubmodule { path, force } => {
+                if !is_inside(path) {
+                    return Err(outside(path));
+                }
+                let work = self.submodule_work(path);
+                if !force && !work.is_empty() {
+                    return Err(GitProblem::SubmoduleDirty(work).into());
+                }
+                self.launch(&mut command, None, cancelled)?;
+                let remove = [
+                    "--literal-pathspecs",
+                    "rm",
+                    "--quiet",
+                    "--force",
+                    "--",
+                    path,
+                ];
+                return self.launch(self.command().args(remove), None, cancelled);
+            }
+            GitAction::ResolveSubmodule { path, commit } => {
+                if !is_inside(path) {
+                    return Err(outside(path));
+                }
+                command.arg(format!("160000,{commit},{path}"));
+            }
+            _ => {}
+        }
+        let mut result = self.launch(&mut command, None, cancelled);
+        if let Err(failure) = &mut result {
+            failure.files.clear();
+        }
+        result
+    }
+
+    /// What a removal of the submodule at `path` would lose; nothing when it is not cloned.
+    pub fn submodule_work(&self, path: &str) -> SubmoduleWork {
+        let folder = self.root.join(path);
+        // An empty folder would let git find the repository above it.
+        if !is_inside(path) || !folder.join(".git").exists() {
+            return SubmoduleWork::default();
+        }
+        let inside = Git {
+            root: folder,
+            ..self.clone()
+        };
+        let files = inside.read(&["status", "--porcelain", "--ignore-submodules=none"]);
+        let unpushed = inside.read(&["rev-list", "--count", "HEAD", "--not", "--remotes"]);
+        SubmoduleWork {
+            files: files.map_or(0, |said| said.lines().count()),
+            unpushed: unpushed.and_then(|n| n.parse().ok()).unwrap_or(0),
+        }
     }
 
     /// The worktrees as git lists them.
@@ -1282,6 +1439,15 @@ impl Git {
         }
         command
     }
+}
+
+/// Whether a path given from the top of the repository stays inside it.
+fn is_inside(path: &str) -> bool {
+    let path = Path::new(path);
+    !path.as_os_str().is_empty()
+        && path
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
 }
 
 /// Refuses names and ids git could read as options, before anything runs.

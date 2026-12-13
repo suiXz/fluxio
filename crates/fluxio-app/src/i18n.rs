@@ -95,6 +95,9 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::WorktreeDirty => t!("worktree.dirty"),
         GitProblem::WorktreeLocked(_) => t!("worktree.locked"),
         GitProblem::NoSuchWorktree(_) => t!("worktree.not_found"),
+        GitProblem::OutsideRepository(_) => t!("submodule.outside"),
+        GitProblem::EmptyUrl => t!("submodule.empty_url"),
+        GitProblem::SubmoduleDirty(_) => t!("submodule.dirty"),
         GitProblem::CannotRun(program, cause) => {
             t!("error.cannot_run", program = program, error = cause)
         }

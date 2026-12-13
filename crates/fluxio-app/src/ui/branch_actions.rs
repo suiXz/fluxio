@@ -128,6 +128,11 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::AddWorktree { .. } => t!("worktree.failed.add"),
         GitAction::RemoveWorktree { .. } => t!("worktree.failed.remove"),
         GitAction::PruneWorktrees => t!("worktree.failed.prune"),
+        GitAction::UpdateSubmodules { .. } => t!("submodule.failed.update"),
+        GitAction::SyncSubmodules => t!("submodule.failed.sync"),
+        GitAction::AddSubmodule { .. } => t!("submodule.failed.add"),
+        GitAction::RemoveSubmodule { .. } => t!("submodule.failed.remove"),
+        GitAction::ResolveSubmodule { .. } => t!("submodule.failed.resolve"),
     }
     .into_owned()
 }
