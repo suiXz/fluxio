@@ -433,8 +433,15 @@ pub(super) fn tag_entries(
         );
         menu = menu.item(entry.disabled(acting));
     }
+    let tag = name.to_owned();
+    let delete = item(
+        t!("tag.delete.menu", name = name).into(),
+        Box::new(move |view, window, cx| view.ask_delete_tag(&tag, window, cx)),
+    );
     let copied = name.to_owned();
     menu.when(!remotes.is_empty(), |menu| menu.separator())
+        .item(delete.disabled(acting))
+        .separator()
         .item(
             PopupMenuItem::new(t!("tag.copy_name")).on_click(move |_, _, cx: &mut App| {
                 cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
@@ -467,4 +474,39 @@ pub(super) fn push_tags_entries(
                 }),
         )
     })
+}
+
+impl RepoView {
+    /// Asks before deleting a tag: here only, or on a remote too.
+    pub fn ask_delete_tag(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(object) = self
+            .snapshot()
+            .and_then(|s| s.tag(name))
+            .map(|t| t.object.clone())
+        else {
+            return;
+        };
+        let delete = GitAction::DeleteTag {
+            name: name.to_owned(),
+            object,
+        };
+        let remote = self.remotes().into_iter().next();
+        let other = remote.map(|remote| {
+            let text = t!("tag.delete.with_remote", remote = remote).into_owned();
+            let remote = GitAction::DeleteRemoteTag {
+                name: name.to_owned(),
+                remote,
+            };
+            (text, vec![delete.clone(), remote])
+        });
+        let confirm = Confirm {
+            other,
+            lines: Vec::new(),
+            title: t!("tag.delete.title", name = name).into_owned(),
+            text: t!("tag.delete.text").into_owned(),
+            button: t!("tag.delete.confirm").into_owned(),
+            actions: vec![delete],
+        };
+        self.ask(confirm, window, cx);
+    }
 }

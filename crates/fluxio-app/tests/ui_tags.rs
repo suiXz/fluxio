@@ -301,3 +301,78 @@ fn every_remote_is_offered_the_current_one_first(cx: &mut TestAppContext) {
     let remotes = cx.update(|cx| fixture.view.read(cx).remotes());
     assert_eq!(remotes, ["origin", "backup"]);
 }
+
+impl Fixture {
+    fn tags(&self) -> String {
+        git(&self.demo, &["tag", "--list"])
+    }
+
+    fn undo(&self, cx: &mut TestAppContext) {
+        self.view.update(cx, |view, cx| view.undo_last(cx));
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn a_deleted_tag_comes_back_the_same_with_undo(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    let object = git(&fixture.demo, &["rev-parse", "v1.0"]);
+    fixture.choose(cx, "ref:v1.0", "Delete v1.0…");
+    assert_eq!(
+        fixture.label(cx, "prompt-title").as_deref(),
+        Some("Delete v1.0?")
+    );
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.tags(), "v0.1");
+    let shown = fixture.notifications(cx);
+    assert!(
+        shown.contains(&("Tag deleted".into(), "v1.0".into())),
+        "{shown:?}"
+    );
+    fixture.undo(cx);
+    assert_eq!(git(&fixture.demo, &["rev-parse", "v1.0"]), object);
+    let shown = fixture.notifications(cx);
+    assert!(
+        shown.contains(&("Tag put back".into(), "v1.0".into())),
+        "{shown:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_tag_is_deleted_on_the_remote_too_and_undo_says_it_is_back_here_only(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    fixture.choose(cx, "ref:v1.0", "Push v1.0 to origin");
+    fixture.choose(cx, "ref:v1.0", "Delete v1.0…");
+    fixture.click(cx, "prompt-other");
+    assert_eq!(fixture.tags(), "v0.1");
+    assert_eq!(git(&fixture.origin, &["tag", "--list"]), "");
+    fixture.undo(cx);
+    assert_eq!(fixture.tags(), "v0.1\nv1.0");
+    let text = "v1.0 is back here only. Push it again to put it back on origin.";
+    let shown = fixture.notifications(cx);
+    assert!(shown.iter().any(|(_, t)| t == text), "{shown:?}");
+}
+
+#[gpui_kit::test]
+fn deleting_a_tag_the_remote_does_not_have_is_no_failure(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    fixture.choose(cx, "ref:v0.1", "Delete v0.1…");
+    fixture.click(cx, "prompt-other");
+    assert_eq!(fixture.tags(), "v1.0");
+    let shown = fixture.notifications(cx);
+    let absent = (
+        "Tag deleted on origin".to_owned(),
+        "origin did not have v0.1.".to_owned(),
+    );
+    assert!(shown.contains(&absent), "{shown:?}");
+}
+
+#[gpui_kit::test]
+fn another_action_after_the_deletion_ends_its_undo(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    fixture.choose(cx, "ref:v0.1", "Delete v0.1…");
+    fixture.click(cx, "prompt-confirm");
+    fixture.choose(cx, "ref:v1.0", "Push v1.0 to origin");
+    fixture.undo(cx);
+    assert_eq!(fixture.tags(), "v1.0");
+}

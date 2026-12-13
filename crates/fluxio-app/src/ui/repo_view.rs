@@ -34,7 +34,7 @@ use super::file_history::FileHistory;
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
 use super::rebase_plan::{self, OpenPlan};
-use super::undo::{UndoKind, Undoable};
+use super::undo::{DeletedTag, UndoKind, Undoable};
 use super::working::Working;
 use super::{
     BASE_REM, blame_view, commit_list, detail_panel, operation_banner, refs_panel, search_bar,
@@ -115,6 +115,10 @@ pub struct RepoView {
     pub(super) undoable: Option<Undoable>,
     /// What was just undone, announced once the repository is read again.
     pub(super) undone: Option<(UndoKind, String, String)>,
+    /// The tag just deleted here, while it can be put back.
+    pub(super) deleted_tag: Option<DeletedTag>,
+    /// The tag just put back, announced once it is there.
+    pub(super) restored_tag: Option<DeletedTag>,
     pub(super) notifications: Notifications,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
@@ -269,6 +273,8 @@ impl RepoView {
             offer_force_push: false,
             undoable: None,
             undone: None,
+            deleted_tag: None,
+            restored_tag: None,
             notifications: Notifications::default(),
             list_focus,
             scroll: VirtualListScrollHandle::new(),
