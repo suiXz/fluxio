@@ -1,5 +1,7 @@
-use fluxio_app::model::format::{display_summary, full_date, initials, relative_date};
-use fluxio_core::Timestamp;
+use fluxio_app::model::format::{
+    display_summary, full_date, initials, relative_date, short_tag_message, tag_summary,
+};
+use fluxio_core::{Annotation, CommitId, Signature, TagInfo, Timestamp};
 
 const T: i64 = 1_767_600_000; // 2026-01-05 08:00 UTC
 
@@ -56,4 +58,38 @@ fn calendar_handles_leap_days_and_old_dates() {
     };
     assert_eq!(full_date(utc(1_709_208_000)), "Feb 29, 2024 at 12:00");
     assert_eq!(full_date(utc(-86_400)), "Dec 31, 1969 at 00:00");
+}
+
+fn tag(annotation: Option<Annotation>) -> TagInfo {
+    TagInfo {
+        name: "v1.0".into(),
+        object: CommitId::new("b".repeat(40)),
+        commit: Some(CommitId::new("a".repeat(40))),
+        annotation,
+    }
+}
+
+#[test]
+fn tag_summary_says_its_kind_commit_tagger_and_first_line() {
+    assert_eq!(tag_summary(&tag(None)), "Lightweight tag on aaaaaaa");
+    let annotation = Annotation {
+        tagger: Some(Signature {
+            name: "Ana".into(),
+            email: "ana@example.test".into(),
+            time: at(T),
+        }),
+        message: "Release 1.0\n\nDetails".into(),
+        signed: true,
+    };
+    let summary = tag_summary(&tag(Some(annotation)));
+    let lines: Vec<&str> = summary.lines().collect();
+    assert_eq!(lines[0], "Annotated tag on aaaaaaa");
+    assert_eq!(lines[1], format!("Tag by Ana on {}", full_date(at(T))));
+    assert_eq!(lines[2], "Release 1.0");
+}
+
+#[test]
+fn long_tag_messages_are_cut_after_three_lines() {
+    assert_eq!(short_tag_message("one\ntwo"), "one\ntwo");
+    assert_eq!(short_tag_message("1\n2\n3\n4"), "1\n2\n3…");
 }

@@ -57,7 +57,7 @@ fn remotes_get_one_folder_each() {
 }
 
 #[test]
-fn stashes_and_tags_keep_their_order() {
+fn stashes_keep_their_order_and_tags_show_the_newest_version_first() {
     let (_dir, refs, head) = demo_refs();
     let tree = ref_tree(&refs, &head, "");
     assert_eq!(
@@ -65,7 +65,31 @@ fn stashes_and_tags_keep_their_order() {
         [(SectionKind::Stashes, 2), (SectionKind::Tags, 2)]
     );
     assert_eq!(names(&tree[2].nodes), ["stash@{0}", "stash@{1}"]);
-    assert_eq!(names(&tree[3].nodes), ["v0.1", "v1.0"]);
+    assert_eq!(names(&tree[3].nodes), ["v1.0", "v0.1"]);
+}
+
+#[test]
+fn tags_are_sorted_as_versions_in_each_folder() {
+    let tag = |name: &str| GitRef {
+        name: name.into(),
+        full_name: format!("refs/tags/{name}"),
+        kind: fluxio_core::RefKind::Tag,
+        target: fluxio_core::CommitId::new("a".repeat(40)),
+    };
+    let refs: Vec<GitRef> = ["v0.9.0", "demo", "v0.10.0", "app/v1.2", "app/v1.10", "x/y"]
+        .into_iter()
+        .map(tag)
+        .collect();
+    let head = Head::Unborn {
+        name: "main".into(),
+    };
+    let tree = ref_tree(&refs, &head, "");
+    let tags = &tree.last().unwrap().nodes;
+    assert_eq!(names(tags), ["v0.10.0", "v0.9.0", "demo", "app/", "x/"]);
+    let RefNode::Folder { children, .. } = &tags[3] else {
+        panic!("app/ is a folder");
+    };
+    assert_eq!(names(children), ["v1.10", "v1.2"]);
 }
 
 #[test]

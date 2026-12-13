@@ -3,6 +3,8 @@ use std::collections::{BTreeMap, HashSet};
 use fluxio_core::{GitRef, Head, RefKind};
 use rust_i18n::t;
 
+use super::version_order::newest_first;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SectionKind {
     Local,
@@ -56,7 +58,7 @@ pub fn ref_tree(refs: &[GitRef], head: &Head, filter: &str) -> Vec<RefSection> {
         (SectionKind::Local, tree(&local, head_branch)),
         (SectionKind::Remote, tree(&remote, None)),
         (SectionKind::Stashes, flat(&stashes)),
-        (SectionKind::Tags, tree(&tags, None)),
+        (SectionKind::Tags, newest_versions_first(tree(&tags, None))),
     ];
     sections
         .into_iter()
@@ -119,6 +121,31 @@ fn build(builder: Builder<'_>, prefix: &str, head_branch: Option<&str>) -> Vec<R
         .collect();
     nodes.sort_by(|a, b| node_name(a).cmp(node_name(b)));
     nodes
+}
+
+/// Tags of each folder sorted as versions, newest first, then its folders by name.
+fn newest_versions_first(mut nodes: Vec<RefNode>) -> Vec<RefNode> {
+    nodes.sort_by(|a, b| match (a, b) {
+        (RefNode::Leaf { name: a, .. }, RefNode::Leaf { name: b, .. }) => newest_first(a, b),
+        (RefNode::Leaf { .. }, RefNode::Folder { .. }) => std::cmp::Ordering::Less,
+        (RefNode::Folder { .. }, RefNode::Leaf { .. }) => std::cmp::Ordering::Greater,
+        _ => node_name(a).cmp(node_name(b)),
+    });
+    nodes
+        .into_iter()
+        .map(|node| match node {
+            RefNode::Folder {
+                name,
+                path,
+                children,
+            } => RefNode::Folder {
+                name,
+                path,
+                children: newest_versions_first(children),
+            },
+            leaf => leaf,
+        })
+        .collect()
 }
 
 fn flat(refs: &[&GitRef]) -> Vec<RefNode> {

@@ -97,3 +97,31 @@ fn long_messages_and_paths_leave_the_files_in_view(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn tags_on_the_commit_show_with_their_message(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    let (annotated, light) = cx.update(|cx| {
+        let snapshot = view.read(cx).snapshot().unwrap();
+        let row = |name: &str| {
+            let commit = snapshot.tag(name).unwrap().commit.clone().unwrap();
+            snapshot.row_of(&commit).unwrap()
+        };
+        (row("v1.0"), row("v0.1"))
+    });
+    select(cx, &view, annotated);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find(("detail-tag", 0usize)).label(), Some("v1.0"));
+        let message = window.find(("detail-tag-message", 0usize));
+        assert_eq!(message.label(), Some("Release 1.0"));
+    })
+    .unwrap();
+    select(cx, &view, light);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find(("detail-tag", 0usize)).label(), Some("v0.1"));
+        assert!(window.try_find(("detail-tag-message", 0usize)).is_none());
+    })
+    .unwrap();
+}

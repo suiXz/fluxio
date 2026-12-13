@@ -27,6 +27,9 @@ impl RepositoryReader for CountingReader {
     fn refs(&self) -> Result<Vec<GitRef>, ReadError> {
         self.inner.refs()
     }
+    fn tags(&self) -> Result<Vec<fluxio_core::TagInfo>, ReadError> {
+        self.inner.tags()
+    }
     fn tracking(&self) -> Result<Vec<fluxio_core::Tracking>, ReadError> {
         self.inner.tracking()
     }
