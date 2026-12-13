@@ -1,4 +1,4 @@
-//! Undoes the last cherry-pick, revert, merge or rebase started here, while nothing has moved since.
+//! Undoes the last cherry-pick, revert, merge, rebase or tag deletion started here, while nothing has moved since.
 
 use fluxio_core::{CommitId, Head, OperationKind, RefKind};
 use fluxio_git::actions::GitAction;
@@ -14,6 +14,14 @@ pub enum UndoKind {
     Revert,
     Merge,
     Rebase,
+}
+
+/// A tag deleted here: its object, and the remote it was deleted on too.
+#[derive(Clone, Debug)]
+pub struct DeletedTag {
+    name: String,
+    object: CommitId,
+    remote: Option<String>,
 }
 
 /// What the branch was before the action, and after it once known.
@@ -44,6 +52,27 @@ impl UndoKind {
 impl RepoView {
     /// Remembers where the branch is before an action that can be undone.
     pub(super) fn before_undoable(&mut self, action: &GitAction) {
+        // Only the last action is undone: a tag deleted before anything else is kept.
+        match action {
+            GitAction::DeleteTag { name, object } => {
+                self.undoable = None;
+                self.deleted_tag = Some(DeletedTag {
+                    name: name.clone(),
+                    object: object.clone(),
+                    remote: None,
+                });
+                return;
+            }
+            GitAction::DeleteRemoteTag { name, remote } => {
+                match &mut self.deleted_tag {
+                    Some(tag) if tag.name == *name => tag.remote = Some(remote.clone()),
+                    _ => self.deleted_tag = None,
+                }
+                return;
+            }
+            _ if !action.is_index_only() => self.deleted_tag = None,
+            _ => {}
+        }
         match action {
             GitAction::SkipCommit(OperationKind::Rebase) if self.undoes(UndoKind::Rebase) => {}
             GitAction::Abort(_) | GitAction::SkipCommit(_) => self.undoable = None,
@@ -76,6 +105,12 @@ impl RepoView {
 
     /// Whether a success of `action` can be undone, to offer it in its message.
     pub(super) fn ends_undoable(&self, action: &GitAction) -> bool {
+        if matches!(
+            action,
+            GitAction::DeleteTag { .. } | GitAction::DeleteRemoteTag { .. }
+        ) {
+            return self.deleted_tag.is_some();
+        }
         let finishes = match action {
             GitAction::Continue(
                 OperationKind::Merge | OperationKind::CherryPick | OperationKind::Revert,
@@ -187,6 +222,15 @@ impl RepoView {
         if self.is_acting() {
             return;
         }
+        if let Some(tag) = self.deleted_tag.take() {
+            let action = GitAction::RestoreTag {
+                name: tag.name.clone(),
+                object: tag.object.clone(),
+            };
+            self.restored_tag = Some(tag);
+            self.run_action(action, cx);
+            return;
+        }
         let Some(action) = self.undo_action() else {
             let text = t!("undo.nothing_text").into_owned();
             self.announce(t!("undo.nothing").into_owned(), text, cx);
@@ -203,6 +247,13 @@ impl RepoView {
 
     /// Title and text once the branch is back.
     pub(super) fn undone_message(&mut self) -> Option<(String, String)> {
+        if let Some(tag) = self.restored_tag.take() {
+            let text = match &tag.remote {
+                Some(remote) => t!("tag.restored_here", name = tag.name, remote = remote),
+                None => tag.name.clone().into(),
+            };
+            return Some((t!("tag.done.restore").into_owned(), text.into_owned()));
+        }
         let (kind, branch, sha) = self.undone.take()?;
         let title = match kind {
             UndoKind::CherryPick => t!("undo.cherry_pick"),

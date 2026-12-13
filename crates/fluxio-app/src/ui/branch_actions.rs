@@ -674,6 +674,7 @@ impl RepoView {
                         }
                         view.queue.clear();
                         view.undone = None;
+                        view.restored_tag = None;
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
                         if !(done && leaves_operation(&asked)) {
                             view.offer_force_push = false;
