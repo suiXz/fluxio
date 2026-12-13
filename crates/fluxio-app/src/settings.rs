@@ -42,6 +42,8 @@ pub struct Settings {
     pub merge_modes: BTreeMap<PathBuf, String>,
     /// Repositories where a new tag is pushed at once.
     pub tag_pushes: BTreeSet<PathBuf>,
+    /// A new worktree does not open in a tab.
+    pub worktrees_stay_closed: bool,
 }
 
 /// A commit message that is not committed yet.
@@ -80,6 +82,7 @@ impl Default for Settings {
             pull_modes: BTreeMap::new(),
             merge_modes: BTreeMap::new(),
             tag_pushes: BTreeSet::new(),
+            worktrees_stay_closed: false,
         }
     }
 }

@@ -17,6 +17,7 @@ use super::picking::{PickEntry, pick_menu};
 use super::refs_panel::stash_entries;
 use super::repo_view::{ROW_HEIGHT, RepoView};
 use super::tag_actions::tag_entries;
+use super::worktree_actions::WorktreeSource;
 use super::{scrolling, working, zoomed};
 use crate::model::format::{display_summary, initials, now_seconds, relative_date, tag_summary};
 use crate::model::geometry::Metrics;
@@ -282,6 +283,7 @@ fn commit_menu(
         Some(stash) => stash_entries(menu.separator(), &stash, &view),
         None => {
             let (tag_view, tag_at) = (view.clone(), at.clone());
+            let (worktree_view, worktree_at) = (view.clone(), at.clone());
             menu.separator()
                 .item(PopupMenuItem::new(t!("branch.create.menu")).on_click(
                     move |_, window, cx| {
@@ -294,6 +296,15 @@ fn commit_menu(
                         let at = tag_at.clone();
                         let _ = tag_view.update(cx, |view, cx| view.ask_new_tag(at, window, cx));
                     }),
+                )
+                .item(
+                    PopupMenuItem::new(t!("worktree.create.menu_commit")).on_click(
+                        move |_, window, cx| {
+                            let source = WorktreeSource::Commit(worktree_at.clone());
+                            let _ = worktree_view
+                                .update(cx, |view, cx| view.ask_new_worktree(source, window, cx));
+                        },
+                    ),
                 )
         }
     };

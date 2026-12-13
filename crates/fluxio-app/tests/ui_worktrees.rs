@@ -7,9 +7,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use common::{git, open_repo, open_test_window};
-use fluxio_app::ui::repo_view::RepoEvent;
+use fluxio_app::git_choice::GitSearch;
+use fluxio_app::ui::branch_actions::Prompt;
+use fluxio_app::ui::repo_view::{RepoEvent, RepoView};
 use fluxio_app::ui::workspace::Workspace;
 use fluxio_git::GixRepository;
+use fluxio_git::programs::{GitProgram, GitPrograms};
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext};
 
@@ -220,6 +223,7 @@ struct Alone {
     main: PathBuf,
     linked: PathBuf,
     handle: AnyWindowHandle,
+    view: Entity<RepoView>,
     asked: Rc<RefCell<Vec<PathBuf>>>,
 }
 
@@ -230,6 +234,7 @@ fn alone(cx: &mut TestAppContext) -> Alone {
     std::fs::create_dir(&main).unwrap();
     git(&main, &["init", "-q", "-b", "main"]);
     git(&main, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&main, &["branch", "topic"]);
     let linked = root.join("app-fix-login");
     let path = linked.to_str().unwrap();
     git(&main, &["worktree", "add", "-q", "-b", "fix/login", path]);
@@ -242,6 +247,16 @@ fn alone(cx: &mut TestAppContext) -> Alone {
     let asked = Rc::new(RefCell::new(Vec::new()));
     let seen = asked.clone();
     cx.update(|cx| {
+        cx.set_global(GitSearch {
+            find: Arc::new(|_| GitPrograms {
+                programs: vec![GitProgram {
+                    path: "git".into(),
+                    version: "test".into(),
+                }],
+                ..Default::default()
+            }),
+            check: Arc::new(|_| None),
+        });
         cx.subscribe(&view, move |_, event: &RepoEvent, _| match event {
             RepoEvent::OpenRepo(path) => seen.borrow_mut().push(path.clone()),
         })
@@ -254,6 +269,7 @@ fn alone(cx: &mut TestAppContext) -> Alone {
         main,
         linked,
         handle,
+        view,
         asked,
     }
 }
@@ -279,6 +295,59 @@ impl Alone {
             window.try_find(id).is_some()
         })
         .unwrap()
+    }
+
+    fn label(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> Option<String> {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let element = window.try_find(id)?;
+            Some(element.label().unwrap_or_default().to_owned())
+        })
+        .unwrap()
+    }
+
+    fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        let id = id.into();
+        self.on_window(cx, |window, cx| window.click(id, cx));
+    }
+
+    /// Chooses an entry of the menu opened by a right click.
+    fn choose(&self, cx: &mut TestAppContext, target: impl Into<ElementId>, entry: &str) {
+        let target = target.into();
+        self.on_window(cx, |window, cx| window.right_click(target, cx));
+        self.on_window(cx, |window, cx| {
+            let centre = window.find_by_label(entry).bounds().center();
+            window.pointer_move(centre, None, cx);
+            window.pointer_down(centre, MouseButton::Left, cx);
+            window.pointer_up(centre, MouseButton::Left, cx);
+        });
+    }
+
+    /// Types in a field of the open window, over what is there.
+    fn type_in(&self, cx: &mut TestAppContext, field: &'static str, text: &str) {
+        let select_all = match cfg!(target_os = "macos") {
+            true => "cmd-a",
+            false => "ctrl-a",
+        };
+        self.click(cx, field);
+        self.on_window(cx, |window, cx| window.press(select_all, cx));
+        self.on_window(cx, |window, cx| window.input(text, cx));
+    }
+
+    fn folder(&self, cx: &mut TestAppContext) -> String {
+        let view = self.view.clone();
+        cx.update(move |cx| {
+            let view = view.read(cx);
+            let Some(Prompt::Worktree(prompt)) = view.prompt() else {
+                return String::new();
+            };
+            prompt.folder_text(cx)
+        })
+    }
+
+    fn worktree_list(&self) -> String {
+        git(&self.main, &["worktree", "list", "--porcelain"])
     }
 
     /// The worktrees asked for, and the branch still checked out here.
@@ -326,4 +395,92 @@ fn the_menu_of_a_busy_branch_goes_to_its_worktree(cx: &mut TestAppContext) {
         window.pointer_up(centre, MouseButton::Left, cx);
     });
     assert_eq!(f.outcome(), (vec![f.linked.clone()], "main".into()));
+}
+
+#[gpui_kit::test]
+fn a_worktree_with_a_new_branch_is_added_from_a_commit_and_opened(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    f.choose(cx, ("commit-row", 1usize), "New Worktree Here…");
+    let root = f.main.parent().unwrap().to_path_buf();
+    f.type_in(cx, "worktree-branch", "fix/menu");
+    assert_eq!(
+        f.folder(cx),
+        root.join("app-fix-menu").display().to_string()
+    );
+    f.click(cx, "prompt-confirm");
+    assert_eq!(f.label(cx, "prompt"), None);
+    let added = root.join("app-fix-menu");
+    assert!(f.worktree_list().contains("branch refs/heads/fix/menu"));
+    assert_eq!(f.outcome(), (vec![added], "main".into()));
+}
+
+#[gpui_kit::test]
+fn a_free_branch_gets_its_worktree_and_the_tab_box_is_remembered(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    f.choose(cx, "ref:topic", "New Worktree for topic…");
+    let root = f.main.parent().unwrap().to_path_buf();
+    assert_eq!(f.folder(cx), root.join("app-topic").display().to_string());
+    assert_eq!(
+        f.label(cx, "worktree-open-tab").as_deref(),
+        Some("☑ Open in a tab")
+    );
+    f.click(cx, "worktree-open-tab");
+    f.click(cx, "prompt-confirm");
+    assert!(f.worktree_list().contains("branch refs/heads/topic"));
+    assert_eq!(f.outcome(), (Vec::new(), "main".into()));
+    f.choose(cx, ("commit-row", 1usize), "New Worktree Here…");
+    assert_eq!(
+        f.label(cx, "worktree-open-tab").as_deref(),
+        Some("☐ Open in a tab")
+    );
+}
+
+#[gpui_kit::test]
+fn a_taken_branch_or_a_full_folder_is_refused_before_git_runs(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    f.choose(cx, ("commit-row", 1usize), "New Worktree Here…");
+    f.type_in(cx, "worktree-branch", "topic");
+    assert_eq!(
+        f.label(cx, "worktree-error").as_deref(),
+        Some("There is already a branch named topic.")
+    );
+    f.type_in(cx, "worktree-branch", "fresh");
+    f.type_in(cx, "worktree-folder", f.main.to_str().unwrap());
+    assert_eq!(
+        f.label(cx, "worktree-error").as_deref(),
+        Some("This folder is not empty.")
+    );
+    f.type_in(cx, "worktree-folder", "relative/place");
+    assert_eq!(
+        f.label(cx, "worktree-error").as_deref(),
+        Some("A worktree folder must be given in full.")
+    );
+    f.click(cx, "prompt-confirm");
+    assert!(f.label(cx, "prompt").is_some());
+}
+
+#[gpui_kit::test]
+fn the_section_adds_a_detached_worktree_on_head(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    f.choose(cx, "section:Worktrees", "New Worktree…");
+    f.click(cx, "worktree-detached");
+    assert_eq!(f.label(cx, "worktree-branch"), None);
+    f.click(cx, "prompt-confirm");
+    assert!(f.worktree_list().contains("detached"));
+}
+
+#[gpui_kit::test]
+fn a_busy_or_current_branch_offers_no_new_worktree(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    cx.update(|cx| {
+        let view = f.view.read(cx);
+        let refs = &view.snapshot().unwrap().refs;
+        let source = |name: &str| {
+            let git_ref = refs.iter().find(|r| r.name == name).unwrap();
+            view.worktree_source(git_ref)
+        };
+        assert_eq!(source("main"), None);
+        assert_eq!(source("fix/login"), None);
+        assert!(source("topic").is_some());
+    });
 }

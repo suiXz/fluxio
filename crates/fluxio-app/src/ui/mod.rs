@@ -30,6 +30,7 @@ pub mod undo;
 pub mod welcome;
 pub mod working;
 pub mod workspace;
+pub mod worktree_actions;
 
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{VirtualList, VirtualListScrollHandle};
