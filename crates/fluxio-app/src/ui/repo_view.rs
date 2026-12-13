@@ -104,6 +104,8 @@ pub struct RepoView {
     pub(super) _patch: Option<Task<()>>,
     /// Actions asked while the index was being changed.
     pub(super) queue: VecDeque<GitAction>,
+    /// Folder of the worktree being added, opened in a tab once it is there.
+    pub(super) open_added: Option<PathBuf>,
     /// Set once git has been running long enough to be worth saying.
     pub(super) acting_slowly: bool,
     pub(super) _slow: Option<Task<()>>,
@@ -272,6 +274,7 @@ impl RepoView {
             line_selection: LineSelection::default(),
             _patch: None,
             queue: VecDeque::new(),
+            open_added: None,
             acting_slowly: false,
             _slow: None,
             changing_index: false,
@@ -380,6 +383,8 @@ impl RepoView {
         if let Some(Prompt::Name(prompt)) = &self.prompt {
             prompt.focus(window, cx);
         } else if let Some(Prompt::Tag(prompt)) = &self.prompt {
+            prompt.focus(window, cx);
+        } else if let Some(Prompt::Worktree(prompt)) = &self.prompt {
             prompt.focus(window, cx);
         } else if self.diff.is_some() || self.blame.is_some() {
             self.diff_focus.focus(window, cx);

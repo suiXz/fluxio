@@ -18,6 +18,7 @@ use super::notifications::home_path;
 use super::picking::pick_menu;
 use super::repo_view::RepoView;
 use super::tag_actions::{push_tags_entries, tag_entries};
+use super::worktree_actions::WorktreeSource;
 use super::{scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::format::tag_summary;
@@ -137,6 +138,11 @@ fn render_row(
                 SectionKind::Tags => {
                     let entity = cx.entity().downgrade();
                     row.context_menu(move |menu, _, cx| tags_section_entries(menu, &entity, cx))
+                        .into_any_element()
+                }
+                SectionKind::Worktrees => {
+                    let entity = cx.entity().downgrade();
+                    row.context_menu(move |menu, _, _| worktrees_section_entries(menu, &entity))
                         .into_any_element()
                 }
                 _ => row.into_any_element(),
@@ -417,6 +423,18 @@ fn branch_entries(
             view.ask_new_tag(r.target.clone(), window, cx)
         }))
     })
+    .when_some(
+        view.upgrade()
+            .and_then(|v| v.read(cx).worktree_source(git_ref)),
+        |menu, source| {
+            let (view, name) = (view.clone(), git_ref.name.clone());
+            let label = t!("worktree.create.menu_branch", name = name);
+            menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                let source = source.clone();
+                let _ = view.update(cx, |view, cx| view.ask_new_worktree(source, window, cx));
+            }))
+        },
+    )
     .when(is_local, |menu| {
         let delete = item("refs_menu.delete", |view, r, window, cx| {
             view.ask_delete(&r.name, window, cx)
@@ -428,6 +446,20 @@ fn branch_entries(
             .item(delete.disabled(is_current || busy_here))
     })
     .separator()
+}
+
+/// Entries of the Worktrees section: a new one on HEAD.
+fn worktrees_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>) -> PopupMenu {
+    let view = view.clone();
+    menu.item(
+        PopupMenuItem::new(t!("worktree.create.menu")).on_click(move |_, window, cx| {
+            let _ = view.update(cx, |view, cx| {
+                if let Some(at) = view.snapshot().and_then(|s| s.head.target().cloned()) {
+                    view.ask_new_worktree(WorktreeSource::Commit(at), window, cx);
+                }
+            });
+        }),
+    )
 }
 
 /// Entries of the Tags section: a tag on HEAD.

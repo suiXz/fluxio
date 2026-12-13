@@ -18,6 +18,7 @@ use super::notifications::{Failure, done_message};
 use super::repo_view::RepoView;
 use super::tag_actions::{TagPrompt, is_tag_push, tag_card, tag_push_message};
 use super::working::files_label;
+use super::worktree_actions::{WorktreePrompt, worktree_card};
 use super::zoomed;
 use crate::git_choice::ready_git;
 use crate::i18n::{edit_menu, explain_git_problem};
@@ -35,6 +36,7 @@ pub enum Prompt {
     Name(NamePrompt),
     Confirm(Confirm),
     Tag(TagPrompt),
+    Worktree(WorktreePrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -477,6 +479,7 @@ impl RepoView {
         match self.prompt.as_ref()? {
             Prompt::Confirm(confirm) => confirm.actions.first().cloned(),
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
+            Prompt::Worktree(prompt) => self.prompted_worktree(prompt, cx),
             Prompt::Name(prompt) => {
                 let name = prompt.input.read(cx).value().trim().to_owned();
                 if matches!(prompt.purpose, Purpose::Stash) {
@@ -520,6 +523,12 @@ impl RepoView {
                 let actions = self.prompted_tag(prompt, cx).unwrap_or_default();
                 self.queue = actions.into_iter().skip(1).collect();
             }
+            self.open_added = match (&self.prompt, &action) {
+                (Some(Prompt::Worktree(prompt)), GitAction::AddWorktree { path, .. }) => {
+                    prompt.opens_tab().then(|| path.clone())
+                }
+                _ => None,
+            };
             self.close_prompt(cx);
             self.list_focus.focus(window, cx);
             self.run_action(action, cx);
@@ -685,6 +694,12 @@ impl RepoView {
                                 view.offer_force_push_on_last(cx);
                             }
                         }
+                        if let GitAction::AddWorktree { path, .. } = &asked
+                            && view.open_added.as_ref() == Some(path)
+                        {
+                            view.open_added = None;
+                            view.open_worktree(path, cx);
+                        }
                         if let Some(next) = view.queue.pop_front() {
                             view.run_action(next, cx);
                         }
@@ -756,7 +771,10 @@ pub(super) fn render_prompt(
         .text_sm()
         .on_key_down(
             cx.listener(|view, event: &gpui_kit::KeyDownEvent, window, cx| {
-                let typed = matches!(view.prompt, Some(Prompt::Name(_) | Prompt::Tag(_)));
+                let typed = matches!(
+                    view.prompt,
+                    Some(Prompt::Name(_) | Prompt::Tag(_) | Prompt::Worktree(_))
+                );
                 if event.keystroke.key == "enter" && !typed {
                     view.confirm_prompt(window, cx);
                 }
@@ -765,6 +783,7 @@ pub(super) fn render_prompt(
     let card = match prompt {
         Prompt::Name(prompt) => name_card(view, prompt, card, cx).into_any_element(),
         Prompt::Tag(prompt) => tag_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Worktree(prompt) => worktree_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
             .child(title(confirm.title.clone()))
             .child(
