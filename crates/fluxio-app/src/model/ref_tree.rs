@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-use fluxio_core::{GitRef, Head, RefKind, Worktree, WorktreeHead};
+use fluxio_core::{GitRef, Head, RefKind, Submodule, Worktree, WorktreeHead};
 use rust_i18n::t;
 
 use super::version_order::newest_first;
@@ -13,6 +13,7 @@ pub enum SectionKind {
     Stashes,
     Tags,
     Worktrees,
+    Submodules,
 }
 
 /// A folder groups refs sharing a `prefix/`; `path` is the folder's full prefix.
@@ -33,6 +34,7 @@ pub enum RefNode {
         /// The one this window shows.
         current: bool,
     },
+    Submodule(Submodule),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +106,29 @@ pub fn worktree_section(
         .collect();
     (needle.is_empty() || !nodes.is_empty()).then_some(RefSection {
         kind: SectionKind::Worktrees,
+        count: nodes.len(),
+        nodes,
+    })
+}
+
+/// The Submodules section, once the repository declares one; a non-empty filter keeps the
+/// submodules whose path or URL matches.
+pub fn submodule_section(submodules: &[Submodule], filter: &str) -> Option<RefSection> {
+    if submodules.is_empty() {
+        return None;
+    }
+    let needle = filter.trim().to_lowercase();
+    let matches = |sub: &Submodule| {
+        let (path, url) = (sub.path.to_lowercase(), sub.url.to_lowercase());
+        needle.is_empty() || path.contains(&needle) || url.contains(&needle)
+    };
+    let nodes: Vec<RefNode> = submodules
+        .iter()
+        .filter(|sub| matches(sub))
+        .map(|sub| RefNode::Submodule(sub.clone()))
+        .collect();
+    (needle.is_empty() || !nodes.is_empty()).then_some(RefSection {
+        kind: SectionKind::Submodules,
         count: nodes.len(),
         nodes,
     })
@@ -207,7 +232,7 @@ fn flat(refs: &[&GitRef]) -> Vec<RefNode> {
 fn node_name(node: &RefNode) -> &str {
     match node {
         RefNode::Folder { name, .. } | RefNode::Leaf { name, .. } => name,
-        RefNode::Worktree { .. } => "",
+        RefNode::Worktree { .. } | RefNode::Submodule(_) => "",
     }
 }
 
@@ -216,7 +241,7 @@ fn leaves(nodes: &[RefNode]) -> usize {
         .iter()
         .map(|node| match node {
             RefNode::Folder { children, .. } => leaves(children),
-            RefNode::Leaf { .. } | RefNode::Worktree { .. } => 1,
+            RefNode::Leaf { .. } | RefNode::Worktree { .. } | RefNode::Submodule(_) => 1,
         })
         .sum()
 }
@@ -245,6 +270,7 @@ pub enum PanelRow {
         worktree: Worktree,
         current: bool,
     },
+    Submodule(Submodule),
 }
 
 /// Stable name of a section, used in element ids and folder keys.
@@ -255,6 +281,7 @@ pub fn section_title(kind: SectionKind) -> &'static str {
         SectionKind::Stashes => "Stashes",
         SectionKind::Tags => "Tags",
         SectionKind::Worktrees => "Worktrees",
+        SectionKind::Submodules => "Submodules",
     }
 }
 
@@ -266,6 +293,7 @@ pub fn section_label(kind: SectionKind) -> String {
         SectionKind::Stashes => t!("refs.section.stashes"),
         SectionKind::Tags => t!("refs.section.tags"),
         SectionKind::Worktrees => t!("refs.section.worktrees"),
+        SectionKind::Submodules => t!("refs.section.submodules"),
     }
     .into_owned()
 }
@@ -345,6 +373,7 @@ fn push_rows(
                 worktree: worktree.clone(),
                 current: *current,
             }),
+            RefNode::Submodule(sub) => rows.push(PanelRow::Submodule(sub.clone())),
         }
     }
 }
