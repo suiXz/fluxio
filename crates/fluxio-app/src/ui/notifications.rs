@@ -342,9 +342,16 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::PruneWorktrees => (t!("worktree.done.prune"), String::new()),
         GitAction::UpdateSubmodules { .. } => (t!("submodule.done.update"), String::new()),
         GitAction::SyncSubmodules => (t!("submodule.done.sync"), String::new()),
-        GitAction::AddSubmodule { path, .. } => (t!("submodule.done.add"), path.clone()),
-        GitAction::RemoveSubmodule { path, .. } => (t!("submodule.done.remove"), path.clone()),
+        GitAction::AddSubmodule { path, .. } => (
+            t!("submodule.done.add"),
+            t!("submodule.to_commit", path = path).into_owned(),
+        ),
+        GitAction::RemoveSubmodule { path, .. } => (
+            t!("submodule.done.remove"),
+            t!("submodule.to_commit", path = path).into_owned(),
+        ),
         GitAction::ResolveSubmodule { path, .. } => (t!("submodule.done.resolve"), path.clone()),
+        GitAction::RestoreSubmodule { path } => (t!("submodule.done.restore"), path.clone()),
         // Announced once the repository is read again, or by the caller.
         GitAction::Fetch
         | GitAction::Pull { .. }

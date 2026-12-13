@@ -405,3 +405,100 @@ fn with_the_setting_a_modified_submodule_is_left_and_named(cx: &mut TestAppConte
     let text = f.label(cx, ("notification-text", 1usize));
     assert_eq!(text, "vendor/lib: changes of their own would be lost.");
 }
+
+impl Fixture {
+    /// Types in a field of the open window, over what is there.
+    fn type_in(&self, cx: &mut TestAppContext, field: &'static str, text: &str) {
+        let select_all = match cfg!(target_os = "macos") {
+            true => "cmd-a",
+            false => "ctrl-a",
+        };
+        self.click(cx, field);
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(select_all, cx);
+            window.input(text, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn lib_url(&self) -> String {
+        self.main
+            .parent()
+            .unwrap()
+            .join("lib")
+            .display()
+            .to_string()
+    }
+}
+
+#[gpui_kit::test]
+fn the_section_adds_a_submodule_in_a_folder_named_after_the_repository(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.choose(cx, "section:Submodules", "Add Submodule…");
+    assert_eq!(f.label(cx, "prompt-title"), "Add a submodule");
+    f.type_in(cx, "submodule-url", &format!("{}/", f.lib_url()));
+    f.click(cx, "prompt-confirm");
+    assert!(f.main.join("lib/.git").exists());
+    let text = f.label(cx, ("notification-text", 0usize));
+    assert_eq!(text, "lib: commit it with .gitmodules.");
+    assert_eq!(f.label(cx, "section:Submodules"), "Submodules 3");
+    let staged = git(&f.main, &["diff", "--cached", "--name-only"]);
+    assert_eq!(staged, ".gitmodules\nlib");
+}
+
+#[gpui_kit::test]
+fn the_add_window_refuses_a_folder_outside_or_not_empty(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.choose(cx, "section:Submodules", "Add Submodule…");
+    f.type_in(cx, "submodule-url", &f.lib_url());
+    f.type_in(cx, "submodule-folder", "vendor/lib");
+    assert_eq!(f.label(cx, "submodule-error"), "This folder is not empty.");
+    f.type_in(cx, "submodule-folder", "../elsewhere");
+    let outside = "A submodule folder must be inside the repository.";
+    assert_eq!(f.label(cx, "submodule-error"), outside);
+    f.type_in(cx, "submodule-folder", "libs/parser");
+    f.type_in(cx, "submodule-branch", "bad..name");
+    assert_eq!(
+        f.label(cx, "submodule-error"),
+        "Git does not accept this name."
+    );
+    f.click(cx, "prompt-confirm");
+    assert!(!f.main.join("libs").exists());
+}
+
+#[gpui_kit::test]
+fn a_removal_not_committed_is_undone(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.choose(cx, row("vendor/lib"), "Remove Submodule…");
+    assert_eq!(
+        f.label(cx, "prompt-title"),
+        "Remove the submodule vendor/lib?"
+    );
+    assert!(!f.shows(cx, "prompt-warning"));
+    assert_eq!(f.label(cx, "prompt-confirm"), "Remove");
+    f.click(cx, "prompt-confirm");
+    assert!(!f.main.join("vendor/lib").exists());
+    assert!(!f.shows(cx, row("vendor/lib")));
+    f.click(cx, ("notification-undo", 0usize));
+    assert!(f.main.join("vendor/lib/.git").exists());
+    assert_eq!(git(&f.main, &["status", "--porcelain"]), "");
+    assert!(f.shows(cx, row("vendor/lib")));
+}
+
+#[gpui_kit::test]
+fn removing_a_submodule_with_work_says_what_is_lost(cx: &mut TestAppContext) {
+    let f = open_after(cx, |main| {
+        let sub = main.join("vendor/lib");
+        std::fs::write(sub.join("notes.txt"), "mine").unwrap();
+        git(&sub, &["commit", "-q", "--allow-empty", "-m", "local"]);
+    });
+    f.choose(cx, row("vendor/lib"), "Remove Submodule…");
+    let warning = "Changed or untracked, lost for good: 1 file.\nCommits no remote has: 1. \
+                   They stay only in the clone kept in .git/modules.";
+    assert_eq!(f.label(cx, "prompt-warning"), warning);
+    assert_eq!(f.label(cx, "prompt-confirm"), "Remove Anyway");
+    f.click(cx, "prompt-confirm");
+    assert!(!f.main.join("vendor/lib").exists());
+}

@@ -137,6 +137,8 @@ pub struct RepoView {
     pub(super) deleted_tag: Option<DeletedTag>,
     /// The tag just put back, announced once it is there.
     pub(super) restored_tag: Option<DeletedTag>,
+    /// A submodule removed by the last action, until it is committed.
+    pub(super) removed_submodule: Option<String>,
     pub(super) notifications: Notifications,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
@@ -295,6 +297,7 @@ impl RepoView {
             undone: None,
             deleted_tag: None,
             restored_tag: None,
+            removed_submodule: None,
             notifications: Notifications::default(),
             list_focus,
             scroll: VirtualListScrollHandle::new(),
@@ -391,6 +394,8 @@ impl RepoView {
         } else if let Some(Prompt::Tag(prompt)) = &self.prompt {
             prompt.focus(window, cx);
         } else if let Some(Prompt::Worktree(prompt)) = &self.prompt {
+            prompt.focus(window, cx);
+        } else if let Some(Prompt::Submodule(prompt)) = &self.prompt {
             prompt.focus(window, cx);
         } else if self.diff.is_some() || self.blame.is_some() {
             self.diff_focus.focus(window, cx);

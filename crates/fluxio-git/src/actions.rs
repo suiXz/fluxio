@@ -340,6 +340,10 @@ pub enum GitAction {
         path: String,
         commit: CommitId,
     },
+    /// Brings back a submodule removed and not committed, from the clone git keeps.
+    RestoreSubmodule {
+        path: String,
+    },
 }
 
 impl GitAction {
@@ -703,6 +707,8 @@ impl GitAction {
             }
             // Followed by the line for the index.
             GitAction::ResolveSubmodule { .. } => vec!["update-index", "--cacheinfo"],
+            // Followed by the checkout of `.gitmodules` and of the submodule.
+            GitAction::RestoreSubmodule { path } => vec!["reset", "-q", "--", ".gitmodules", path],
         }
     }
 }
@@ -933,7 +939,8 @@ impl Git {
         if let GitAction::UpdateSubmodules { .. }
         | GitAction::AddSubmodule { .. }
         | GitAction::RemoveSubmodule { .. }
-        | GitAction::ResolveSubmodule { .. } = action
+        | GitAction::ResolveSubmodule { .. }
+        | GitAction::RestoreSubmodule { .. } = action
         {
             return self.submodule(action, cancelled);
         }
@@ -1144,6 +1151,16 @@ impl Git {
                     return Err(outside(path));
                 }
                 command.arg(format!("160000,{commit},{path}"));
+            }
+            GitAction::RestoreSubmodule { path } => {
+                if !is_inside(path) {
+                    return Err(outside(path));
+                }
+                self.launch(&mut command, None, cancelled)?;
+                let gitmodules = ["checkout", "--", ".gitmodules"];
+                self.launch(self.command().args(gitmodules), None, cancelled)?;
+                let update = ["submodule", "update", "--init", "--", path];
+                return self.launch(self.command().args(update), None, cancelled);
             }
             _ => {}
         }
