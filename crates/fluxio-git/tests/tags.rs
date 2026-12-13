@@ -290,3 +290,16 @@ fn lists_a_tag_on_a_tree_without_a_commit() {
     assert_eq!(tag.commit, None);
     assert_eq!(tag.annotation, None);
 }
+
+#[test]
+fn checks_out_a_tag_on_no_branch() {
+    let f = fixture();
+    let commit = f.tag("v1.0").unwrap().commit.unwrap();
+    let detach = GitAction::Detach {
+        tag: "v1.0".into(),
+        at: commit.clone(),
+    };
+    f.user.run(&detach).unwrap();
+    assert_eq!(git(&f.demo, &["branch", "--show-current"]), "");
+    assert_eq!(f.head(), commit);
+}

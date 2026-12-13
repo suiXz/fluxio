@@ -15,6 +15,7 @@ use super::icons;
 use super::picking::{PickEntry, pick_menu};
 use super::refs_panel::stash_entries;
 use super::repo_view::{ROW_HEIGHT, RepoView};
+use super::tag_actions::tag_entries;
 use super::{scrolling, working, zoomed};
 use crate::model::format::{display_summary, initials, now_seconds, relative_date, tag_summary};
 use crate::model::geometry::Metrics;
@@ -424,7 +425,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             lane,
             dark,
             Some(entity.clone()),
-            label_tip(snapshot, &snapshot.labels[row]),
+            tag_label(snapshot, &snapshot.labels[row]),
         ))
         .child({
             let (metrics, width) = graph_metrics(snapshot.max_lanes);
@@ -495,10 +496,21 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
 
 /// First ref of the row, then "+N" for the others, linked to the node by a thin line.
 /// A double click on it checks out that first branch.
-/// What the first label of a row is, when it is a tag.
-fn label_tip(snapshot: &RepoSnapshot, labels: &[RefLabel]) -> Option<String> {
+/// The first label of a row, when it is a tag: what it is, its name and its commit.
+struct TagLabel {
+    tip: String,
+    name: String,
+    at: CommitId,
+}
+
+fn tag_label(snapshot: &RepoSnapshot, labels: &[RefLabel]) -> Option<TagLabel> {
     let first = labels.first().filter(|l| l.kind == LabelKind::Tag)?;
-    snapshot.tag(&first.text).map(tag_summary)
+    let tag = snapshot.tag(&first.text)?;
+    Some(TagLabel {
+        tip: tag_summary(tag),
+        name: tag.name.clone(),
+        at: tag.commit.clone()?,
+    })
 }
 
 fn refs_cell(
@@ -507,7 +519,7 @@ fn refs_cell(
     lane: usize,
     dark: bool,
     view: Option<WeakEntity<RepoView>>,
-    tip: Option<String>,
+    tag: Option<TagLabel>,
 ) -> AnyElement {
     let cell = div()
         .w(zoomed(REFS_WIDTH))
@@ -537,6 +549,7 @@ fn refs_cell(
         LabelKind::Tag => ("⚑ ", ""),
     };
     let color = lane_hsla(lane, dark);
+    let view_for_menu = view.clone();
     cell.pl_1()
         .child(
             div()
@@ -548,7 +561,7 @@ fn refs_cell(
                 .px_1()
                 .rounded_sm()
                 .bg(color.opacity(0.35))
-                .when_some(tip, |label, tip| {
+                .when_some(tag.as_ref().map(|tag| tag.tip.clone()), |label, tip| {
                     label.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 })
                 .when_some(view, |label, view| {
@@ -558,7 +571,15 @@ fn refs_cell(
                         }
                     })
                 })
-                .child(format!("{}{}{}", glyphs.0, text, glyphs.1)),
+                .child(format!("{}{}{}", glyphs.0, text, glyphs.1))
+                .map(|label| match (tag, view_for_menu) {
+                    (Some(tag), Some(view)) => label
+                        .context_menu(move |menu, _, cx| {
+                            tag_entries(menu, &tag.name, &tag.at, &view, cx)
+                        })
+                        .into_any_element(),
+                    _ => label.into_any_element(),
+                }),
         )
         .child(div().flex_1().h(px(1.)).bg(color.opacity(0.6)))
         .into_any_element()

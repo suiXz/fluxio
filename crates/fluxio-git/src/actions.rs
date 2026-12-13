@@ -276,6 +276,11 @@ pub enum GitAction {
     PushTags {
         remote: String,
     },
+    /// Checks out the commit of a tag, on no branch.
+    Detach {
+        tag: String,
+        at: CommitId,
+    },
     /// Deletes a tag on the remote; one the remote does not have is no failure.
     DeleteRemoteTag {
         name: String,
@@ -308,7 +313,8 @@ impl GitAction {
             }
             GitAction::CreateTag { name, .. }
             | GitAction::DeleteTag { name, .. }
-            | GitAction::RestoreTag { name, .. } => vec![name],
+            | GitAction::RestoreTag { name, .. }
+            | GitAction::Detach { tag: name, .. } => vec![name],
             GitAction::PushTag { name, remote } | GitAction::DeleteRemoteTag { name, remote } => {
                 vec![name, remote]
             }
@@ -382,6 +388,7 @@ impl GitAction {
             | GitAction::Rebase { onto: commit, .. }
             | GitAction::RebaseInteractive { onto: commit, .. }
             | GitAction::CreateTag { at: commit, .. }
+            | GitAction::Detach { at: commit, .. }
             | GitAction::DeleteTag { object: commit, .. }
             | GitAction::RestoreTag { object: commit, .. } => Some(commit),
             _ => None,
@@ -577,6 +584,7 @@ impl GitAction {
                 message: Some(_),
             } => vec!["tag", "--annotate", "--file=-", name, at.as_str()],
             GitAction::CreateTag { name, at, .. } => vec!["tag", name, at.as_str()],
+            GitAction::Detach { at, .. } => vec!["switch", "--detach", at.as_str()],
             // Followed by the full name of the tag, then what it must still be.
             GitAction::DeleteTag { .. } => vec!["update-ref", "-d"],
             // Followed by the full name of the tag; the empty value refuses an existing one.

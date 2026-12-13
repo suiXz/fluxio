@@ -8,13 +8,14 @@ use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, ElementId, FontWeight, TestSupportExt, WeakEntity, Window,
-    div, prelude::*, px, size,
+    AnyElement, App, ClickEvent, Context, ElementId, FontWeight, TestSupportExt, WeakEntity,
+    Window, div, prelude::*, px, size,
 };
 use rust_i18n::t;
 
 use super::picking::pick_menu;
 use super::repo_view::RepoView;
+use super::tag_actions::{push_tags_entries, tag_entries};
 use super::{scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::format::tag_summary;
@@ -123,7 +124,7 @@ fn render_row(
             match kind {
                 SectionKind::Tags => {
                     let entity = cx.entity().downgrade();
-                    row.context_menu(move |menu, _, _| tags_section_entries(menu, &entity))
+                    row.context_menu(move |menu, _, cx| tags_section_entries(menu, &entity, cx))
                         .into_any_element()
                 }
                 _ => row.into_any_element(),
@@ -189,7 +190,7 @@ fn render_row(
                     .child(counts)
             }))
             .context_menu(move |menu, _, cx| {
-                let menu = branch_entries(menu, &menu_ref, is_current, &entity);
+                let menu = branch_entries(menu, &menu_ref, is_current, &entity, cx);
                 let merges = matches!(
                     menu_ref.kind,
                     RefKind::LocalBranch | RefKind::RemoteBranch { .. }
@@ -245,9 +246,13 @@ fn branch_entries(
     git_ref: &GitRef,
     is_current: bool,
     view: &WeakEntity<RepoView>,
+    cx: &App,
 ) -> PopupMenu {
     if git_ref.kind == RefKind::Stash {
         return stash_entries(menu, git_ref, view).separator();
+    }
+    if git_ref.kind == RefKind::Tag {
+        return tag_entries(menu, &git_ref.name, &git_ref.target, view, cx).separator();
     }
     type Action = fn(&mut RepoView, &GitRef, &mut Window, &mut Context<RepoView>);
     let item = |key: &str, action: Action| {
@@ -282,7 +287,8 @@ fn branch_entries(
 }
 
 /// Entries of the Tags section: a tag on HEAD.
-fn tags_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>) -> PopupMenu {
+fn tags_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &App) -> PopupMenu {
+    let menu = push_tags_entries(menu, view, cx).separator();
     let view = view.clone();
     menu.item(
         PopupMenuItem::new(t!("tag.create.on_head")).on_click(move |_, window, cx| {

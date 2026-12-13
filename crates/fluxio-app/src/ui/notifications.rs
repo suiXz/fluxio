@@ -302,6 +302,7 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::CreateTag { name, .. } => (t!("tag.done.create"), name.clone()),
         GitAction::DeleteTag { name, .. } => (t!("tag.done.delete"), name.clone()),
         GitAction::RestoreTag { name, .. } => (t!("tag.done.restore"), name.clone()),
+        GitAction::Detach { tag, .. } => (t!("branch.done.switch"), tag.clone()),
         // Announced once the repository is read again, or by the caller.
         GitAction::Fetch
         | GitAction::Pull { .. }

@@ -1,13 +1,17 @@
 //! Tags: the window that creates one, and the remotes they are sent to.
 
 use fluxio_core::{CommitId, RefKind};
-use fluxio_git::actions::{GitAction, is_branch_name};
+use fluxio_git::actions::{GitAction, PushReport, is_branch_name};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::{App, Context, Entity, Subscription, TestSupportExt, Window, div, prelude::*};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::{
+    App, ClipboardItem, Context, Entity, SharedString, Subscription, TestSupportExt, WeakEntity,
+    Window, div, prelude::*,
+};
 use rust_i18n::t;
 
-use super::branch_actions::{Look, Prompt, button, buttons, title};
+use super::branch_actions::{Confirm, Look, Prompt, button, buttons, title};
 use super::repo_view::RepoView;
 use crate::i18n::edit_menu;
 use crate::model::version_order::{next_minor, parse};
@@ -38,7 +42,7 @@ impl TagPrompt {
 
 impl RepoView {
     /// Remotes known here, the one the current branch is pushed to first, then origin.
-    pub(super) fn remotes(&self) -> Vec<String> {
+    pub fn remotes(&self) -> Vec<String> {
         let Some(snapshot) = self.snapshot() else {
             return Vec::new();
         };
@@ -307,4 +311,160 @@ pub(super) fn tag_card(
                 |view, window, cx| view.confirm_prompt(window, cx),
             ),
         ]))
+}
+
+/// Whether git says, for this action, what it did to each tag.
+pub(super) fn is_tag_push(action: &GitAction) -> bool {
+    matches!(
+        action,
+        GitAction::PushTag { .. } | GitAction::PushTags { .. } | GitAction::DeleteRemoteTag { .. }
+    )
+}
+
+/// Title and text once tags are sent to a remote, or deleted there.
+pub(super) fn tag_push_message(
+    action: &GitAction,
+    report: &PushReport,
+) -> Option<(String, String)> {
+    let (title, text) = match action {
+        GitAction::PushTag { name, remote } if report.sent.is_empty() => (
+            t!("push.nothing"),
+            t!("tag.push.already", name = name, remote = remote),
+        ),
+        GitAction::PushTag { name, remote } => (
+            t!("push.done"),
+            t!("tag.push.sent", name = name, remote = remote),
+        ),
+        GitAction::PushTags { remote } => match report.sent.len() {
+            0 => (
+                t!("push.nothing"),
+                t!("tag.push.all_there", remote = remote),
+            ),
+            1 => (
+                t!("push.done"),
+                t!("tag.push.count.one", count = 1, remote = remote),
+            ),
+            count => (
+                t!("push.done"),
+                t!("tag.push.count.other", count = count, remote = remote),
+            ),
+        },
+        GitAction::DeleteRemoteTag { name, remote } if !report.absent.is_empty() => (
+            t!("tag.done.delete_remote", remote = remote),
+            t!("tag.remote_absent", name = name, remote = remote),
+        ),
+        GitAction::DeleteRemoteTag { name, remote } => (
+            t!("tag.done.delete_remote", remote = remote),
+            name.clone().into(),
+        ),
+        _ => return None,
+    };
+    Some((title.into_owned(), text.into_owned()))
+}
+
+impl RepoView {
+    /// Asks before a checkout that leaves every branch.
+    pub fn ask_checkout_tag(
+        &mut self,
+        tag: &str,
+        at: CommitId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let confirm = Confirm {
+            other: None,
+            lines: Vec::new(),
+            title: t!("tag.checkout.title", name = tag).into_owned(),
+            text: t!("tag.checkout.text").into_owned(),
+            button: t!("tag.checkout.confirm").into_owned(),
+            actions: vec![GitAction::Detach {
+                tag: tag.to_owned(),
+                at,
+            }],
+        };
+        self.ask(confirm, window, cx);
+    }
+}
+
+/// What a menu entry does to the view.
+type MenuAction = Box<dyn Fn(&mut RepoView, &mut Window, &mut Context<RepoView>)>;
+
+/// Entries that act on a tag: checkout, a branch on it, push and copy its name.
+pub(super) fn tag_entries(
+    menu: PopupMenu,
+    name: &str,
+    at: &CommitId,
+    view: &WeakEntity<RepoView>,
+    cx: &App,
+) -> PopupMenu {
+    let remotes = view
+        .upgrade()
+        .map(|view| view.read(cx).remotes())
+        .unwrap_or_default();
+    let acting = view.upgrade().is_some_and(|view| view.read(cx).is_acting());
+    let item = |label: SharedString, action: MenuAction| {
+        let view = view.clone();
+        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            let _ = view.update(cx, |view, cx| action(view, window, cx));
+        })
+    };
+    let (tag, commit) = (name.to_owned(), at.clone());
+    let checkout = item(
+        t!("tag.checkout.menu", name = name).into(),
+        Box::new(move |view, window, cx| view.ask_checkout_tag(&tag, commit.clone(), window, cx)),
+    );
+    let commit = at.clone();
+    let branch = item(
+        t!("branch.create.menu").into(),
+        Box::new(move |view, window, cx| view.ask_new_branch(commit.clone(), window, cx)),
+    );
+    let mut menu = menu
+        .item(checkout.disabled(acting))
+        .item(branch)
+        .separator();
+    for remote in &remotes {
+        let push = GitAction::PushTag {
+            name: name.to_owned(),
+            remote: remote.clone(),
+        };
+        let entry = item(
+            t!("tag.push.menu", name = name, remote = remote).into(),
+            Box::new(move |view, _, cx| view.run_action(push.clone(), cx)),
+        );
+        menu = menu.item(entry.disabled(acting));
+    }
+    let copied = name.to_owned();
+    menu.when(!remotes.is_empty(), |menu| menu.separator())
+        .item(
+            PopupMenuItem::new(t!("tag.copy_name")).on_click(move |_, _, cx: &mut App| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+            }),
+        )
+}
+
+/// Entries that send every tag, one per remote.
+pub(super) fn push_tags_entries(
+    menu: PopupMenu,
+    view: &WeakEntity<RepoView>,
+    cx: &App,
+) -> PopupMenu {
+    let Some(entity) = view.upgrade() else {
+        return menu;
+    };
+    let (remotes, acting) = {
+        let view = entity.read(cx);
+        (view.remotes(), view.is_acting())
+    };
+    remotes.into_iter().fold(menu, |menu, remote| {
+        let view = view.clone();
+        let label = t!("tag.push.all_menu", remote = remote);
+        let push = GitAction::PushTags { remote };
+        menu.item(
+            PopupMenuItem::new(label)
+                .disabled(acting)
+                .on_click(move |_, _, cx| {
+                    let _ = view.update(cx, |view, cx| view.run_action(push.clone(), cx));
+                }),
+        )
+    })
 }
