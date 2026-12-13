@@ -10,6 +10,7 @@ mod operation;
 pub mod programs;
 mod rebase;
 mod refs;
+mod submodule;
 pub mod three_way;
 mod track;
 mod tracking;
@@ -20,12 +21,13 @@ mod worktree;
 
 use std::path::{Path, PathBuf};
 
+pub use submodule::is_submodule_folder;
 pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
     ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, FileBlame, FileChange,
     FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RebasePlan, RepositoryReader,
-    TagInfo, Tracking, WorkingChanges, Worktree,
+    Submodule, SubmoduleLog, TagInfo, Tracking, WorkingChanges, Worktree,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -95,6 +97,19 @@ impl RepositoryReader for GixRepository {
 
     fn worktrees(&self) -> Result<Vec<Worktree>, ReadError> {
         worktree::worktrees(&self.local())
+    }
+
+    fn submodules(&self) -> Result<Vec<Submodule>, ReadError> {
+        submodule::submodules(&self.local())
+    }
+
+    fn submodule_log(
+        &self,
+        path: &str,
+        from: &CommitId,
+        to: &CommitId,
+    ) -> Result<Option<SubmoduleLog>, ReadError> {
+        submodule::log(&self.local(), path, from, to)
     }
 
     fn tracking(&self) -> Result<Vec<Tracking>, ReadError> {

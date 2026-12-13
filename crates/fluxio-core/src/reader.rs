@@ -6,6 +6,7 @@ use crate::diff::{
 use crate::operation::Operation;
 use crate::rebase::RebasePlan;
 use crate::refs::{GitRef, Head, TagInfo, Tracking};
+use crate::submodule::{Submodule, SubmoduleLog};
 use crate::worktree::Worktree;
 
 #[derive(Debug, thiserror::Error)]
@@ -42,6 +43,19 @@ pub trait RepositoryReader: Send + Sync {
     /// Every worktree of the repository, the main one first, then by path.
     fn worktrees(&self) -> Result<Vec<Worktree>, ReadError> {
         Ok(Vec::new())
+    }
+    /// Every submodule the repository declares, by path.
+    fn submodules(&self) -> Result<Vec<Submodule>, ReadError> {
+        Ok(Vec::new())
+    }
+    /// Commits between two commits of the submodule at `path`; none when it lacks one of them.
+    fn submodule_log(
+        &self,
+        _path: &str,
+        _from: &CommitId,
+        _to: &CommitId,
+    ) -> Result<Option<SubmoduleLog>, ReadError> {
+        Ok(None)
     }
     /// One entry per local branch.
     fn tracking(&self) -> Result<Vec<Tracking>, ReadError>;
