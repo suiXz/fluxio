@@ -147,6 +147,11 @@ fn render_row(
                     })
                     .into_any_element()
                 }
+                SectionKind::Submodules => {
+                    let entity = cx.entity().downgrade();
+                    row.context_menu(move |menu, _, _| submodules_section_entries(menu, &entity))
+                        .into_any_element()
+                }
                 _ => row.into_any_element(),
             }
         }
@@ -353,6 +358,11 @@ fn submodule_row(sub: &Submodule, cx: &mut Context<RepoView>) -> AnyElement {
     let missing = state == SubmoduleState::Missing;
     let openable = sub.initialized && !missing;
     let url = sub.url.clone();
+    let update = match sub.initialized && !missing {
+        true => t!("submodule.update"),
+        false => t!("submodule.initialize"),
+    };
+    let needs_update = state != SubmoduleState::UpToDate;
     let badge = submodule_badge(sub);
     line(ElementId::Name(format!("submodule:{path}").into()), 1)
         .test_support()
@@ -402,6 +412,7 @@ fn submodule_row(sub: &Submodule, cx: &mut Context<RepoView>) -> AnyElement {
             let folder = folder.unwrap_or_default();
             let (reveal, copied) = (folder.clone(), folder.display().to_string());
             let url = url.clone();
+            let (updated, update_path) = (entity.clone(), path.clone());
             menu.item(
                 PopupMenuItem::new(t!("worktree.open_tab"))
                     .disabled(!openable)
@@ -409,6 +420,15 @@ fn submodule_row(sub: &Submodule, cx: &mut Context<RepoView>) -> AnyElement {
                         let _ = open.update(cx, |view, cx| view.open_submodule(&opened, cx));
                     }),
             )
+            .item(
+                PopupMenuItem::new(update.clone())
+                    .disabled(!needs_update)
+                    .on_click(move |_, _, cx| {
+                        let paths = vec![update_path.clone()];
+                        let _ = updated.update(cx, |view, cx| view.update_submodules(paths, cx));
+                    }),
+            )
+            .separator()
             .item(
                 PopupMenuItem::new(t!("worktree.reveal"))
                     .disabled(missing)
@@ -660,6 +680,21 @@ fn worktrees_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &
         },
     ));
     menu.item(prune)
+}
+
+/// Entries of the Submodules section: update or synchronize them all.
+fn submodules_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>) -> PopupMenu {
+    let (updated, synced) = (view.clone(), view.clone());
+    menu.item(
+        PopupMenuItem::new(t!("submodule.update_all")).on_click(move |_, _, cx| {
+            let _ = updated.update(cx, |view, cx| view.update_submodules(Vec::new(), cx));
+        }),
+    )
+    .item(
+        PopupMenuItem::new(t!("submodule.sync")).on_click(move |_, _, cx| {
+            let _ = synced.update(cx, |view, cx| view.sync_submodules(cx));
+        }),
+    )
 }
 
 /// Entries of the Tags section: a tag on HEAD.

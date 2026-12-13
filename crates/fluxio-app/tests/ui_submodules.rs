@@ -282,3 +282,126 @@ fn a_submodule_in_conflict_keeps_the_commit_of_the_side_chosen(cx: &mut TestAppC
     let staged = git(&f.main, &["rev-parse", ":vendor/lib"]);
     assert_eq!(staged, *theirs.borrow());
 }
+
+#[gpui_kit::test]
+fn the_menus_initialize_update_and_synchronize(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let expected = git(&f.main, &["rev-parse", "HEAD:vendor/lib"]);
+    f.choose(cx, row("vendor/lib"), "Update");
+    assert_eq!(f.lib_head(), expected);
+    assert!(!f.shows(cx, badge("vendor/lib")));
+    f.choose(cx, row("vendor/docs"), "Initialize");
+    assert!(!f.shows(cx, badge("vendor/docs")));
+    assert!(f.main.join("vendor/docs/.git").exists());
+    f.choose(cx, "section:Submodules", "Synchronize URLs");
+    let synced = f.label(cx, ("notification-title", 2usize));
+    assert_eq!(synced, "Submodule URLs synchronized");
+}
+
+#[gpui_kit::test]
+fn updating_all_initializes_and_updates_each_one(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.choose(cx, "section:Submodules", "Update All Submodules");
+    assert!(!f.shows(cx, badge("vendor/lib")));
+    assert!(!f.shows(cx, badge("vendor/docs")));
+}
+
+#[gpui_kit::test]
+fn a_double_click_on_a_submodule_never_cloned_offers_to_initialize_it(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.double_click(cx, row("vendor/docs"));
+    let title = f.label(cx, ("notification-title", 0usize));
+    assert_eq!(title, "Submodule vendor/docs is not initialized");
+    f.click(cx, ("notification-submodules", 0usize));
+    assert!(f.main.join("vendor/docs/.git").exists());
+    f.double_click(cx, row("vendor/docs"));
+    assert_eq!(f.tabs(cx), ["app", "docs"]);
+}
+
+/// `lib` up to date on `main`, one commit further on the branch `forward`.
+fn open_before_switch(cx: &mut TestAppContext, change: impl FnOnce(&Path)) -> Fixture {
+    open_after(cx, |main| {
+        git(main, &["switch", "-q", "-c", "forward"]);
+        git(main, &["commit", "-q", "-am", "lib forward"]);
+        git(main, &["switch", "-q", "main"]);
+        git(&main.join("vendor/lib"), &["checkout", "-q", "HEAD~1"]);
+        change(main);
+    })
+}
+
+impl Fixture {
+    fn switch_to_forward(&self, cx: &mut TestAppContext) {
+        let branch = "forward".to_owned();
+        cx.update(|cx| {
+            let view = self.workspace.read(cx).active_repo().cloned().unwrap();
+            view.update(cx, |view, cx| {
+                view.run_action(fluxio_git::actions::GitAction::Switch { branch }, cx)
+            });
+        });
+        cx.run_until_parked();
+    }
+
+    fn update_automatically(&self) {
+        let dir = self.main.parent().unwrap().join("settings");
+        let mut settings = fluxio_app::settings::Settings::load(&dir);
+        settings.update_submodules_automatically = true;
+        settings.save(&dir).unwrap();
+    }
+
+    fn titles(&self, cx: &mut TestAppContext) -> Vec<String> {
+        let shown: Vec<usize> = (0..6usize)
+            .filter(|&i| self.shows(cx, ("notification-title", i)))
+            .collect();
+        shown
+            .into_iter()
+            .map(|i| self.label(cx, ("notification-title", i)))
+            .collect()
+    }
+}
+
+#[gpui_kit::test]
+fn a_switch_that_moves_a_submodule_says_so_with_a_button(cx: &mut TestAppContext) {
+    let f = open_before_switch(cx, |_| {});
+    let before = f.lib_head();
+    assert!(!f.shows(cx, badge("vendor/lib")));
+    f.switch_to_forward(cx);
+    assert_eq!(f.lib_head(), before);
+    assert_eq!(f.label(cx, badge("vendor/lib")), "other commit ↓1");
+    let titles = f.titles(cx);
+    assert_eq!(titles[1], "Submodule vendor/lib is no longer up to date");
+    f.click(cx, ("notification-submodules", 1usize));
+    assert_eq!(
+        f.lib_head(),
+        git(&f.main, &["rev-parse", "HEAD:vendor/lib"])
+    );
+    assert!(!f.shows(cx, badge("vendor/lib")));
+}
+
+#[gpui_kit::test]
+fn with_the_setting_a_switch_updates_the_submodules(cx: &mut TestAppContext) {
+    let f = open_before_switch(cx, |_| {});
+    f.update_automatically();
+    f.switch_to_forward(cx);
+    assert_eq!(
+        f.lib_head(),
+        git(&f.main, &["rev-parse", "HEAD:vendor/lib"])
+    );
+    assert!(f.titles(cx).contains(&"Submodules updated".to_owned()));
+}
+
+#[gpui_kit::test]
+fn with_the_setting_a_modified_submodule_is_left_and_named(cx: &mut TestAppContext) {
+    let f = open_before_switch(cx, |main| {
+        std::fs::write(main.join("vendor/lib/notes.txt"), "mine").unwrap();
+    });
+    f.update_automatically();
+    let before = f.lib_head();
+    f.switch_to_forward(cx);
+    assert_eq!(f.lib_head(), before);
+    assert!(
+        f.titles(cx)
+            .contains(&"Submodules left as they are".to_owned())
+    );
+    let text = f.label(cx, ("notification-text", 1usize));
+    assert_eq!(text, "vendor/lib: changes of their own would be lost.");
+}

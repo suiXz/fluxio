@@ -22,5 +22,5 @@ pub use operation::{Operation, OperationKind, Stop};
 pub use reader::{ReadError, RepositoryReader};
 pub use rebase::{PlanProblem, PlanSummary, RebaseAction, RebasePlan, RebaseStep};
 pub use refs::{Annotation, GitRef, Head, PushTarget, RefKind, TagInfo, Tracking, Upstream};
-pub use submodule::{Submodule, SubmoduleLog, SubmoduleState};
+pub use submodule::{Submodule, SubmoduleLog, SubmoduleState, newly_outdated};
 pub use worktree::{Worktree, WorktreeHead};
