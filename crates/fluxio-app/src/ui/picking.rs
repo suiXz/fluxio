@@ -222,6 +222,7 @@ impl RepoView {
             mainline: Some(mainline),
         };
         let confirm = Confirm {
+            warning: None,
             title: t!("pick.merge_commit.title", sha = id.short()).into_owned(),
             text: t!("pick.merge_commit.text").into_owned(),
             button: t!("pick.merge_commit.from", name = name(&parents[1])).into_owned(),
@@ -253,6 +254,7 @@ impl RepoView {
         // Undone against the branch it was merged into: what the other side brought goes away.
         let name = self.commit_name(&parents[1]);
         let confirm = Confirm {
+            warning: None,
             title: t!("pick.revert_merge.title", name = name).into_owned(),
             text: t!(
                 "pick.revert_merge.text",

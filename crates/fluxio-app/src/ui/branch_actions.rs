@@ -15,7 +15,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::notifications::{Failure, done_message};
-use super::repo_view::RepoView;
+use super::repo_view::{RepoEvent, RepoView};
 use super::tag_actions::{TagPrompt, is_tag_push, tag_card, tag_push_message};
 use super::working::files_label;
 use super::worktree_actions::{WorktreePrompt, worktree_card};
@@ -43,6 +43,8 @@ pub enum Prompt {
 pub struct Confirm {
     pub(super) title: String,
     pub(super) text: String,
+    /// Shown in red under the text: what will be lost.
+    pub(super) warning: Option<String>,
     pub(super) button: String,
     /// Shown under the text, as git writes them.
     pub(super) lines: Vec<String>,
@@ -305,6 +307,7 @@ impl RepoView {
 
     pub fn ask_delete(&mut self, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
         let confirm = Confirm {
+            warning: None,
             other: None,
             lines: Vec::new(),
             title: t!("branch.delete.title", name = branch).into_owned(),
@@ -319,6 +322,7 @@ impl RepoView {
 
     pub fn ask_drop(&mut self, stash: &GitRef, window: &mut Window, cx: &mut Context<Self>) {
         let confirm = Confirm {
+            warning: None,
             other: None,
             lines: Vec::new(),
             title: t!("stash.drop.title", name = stash.name).into_owned(),
@@ -342,6 +346,7 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         let confirm = Confirm {
+            warning: None,
             other: None,
             lines: Vec::new(),
             title: t!("push.follow.title", name = branch, new = new).into_owned(),
@@ -389,6 +394,7 @@ impl RepoView {
             count => t!("push.force.removed.other", count = count, name = name),
         };
         let confirm = Confirm {
+            warning: None,
             other: None,
             title: t!("push.force.title", branch = branch, name = name).into_owned(),
             text: text.into_owned(),
@@ -439,6 +445,7 @@ impl RepoView {
             paths: paths.to_vec(),
         });
         let confirm = Confirm {
+            warning: None,
             other: None,
             lines: Vec::new(),
             title: title.into_owned(),
@@ -529,6 +536,9 @@ impl RepoView {
                 }
                 _ => None,
             };
+            if let GitAction::RemoveWorktree { path, .. } = &action {
+                cx.emit(RepoEvent::CloseRepo(path.clone()));
+            }
             self.close_prompt(cx);
             self.list_focus.focus(window, cx);
             self.run_action(action, cx);
@@ -793,6 +803,16 @@ pub(super) fn render_prompt(
                     .aria_label(confirm.text.clone())
                     .child(confirm.text.clone()),
             )
+            .when_some(confirm.warning.clone(), |card, warning| {
+                card.child(
+                    div()
+                        .id("prompt-warning")
+                        .test_support()
+                        .aria_label(warning.clone())
+                        .text_color(cx.theme().danger)
+                        .child(warning),
+                )
+            })
             .when(!confirm.lines.is_empty(), |card| {
                 card.child(
                     div()

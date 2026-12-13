@@ -234,6 +234,7 @@ struct Alone {
     handle: AnyWindowHandle,
     view: Entity<RepoView>,
     asked: Rc<RefCell<Vec<PathBuf>>>,
+    closed: Rc<RefCell<Vec<PathBuf>>>,
 }
 
 fn alone(cx: &mut TestAppContext) -> Alone {
@@ -255,6 +256,8 @@ fn alone(cx: &mut TestAppContext) -> Alone {
     let (handle, view) = open_repo(cx, reader, &main, &root.join("settings"));
     let asked = Rc::new(RefCell::new(Vec::new()));
     let seen = asked.clone();
+    let closed = Rc::new(RefCell::new(Vec::new()));
+    let shut = closed.clone();
     cx.update(|cx| {
         cx.set_global(GitSearch {
             find: Arc::new(|_| GitPrograms {
@@ -268,6 +271,7 @@ fn alone(cx: &mut TestAppContext) -> Alone {
         });
         cx.subscribe(&view, move |_, event: &RepoEvent, _| match event {
             RepoEvent::OpenRepo(path) => seen.borrow_mut().push(path.clone()),
+            RepoEvent::CloseRepo(path) => shut.borrow_mut().push(path.clone()),
         })
         .detach();
         view.update(cx, |view, cx| view.toggle_folder("Local:fix", cx));
@@ -280,6 +284,7 @@ fn alone(cx: &mut TestAppContext) -> Alone {
         handle,
         view,
         asked,
+        closed,
     }
 }
 
@@ -353,6 +358,25 @@ impl Alone {
             };
             prompt.folder_text(cx)
         })
+    }
+
+    /// Reads the repository again, after a change made behind its back.
+    fn reload(&self, cx: &mut TestAppContext) {
+        cx.update(|cx| self.view.update(cx, |view, cx| view.reload(cx)));
+        cx.run_until_parked();
+    }
+
+    fn offers(&self, cx: &mut TestAppContext, target: impl Into<ElementId>, entry: &str) -> bool {
+        let target = target.into();
+        self.on_window(cx, |window, cx| window.right_click(target, cx));
+        let found = cx
+            .update_window(self.handle, |_, window, cx| {
+                window.render_frame(cx);
+                window.try_find_by_label(entry).is_some()
+            })
+            .unwrap();
+        self.on_window(cx, |window, cx| window.press("escape", cx));
+        found
     }
 
     fn worktree_list(&self) -> String {
@@ -492,4 +516,121 @@ fn a_busy_or_current_branch_offers_no_new_worktree(cx: &mut TestAppContext) {
         assert_eq!(source("fix/login"), None);
         assert!(source("topic").is_some());
     });
+}
+
+fn linked_row(f: &Alone) -> ElementId {
+    ElementId::Name(format!("worktree:{}", f.linked.display()).into())
+}
+
+#[gpui_kit::test]
+fn a_clean_worktree_is_deleted_and_its_tab_closed_first(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    f.choose(cx, linked_row(&f), "Delete Worktree…");
+    assert_eq!(
+        f.label(cx, "prompt-text").as_deref(),
+        Some(
+            format!(
+                "The folder {} is deleted from the disk. The branch fix/login and its commits \
+                 stay: adding the worktree again brings them back.",
+                f.linked.display()
+            )
+            .as_str()
+        )
+    );
+    assert_eq!(f.label(cx, "prompt-warning"), None);
+    f.click(cx, "prompt-confirm");
+    assert_eq!(*f.closed.borrow(), vec![f.linked.clone()]);
+    assert!(!f.linked.exists());
+    assert!(!f.worktree_list().contains("app-fix-login"));
+    assert!(git(&f.main, &["branch", "--list", "fix/login"]).contains("fix/login"));
+}
+
+#[gpui_kit::test]
+fn a_changed_worktree_says_what_is_lost_and_is_deleted_anyway(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    std::fs::write(f.linked.join("notes.txt"), "draft").unwrap();
+    f.choose(cx, linked_row(&f), "Delete Worktree…");
+    assert_eq!(
+        f.label(cx, "prompt-warning").as_deref(),
+        Some("Changed or untracked, lost for good: 1 file.")
+    );
+    assert_eq!(
+        f.label(cx, "prompt-confirm").as_deref(),
+        Some("Delete Anyway")
+    );
+    f.click(cx, "prompt-confirm");
+    assert!(!f.linked.exists());
+}
+
+#[gpui_kit::test]
+fn a_locked_worktree_says_why_and_is_unlocked_to_be_deleted(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    let path = f.linked.to_str().unwrap();
+    git(
+        &f.main,
+        &["worktree", "lock", "--reason", "on a USB disk", path],
+    );
+    f.reload(cx);
+    f.choose(cx, linked_row(&f), "Delete Worktree…");
+    assert_eq!(
+        f.label(cx, "prompt-warning").as_deref(),
+        Some("The worktree is locked (on a USB disk): deleting it unlocks it.")
+    );
+    f.click(cx, "prompt-confirm");
+    assert!(!f.linked.exists());
+    assert!(!f.worktree_list().contains("app-fix-login"));
+}
+
+#[gpui_kit::test]
+fn the_main_and_the_current_worktree_cannot_be_deleted(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    let main = ElementId::Name(format!("worktree:{}", f.main.display()).into());
+    assert!(!f.offers(cx, main, "Delete Worktree…"));
+    assert!(f.offers(cx, linked_row(&f), "Delete Worktree…"));
+}
+
+#[gpui_kit::test]
+fn a_missing_worktree_is_cleaned_up_unless_locked(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    let prunable =
+        |f: &Alone, cx: &mut TestAppContext| cx.read(|cx| f.view.read(cx).has_prunable_worktree());
+    assert!(!prunable(&f, cx));
+    std::fs::remove_dir_all(&f.linked).unwrap();
+    let path = f.linked.to_str().unwrap();
+    git(&f.main, &["worktree", "lock", path]);
+    f.reload(cx);
+    assert!(!prunable(&f, cx));
+    assert!(!f.offers(cx, linked_row(&f), "Delete Worktree…"));
+    git(&f.main, &["worktree", "unlock", path]);
+    f.reload(cx);
+    assert!(prunable(&f, cx));
+    f.choose(cx, linked_row(&f), "Clean Up");
+    assert!(!f.worktree_list().contains("app-fix-login"));
+}
+
+#[gpui_kit::test]
+fn the_section_cleans_up_the_missing_worktrees(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    std::fs::remove_dir_all(&f.linked).unwrap();
+    f.reload(cx);
+    f.choose(cx, "section:Worktrees", "Clean Up Missing Worktrees");
+    assert!(!f.worktree_list().contains("app-fix-login"));
+}
+
+#[gpui_kit::test]
+fn the_tab_of_a_deleted_worktree_closes(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.open(cx, &f.linked.clone());
+    f.open(cx, &f.main.clone());
+    assert_eq!(f.tabs(cx), ["app", "app-fix-login"]);
+    let linked = f.linked.clone();
+    cx.update_window(f.handle, |_, window, cx| {
+        f.workspace.update(cx, |workspace, cx| {
+            workspace.close_repo(&linked, window, cx)
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(f.tabs(cx), ["app"]);
+    assert_eq!(f.shown_tab(cx), Some(0));
 }
