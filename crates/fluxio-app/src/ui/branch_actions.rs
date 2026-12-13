@@ -155,6 +155,11 @@ impl RepoView {
 
     /// Checks out a branch; a remote one gives a local branch that follows it.
     pub fn switch_to(&mut self, git_ref: &GitRef, cx: &mut Context<Self>) {
+        // Git refuses a branch another worktree has: that worktree is shown instead.
+        if let Some(path) = self.busy_worktree(git_ref) {
+            self.open_worktree(&path, cx);
+            return;
+        }
         if let Some(action) = self.switch_action(git_ref) {
             self.run_action(action, cx);
         }
@@ -185,6 +190,22 @@ impl RepoView {
         refs.filter(|r| r.name == name)
             .find(|r| kind_fits(&r.kind))
             .cloned()
+    }
+
+    /// Folder of the other worktree that has the local branch of this ref checked out.
+    pub fn busy_worktree(&self, git_ref: &GitRef) -> Option<std::path::PathBuf> {
+        let branch = match &git_ref.kind {
+            RefKind::LocalBranch => git_ref.name.as_str(),
+            RefKind::RemoteBranch { remote } => {
+                let name = git_ref.name.strip_prefix(remote.as_str())?;
+                name.strip_prefix('/')?
+            }
+            _ => return None,
+        };
+        let snapshot = self.snapshot()?;
+        let worktree = snapshot.worktree_using(branch, self.path())?;
+        let local = git_ref.kind == RefKind::LocalBranch || self.has_local_branch(branch);
+        local.then(|| worktree.path.clone())
     }
 
     fn switch_action(&self, git_ref: &GitRef) -> Option<GitAction> {

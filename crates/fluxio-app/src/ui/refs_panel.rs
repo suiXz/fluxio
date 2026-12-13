@@ -40,7 +40,7 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                 .map(|s| s.hidden_names().clone())
                 .unwrap_or_default();
             let counts = |row: &PanelRow| remote_counts(view, row);
-            let tip = |row: &PanelRow| tag_tip(view, row);
+            let tip = |row: &PanelRow| tag_tip(view, row).or_else(|| busy_tip(view, row));
             range
                 .map(|i| render_row(&rows[i], counts(&rows[i]), tip(&rows[i]), &hidden, cx))
                 .collect()
@@ -74,6 +74,16 @@ fn remote_counts(view: &RepoView, row: &PanelRow) -> Option<String> {
     let state = view.snapshot()?.branch_state(&git_ref.name)?;
     let counts = (local && state.on_remote).then(|| toolbar::counts(state));
     counts.filter(|counts| !counts.is_empty())
+}
+
+/// The other worktree a local branch is checked out in, said when the pointer rests on it.
+fn busy_tip(view: &RepoView, row: &PanelRow) -> Option<String> {
+    let PanelRow::Leaf { git_ref, .. } = row else {
+        return None;
+    };
+    let local = git_ref.kind == RefKind::LocalBranch;
+    let path = view.busy_worktree(git_ref).filter(|_| local)?;
+    Some(t!("worktree.used_by", path = home_path(&path)).into_owned())
 }
 
 /// What a tag is, shown when the pointer rests on it.
@@ -156,6 +166,7 @@ fn render_row(
             let ref_name = git_ref.name.clone();
             let full_name = git_ref.full_name.clone();
             let is_hidden = hidden.contains(&git_ref.name);
+            let busy = git_ref.kind == RefKind::LocalBranch && tip.is_some();
             let entity = cx.entity().downgrade();
             let label = if *is_head {
                 format!("✓ {name}")
@@ -181,6 +192,15 @@ fn render_row(
                 row.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             })
             .child(div().flex_1().min_w_0().truncate().child(label))
+            .when(busy, |row| {
+                row.child(
+                    div()
+                        .id(ElementId::Name(format!("busy:{}", git_ref.name).into()))
+                        .test_support()
+                        .flex_none()
+                        .child(Icon::new(icons::WORKTREE).xsmall().text_color(muted)),
+                )
+            })
             .children(counts.map(|counts| {
                 div()
                     .id(ElementId::Name(format!("counts:{}", git_ref.name).into()))
@@ -371,11 +391,25 @@ fn branch_entries(
         })
     };
     let is_local = git_ref.kind == RefKind::LocalBranch;
-    menu.when(git_ref.kind != RefKind::Tag, |menu| {
-        let switch = item("refs_menu.switch", |view, r, _, cx| view.switch_to(r, cx));
-        menu.item(switch.disabled(is_current))
-    })
-    .item(item("branch.create.menu", |view, r, window, cx| {
+    let busy = view
+        .upgrade()
+        .and_then(|v| v.read(cx).busy_worktree(git_ref));
+    let busy_here = busy.is_some() && is_local;
+    let menu = match &busy {
+        Some(path) => {
+            let (view, path) = (view.clone(), path.clone());
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+            let label = t!("worktree.go_to", name = name.unwrap_or_default());
+            menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                let _ = view.update(cx, |view, cx| view.open_worktree(&path, cx));
+            }))
+        }
+        None => {
+            let switch = item("refs_menu.switch", |view, r, _, cx| view.switch_to(r, cx));
+            menu.item(switch.disabled(is_current))
+        }
+    };
+    menu.item(item("branch.create.menu", |view, r, window, cx| {
         view.ask_new_branch(r.target.clone(), window, cx)
     }))
     .when(git_ref.kind != RefKind::Tag, |menu| {
@@ -387,10 +421,11 @@ fn branch_entries(
         let delete = item("refs_menu.delete", |view, r, window, cx| {
             view.ask_delete(&r.name, window, cx)
         });
-        menu.item(item("refs_menu.rename", |view, r, window, cx| {
+        let rename = item("refs_menu.rename", |view, r, window, cx| {
             view.ask_rename(&r.name, window, cx)
-        }))
-        .item(delete.disabled(is_current))
+        });
+        menu.item(rename.disabled(busy_here))
+            .item(delete.disabled(is_current || busy_here))
     })
     .separator()
 }
