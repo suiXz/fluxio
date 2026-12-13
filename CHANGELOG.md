@@ -3,6 +3,28 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.15.0] - 2026-12-13
+
+### Added
+
+- Interactive rebase, without a text editor. *Interactive rebase of ‹branch› from here…* on a commit
+  opens a plan of the commits after it in place of the graph. Drag a row or press ⌥↑ / ⌥↓ to move a
+  commit, and choose its action from its menu or with a letter: pick, reword, edit, squash, fixup,
+  drop. The summary counts the commits before and after.
+- Squash and reword messages are written in the plan; a squash or fixup joins the commit below, and
+  cannot apply to the oldest one.
+- Commit menu shortcuts: *Reword…*, *Squash into the Commit Before*, *Fixup into the Commit Before*,
+  *Drop This Commit…*; they open the plan already set.
+- A rebase stopped to edit a commit says so on the banner; *Continue* adds the staged files to that
+  commit. It works the same for a rebase started in a terminal.
+- Rebase the current branch onto another one from the branch menu, directly or through the plan.
+- The plan warns about commits already on the followed branch, and can move the other local
+  branches that point at its commits.
+- At the end, a message says how many commits came out, with *Undo* (the moved branches go back
+  too) and, when pushed commits were rewritten, *Force push…*.
+- When changed files keep a rebase from starting, the message offers to run it again with them
+  stashed.
+
 ## [0.14.0] - 2026-12-12
 
 ### Added
@@ -296,6 +318,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.15.0]: https://github.com/suiXz/fluxio/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/suiXz/fluxio/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/suiXz/fluxio/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/suiXz/fluxio/compare/v0.11.0...v0.12.0
