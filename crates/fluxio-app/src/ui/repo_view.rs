@@ -67,6 +67,8 @@ pub static LAUNCHED_AT: OnceLock<Instant> = OnceLock::new();
 pub enum RepoEvent {
     /// Shows this repository in its tab, new unless it is open already.
     OpenRepo(PathBuf),
+    /// Closes the tab of this repository, which is about to be deleted.
+    CloseRepo(PathBuf),
 }
 
 impl gpui_kit::EventEmitter<RepoEvent> for RepoView {}

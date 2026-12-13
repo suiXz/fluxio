@@ -372,6 +372,7 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         let confirm = Confirm {
+            warning: None,
             other: None,
             lines: Vec::new(),
             title: t!("tag.checkout.title", name = tag).into_owned(),
@@ -500,6 +501,7 @@ impl RepoView {
             (text, vec![delete.clone(), remote])
         });
         let confirm = Confirm {
+            warning: None,
             other,
             lines: Vec::new(),
             title: t!("tag.delete.title", name = name).into_owned(),

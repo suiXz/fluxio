@@ -142,8 +142,10 @@ fn render_row(
                 }
                 SectionKind::Worktrees => {
                     let entity = cx.entity().downgrade();
-                    row.context_menu(move |menu, _, _| worktrees_section_entries(menu, &entity))
-                        .into_any_element()
+                    row.context_menu(move |menu, _, cx| {
+                        worktrees_section_entries(menu, &entity, cx)
+                    })
+                    .into_any_element()
                 }
                 _ => row.into_any_element(),
             }
@@ -293,6 +295,7 @@ fn worktree_row(worktree: &Worktree, current: bool, cx: &mut Context<RepoView>) 
     let opened = path.clone();
     let entity = cx.entity().downgrade();
     let menu_path = path.clone();
+    let removed = worktree.clone();
     let (missing, locked) = (worktree.missing, worktree.lock.is_some());
     line(
         ElementId::Name(format!("worktree:{}", path.display()).into()),
@@ -342,25 +345,55 @@ fn worktree_row(worktree: &Worktree, current: bool, cx: &mut Context<RepoView>) 
         let (open, reveal) = (entity.clone(), menu_path.clone());
         let opened = menu_path.clone();
         let copied = menu_path.display().to_string();
-        menu.item(
-            PopupMenuItem::new(t!("worktree.open_tab"))
-                .disabled(current || missing)
-                .on_click(move |_, _, cx| {
-                    let _ = open.update(cx, |view, cx| view.open_worktree(&opened, cx));
+        let menu = menu
+            .item(
+                PopupMenuItem::new(t!("worktree.open_tab"))
+                    .disabled(current || missing)
+                    .on_click(move |_, _, cx| {
+                        let _ = open.update(cx, |view, cx| view.open_worktree(&opened, cx));
+                    }),
+            )
+            .item(
+                PopupMenuItem::new(t!("worktree.reveal"))
+                    .disabled(missing)
+                    .on_click(move |_, _, _| reveal_in_finder(&reveal)),
+            )
+            .item(
+                PopupMenuItem::new(t!("file_menu.copy_path")).on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
                 }),
-        )
-        .item(
-            PopupMenuItem::new(t!("worktree.reveal"))
-                .disabled(missing)
-                .on_click(move |_, _, _| reveal_in_finder(&reveal)),
-        )
-        .item(
-            PopupMenuItem::new(t!("file_menu.copy_path")).on_click(move |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
-            }),
-        )
+            );
+        remove_entries(menu, &removed, current, &entity)
     })
     .into_any_element()
+}
+
+/// Deleting a linked worktree, or forgetting it once its folder is gone.
+fn remove_entries(
+    menu: PopupMenu,
+    worktree: &Worktree,
+    current: bool,
+    view: &WeakEntity<RepoView>,
+) -> PopupMenu {
+    if worktree.main || current {
+        return menu;
+    }
+    let view = view.clone();
+    if worktree.missing {
+        let item = PopupMenuItem::new(t!("worktree.prune.menu"))
+            .disabled(worktree.lock.is_some())
+            .on_click(move |_, _, cx| {
+                let _ = view.update(cx, |view, cx| view.prune_worktrees(cx));
+            });
+        return menu.separator().item(item);
+    }
+    let worktree = worktree.clone();
+    let item = PopupMenuItem::new(t!("worktree.remove.menu")).on_click(move |_, window, cx| {
+        let _ = view.update(cx, |view, cx| {
+            view.ask_remove_worktree(&worktree, window, cx)
+        });
+    });
+    menu.separator().item(item)
 }
 
 /// Shows a folder in the file manager of the system.
@@ -449,17 +482,27 @@ fn branch_entries(
 }
 
 /// Entries of the Worktrees section: a new one on HEAD.
-fn worktrees_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>) -> PopupMenu {
+fn worktrees_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &App) -> PopupMenu {
+    let prunable = view
+        .upgrade()
+        .is_some_and(|v| v.read(cx).has_prunable_worktree());
+    let pruned = view.clone();
+    let prune = PopupMenuItem::new(t!("worktree.prune.section"))
+        .disabled(!prunable)
+        .on_click(move |_, _, cx| {
+            let _ = pruned.update(cx, |view, cx| view.prune_worktrees(cx));
+        });
     let view = view.clone();
-    menu.item(
-        PopupMenuItem::new(t!("worktree.create.menu")).on_click(move |_, window, cx| {
+    let menu = menu.item(PopupMenuItem::new(t!("worktree.create.menu")).on_click(
+        move |_, window, cx| {
             let _ = view.update(cx, |view, cx| {
                 if let Some(at) = view.snapshot().and_then(|s| s.head.target().cloned()) {
                     view.ask_new_worktree(WorktreeSource::Commit(at), window, cx);
                 }
             });
-        }),
-    )
+        },
+    ));
+    menu.item(prune)
 }
 
 /// Entries of the Tags section: a tag on HEAD.

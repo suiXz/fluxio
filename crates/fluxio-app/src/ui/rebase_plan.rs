@@ -512,6 +512,7 @@ impl RepoView {
             .and_then(|s| Some(s.only_in(s.head.target()?, &onto).len()))
             .unwrap_or(0);
         let confirm = super::branch_actions::Confirm {
+            warning: None,
             title: t!("rebase.onto_title", head = head, name = name).into_owned(),
             text: t!("rebase.onto_text", count = count, name = name).into_owned(),
             button: t!("rebase.onto_confirm").into_owned(),

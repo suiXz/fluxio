@@ -204,6 +204,7 @@ impl Workspace {
             window,
             |workspace, _, event: &RepoEvent, window, cx| match event {
                 RepoEvent::OpenRepo(path) => workspace.open_recent(path, window, cx),
+                RepoEvent::CloseRepo(path) => workspace.close_repo(path, window, cx),
             },
         )
         .detach();
@@ -300,6 +301,17 @@ impl Workspace {
         });
         window.set_window_title("Fluxio");
         cx.notify();
+    }
+
+    /// Closes the tab of the repository at `path`, if one shows it.
+    pub fn close_repo(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let same = |tab: &Path| match (tab.canonicalize(), path.canonicalize()) {
+            (Ok(tab), Ok(path)) => tab == path,
+            _ => tab == path,
+        };
+        if let Some(index) = self.tabs.iter().position(|tab| same(&tab.path)) {
+            self.close_tab(index, window, cx);
+        }
     }
 
     /// Closes a repository; the last one closes the window, unless the welcome screen is shown.

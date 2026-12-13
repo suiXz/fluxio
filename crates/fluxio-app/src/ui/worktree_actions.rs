@@ -1,8 +1,9 @@
-//! Worktrees: the window that adds one.
+//! Worktrees: the window that adds one, and the removal of one.
 
 use std::path::{Path, PathBuf};
 
-use fluxio_core::{CommitId, GitRef, RefKind};
+use fluxio_core::{CommitId, GitRef, RefKind, RepositoryReader, Worktree};
+use fluxio_git::GixRepository;
 use fluxio_git::actions::{GitAction, WorktreeTarget, is_branch_name};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -11,9 +12,10 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::branch_actions::{Look, Prompt, button, buttons, title};
+use super::branch_actions::{Confirm, Look, Prompt, button, buttons, title};
 use super::notifications::home_path;
 use super::repo_view::RepoView;
+use super::working::files_label;
 use crate::i18n::edit_menu;
 use crate::settings::Settings;
 
@@ -417,4 +419,67 @@ pub(super) fn worktree_card(
                 |view, window, cx| view.confirm_prompt(window, cx),
             ),
         ]))
+}
+
+/// Files changed or untracked in a worktree, which deleting it loses.
+fn changed_files(path: &Path) -> usize {
+    let repo = GixRepository::open(path).ok();
+    let changes = repo.and_then(|repo| repo.working_changes().ok());
+    changes.map_or(0, |changes| changes.file_count())
+}
+
+impl RepoView {
+    /// Asks before deleting a linked worktree and its folder, saying what would be lost.
+    pub fn ask_remove_worktree(
+        &mut self,
+        worktree: &Worktree,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let changed = changed_files(&worktree.path);
+        let path = home_path(&worktree.path);
+        let text = match worktree.branch() {
+            Some(branch) => t!("worktree.remove.text_branch", path = path, branch = branch),
+            None => t!("worktree.remove.text", path = path),
+        };
+        let lock = worktree
+            .lock
+            .as_ref()
+            .map(|reason| match reason.is_empty() {
+                true => t!("worktree.remove.locked_no_reason").into_owned(),
+                false => t!("worktree.remove.locked", reason = reason).into_owned(),
+            });
+        let lost = (changed > 0)
+            .then(|| t!("worktree.remove.changed", files = files_label(changed)).into_owned());
+        let warnings: Vec<String> = lock.into_iter().chain(lost).collect();
+        let button = match warnings.is_empty() {
+            true => t!("worktree.remove.confirm"),
+            false => t!("worktree.remove.anyway"),
+        };
+        let confirm = Confirm {
+            title: t!("worktree.remove.title", name = worktree.folder_name()).into_owned(),
+            text: text.into_owned(),
+            warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+            button: button.into_owned(),
+            lines: Vec::new(),
+            actions: vec![GitAction::RemoveWorktree {
+                path: worktree.path.clone(),
+                force: changed > 0,
+                locked: worktree.lock.is_some(),
+            }],
+            other: None,
+        };
+        self.ask(confirm, window, cx);
+    }
+
+    /// Forgets the worktrees whose folder is gone; git keeps the locked ones.
+    pub fn prune_worktrees(&mut self, cx: &mut Context<Self>) {
+        self.run_action(GitAction::PruneWorktrees, cx);
+    }
+
+    /// Whether a worktree can be cleaned up: its folder is gone and it is not locked.
+    pub fn has_prunable_worktree(&self) -> bool {
+        let worktrees = self.snapshot().map(|s| s.worktrees.clone());
+        worktrees.is_some_and(|list| list.iter().any(|w| w.missing && w.lock.is_none()))
+    }
 }
