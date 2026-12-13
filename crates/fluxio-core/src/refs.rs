@@ -1,4 +1,4 @@
-use crate::commit::CommitId;
+use crate::commit::{CommitId, Signature};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RefKind {
@@ -59,4 +59,24 @@ pub struct PushTarget {
     pub branch: String,
     /// Whether the local branch follows that one from then on.
     pub follow: bool,
+}
+
+/// A tag as git stores it: `object` is the tag object of an annotated tag, or the commit of a
+/// lightweight one; `commit` is `None` when it leads to something else than a commit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TagInfo {
+    pub name: String,
+    pub object: CommitId,
+    pub commit: Option<CommitId>,
+    pub annotation: Option<Annotation>,
+}
+
+/// What an annotated tag says about itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Annotation {
+    /// Missing in some very old tags.
+    pub tagger: Option<Signature>,
+    pub message: String,
+    /// Whether the tag carries a signature; it is not checked.
+    pub signed: bool,
 }

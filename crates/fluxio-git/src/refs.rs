@@ -1,6 +1,6 @@
-use fluxio_core::{CommitId, GitRef, Head, ReadError, RefKind};
+use fluxio_core::{Annotation, CommitId, GitRef, Head, ReadError, RefKind, TagInfo};
 
-use crate::convert::{backend, commit_id, text};
+use crate::convert::{backend, commit_id, signature, text};
 
 pub fn head(repo: &gix::Repository) -> Result<Head, ReadError> {
     let head = repo.head().map_err(backend)?;
@@ -117,4 +117,49 @@ fn peel_to_commit(reference: &mut gix::Reference<'_>) -> Option<CommitId> {
     let object = id.object().ok()?;
     let commit = object.peel_to_commit().ok()?;
     Some(commit_id(commit.id))
+}
+
+/// Every tag, sorted by name, with the message of the annotated ones.
+pub fn tags(repo: &gix::Repository) -> Result<Vec<TagInfo>, ReadError> {
+    let platform = repo.references().map_err(backend)?;
+    let mut tags = Vec::new();
+    for reference in platform.tags().map_err(backend)? {
+        // Like git, skip a tag that cannot be decoded instead of failing the whole list.
+        let Ok(mut reference) = reference else {
+            continue;
+        };
+        let Some(object) = reference.target().try_id().map(ToOwned::to_owned) else {
+            continue;
+        };
+        let name = short_name(&text(reference.name().as_bstr()));
+        let commit = peel_to_commit(&mut reference);
+        let annotation = repo
+            .find_object(object)
+            .ok()
+            .filter(|found| found.kind == gix::object::Kind::Tag)
+            .and_then(|found| annotation(&found.into_tag()));
+        tags.push(TagInfo {
+            name,
+            object: commit_id(object),
+            commit,
+            annotation,
+        });
+    }
+    tags.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(tags)
+}
+
+/// Who made an annotated tag, when, and why.
+fn annotation(tag: &gix::Tag<'_>) -> Option<Annotation> {
+    let decoded = tag.decode().ok()?;
+    let tagger = decoded
+        .tagger()
+        .ok()
+        .flatten()
+        .and_then(|s| signature(s).ok());
+    Some(Annotation {
+        tagger,
+        message: text(decoded.message).trim_end().to_owned(),
+        signed: decoded.signature.is_some(),
+    })
 }

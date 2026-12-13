@@ -19,4 +19,4 @@ pub use graph::{GraphBuilder, GraphRow, Segment, layout, order_commits, render_a
 pub use operation::{Operation, OperationKind, Stop};
 pub use reader::{ReadError, RepositoryReader};
 pub use rebase::{PlanProblem, PlanSummary, RebaseAction, RebasePlan, RebaseStep};
-pub use refs::{GitRef, Head, PushTarget, RefKind, Tracking, Upstream};
+pub use refs::{Annotation, GitRef, Head, PushTarget, RefKind, TagInfo, Tracking, Upstream};

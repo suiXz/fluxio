@@ -251,6 +251,36 @@ pub enum GitAction {
     StashDrop {
         stash: CommitId,
     },
+    /// Puts a tag on a commit: annotated with `message`, lightweight without.
+    CreateTag {
+        name: String,
+        at: CommitId,
+        message: Option<String>,
+    },
+    /// Deletes a tag while it is still `object`, its tag object or its commit.
+    DeleteTag {
+        name: String,
+        object: CommitId,
+    },
+    /// Puts a deleted tag back on `object`; refused once a tag of that name exists again.
+    RestoreTag {
+        name: String,
+        object: CommitId,
+    },
+    /// Sends one tag; git refuses when the remote has a tag of that name elsewhere.
+    PushTag {
+        name: String,
+        remote: String,
+    },
+    /// Sends every tag the remote does not have.
+    PushTags {
+        remote: String,
+    },
+    /// Deletes a tag on the remote; one the remote does not have is no failure.
+    DeleteRemoteTag {
+        name: String,
+        remote: String,
+    },
 }
 
 impl GitAction {
@@ -276,6 +306,13 @@ impl GitAction {
             GitAction::Push { branch, target } | GitAction::ForcePush { branch, target, .. } => {
                 vec![branch, &target.remote, &target.branch]
             }
+            GitAction::CreateTag { name, .. }
+            | GitAction::DeleteTag { name, .. }
+            | GitAction::RestoreTag { name, .. } => vec![name],
+            GitAction::PushTag { name, remote } | GitAction::DeleteRemoteTag { name, remote } => {
+                vec![name, remote]
+            }
+            GitAction::PushTags { remote } => vec![remote],
             _ => Vec::new(),
         }
     }
@@ -288,6 +325,9 @@ impl GitAction {
                 | GitAction::Pull { .. }
                 | GitAction::Push { .. }
                 | GitAction::ForcePush { .. }
+                | GitAction::PushTag { .. }
+                | GitAction::PushTags { .. }
+                | GitAction::DeleteRemoteTag { .. }
         )
     }
 
@@ -309,6 +349,10 @@ impl GitAction {
                 Some(message.clone().into_bytes())
             }
             GitAction::Patch { patch, .. } => Some(patch.clone()),
+            GitAction::CreateTag {
+                message: Some(message),
+                ..
+            } => Some(message.clone().into_bytes()),
             _ => None,
         }
     }
@@ -336,7 +380,10 @@ impl GitAction {
             | GitAction::UndoTo { to: commit, .. }
             | GitAction::MoveBranch { to: commit, .. }
             | GitAction::Rebase { onto: commit, .. }
-            | GitAction::RebaseInteractive { onto: commit, .. } => Some(commit),
+            | GitAction::RebaseInteractive { onto: commit, .. }
+            | GitAction::CreateTag { at: commit, .. }
+            | GitAction::DeleteTag { object: commit, .. }
+            | GitAction::RestoreTag { object: commit, .. } => Some(commit),
             _ => None,
         }
     }
@@ -524,6 +571,20 @@ impl GitAction {
             GitAction::StashApply { .. } => vec!["stash", "apply"],
             GitAction::StashPop { .. } => vec!["stash", "pop"],
             GitAction::StashDrop { .. } => vec!["stash", "drop"],
+            GitAction::CreateTag {
+                name,
+                at,
+                message: Some(_),
+            } => vec!["tag", "--annotate", "--file=-", name, at.as_str()],
+            GitAction::CreateTag { name, at, .. } => vec!["tag", name, at.as_str()],
+            // Followed by the full name of the tag, then what it must still be.
+            GitAction::DeleteTag { .. } => vec!["update-ref", "-d"],
+            // Followed by the full name of the tag; the empty value refuses an existing one.
+            GitAction::RestoreTag { .. } => vec!["update-ref"],
+            // Followed by the remote and the full name of the tag.
+            GitAction::PushTag { .. } => vec!["push", "--porcelain"],
+            GitAction::PushTags { remote } => vec!["push", "--porcelain", "--tags", remote],
+            GitAction::DeleteRemoteTag { .. } => vec!["push", "--porcelain", "--delete"],
         }
     }
 }
@@ -571,6 +632,24 @@ pub enum GitProblem {
     InvalidPlan,
     /// The program, and why it does not run.
     CannotRun(String, String),
+    /// A tag of that name exists here already.
+    TagExists,
+    /// The tag is not on the object it was seen on any more.
+    TagMoved,
+    /// The remote has a tag of that name on another object.
+    TagExistsOnRemote,
+}
+
+/// What a push did, by tag or branch name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PushReport {
+    /// Created or moved on the remote.
+    pub sent: Vec<String>,
+    /// Already there as they are here.
+    pub already: Vec<String>,
+    pub deleted: Vec<String>,
+    /// Asked to be deleted, but the remote did not have them.
+    pub absent: Vec<String>,
 }
 
 impl From<GitProblem> for GitFailure {
@@ -611,15 +690,7 @@ impl Git {
 
     /// Stops git as soon as `cancelled` is set; the failure is then empty.
     pub fn run_until(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
-        // A repository can hold any name: one like an option must not reach git.
-        if let Some(name) = action.names().iter().find(|name| !is_branch_name(name)) {
-            return Err(GitProblem::InvalidName(name.to_string()).into());
-        }
-        if let Some(commit) = action.commit()
-            && !is_commit_id(commit)
-        {
-            return Err(GitProblem::InvalidName(commit.to_string()).into());
-        }
+        check_names(action)?;
         if let GitAction::RebaseInteractive { plan, branches, .. } = action {
             let ids = plan.steps.iter().map(|step| &step.commit);
             let ids = ids.chain(branches.iter().map(|(_, id)| id));
@@ -700,6 +771,27 @@ impl Git {
         ) {
             return self.rebase(action, cancelled);
         }
+        if matches!(
+            action,
+            GitAction::PushTag { .. }
+                | GitAction::PushTags { .. }
+                | GitAction::DeleteRemoteTag { .. }
+        ) {
+            return self.push_report(action, cancelled).map(drop);
+        }
+        match action {
+            GitAction::CreateTag { name, .. } | GitAction::RestoreTag { name, .. }
+                if self.tag_object(name).is_some() =>
+            {
+                return Err(GitProblem::TagExists.into());
+            }
+            GitAction::DeleteTag { name, object }
+                if self.tag_object(name).as_deref() != Some(object.as_str()) =>
+            {
+                return Err(GitProblem::TagMoved.into());
+            }
+            _ => {}
+        }
         let mut command = self.command();
         command.args(action.args());
         if let Some(stash) = action.stash() {
@@ -722,6 +814,7 @@ impl Git {
             command.arg(&target.remote);
             command.arg(format!("refs/heads/{branch}:refs/heads/{}", target.branch));
         }
+        command.args(tag_args(action));
         let conflicts_before = action.may_conflict() && !self.conflicts().is_empty();
         let result = self.launch(&mut command, action.input(), cancelled);
         if let GitAction::Abort(OperationKind::Rebase)
@@ -757,6 +850,47 @@ impl Git {
         Err(failure)
     }
 
+    /// Sends tags, or deletes one on the remote, and says what happened to each.
+    pub fn push_report(
+        &self,
+        action: &GitAction,
+        cancelled: &AtomicBool,
+    ) -> Result<PushReport, GitFailure> {
+        check_names(action)?;
+        let mut command = self.command();
+        command.args(action.args()).args(tag_args(action));
+        match self.launch_output(&mut command, None, cancelled, true) {
+            Ok(said) => {
+                let mut report = push_report(&said[1]);
+                // A remote on disk deletes a missing ref with only a warning.
+                if said[0].contains("non-existent ref") {
+                    report.absent.append(&mut report.deleted);
+                }
+                Ok(report)
+            }
+            Err(failure) if is_rejected(&failure.message) => {
+                Err(GitProblem::TagExistsOnRemote.into())
+            }
+            Err(failure) => match action {
+                GitAction::DeleteRemoteTag { name, .. }
+                    if failure.message.contains("remote ref does not exist") =>
+                {
+                    Ok(PushReport {
+                        absent: vec![name.clone()],
+                        ..Default::default()
+                    })
+                }
+                _ => Err(failure),
+            },
+        }
+    }
+
+    /// Object a tag is on: its tag object, or its commit for a lightweight one.
+    fn tag_object(&self, name: &str) -> Option<String> {
+        let full_name = format!("refs/tags/{name}");
+        self.read(&["rev-parse", "--verify", "--quiet", &full_name])
+    }
+
     /// Runs a command until its end, or until `cancelled` is set.
     fn launch(
         &self,
@@ -764,6 +898,18 @@ impl Git {
         input: Option<Vec<u8>>,
         cancelled: &AtomicBool,
     ) -> Result<(), GitFailure> {
+        self.launch_output(command, input, cancelled, false)
+            .map(drop)
+    }
+
+    /// Runs a command; gives what it wrote when `keep` is set: its errors, then its normal output.
+    fn launch_output(
+        &self,
+        command: &mut Command,
+        input: Option<Vec<u8>>,
+        cancelled: &AtomicBool,
+        keep: bool,
+    ) -> Result<[String; 2], GitFailure> {
         let unusable = |err: std::io::Error| {
             let program = self.program.display().to_string();
             GitFailure::from(GitProblem::CannotRun(program, err.to_string()))
@@ -790,12 +936,15 @@ impl Git {
                 None => std::thread::sleep(CHECK_EVERY),
             }
         };
-        if status.success() {
-            return Ok(());
+        if status.success() && !keep {
+            return Ok(Default::default());
         }
         // A program started by a hook may keep the pipe open after git has ended.
         let said = said.map(|text| text.recv_timeout(LAST_WORDS).unwrap_or_default());
-        Err(failure(&said))
+        match status.success() {
+            true => Ok(said),
+            false => Err(failure(&said)),
+        }
     }
 
     /// Starts a rebase; an interactive one gets its plan through `GIT_SEQUENCE_EDITOR`.
@@ -984,6 +1133,64 @@ impl Git {
         }
         command
     }
+}
+
+/// Refuses names and ids git could read as options, before anything runs.
+fn check_names(action: &GitAction) -> Result<(), GitFailure> {
+    // A repository can hold any name: one like an option must not reach git.
+    if let Some(name) = action.names().iter().find(|name| !is_branch_name(name)) {
+        return Err(GitProblem::InvalidName(name.to_string()).into());
+    }
+    if let Some(commit) = action.commit()
+        && !is_commit_id(commit)
+    {
+        return Err(GitProblem::InvalidName(commit.to_string()).into());
+    }
+    Ok(())
+}
+
+/// Arguments of a tag action that come after its fixed ones: always the full name of the tag.
+fn tag_args(action: &GitAction) -> Vec<String> {
+    let full = |name: &str| format!("refs/tags/{name}");
+    match action {
+        GitAction::DeleteTag { name, object } => vec![full(name), object.to_string()],
+        GitAction::RestoreTag { name, object } => {
+            vec![full(name), object.to_string(), String::new()]
+        }
+        GitAction::PushTag { name, remote } => {
+            vec![remote.clone(), format!("{}:{}", full(name), full(name))]
+        }
+        GitAction::DeleteRemoteTag { name, remote } => vec![remote.clone(), full(name)],
+        _ => Vec::new(),
+    }
+}
+
+/// Reads the lines of `git push --porcelain`: a flag, a tab, `from:to`, a tab, a summary.
+fn push_report(output: &str) -> PushReport {
+    let mut report = PushReport::default();
+    for line in output.lines() {
+        let mut parts = line.split('\t');
+        let (Some(flag), Some(refs)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let to = refs.rsplit(':').next().unwrap_or(refs);
+        let name = short_ref(to).to_owned();
+        match flag {
+            "*" | "+" | " " => report.sent.push(name),
+            "=" => report.already.push(name),
+            "-" => report.deleted.push(name),
+            _ => {}
+        }
+    }
+    report
+}
+
+/// A ref name without `refs/tags/` or `refs/heads/`.
+fn short_ref(full_name: &str) -> &str {
+    ["refs/tags/", "refs/heads/"]
+        .iter()
+        .find_map(|prefix| full_name.strip_prefix(prefix))
+        .unwrap_or(full_name)
 }
 
 fn read(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> {

@@ -5,7 +5,7 @@ use crate::diff::{
 };
 use crate::operation::Operation;
 use crate::rebase::RebasePlan;
-use crate::refs::{GitRef, Head, Tracking};
+use crate::refs::{GitRef, Head, TagInfo, Tracking};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ReadError {
@@ -34,6 +34,10 @@ pub enum ReadError {
 pub trait RepositoryReader: Send + Sync {
     fn head(&self) -> Result<Head, ReadError>;
     fn refs(&self) -> Result<Vec<GitRef>, ReadError>;
+    /// Every tag with what its object says, sorted by name.
+    fn tags(&self) -> Result<Vec<TagInfo>, ReadError> {
+        Ok(Vec::new())
+    }
     /// One entry per local branch.
     fn tracking(&self) -> Result<Vec<Tracking>, ReadError>;
     /// The versions of a file a merge or a rebase left in conflict.
