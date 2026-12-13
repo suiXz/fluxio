@@ -57,6 +57,9 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
   and pick, reword, edit, squash, fixup or drop each one (P R E S F D); squash and reword messages
   are written in place. The plan warns about commits already pushed, can move the other branches
   on these commits, and the rebase can stop on a commit to edit it.
+- Tags: create one from a commit or a branch, annotated or lightweight, and push it at once; check
+  it out, push it, or delete it here and on a remote, with *Undo*. Tags are sorted as versions and
+  described in the commit details and on hover.
 - Undo the last cherry-pick, revert, merge or rebase, from its message or the *Repository* menu: the
   branch goes back where it was, or a revert is made if it was already pushed.
 - Merges, rebases, cherry-picks and reverts stopped by conflicts: a banner to continue, skip a
@@ -85,7 +88,7 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 
 ## Status
 
-Early days: **v0.15**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+Early days: **v0.16**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
 macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
 Windows will come later.
 
@@ -94,7 +97,7 @@ Windows will come later.
 The goal is a complete Git GUI. None of this exists yet; the order may change, and there are no
 dates.
 
-1. Tags, worktrees, submodules and the reflog.
+1. Worktrees, submodules and the reflog.
 
 Actions run your own `git`, so your hooks, configuration, keys and signatures apply as they do in a
 terminal. You choose which `git` at the first launch, and can change it in Settings.

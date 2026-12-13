@@ -3,6 +3,22 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.16.0] - 2026-12-13
+
+### Added
+
+- Create a tag from a commit, a branch or the Tags section (right click): annotated with a message
+  by default, or lightweight. The next version is proposed as its name, and a box pushes it at
+  once, remembered for each repository.
+- Commit details list the tags on the commit, with the tagger, the date, the message and whether
+  the tag is signed (the signature is not checked).
+- Tags are sorted as versions, newest first, in the side panel and on the graph labels; hovering a
+  tag says whether it is annotated or lightweight, its commit, its tagger and its message.
+- Tag menu, in the side panel or on its graph label: check out the tag (detached HEAD, after a
+  confirmation), create a branch from it, push it to a remote, or copy its name. *Push All Tags* in
+  the Tags section.
+- Delete a tag here, or here and on a remote, with *Undo* for the local deletion.
+
 ## [0.15.0] - 2026-12-13
 
 ### Added
@@ -318,6 +334,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.16.0]: https://github.com/suiXz/fluxio/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/suiXz/fluxio/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/suiXz/fluxio/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/suiXz/fluxio/compare/v0.12.0...v0.13.0
