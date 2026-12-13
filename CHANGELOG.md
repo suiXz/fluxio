@@ -3,7 +3,7 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
-## [0.15.0] - 2026-12-12
+## [0.15.0] - 2026-12-13
 
 ### Added
 
