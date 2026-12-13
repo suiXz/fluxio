@@ -278,13 +278,22 @@ fn commit_menu(
     }
     menu = match stash {
         Some(stash) => stash_entries(menu.separator(), &stash, &view),
-        None => menu
-            .separator()
-            .item(
-                PopupMenuItem::new(t!("branch.create.menu")).on_click(move |_, window, cx| {
-                    let _ = view.update(cx, |view, cx| view.ask_new_branch(at.clone(), window, cx));
-                }),
-            ),
+        None => {
+            let (tag_view, tag_at) = (view.clone(), at.clone());
+            menu.separator()
+                .item(PopupMenuItem::new(t!("branch.create.menu")).on_click(
+                    move |_, window, cx| {
+                        let _ =
+                            view.update(cx, |view, cx| view.ask_new_branch(at.clone(), window, cx));
+                    },
+                ))
+                .item(
+                    PopupMenuItem::new(t!("tag.create.menu")).on_click(move |_, window, cx| {
+                        let at = tag_at.clone();
+                        let _ = tag_view.update(cx, |view, cx| view.ask_new_tag(at, window, cx));
+                    }),
+                )
+        }
     };
     if let Some((name, entity, row)) = compare {
         menu = menu.separator().item(

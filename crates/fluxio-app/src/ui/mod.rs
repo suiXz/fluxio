@@ -23,6 +23,7 @@ pub mod search_bar;
 pub mod settings_window;
 pub mod setup;
 pub mod tab_bar;
+pub mod tag_actions;
 pub mod theme;
 pub mod toolbar;
 pub mod undo;

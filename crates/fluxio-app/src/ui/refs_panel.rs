@@ -18,7 +18,7 @@ use super::repo_view::RepoView;
 use super::{scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::format::tag_summary;
-use crate::model::ref_tree::{PanelRow, section_label, section_title};
+use crate::model::ref_tree::{PanelRow, SectionKind, section_label, section_title};
 
 const INDENT: f32 = 12.0;
 const ROW: f32 = 24.0;
@@ -99,7 +99,7 @@ fn render_row(
         } => {
             let label = section_label(*kind);
             let kind = *kind;
-            div()
+            let row = div()
                 .id(ElementId::Name(
                     format!("section:{}", section_title(kind)).into(),
                 ))
@@ -119,8 +119,15 @@ fn render_row(
                     if *collapsed { "▸" } else { "▾" },
                     label.to_uppercase()
                 ))
-                .child(count.to_string())
-                .into_any_element()
+                .child(count.to_string());
+            match kind {
+                SectionKind::Tags => {
+                    let entity = cx.entity().downgrade();
+                    row.context_menu(move |menu, _, _| tags_section_entries(menu, &entity))
+                        .into_any_element()
+                }
+                _ => row.into_any_element(),
+            }
         }
         PanelRow::Folder {
             key,
@@ -257,6 +264,11 @@ fn branch_entries(
     .item(item("branch.create.menu", |view, r, window, cx| {
         view.ask_new_branch(r.target.clone(), window, cx)
     }))
+    .when(git_ref.kind != RefKind::Tag, |menu| {
+        menu.item(item("tag.create.menu", |view, r, window, cx| {
+            view.ask_new_tag(r.target.clone(), window, cx)
+        }))
+    })
     .when(is_local, |menu| {
         let delete = item("refs_menu.delete", |view, r, window, cx| {
             view.ask_delete(&r.name, window, cx)
@@ -267,6 +279,20 @@ fn branch_entries(
         .item(delete.disabled(is_current))
     })
     .separator()
+}
+
+/// Entries of the Tags section: a tag on HEAD.
+fn tags_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>) -> PopupMenu {
+    let view = view.clone();
+    menu.item(
+        PopupMenuItem::new(t!("tag.create.on_head")).on_click(move |_, window, cx| {
+            let _ = view.update(cx, |view, cx| {
+                if let Some(at) = view.snapshot().and_then(|s| s.head.target().cloned()) {
+                    view.ask_new_tag(at, window, cx);
+                }
+            });
+        }),
+    )
 }
 
 /// Entries that act on a stash.

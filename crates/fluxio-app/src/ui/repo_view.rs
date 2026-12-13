@@ -362,6 +362,8 @@ impl RepoView {
         self.set_diff_layout(Settings::load(&self.settings_dir).diff_layout, cx);
         if let Some(Prompt::Name(prompt)) = &self.prompt {
             prompt.focus(window, cx);
+        } else if let Some(Prompt::Tag(prompt)) = &self.prompt {
+            prompt.focus(window, cx);
         } else if self.diff.is_some() || self.blame.is_some() {
             self.diff_focus.focus(window, cx);
         } else {
