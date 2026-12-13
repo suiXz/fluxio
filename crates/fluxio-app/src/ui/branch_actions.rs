@@ -91,7 +91,14 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Delete { branch } => t!("branch.failed.delete", name = branch),
         GitAction::Fetch => t!("fetch.failed"),
         GitAction::Pull { .. } => t!("pull.failed"),
-        GitAction::Push { .. } | GitAction::ForcePush { .. } => t!("push.failed"),
+        GitAction::Push { .. }
+        | GitAction::ForcePush { .. }
+        | GitAction::PushTag { .. }
+        | GitAction::PushTags { .. }
+        | GitAction::DeleteRemoteTag { .. } => t!("push.failed"),
+        GitAction::CreateTag { name, .. } => t!("tag.failed.create", name = name),
+        GitAction::DeleteTag { name, .. } => t!("tag.failed.delete", name = name),
+        GitAction::RestoreTag { name, .. } => t!("tag.failed.restore", name = name),
         GitAction::Stage { .. } | GitAction::Patch { reverse: false, .. } => t!("stage.failed"),
         GitAction::Unstage { .. } | GitAction::Patch { .. } => t!("unstage.failed"),
         GitAction::Restore { .. } | GitAction::Clean { .. } => t!("discard.failed"),

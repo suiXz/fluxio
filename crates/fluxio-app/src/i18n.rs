@@ -84,6 +84,9 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::StagedChanges => t!("pick.staged"),
         GitProblem::CannotFastForward => t!("merge.diverged"),
         GitProblem::InvalidPlan => t!("rebase.invalid_plan"),
+        GitProblem::TagExists => t!("tag.exists"),
+        GitProblem::TagMoved => t!("tag.moved"),
+        GitProblem::TagExistsOnRemote => t!("tag.exists_on_remote"),
         GitProblem::CannotRun(program, cause) => {
             t!("error.cannot_run", program = program, error = cause)
         }

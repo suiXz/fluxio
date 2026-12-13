@@ -24,7 +24,7 @@ pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 use fluxio_core::{
     ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, FileBlame, FileChange,
     FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RebasePlan, RepositoryReader,
-    Tracking, WorkingChanges,
+    TagInfo, Tracking, WorkingChanges,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -86,6 +86,10 @@ impl RepositoryReader for GixRepository {
 
     fn refs(&self) -> Result<Vec<GitRef>, ReadError> {
         refs::refs(&self.local())
+    }
+
+    fn tags(&self) -> Result<Vec<TagInfo>, ReadError> {
+        refs::tags(&self.local())
     }
 
     fn tracking(&self) -> Result<Vec<Tracking>, ReadError> {

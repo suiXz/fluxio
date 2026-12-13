@@ -299,11 +299,17 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::Merge { message, .. } => (t!("merge.done"), first_line(message)),
         GitAction::ResolveWhole { path, keep: None } => (t!("conflict.deleted"), path.clone()),
         GitAction::ResolveWhole { path, .. } => (t!("conflict.kept"), path.clone()),
+        GitAction::CreateTag { name, .. } => (t!("tag.done.create"), name.clone()),
+        GitAction::DeleteTag { name, .. } => (t!("tag.done.delete"), name.clone()),
+        GitAction::RestoreTag { name, .. } => (t!("tag.done.restore"), name.clone()),
         // Announced once the repository is read again, or by the caller.
         GitAction::Fetch
         | GitAction::Pull { .. }
         | GitAction::Push { .. }
         | GitAction::ForcePush { .. }
+        | GitAction::PushTag { .. }
+        | GitAction::PushTags { .. }
+        | GitAction::DeleteRemoteTag { .. }
         | GitAction::UndoTo { .. }
         | GitAction::MoveBranch { .. }
         | GitAction::Rebase { .. }
