@@ -10,7 +10,9 @@ icon_assets!(
         ArrowUpFromLine,
         GitBranch,
         Archive,
-        ArchiveRestore
+        ArchiveRestore,
+        Lock,
+        FolderGit2
     ]
 );
 
@@ -41,9 +43,11 @@ pub const BRANCH: IconName = IconName::GitBranch;
 pub const STASH_PUSH: IconName = IconName::Archive;
 pub const STASH_POP: IconName = IconName::ArchiveRestore;
 pub const MORE: IconName = IconName::ChevronDown;
+pub const LOCK: IconName = IconName::Lock;
+pub const WORKTREE: IconName = IconName::FolderGit2;
 
 /// Every icon the app draws; each must be in `AppAssets`.
-pub const ALL: [IconName; 9] = [
+pub const ALL: [IconName; 11] = [
     STASH,
     COLUMNS_MENU,
     OPEN_REPO,
@@ -53,4 +57,6 @@ pub const ALL: [IconName; 9] = [
     STASH_PUSH,
     STASH_POP,
     MORE,
+    LOCK,
+    WORKTREE,
 ];

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
 
-use fluxio_core::{GitRef, Head, RefKind};
+use fluxio_core::{GitRef, Head, RefKind, Worktree, WorktreeHead};
 use rust_i18n::t;
 
 use super::version_order::newest_first;
@@ -11,6 +12,7 @@ pub enum SectionKind {
     Remote,
     Stashes,
     Tags,
+    Worktrees,
 }
 
 /// A folder groups refs sharing a `prefix/`; `path` is the folder's full prefix.
@@ -25,6 +27,11 @@ pub enum RefNode {
         name: String,
         git_ref: GitRef,
         is_head: bool,
+    },
+    Worktree {
+        worktree: Worktree,
+        /// The one this window shows.
+        current: bool,
     },
 }
 
@@ -69,6 +76,45 @@ pub fn ref_tree(refs: &[GitRef], head: &Head, filter: &str) -> Vec<RefSection> {
         })
         .filter(|section| needle.is_empty() || section.count > 0)
         .collect()
+}
+
+/// The Worktrees section, once the repository has a linked worktree; a non-empty filter keeps
+/// the worktrees whose branch or folder matches.
+pub fn worktree_section(
+    worktrees: &[Worktree],
+    current: &Path,
+    filter: &str,
+) -> Option<RefSection> {
+    if worktrees.iter().all(|worktree| worktree.main) {
+        return None;
+    }
+    let needle = filter.trim().to_lowercase();
+    let matches = |worktree: &Worktree| {
+        let path = worktree.path.to_string_lossy().to_lowercase();
+        let branch = worktree.branch().unwrap_or_default().to_lowercase();
+        needle.is_empty() || path.contains(&needle) || branch.contains(&needle)
+    };
+    let nodes: Vec<RefNode> = worktrees
+        .iter()
+        .filter(|worktree| matches(worktree))
+        .map(|worktree| RefNode::Worktree {
+            current: worktree.path == current,
+            worktree: worktree.clone(),
+        })
+        .collect();
+    (needle.is_empty() || !nodes.is_empty()).then_some(RefSection {
+        kind: SectionKind::Worktrees,
+        count: nodes.len(),
+        nodes,
+    })
+}
+
+/// What a worktree has checked out, as its row says it.
+pub fn worktree_label(worktree: &Worktree) -> String {
+    match &worktree.head {
+        WorktreeHead::Branch(name) | WorktreeHead::Unborn(name) => name.clone(),
+        WorktreeHead::Detached(id) => t!("worktree.detached", sha = id.short()).into_owned(),
+    }
 }
 
 #[derive(Default)]
@@ -161,6 +207,7 @@ fn flat(refs: &[&GitRef]) -> Vec<RefNode> {
 fn node_name(node: &RefNode) -> &str {
     match node {
         RefNode::Folder { name, .. } | RefNode::Leaf { name, .. } => name,
+        RefNode::Worktree { .. } => "",
     }
 }
 
@@ -169,7 +216,7 @@ fn leaves(nodes: &[RefNode]) -> usize {
         .iter()
         .map(|node| match node {
             RefNode::Folder { children, .. } => leaves(children),
-            RefNode::Leaf { .. } => 1,
+            RefNode::Leaf { .. } | RefNode::Worktree { .. } => 1,
         })
         .sum()
 }
@@ -194,6 +241,10 @@ pub enum PanelRow {
         depth: usize,
         is_head: bool,
     },
+    Worktree {
+        worktree: Worktree,
+        current: bool,
+    },
 }
 
 /// Stable name of a section, used in element ids and folder keys.
@@ -203,6 +254,7 @@ pub fn section_title(kind: SectionKind) -> &'static str {
         SectionKind::Remote => "Remote",
         SectionKind::Stashes => "Stashes",
         SectionKind::Tags => "Tags",
+        SectionKind::Worktrees => "Worktrees",
     }
 }
 
@@ -213,6 +265,7 @@ pub fn section_label(kind: SectionKind) -> String {
         SectionKind::Remote => t!("refs.section.remote"),
         SectionKind::Stashes => t!("refs.section.stashes"),
         SectionKind::Tags => t!("refs.section.tags"),
+        SectionKind::Worktrees => t!("refs.section.worktrees"),
     }
     .into_owned()
 }
@@ -287,6 +340,10 @@ fn push_rows(
                 name: name.clone(),
                 depth,
                 is_head: *is_head,
+            }),
+            RefNode::Worktree { worktree, current } => rows.push(PanelRow::Worktree {
+                worktree: worktree.clone(),
+                current: *current,
             }),
         }
     }

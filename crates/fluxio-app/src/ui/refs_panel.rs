@@ -1,25 +1,27 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use fluxio_core::{GitRef, RefKind};
+use fluxio_core::{GitRef, RefKind, Worktree};
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme, v_virtual_list};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable, v_virtual_list};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, ElementId, FontWeight, TestSupportExt, WeakEntity,
-    Window, div, prelude::*, px, size,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, ElementId, FontWeight, TestSupportExt,
+    WeakEntity, Window, div, prelude::*, px, size,
 };
 use rust_i18n::t;
 
+use super::icons;
+use super::notifications::home_path;
 use super::picking::pick_menu;
 use super::repo_view::RepoView;
 use super::tag_actions::{push_tags_entries, tag_entries};
 use super::{scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::format::tag_summary;
-use crate::model::ref_tree::{PanelRow, SectionKind, section_label, section_title};
+use crate::model::ref_tree::{PanelRow, SectionKind, section_label, section_title, worktree_label};
 
 const INDENT: f32 = 12.0;
 const ROW: f32 = 24.0;
@@ -237,7 +239,114 @@ fn render_row(
             })
             .into_any_element()
         }
+        PanelRow::Worktree { worktree, current } => worktree_row(worktree, *current, cx),
     }
+}
+
+/// A worktree: what it has checked out, then its folder.
+fn worktree_row(worktree: &Worktree, current: bool, cx: &mut Context<RepoView>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let path = worktree.path.clone();
+    let shown_path = home_path(&path);
+    let mut tip = vec![path.display().to_string(), worktree_label(worktree)];
+    tip.extend(
+        worktree
+            .lock
+            .as_ref()
+            .map(|reason| match reason.is_empty() {
+                true => t!("worktree.locked_no_reason").into_owned(),
+                false => t!("worktree.locked_tip", reason = reason).into_owned(),
+            }),
+    );
+    tip.extend(
+        worktree
+            .missing
+            .then(|| t!("worktree.missing").into_owned()),
+    );
+    let tip = tip.join("\n");
+    let opened = path.clone();
+    let entity = cx.entity().downgrade();
+    let menu_path = path.clone();
+    let (missing, locked) = (worktree.missing, worktree.lock.is_some());
+    line(
+        ElementId::Name(format!("worktree:{}", path.display()).into()),
+        1,
+    )
+    .test_support()
+    .aria_label(path.display().to_string())
+    .w_full()
+    .overflow_hidden()
+    .gap_2()
+    .when(current, |row| row.font_weight(FontWeight::BOLD))
+    .when(missing, |row| row.italic().text_color(muted))
+    .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
+        if event.click_count() == 2 {
+            view.open_worktree(&opened, cx);
+        }
+    }))
+    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+    .child(div().flex_none().child(worktree_label(worktree)))
+    .when(worktree.main, |row| {
+        row.child(
+            div()
+                .flex_none()
+                .px_1()
+                .rounded_sm()
+                .text_xs()
+                .bg(cx.theme().secondary)
+                .child(t!("worktree.main").into_owned()),
+        )
+    })
+    .when(locked, |row| {
+        row.child(Icon::new(icons::LOCK).xsmall().text_color(muted))
+    })
+    .child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_xs()
+            .text_color(muted)
+            .child(match missing {
+                true => t!("worktree.missing").into_owned(),
+                false => shown_path,
+            }),
+    )
+    .context_menu(move |menu, _, _| {
+        let (open, reveal) = (entity.clone(), menu_path.clone());
+        let opened = menu_path.clone();
+        let copied = menu_path.display().to_string();
+        menu.item(
+            PopupMenuItem::new(t!("worktree.open_tab"))
+                .disabled(current || missing)
+                .on_click(move |_, _, cx| {
+                    let _ = open.update(cx, |view, cx| view.open_worktree(&opened, cx));
+                }),
+        )
+        .item(
+            PopupMenuItem::new(t!("worktree.reveal"))
+                .disabled(missing)
+                .on_click(move |_, _, _| reveal_in_finder(&reveal)),
+        )
+        .item(
+            PopupMenuItem::new(t!("file_menu.copy_path")).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+            }),
+        )
+    })
+    .into_any_element()
+}
+
+/// Shows a folder in the file manager of the system.
+fn reveal_in_finder(path: &std::path::Path) {
+    let mut command = if cfg!(target_os = "macos") {
+        let mut command = std::process::Command::new("open");
+        command.arg("-R");
+        command
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    let _ = command.arg(path).spawn();
 }
 
 /// Entries that act on a branch; a tag can only be the start of a new one.
