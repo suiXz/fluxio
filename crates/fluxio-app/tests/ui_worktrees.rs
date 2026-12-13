@@ -151,6 +151,15 @@ fn the_worktrees_section_lists_the_main_and_the_linked_one(cx: &mut TestAppConte
         f.main.display().to_string()
     );
     assert!(f.shows(cx, Fixture::row(&f.linked)));
+    // A long path is cut, so that the row stays in the panel and can be clicked.
+    let (row, panel) = cx
+        .update_window(f.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let row = window.find(Fixture::row(&f.linked)).bounds();
+            (row, window.find("refs-scroll").bounds())
+        })
+        .unwrap();
+    assert!(row.right() <= panel.right(), "{row:?} leaves {panel:?}");
 }
 
 #[gpui_kit::test]
