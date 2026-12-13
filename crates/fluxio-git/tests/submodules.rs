@@ -214,6 +214,9 @@ fn a_merge_bringing_two_commits_leaves_a_conflict() {
     let sub = f.only();
     assert!(sub.conflict);
     assert_eq!(sub.state(), SubmoduleState::Conflict);
+    // Its commits are not in this repository: only a whole side can be kept.
+    let conflict = GixRepository::open(&f.main).unwrap().conflict("vendor/lib");
+    assert_eq!(conflict.unwrap().shape, fluxio_core::ConflictShape::Binary);
     let commit = CommitId::new(first);
     let resolve = GitAction::ResolveSubmodule {
         path: "vendor/lib".into(),

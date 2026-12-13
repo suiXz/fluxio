@@ -442,8 +442,14 @@ impl RepoView {
                 .filter(|f| (f.status == ChangeStatus::Added) == new);
             files.map(|f| f.path.clone()).collect()
         };
-        let restored = paths(false);
+        // A submodule goes back to the commit the repository expects: git has no file to restore.
+        let (submodules, restored): (Vec<String>, Vec<String>) = paths(false)
+            .into_iter()
+            .partition(|path| self.is_submodule(path));
+        let update =
+            (!submodules.is_empty()).then_some(GitAction::UpdateSubmodules { paths: submodules });
         let restore = (!restored.is_empty()).then_some(GitAction::Restore { paths: restored });
+        let restore = restore.into_iter().chain(update);
         let new = paths(true);
         // Names are arguments there: a command line only holds so many.
         let clean = new.chunks(NAMES_AT_ONCE).map(|paths| GitAction::Clean {
@@ -456,7 +462,7 @@ impl RepoView {
             title: title.into_owned(),
             text: text.into_owned(),
             button: t!("discard.confirm").into_owned(),
-            actions: restore.into_iter().chain(clean).collect(),
+            actions: restore.chain(clean).collect(),
         };
         self.ask(confirm, window, cx);
     }

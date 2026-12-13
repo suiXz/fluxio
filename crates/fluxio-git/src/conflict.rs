@@ -22,6 +22,10 @@ pub(crate) fn conflict(repo: &gix::Repository, path: &str) -> Result<ConflictFil
             return Ok(None);
         };
         whole_only |= !matches!(entry.mode, Mode::FILE | Mode::FILE_EXECUTABLE);
+        // A submodule commit is in the submodule, not in this repository.
+        if entry.mode == Mode::COMMIT {
+            return Ok(Some(crate::diff::submodule_content(entry.id)));
+        }
         let object = repo.find_object(entry.id).map_err(backend)?;
         Ok(Some(object.detach().data))
     };
