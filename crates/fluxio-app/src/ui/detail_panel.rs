@@ -1,13 +1,13 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use fluxio_core::{ChangeStatus, FileChange};
+use fluxio_core::{ChangeStatus, FileChange, TagInfo};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, ElementId, Hsla, SharedString, TestSupportExt, Window,
-    div, prelude::*, px, size,
+    AnyElement, App, ClipboardItem, Context, ElementId, FontWeight, Hsla, SharedString,
+    TestSupportExt, Window, div, prelude::*, px, size,
 };
 use rust_i18n::t;
 
@@ -18,7 +18,7 @@ const MAX_MESSAGE_HEIGHT: f32 = 240.0;
 use super::file_history;
 use super::repo_view::{Comparison, RepoView};
 use super::{PANEL_PADDING, scrolling, working, zoomed};
-use crate::model::format::{display_summary, full_date, initials};
+use crate::model::format::{display_summary, full_date, initials, short_tag_message, tagged_by};
 use crate::open_with::{AppKind, containing_folder, current_app, working_file};
 
 /// Summary of the changes in the current language, e.g. "1 added, 2 modified".
@@ -164,6 +164,13 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .text_xs()
                 .text_color(muted)
                 .child(t!("detail.parents", parents = parents)),
+        )
+        .children(
+            snapshot
+                .tags_on(&commit.id)
+                .into_iter()
+                .enumerate()
+                .map(|(i, tag)| tag_block(i, tag, cx)),
         );
 
     let Some(details) = view.detail().filter(|d| d.commit.id == commit.id) else {
@@ -202,6 +209,51 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         );
     panel
         .child(file_list(view, details.changes.len(), cx))
+        .into_any_element()
+}
+
+/// A tag on the commit: its name, and for an annotated one who made it and its message.
+fn tag_block(i: usize, tag: &TagInfo, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let annotation = tag.annotation.as_ref();
+    let signed = annotation.is_some_and(|a| a.signed);
+    div()
+        .id(("detail-tag", i))
+        .test_support()
+        .aria_label(tag.name.clone())
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .child(format!("⚑ {}", tag.name)),
+                )
+                .when(signed, |row| {
+                    row.child(div().text_xs().text_color(muted).child(t!("tag.signed")))
+                }),
+        )
+        .children(
+            annotation
+                .and_then(|a| a.tagger.as_ref())
+                .map(|tagger| div().text_xs().text_color(muted).child(tagged_by(tagger))),
+        )
+        .children(annotation.filter(|a| !a.message.is_empty()).map(|a| {
+            div()
+                .id(("detail-tag-message", i))
+                .test_support()
+                .aria_label(short_tag_message(&a.message))
+                .rounded_md()
+                .bg(theme.background)
+                .p_2()
+                .child(short_tag_message(&a.message))
+        }))
         .into_any_element()
 }
 

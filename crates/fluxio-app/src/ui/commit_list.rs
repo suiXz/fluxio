@@ -1,6 +1,7 @@
 use fluxio_core::{CommitId, GitRef, GraphRow, RefKind};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Sizable, v_virtual_list};
 use gpui_kit::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, Div, FocusHandle, MouseButton,
@@ -15,9 +16,9 @@ use super::picking::{PickEntry, pick_menu};
 use super::refs_panel::stash_entries;
 use super::repo_view::{ROW_HEIGHT, RepoView};
 use super::{scrolling, working, zoomed};
-use crate::model::format::{display_summary, initials, now_seconds, relative_date};
+use crate::model::format::{display_summary, initials, now_seconds, relative_date, tag_summary};
 use crate::model::geometry::Metrics;
-use crate::model::snapshot::{LabelKind, RefLabel};
+use crate::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
 use crate::settings::{Column, Columns};
 
 pub const HEADER_HEIGHT: f32 = 24.0;
@@ -315,7 +316,7 @@ pub(super) fn row_frame(
         .items_center()
         .pr(zoomed(COLUMN_GAP))
         .text_sm()
-        .child(refs_cell(usize::MAX, &[], row.lane, dark, None))
+        .child(refs_cell(usize::MAX, &[], row.lane, dark, None, None))
         .child(graph_cell(
             usize::MAX,
             row,
@@ -414,6 +415,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             lane,
             dark,
             Some(entity.clone()),
+            label_tip(snapshot, &snapshot.labels[row]),
         ))
         .child({
             let (metrics, width) = graph_metrics(snapshot.max_lanes);
@@ -484,12 +486,19 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
 
 /// First ref of the row, then "+N" for the others, linked to the node by a thin line.
 /// A double click on it checks out that first branch.
+/// What the first label of a row is, when it is a tag.
+fn label_tip(snapshot: &RepoSnapshot, labels: &[RefLabel]) -> Option<String> {
+    let first = labels.first().filter(|l| l.kind == LabelKind::Tag)?;
+    snapshot.tag(&first.text).map(tag_summary)
+}
+
 fn refs_cell(
     row: usize,
     labels: &[RefLabel],
     lane: usize,
     dark: bool,
     view: Option<WeakEntity<RepoView>>,
+    tip: Option<String>,
 ) -> AnyElement {
     let cell = div()
         .w(zoomed(REFS_WIDTH))
@@ -530,6 +539,9 @@ fn refs_cell(
                 .px_1()
                 .rounded_sm()
                 .bg(color.opacity(0.35))
+                .when_some(tip, |label, tip| {
+                    label.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                })
                 .when_some(view, |label, view| {
                     label.on_click(move |event: &ClickEvent, _, cx| {
                         if event.click_count() == 2 {

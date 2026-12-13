@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use fluxio_core::Timestamp;
+use fluxio_core::{Signature, TagInfo, Timestamp};
 use rust_i18n::t;
 
 const MINUTE: i64 = 60;
@@ -95,4 +95,38 @@ fn civil(time: Timestamp) -> (i64, i64, i64, i64, i64) {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
     (year, month, day, seconds / HOUR, seconds % HOUR / MINUTE)
+}
+
+/// Lines of an annotated tag's message shown before it is cut.
+pub const TAG_MESSAGE_LINES: usize = 3;
+
+/// What a tag is, on which commit, and for an annotated one who made it and its first line.
+pub fn tag_summary(tag: &TagInfo) -> String {
+    let sha = tag
+        .commit
+        .as_ref()
+        .unwrap_or(&tag.object)
+        .short()
+        .to_owned();
+    let Some(annotation) = &tag.annotation else {
+        return t!("tag.kind.lightweight", sha = sha).into_owned();
+    };
+    let mut lines = vec![t!("tag.kind.annotated", sha = sha).into_owned()];
+    lines.extend(annotation.tagger.as_ref().map(tagged_by));
+    lines.extend(annotation.message.lines().next().map(str::to_owned));
+    lines.join("\n")
+}
+
+/// Who made an annotated tag, and when.
+pub fn tagged_by(tagger: &Signature) -> String {
+    t!("tag.by", name = tagger.name, date = full_date(tagger.time)).into_owned()
+}
+
+/// The start of an annotated tag's message, cut with "…" past a few lines.
+pub fn short_tag_message(message: &str) -> String {
+    let lines: Vec<&str> = message.lines().collect();
+    match lines.len() > TAG_MESSAGE_LINES {
+        true => lines[..TAG_MESSAGE_LINES].join("\n") + "…",
+        false => message.to_owned(),
+    }
 }

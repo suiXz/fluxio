@@ -5,6 +5,7 @@ use fluxio_core::{GitRef, RefKind};
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
     AnyElement, ClickEvent, Context, ElementId, FontWeight, TestSupportExt, WeakEntity, Window,
@@ -16,6 +17,7 @@ use super::picking::pick_menu;
 use super::repo_view::RepoView;
 use super::{scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
+use crate::model::format::tag_summary;
 use crate::model::ref_tree::{PanelRow, section_label, section_title};
 
 const INDENT: f32 = 12.0;
@@ -35,8 +37,9 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                 .map(|s| s.hidden_names().clone())
                 .unwrap_or_default();
             let counts = |row: &PanelRow| remote_counts(view, row);
+            let tip = |row: &PanelRow| tag_tip(view, row);
             range
-                .map(|i| render_row(&rows[i], counts(&rows[i]), &hidden, cx))
+                .map(|i| render_row(&rows[i], counts(&rows[i]), tip(&rows[i]), &hidden, cx))
                 .collect()
         },
     );
@@ -70,9 +73,20 @@ fn remote_counts(view: &RepoView, row: &PanelRow) -> Option<String> {
     counts.filter(|counts| !counts.is_empty())
 }
 
+/// What a tag is, shown when the pointer rests on it.
+fn tag_tip(view: &RepoView, row: &PanelRow) -> Option<String> {
+    let PanelRow::Leaf { git_ref, .. } = row else {
+        return None;
+    };
+    let is_tag = git_ref.kind == RefKind::Tag;
+    let tag = view.snapshot()?.tag(&git_ref.name).filter(|_| is_tag)?;
+    Some(tag_summary(tag))
+}
+
 fn render_row(
     row: &PanelRow,
     counts: Option<String>,
+    tip: Option<String>,
     hidden: &HashSet<String>,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
@@ -153,6 +167,9 @@ fn render_row(
                     view.reveal_ref(&target, window, cx);
                 }
             }))
+            .when_some(tip, |row, tip| {
+                row.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            })
             .child(div().flex_1().min_w_0().truncate().child(label))
             .children(counts.map(|counts| {
                 div()

@@ -10,3 +10,4 @@ pub mod palette;
 pub mod ref_tree;
 pub mod search;
 pub mod snapshot;
+pub mod version_order;

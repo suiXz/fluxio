@@ -215,3 +215,25 @@ fn uncommitted_changes_sit_on_head_without_renumbering_the_commits() {
     assert!(!s.dotted(head + 1).lanes.contains(&working.lane));
     assert_eq!(s.with_working(false).rows, plain.rows);
 }
+
+#[test]
+fn tags_are_read_with_the_snapshot_and_kept_when_filtered() {
+    let (dir, snapshot) = demo_snapshot();
+    let tag = snapshot.tag("v1.0").unwrap();
+    assert_eq!(tag.annotation.as_ref().unwrap().message, "Release 1.0");
+    let commit = tag.commit.clone().unwrap();
+    git(
+        &dir.path().join("fixture/demo"),
+        &["tag", "v1.1", commit.as_str()],
+    );
+    let snapshot = snapshot_of(&dir.path().join("fixture/demo"));
+    let names: Vec<&str> = snapshot
+        .tags_on(&commit)
+        .iter()
+        .map(|t| t.name.as_str())
+        .collect();
+    assert_eq!(names, ["v1.1", "v1.0"]);
+    let hidden = ["v0.1".to_owned()].into_iter().collect();
+    assert!(snapshot.filtered(&hidden).tag("v1.0").is_some());
+    assert!(snapshot.with_working(true).tag("v1.0").is_some());
+}

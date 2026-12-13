@@ -3,11 +3,12 @@ use std::sync::Arc;
 
 use fluxio_core::{
     Commit, CommitId, GitRef, GraphBuilder, GraphRow, Head, Operation, ReadError, RefKind,
-    RepositoryReader, order_commits,
+    RepositoryReader, TagInfo, order_commits,
 };
 
 use super::branch_state::{BranchState, History, branch_states};
 use super::geometry::Dotted;
+use super::version_order::newest_first;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LabelKind {
@@ -38,6 +39,8 @@ pub struct RepoSnapshot {
     pub max_lanes: usize,
     /// The merge or rebase waiting for the user.
     pub operation: Option<Operation>,
+    /// Every tag with what its object says, sorted by name.
+    pub tags: Arc<Vec<TagInfo>>,
     index: HashMap<CommitId, usize>,
     stash_rows: HashSet<usize>,
     /// Lanes carrying a stash link in each row, below the stash itself.
@@ -62,6 +65,8 @@ impl RepoSnapshot {
         let branches = Arc::new(branch_states(tracking, &refs, &head, &commits));
         let mut snapshot = Self::build(head, refs, commits, branches, HashSet::new(), None, false);
         snapshot.operation = reader.operation().unwrap_or_default();
+        // A tag that cannot be read still shows as a ref, only without its message.
+        snapshot.tags = Arc::new(reader.tags().unwrap_or_default());
         Ok(snapshot)
     }
 
@@ -90,6 +95,7 @@ impl RepoSnapshot {
             self.has_working(),
         );
         snapshot.operation = self.operation.clone();
+        snapshot.tags = self.tags.clone();
         snapshot
     }
 
@@ -98,7 +104,7 @@ impl RepoSnapshot {
         if working == self.has_working() {
             return self;
         }
-        let operation = self.operation;
+        let (operation, tags) = (self.operation, self.tags);
         let mut snapshot = Self::build(
             self.head,
             self.refs,
@@ -109,6 +115,7 @@ impl RepoSnapshot {
             working,
         );
         snapshot.operation = operation;
+        snapshot.tags = tags;
         snapshot
     }
 
@@ -244,6 +251,7 @@ impl RepoSnapshot {
             labels,
             max_lanes,
             operation: None,
+            tags: Arc::default(),
             index,
             stash_rows,
             stash_links,
@@ -317,6 +325,22 @@ impl RepoSnapshot {
         let mut rows: Vec<usize> = reach(theirs).difference(&kept).copied().collect();
         rows.sort_unstable();
         rows.into_iter().map(|row| &commits[row]).collect()
+    }
+
+    /// The tag of that name, with what its object says.
+    pub fn tag(&self, name: &str) -> Option<&TagInfo> {
+        self.tags.iter().find(|tag| tag.name == name)
+    }
+
+    /// Tags on a commit, newest version first.
+    pub fn tags_on(&self, id: &CommitId) -> Vec<&TagInfo> {
+        let mut tags: Vec<&TagInfo> = self
+            .tags
+            .iter()
+            .filter(|tag| tag.commit.as_ref() == Some(id))
+            .collect();
+        tags.sort_by(|a, b| newest_first(&a.name, &b.name));
+        tags
     }
 
     pub fn row_of(&self, id: &CommitId) -> Option<usize> {
@@ -492,7 +516,7 @@ fn labels_by_row(
                     .cmp(&is_head(a))
                     .then_with(|| a.text.cmp(&b.text))
             });
-            tags.sort_by(|a, b| a.text.cmp(&b.text));
+            tags.sort_by(|a, b| newest_first(&a.text, &b.text));
             branches.extend(tags);
             branches
         })
