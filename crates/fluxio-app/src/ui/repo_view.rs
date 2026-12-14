@@ -586,8 +586,12 @@ impl RepoView {
         let Some(doc) = open.document.as_ref().filter(|doc| doc.dark != dark) else {
             return;
         };
-        let (path, diff) = (open.path.clone(), doc.diff.clone());
-        let task = cx.background_spawn(async move { DiffDocument::new(diff, dark) });
+        let (path, diff, submodule) = (open.path.clone(), doc.diff.clone(), doc.submodule.clone());
+        let task = cx.background_spawn(async move {
+            let mut document = DiffDocument::new(diff, dark);
+            document.submodule = submodule;
+            document
+        });
         self._diff_load = Some(cx.spawn(async move |this, cx| {
             let document = task.await;
             let _ = this.update(cx, |view, cx| {
@@ -656,7 +660,7 @@ impl RepoView {
                 DiffSource::Between(base, target) => reader.compare_file_diff(base, target, &path),
                 DiffSource::Working(area) => reader.working_file_diff(*area, &path),
             };
-            diff.map(|diff| DiffDocument::new(diff, dark))
+            diff.map(|diff| DiffDocument::new(diff, dark).with_submodule_log(reader.as_ref()))
         });
         self._diff_load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -811,6 +815,12 @@ impl RepoView {
         if path != self.path && path.is_dir() {
             cx.emit(RepoEvent::OpenRepo(path.to_path_buf()));
         }
+    }
+
+    /// Whether the repository declares a submodule at `path`.
+    pub fn is_submodule(&self, path: &str) -> bool {
+        let snapshot = self.snapshot();
+        snapshot.is_some_and(|s| s.submodules.iter().any(|sub| sub.path == path))
     }
 
     /// Folder of the submodule at `path`.

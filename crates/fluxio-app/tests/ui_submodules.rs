@@ -1,9 +1,13 @@
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use common::{git, open_test_window};
+use fluxio_app::git_choice::GitSearch;
 use fluxio_app::ui::workspace::{Unwatched, Workspace};
+use fluxio_git::programs::{GitProgram, GitPrograms};
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext};
 
@@ -45,6 +49,22 @@ fn open_after(cx: &mut TestAppContext, change: impl FnOnce(&Path)) -> Fixture {
     cx.update(|cx| cx.set_global(Unwatched));
     let (handle, workspace) = open_test_window(cx, |window, cx| {
         cx.new(|cx| Workspace::new(settings, window, cx))
+    });
+    let program = root.join("git-allowing-files");
+    let script = "#!/bin/sh\nexec git -c protocol.file.allow=always \"$@\"\n";
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    cx.update(|cx| {
+        cx.set_global(GitSearch {
+            find: Arc::new(move |_| GitPrograms {
+                programs: vec![GitProgram {
+                    path: program.clone(),
+                    version: "test".into(),
+                }],
+                ..Default::default()
+            }),
+            check: Arc::new(|_| None),
+        })
     });
     let fixture = Fixture {
         _dir: dir,
@@ -187,4 +207,78 @@ fn the_menu_copies_the_url_and_opens_the_tab(cx: &mut TestAppContext) {
     assert_eq!(copied.as_deref(), f.main.join("vendor/lib").to_str());
     f.choose(cx, row("vendor/lib"), "Open in a Tab");
     assert_eq!(f.tabs(cx), ["app", "lib"]);
+}
+
+impl Fixture {
+    fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn lib_head(&self) -> String {
+        git(&self.main.join("vendor/lib"), &["rev-parse", "HEAD"])
+    }
+}
+
+#[gpui_kit::test]
+fn a_changed_submodule_shows_its_commits_not_lines(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let expected = git(&f.main, &["rev-parse", "HEAD:vendor/lib"]);
+    let current = f.lib_head();
+    f.click(cx, "working-row");
+    assert!(f.shows(cx, "submodule-mark:vendor/lib"));
+    f.click(cx, ("unstaged-file", 0usize));
+    assert!(f.shows(cx, "diff-submodule"));
+    let title = format!("vendor/lib : {} → {}", &expected[..7], &current[..7]);
+    assert_eq!(f.label(cx, "diff-submodule-title"), title);
+    assert_eq!(f.label(cx, "diff-submodule-status"), "Commits ahead: 1");
+    let row = ElementId::Name(format!("submodule-commit:{current}").into());
+    assert_eq!(f.label(cx, row), "second");
+    f.click(cx, "diff-open-submodule");
+    assert_eq!(f.tabs(cx), ["app", "lib"]);
+}
+
+#[gpui_kit::test]
+fn discarding_a_submodule_puts_it_back_on_its_commit(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let expected = git(&f.main, &["rev-parse", "HEAD:vendor/lib"]);
+    f.click(cx, "working-row");
+    f.choose(cx, ("unstaged-file", 0usize), "Discard…");
+    f.click(cx, "prompt-confirm");
+    let title = f.label(cx, ("notification-title", 0usize));
+    assert_eq!(title, "Submodules updated");
+    assert_eq!(f.lib_head(), expected);
+}
+
+#[gpui_kit::test]
+fn a_submodule_in_conflict_keeps_the_commit_of_the_side_chosen(cx: &mut TestAppContext) {
+    let theirs = std::cell::RefCell::new(String::new());
+    let f = open_after(cx, |main| {
+        let sub = main.join("vendor/lib");
+        git(main, &["switch", "-q", "-c", "other"]);
+        git(main, &["commit", "-q", "-am", "lib forward"]);
+        *theirs.borrow_mut() = git(&sub, &["rev-parse", "HEAD"]);
+        git(main, &["switch", "-q", "main"]);
+        git(&sub, &["checkout", "-q", "HEAD~1"]);
+        git(&sub, &["commit", "-q", "--allow-empty", "-m", "elsewhere"]);
+        git(main, &["commit", "-q", "-am", "lib elsewhere"]);
+        let _ = std::process::Command::new("git")
+            .current_dir(main)
+            .args(["merge", "-q", "other"])
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.test")
+            .output();
+    });
+    assert_eq!(f.label(cx, badge("vendor/lib")), "in conflict");
+    f.click(cx, "working-row");
+    f.click(cx, ("unstaged-file", 0usize));
+    f.click(cx, "conflict-keep-right");
+    let staged = git(&f.main, &["rev-parse", ":vendor/lib"]);
+    assert_eq!(staged, *theirs.borrow());
 }
