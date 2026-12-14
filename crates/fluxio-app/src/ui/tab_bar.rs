@@ -87,6 +87,18 @@ pub fn worktree_of(path: &Path) -> Option<String> {
     Some(repository.file_name()?.to_string_lossy().into_owned())
 }
 
+/// Folder name of the repository a submodule belongs to; `None` for any other folder.
+pub fn submodule_of(path: &Path) -> Option<String> {
+    if !fluxio_git::is_submodule_folder(path) {
+        return None;
+    }
+    let parent = path
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join(".git").exists())?;
+    Some(parent.file_name()?.to_string_lossy().into_owned())
+}
+
 pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let names = workspace.tab_names();
     let shown = workspace.shown_tab();
@@ -106,11 +118,17 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
                 name: name.clone(),
                 from: i,
             };
-            let worktree = worktree_of(workspace.tab_path(i));
-            let icon = worktree.as_ref().map(|main| worktree_icon(i, main));
+            let path = workspace.tab_path(i);
+            let worktree = worktree_of(path)
+                .map(|main| (t!("worktree.tab_tip", name = main), icons::WORKTREE));
+            let submodule = submodule_of(path)
+                .map(|parent| (t!("submodule.tab_tip", name = parent), icons::SUBMODULE));
+            let mark = worktree
+                .or(submodule)
+                .map(|(tip, icon)| (SharedString::from(tip), icon));
+            let icon = mark.clone().map(|(tip, icon)| tab_icon(i, tip, icon));
             tab(("tab", i).into(), name, shown == Some(i), icon, close, cx)
-                .when_some(worktree, |tab, main| {
-                    let tip = SharedString::from(t!("worktree.tab_tip", name = main));
+                .when_some(mark, |tab, (tip, _)| {
                     tab.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 })
                 .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
@@ -207,14 +225,18 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
         .into_any_element()
 }
 
-/// Mark of a tab showing a linked worktree.
-fn worktree_icon(i: usize, main: &str) -> AnyElement {
+/// Mark of a tab showing a linked worktree or a submodule.
+fn tab_icon(i: usize, tip: SharedString, icon: gpui_kit::assets::IconName) -> AnyElement {
+    let id = match icon == icons::WORKTREE {
+        true => "tab-worktree",
+        false => "tab-submodule",
+    };
     div()
-        .id(("tab-worktree", i))
+        .id((id, i))
         .test_support()
-        .aria_label(SharedString::from(t!("worktree.tab_tip", name = main)))
+        .aria_label(tip)
         .flex_none()
-        .child(Icon::new(icons::WORKTREE).xsmall())
+        .child(Icon::new(icon).xsmall())
         .into_any_element()
 }
 

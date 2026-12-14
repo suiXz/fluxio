@@ -6,7 +6,8 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use fluxio_core::{
-    ChangeArea, ChangeStatus, ChunkKind, ConflictFile, ConflictShape, OperationKind, ReadError,
+    ChangeArea, ChangeStatus, ChunkKind, CommitId, ConflictFile, ConflictShape, OperationKind,
+    ReadError,
 };
 use fluxio_git::actions::{GitAction, GitStage};
 use gpui_kit::component::ActiveTheme;
@@ -577,17 +578,33 @@ impl RepoView {
             false => GitStage::Theirs,
         });
         let path = open.path.clone();
+        // A submodule keeps the commit of the side chosen; git has no file to check out.
+        let commit = |stage| {
+            let index = match stage {
+                GitStage::Ours => 1,
+                GitStage::Theirs => 2,
+            };
+            file.versions[index].clone().map(CommitId::new)
+        };
+        let submodule = match keep {
+            Some(stage) if self.is_submodule(&path) => commit(stage),
+            _ => None,
+        };
         if self.is_acting() {
             self.say_busy(cx);
             return;
         }
-        self.run_action(
-            GitAction::ResolveWhole {
+        let action = match submodule {
+            Some(commit) => GitAction::ResolveSubmodule {
+                path: path.clone(),
+                commit,
+            },
+            None => GitAction::ResolveWhole {
                 path: path.clone(),
                 keep,
             },
-            cx,
-        );
+        };
+        self.run_action(action, cx);
         let next = self.conflicted_paths().into_iter().find(|p| *p != path);
         match next {
             Some(next) => self.open_conflict(next, window, cx),

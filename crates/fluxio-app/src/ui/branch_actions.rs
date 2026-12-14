@@ -16,6 +16,7 @@ use rust_i18n::t;
 
 use super::notifications::{Failure, done_message};
 use super::repo_view::{RepoEvent, RepoView};
+use super::submodule_actions::{SubmodulePrompt, submodule_card};
 use super::tag_actions::{TagPrompt, is_tag_push, tag_card, tag_push_message};
 use super::working::files_label;
 use super::worktree_actions::{WorktreePrompt, worktree_card};
@@ -37,6 +38,7 @@ pub enum Prompt {
     Confirm(Confirm),
     Tag(TagPrompt),
     Worktree(WorktreePrompt),
+    Submodule(SubmodulePrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -134,6 +136,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::AddSubmodule { .. } => t!("submodule.failed.add"),
         GitAction::RemoveSubmodule { .. } => t!("submodule.failed.remove"),
         GitAction::ResolveSubmodule { .. } => t!("submodule.failed.resolve"),
+        GitAction::RestoreSubmodule { .. } => t!("submodule.failed.restore"),
     }
     .into_owned()
 }
@@ -443,8 +446,14 @@ impl RepoView {
                 .filter(|f| (f.status == ChangeStatus::Added) == new);
             files.map(|f| f.path.clone()).collect()
         };
-        let restored = paths(false);
+        // A submodule goes back to the commit the repository expects: git has no file to restore.
+        let (submodules, restored): (Vec<String>, Vec<String>) = paths(false)
+            .into_iter()
+            .partition(|path| self.is_submodule(path));
+        let update =
+            (!submodules.is_empty()).then_some(GitAction::UpdateSubmodules { paths: submodules });
         let restore = (!restored.is_empty()).then_some(GitAction::Restore { paths: restored });
+        let restore = restore.into_iter().chain(update);
         let new = paths(true);
         // Names are arguments there: a command line only holds so many.
         let clean = new.chunks(NAMES_AT_ONCE).map(|paths| GitAction::Clean {
@@ -457,7 +466,7 @@ impl RepoView {
             title: title.into_owned(),
             text: text.into_owned(),
             button: t!("discard.confirm").into_owned(),
-            actions: restore.into_iter().chain(clean).collect(),
+            actions: restore.chain(clean).collect(),
         };
         self.ask(confirm, window, cx);
     }
@@ -493,6 +502,7 @@ impl RepoView {
             Prompt::Confirm(confirm) => confirm.actions.first().cloned(),
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
             Prompt::Worktree(prompt) => self.prompted_worktree(prompt, cx),
+            Prompt::Submodule(prompt) => self.prompted_submodule(prompt, cx),
             Prompt::Name(prompt) => {
                 let name = prompt.input.read(cx).value().trim().to_owned();
                 if matches!(prompt.purpose, Purpose::Stash) {
@@ -544,6 +554,9 @@ impl RepoView {
             };
             if let GitAction::RemoveWorktree { path, .. } = &action {
                 cx.emit(RepoEvent::CloseRepo(path.clone()));
+            }
+            if let GitAction::RemoveSubmodule { path, .. } = &action {
+                cx.emit(RepoEvent::CloseRepo(self.submodule_folder(path)));
             }
             self.close_prompt(cx);
             self.list_focus.focus(window, cx);
@@ -789,7 +802,12 @@ pub(super) fn render_prompt(
             cx.listener(|view, event: &gpui_kit::KeyDownEvent, window, cx| {
                 let typed = matches!(
                     view.prompt,
-                    Some(Prompt::Name(_) | Prompt::Tag(_) | Prompt::Worktree(_))
+                    Some(
+                        Prompt::Name(_)
+                            | Prompt::Tag(_)
+                            | Prompt::Worktree(_)
+                            | Prompt::Submodule(_)
+                    )
                 );
                 if event.keystroke.key == "enter" && !typed {
                     view.confirm_prompt(window, cx);
@@ -800,6 +818,7 @@ pub(super) fn render_prompt(
         Prompt::Name(prompt) => name_card(view, prompt, card, cx).into_any_element(),
         Prompt::Tag(prompt) => tag_card(view, prompt, card, cx).into_any_element(),
         Prompt::Worktree(prompt) => worktree_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Submodule(prompt) => submodule_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
             .child(title(confirm.title.clone()))
             .child(

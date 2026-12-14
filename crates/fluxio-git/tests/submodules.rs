@@ -214,6 +214,9 @@ fn a_merge_bringing_two_commits_leaves_a_conflict() {
     let sub = f.only();
     assert!(sub.conflict);
     assert_eq!(sub.state(), SubmoduleState::Conflict);
+    // Its commits are not in this repository: only a whole side can be kept.
+    let conflict = GixRepository::open(&f.main).unwrap().conflict("vendor/lib");
+    assert_eq!(conflict.unwrap().shape, fluxio_core::ConflictShape::Binary);
     let commit = CommitId::new(first);
     let resolve = GitAction::ResolveSubmodule {
         path: "vendor/lib".into(),
@@ -426,4 +429,37 @@ fn no_log_without_one_of_the_commits_or_the_clone() {
     assert_eq!(log, None);
     let log = repo.submodule_log("elsewhere", &first, &first).unwrap();
     assert_eq!(log, None);
+}
+
+#[test]
+fn restore_brings_back_a_removal_not_committed_without_the_network() {
+    let f = fixture();
+    let head = f.only().current;
+    let remove = GitAction::RemoveSubmodule {
+        path: "vendor/lib".into(),
+        force: false,
+    };
+    f.user.run(&remove).unwrap();
+    // The clone stays in .git/modules: the remote is not needed again.
+    std::fs::rename(&f.lib, f.lib.with_extension("gone")).unwrap();
+    let restore = GitAction::RestoreSubmodule {
+        path: "vendor/lib".into(),
+    };
+    f.user.run(&restore).unwrap();
+    assert_eq!(git(&f.main, &["status", "--porcelain"]), "");
+    let sub = f.only();
+    assert_eq!(sub.state(), SubmoduleState::UpToDate);
+    assert_eq!(sub.current, head);
+}
+
+#[test]
+fn restore_refuses_a_path_outside_the_repository() {
+    let f = fixture();
+    let restore = GitAction::RestoreSubmodule {
+        path: "../lib".into(),
+    };
+    assert_eq!(
+        problem(f.user.run(&restore)),
+        GitProblem::OutsideRepository("../lib".into())
+    );
 }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use fluxio_core::{
     Commit, CommitId, GitRef, GraphBuilder, GraphRow, Head, Operation, ReadError, RefKind,
-    RepositoryReader, TagInfo, Worktree, order_commits,
+    RepositoryReader, Submodule, TagInfo, Worktree, order_commits,
 };
 
 use super::branch_state::{BranchState, History, branch_states};
@@ -43,6 +43,8 @@ pub struct RepoSnapshot {
     pub tags: Arc<Vec<TagInfo>>,
     /// Every worktree of the repository, the main one first.
     pub worktrees: Arc<Vec<Worktree>>,
+    /// Every submodule the repository declares, by path.
+    pub submodules: Arc<Vec<Submodule>>,
     index: HashMap<CommitId, usize>,
     stash_rows: HashSet<usize>,
     /// Lanes carrying a stash link in each row, below the stash itself.
@@ -71,6 +73,8 @@ impl RepoSnapshot {
         snapshot.tags = Arc::new(reader.tags().unwrap_or_default());
         // Worktrees that cannot be read only leave their section out.
         snapshot.worktrees = Arc::new(reader.worktrees().unwrap_or_default());
+        // Submodules that cannot be read only leave their section out.
+        snapshot.submodules = Arc::new(reader.submodules().unwrap_or_default());
         Ok(snapshot)
     }
 
@@ -101,6 +105,7 @@ impl RepoSnapshot {
         snapshot.operation = self.operation.clone();
         snapshot.tags = self.tags.clone();
         snapshot.worktrees = self.worktrees.clone();
+        snapshot.submodules = self.submodules.clone();
         snapshot
     }
 
@@ -110,6 +115,7 @@ impl RepoSnapshot {
             return self;
         }
         let (operation, tags, worktrees) = (self.operation, self.tags, self.worktrees);
+        let submodules = self.submodules;
         let mut snapshot = Self::build(
             self.head,
             self.refs,
@@ -122,6 +128,7 @@ impl RepoSnapshot {
         snapshot.operation = operation;
         snapshot.tags = tags;
         snapshot.worktrees = worktrees;
+        snapshot.submodules = submodules;
         snapshot
     }
 
@@ -259,6 +266,7 @@ impl RepoSnapshot {
             operation: None,
             tags: Arc::default(),
             worktrees: Arc::default(),
+            submodules: Arc::default(),
             index,
             stash_rows,
             stash_links,
