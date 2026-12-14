@@ -413,6 +413,7 @@ fn submodule_row(sub: &Submodule, cx: &mut Context<RepoView>) -> AnyElement {
             let (reveal, copied) = (folder.clone(), folder.display().to_string());
             let url = url.clone();
             let (updated, update_path) = (entity.clone(), path.clone());
+            let (removed, removed_path) = (entity.clone(), path.clone());
             menu.item(
                 PopupMenuItem::new(t!("worktree.open_tab"))
                     .disabled(!openable)
@@ -442,6 +443,14 @@ fn submodule_row(sub: &Submodule, cx: &mut Context<RepoView>) -> AnyElement {
             .item(
                 PopupMenuItem::new(t!("submodule.copy_url")).on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
+                }),
+            )
+            .separator()
+            .item(
+                PopupMenuItem::new(t!("submodule.remove.menu")).on_click(move |_, window, cx| {
+                    let _ = removed.update(cx, |view, cx| {
+                        view.ask_remove_submodule(&removed_path, window, cx)
+                    });
                 }),
             )
         })
@@ -684,8 +693,14 @@ fn worktrees_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &
 
 /// Entries of the Submodules section: update or synchronize them all.
 fn submodules_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>) -> PopupMenu {
-    let (updated, synced) = (view.clone(), view.clone());
+    let (added, updated, synced) = (view.clone(), view.clone(), view.clone());
     menu.item(
+        PopupMenuItem::new(t!("submodule.add.menu")).on_click(move |_, window, cx| {
+            let _ = added.update(cx, |view, cx| view.ask_new_submodule(window, cx));
+        }),
+    )
+    .separator()
+    .item(
         PopupMenuItem::new(t!("submodule.update_all")).on_click(move |_, _, cx| {
             let _ = updated.update(cx, |view, cx| view.update_submodules(Vec::new(), cx));
         }),

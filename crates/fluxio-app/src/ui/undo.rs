@@ -70,7 +70,16 @@ impl RepoView {
                 }
                 return;
             }
-            _ if !action.is_index_only() => self.deleted_tag = None,
+            GitAction::RemoveSubmodule { path, .. } => {
+                self.undoable = None;
+                self.deleted_tag = None;
+                self.removed_submodule = Some(path.clone());
+                return;
+            }
+            _ if !action.is_index_only() => {
+                self.deleted_tag = None;
+                self.removed_submodule = None;
+            }
             _ => {}
         }
         match action {
@@ -110,6 +119,9 @@ impl RepoView {
             GitAction::DeleteTag { .. } | GitAction::DeleteRemoteTag { .. }
         ) {
             return self.deleted_tag.is_some();
+        }
+        if matches!(action, GitAction::RemoveSubmodule { .. }) {
+            return self.removed_submodule.is_some();
         }
         let finishes = match action {
             GitAction::Continue(
@@ -229,6 +241,10 @@ impl RepoView {
             };
             self.restored_tag = Some(tag);
             self.run_action(action, cx);
+            return;
+        }
+        if let Some(path) = self.removed_submodule.take() {
+            self.run_action(GitAction::RestoreSubmodule { path }, cx);
             return;
         }
         let Some(action) = self.undo_action() else {
