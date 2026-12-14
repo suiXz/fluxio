@@ -8,6 +8,7 @@ pub mod line_map;
 pub mod merge_result;
 pub mod palette;
 pub mod ref_tree;
+pub mod reflog_list;
 pub mod search;
 pub mod snapshot;
 pub mod version_order;

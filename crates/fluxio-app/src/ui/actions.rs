@@ -30,7 +30,8 @@ actions!(
         TakeRight,
         TakeBoth,
         SaveConflict,
-        UndoLast
+        UndoLast,
+        ShowReflog
     ]
 );
 
@@ -70,6 +71,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("k", SelectPrevious, Some(COMMIT_LIST)),
         KeyBinding::new("cmd-o", OpenRepo, None),
         KeyBinding::new("cmd-j", ToggleRefsPanel, Some(REPO_VIEW)),
+        KeyBinding::new("cmd-y", ShowReflog, Some(REPO_VIEW)),
         KeyBinding::new("cmd-alt-f", FocusRefsFilter, Some(REPO_VIEW)),
         KeyBinding::new("cmd-f", Search, Some(REPO_VIEW)),
         KeyBinding::new("escape", CloseOverlay, Some(REPO_VIEW)),
@@ -134,6 +136,10 @@ pub fn install_menus(cx: &mut App) {
             MenuItem::action(t!("menu.view.date_column"), ToggleDateColumn),
             MenuItem::action(t!("menu.view.sha_column"), ToggleShaColumn),
         ]),
-        Menu::new(t!("menu.repo.title")).items([MenuItem::action(t!("menu.repo.undo"), UndoLast)]),
+        Menu::new(t!("menu.repo.title")).items([
+            MenuItem::action(t!("menu.repo.undo"), UndoLast),
+            MenuItem::separator(),
+            MenuItem::action(t!("reflog.menu"), ShowReflog),
+        ]),
     ]);
 }
