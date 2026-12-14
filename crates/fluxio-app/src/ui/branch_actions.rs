@@ -126,6 +126,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Revert { .. } => t!("pick.revert_failed"),
         GitAction::Merge { .. } => t!("merge.failed"),
         GitAction::UndoTo { .. } | GitAction::MoveBranch { .. } => t!("undo.failed"),
+        GitAction::ResetBranch { .. } => t!("reflog.reset_failed"),
         GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => t!("rebase.failed"),
         GitAction::AddWorktree { .. } => t!("worktree.failed.add"),
         GitAction::RemoveWorktree { .. } => t!("worktree.failed.remove"),

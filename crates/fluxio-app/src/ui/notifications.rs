@@ -361,6 +361,7 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         | GitAction::PushTags { .. }
         | GitAction::DeleteRemoteTag { .. }
         | GitAction::UndoTo { .. }
+        | GitAction::ResetBranch { .. }
         | GitAction::MoveBranch { .. }
         | GitAction::Rebase { .. }
         | GitAction::RebaseInteractive { .. } => return None,

@@ -180,6 +180,13 @@ pub enum GitAction {
         from: CommitId,
         to: CommitId,
     },
+    /// Moves the current `branch` from `from` to a commit chosen in the reflog, keeping the
+    /// uncommitted changes; refused like `UndoTo`.
+    ResetBranch {
+        branch: String,
+        from: CommitId,
+        to: CommitId,
+    },
     /// Puts back `branch`, not the current one, from `from` to `to`; refused once it has moved.
     MoveBranch {
         branch: String,
@@ -354,7 +361,9 @@ impl GitAction {
             | GitAction::Delete { branch } => vec![branch],
             GitAction::Track { branch, remote_ref } => vec![branch, remote_ref],
             GitAction::Rename { from, to } => vec![from, to],
-            GitAction::UndoTo { branch, .. } | GitAction::MoveBranch { branch, .. } => {
+            GitAction::UndoTo { branch, .. }
+            | GitAction::ResetBranch { branch, .. }
+            | GitAction::MoveBranch { branch, .. } => {
                 vec![branch]
             }
             GitAction::RebaseInteractive { branches, .. } => {
@@ -455,6 +464,7 @@ impl GitAction {
             | GitAction::Revert { commit, .. }
             | GitAction::Merge { commit, .. }
             | GitAction::UndoTo { to: commit, .. }
+            | GitAction::ResetBranch { to: commit, .. }
             | GitAction::MoveBranch { to: commit, .. }
             | GitAction::Rebase { onto: commit, .. }
             | GitAction::RebaseInteractive { onto: commit, .. }
@@ -523,7 +533,9 @@ impl GitAction {
             GitAction::SkipCommit(kind) => vec![command_of(*kind), "--skip"],
             GitAction::KeepEmpty => vec!["commit", "--allow-empty", "--no-edit"],
             // Never --hard: a file changed since is kept, or the reset is refused.
-            GitAction::UndoTo { to, .. } => vec!["reset", "--keep", to.as_str()],
+            GitAction::UndoTo { to, .. } | GitAction::ResetBranch { to, .. } => {
+                vec!["reset", "--keep", to.as_str()]
+            }
             GitAction::MoveBranch { branch, to, .. } => {
                 vec!["branch", "--force", branch, to.as_str()]
             }
@@ -892,7 +904,9 @@ impl Git {
                 return Err(GitProblem::HeadMoved.into());
             }
         }
-        if let GitAction::UndoTo { branch, from, .. } = action {
+        if let GitAction::UndoTo { branch, from, .. }
+        | GitAction::ResetBranch { branch, from, .. } = action
+        {
             let head = self.read(&["rev-parse", "HEAD"]);
             if !self.is_on(branch) || head.as_deref() != Some(from.as_str()) {
                 return Err(GitProblem::HeadMoved.into());

@@ -7,6 +7,7 @@ pub mod graph;
 mod operation;
 mod reader;
 mod rebase;
+mod reflog;
 mod refs;
 mod submodule;
 mod worktree;
@@ -21,6 +22,7 @@ pub use graph::{GraphBuilder, GraphRow, Segment, layout, order_commits, render_a
 pub use operation::{Operation, OperationKind, Stop};
 pub use reader::{ReadError, RepositoryReader};
 pub use rebase::{PlanProblem, PlanSummary, RebaseAction, RebasePlan, RebaseStep};
+pub use reflog::{GroupKind, ReflogAction, ReflogEntry, ReflogRow, group as group_reflog};
 pub use refs::{Annotation, GitRef, Head, PushTarget, RefKind, TagInfo, Tracking, Upstream};
 pub use submodule::{Submodule, SubmoduleLog, SubmoduleState, newly_outdated};
 pub use worktree::{Worktree, WorktreeHead};

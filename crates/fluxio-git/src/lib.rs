@@ -9,6 +9,7 @@ mod history;
 mod operation;
 pub mod programs;
 mod rebase;
+mod reflog;
 mod refs;
 mod submodule;
 pub mod three_way;
@@ -26,8 +27,8 @@ pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
     ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, FileBlame, FileChange,
-    FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RebasePlan, RepositoryReader,
-    Submodule, SubmoduleLog, TagInfo, Tracking, WorkingChanges, Worktree,
+    FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RebasePlan, ReflogEntry,
+    RepositoryReader, Submodule, SubmoduleLog, TagInfo, Tracking, WorkingChanges, Worktree,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -110,6 +111,14 @@ impl RepositoryReader for GixRepository {
         to: &CommitId,
     ) -> Result<Option<SubmoduleLog>, ReadError> {
         submodule::log(&self.local(), path, from, to)
+    }
+
+    fn reflog(&self, name: &str) -> Result<Option<Vec<ReflogEntry>>, ReadError> {
+        reflog::reflog(&self.local(), name)
+    }
+
+    fn reflog_names(&self) -> Result<Vec<String>, ReadError> {
+        reflog::reflog_names(&self.local())
     }
 
     fn tracking(&self) -> Result<Vec<Tracking>, ReadError> {

@@ -5,6 +5,7 @@ use crate::diff::{
 };
 use crate::operation::Operation;
 use crate::rebase::RebasePlan;
+use crate::reflog::ReflogEntry;
 use crate::refs::{GitRef, Head, TagInfo, Tracking};
 use crate::submodule::{Submodule, SubmoduleLog};
 use crate::worktree::Worktree;
@@ -56,6 +57,16 @@ pub trait RepositoryReader: Send + Sync {
         _to: &CommitId,
     ) -> Result<Option<SubmoduleLog>, ReadError> {
         Ok(None)
+    }
+    /// Moves of `HEAD` or of a branch (`main`, `origin/main`), newest first; `None` when git
+    /// keeps no reflog for it.
+    fn reflog(&self, name: &str) -> Result<Option<Vec<ReflogEntry>>, ReadError> {
+        let _ = name;
+        Ok(None)
+    }
+    /// `HEAD`, then the local branches, then the remote ones, each only if it has a reflog.
+    fn reflog_names(&self) -> Result<Vec<String>, ReadError> {
+        Ok(Vec::new())
     }
     /// One entry per local branch.
     fn tracking(&self) -> Result<Vec<Tracking>, ReadError>;
