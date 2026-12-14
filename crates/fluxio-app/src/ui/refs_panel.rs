@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use fluxio_core::{GitRef, RefKind, Worktree};
+use fluxio_core::{GitRef, RefKind, Submodule, SubmoduleState, Worktree};
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
@@ -147,6 +147,11 @@ fn render_row(
                     })
                     .into_any_element()
                 }
+                SectionKind::Submodules => {
+                    let entity = cx.entity().downgrade();
+                    row.context_menu(move |menu, _, _| submodules_section_entries(menu, &entity))
+                        .into_any_element()
+                }
                 _ => row.into_any_element(),
             }
         }
@@ -277,7 +282,188 @@ fn render_row(
             .into_any_element()
         }
         PanelRow::Worktree { worktree, current } => worktree_row(worktree, *current, cx),
+        PanelRow::Submodule(sub) => submodule_row(sub, cx),
     }
+}
+
+/// What a submodule needs, as its badge says it; nothing when it is up to date.
+pub(super) fn submodule_badge(sub: &Submodule) -> Option<String> {
+    let text = match sub.state() {
+        SubmoduleState::UpToDate => return None,
+        SubmoduleState::Missing => t!("worktree.missing"),
+        SubmoduleState::NotInitialized => t!("submodule.state.not_initialized"),
+        SubmoduleState::Modified => t!("submodule.state.modified"),
+        SubmoduleState::Conflict => t!("submodule.state.conflict"),
+        SubmoduleState::OtherCommit => t!("submodule.state.other_commit"),
+    };
+    let arrows = match (sub.state(), sub.relation) {
+        (SubmoduleState::OtherCommit, Some((ahead, behind))) => {
+            let ahead = (ahead > 0).then(|| format!(" ↑{ahead}"));
+            let behind = (behind > 0).then(|| format!(" ↓{behind}"));
+            format!(
+                "{}{}",
+                ahead.unwrap_or_default(),
+                behind.unwrap_or_default()
+            )
+        }
+        _ => String::new(),
+    };
+    Some(format!("{text}{arrows}"))
+}
+
+/// The commits of a submodule, as its row says them in grey.
+fn submodule_commits(sub: &Submodule) -> String {
+    let short = |id: &Option<fluxio_core::CommitId>| id.as_ref().map(|id| id.short().to_owned());
+    match sub.state() {
+        SubmoduleState::OtherCommit => t!(
+            "submodule.expected_current",
+            expected = short(&sub.expected).unwrap_or_default(),
+            current = short(&sub.current).unwrap_or_default()
+        )
+        .into_owned(),
+        _ => {
+            let parts = [short(&sub.expected), sub.branch.clone()];
+            parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
+        }
+    }
+}
+
+/// Everything known about a submodule, one line each.
+fn submodule_tip(sub: &Submodule) -> String {
+    let mut lines = vec![sub.path.clone(), sub.url.clone()];
+    lines.extend(
+        sub.branch
+            .as_ref()
+            .map(|branch| t!("submodule.follows", branch = branch).into_owned()),
+    );
+    lines.extend(
+        sub.expected
+            .as_ref()
+            .map(|id| t!("submodule.expected", sha = id.short()).into_owned()),
+    );
+    lines.extend(
+        sub.current
+            .as_ref()
+            .map(|id| t!("submodule.current", sha = id.short()).into_owned()),
+    );
+    lines.extend(submodule_badge(sub));
+    lines.join("\n")
+}
+
+/// A submodule: its folder, its commits, then what it needs.
+fn submodule_row(sub: &Submodule, cx: &mut Context<RepoView>) -> AnyElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let state = sub.state();
+    let badge_color = match state {
+        SubmoduleState::Conflict => theme.danger,
+        SubmoduleState::OtherCommit | SubmoduleState::Modified => theme.warning,
+        _ => muted,
+    };
+    let tip = submodule_tip(sub);
+    let path = sub.path.clone();
+    let opened = path.clone();
+    let entity = cx.entity().downgrade();
+    let missing = state == SubmoduleState::Missing;
+    let openable = sub.initialized && !missing;
+    let url = sub.url.clone();
+    let update = match sub.initialized && !missing {
+        true => t!("submodule.update"),
+        false => t!("submodule.initialize"),
+    };
+    let needs_update = state != SubmoduleState::UpToDate;
+    let badge = submodule_badge(sub);
+    line(ElementId::Name(format!("submodule:{path}").into()), 1)
+        .test_support()
+        .aria_label(path.clone())
+        .w_full()
+        .overflow_hidden()
+        .gap_2()
+        .when(state != SubmoduleState::UpToDate, |row| {
+            row.font_weight(FontWeight::BOLD)
+        })
+        .when(missing, |row| row.italic().text_color(muted))
+        .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
+            if event.click_count() == 2 {
+                view.open_submodule(&opened, cx);
+            }
+        }))
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .child(div().flex_none().child(path.clone()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .font_weight(FontWeight::NORMAL)
+                .text_color(muted)
+                .child(submodule_commits(sub)),
+        )
+        .children(badge.map(|badge| {
+            div()
+                .id(ElementId::Name(format!("submodule-state:{path}").into()))
+                .test_support()
+                .aria_label(badge.clone())
+                .flex_none()
+                .px_1()
+                .rounded_sm()
+                .text_xs()
+                .text_color(badge_color)
+                .bg(cx.theme().secondary)
+                .child(badge)
+        }))
+        .context_menu(move |menu, _, cx| {
+            let (open, opened) = (entity.clone(), path.clone());
+            let folder = entity
+                .upgrade()
+                .map(|view| view.read(cx).submodule_folder(&path));
+            let folder = folder.unwrap_or_default();
+            let (reveal, copied) = (folder.clone(), folder.display().to_string());
+            let url = url.clone();
+            let (updated, update_path) = (entity.clone(), path.clone());
+            let (removed, removed_path) = (entity.clone(), path.clone());
+            menu.item(
+                PopupMenuItem::new(t!("worktree.open_tab"))
+                    .disabled(!openable)
+                    .on_click(move |_, _, cx| {
+                        let _ = open.update(cx, |view, cx| view.open_submodule(&opened, cx));
+                    }),
+            )
+            .item(
+                PopupMenuItem::new(update.clone())
+                    .disabled(!needs_update)
+                    .on_click(move |_, _, cx| {
+                        let paths = vec![update_path.clone()];
+                        let _ = updated.update(cx, |view, cx| view.update_submodules(paths, cx));
+                    }),
+            )
+            .separator()
+            .item(
+                PopupMenuItem::new(t!("worktree.reveal"))
+                    .disabled(missing)
+                    .on_click(move |_, _, _| reveal_in_finder(&reveal)),
+            )
+            .item(
+                PopupMenuItem::new(t!("file_menu.copy_path")).on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                }),
+            )
+            .item(
+                PopupMenuItem::new(t!("submodule.copy_url")).on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
+                }),
+            )
+            .separator()
+            .item(
+                PopupMenuItem::new(t!("submodule.remove.menu")).on_click(move |_, window, cx| {
+                    let _ = removed.update(cx, |view, cx| {
+                        view.ask_remove_submodule(&removed_path, window, cx)
+                    });
+                }),
+            )
+        })
+        .into_any_element()
 }
 
 /// A worktree: what it has checked out, then its folder.
@@ -512,6 +698,27 @@ fn worktrees_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &
         },
     ));
     menu.item(prune)
+}
+
+/// Entries of the Submodules section: update or synchronize them all.
+fn submodules_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>) -> PopupMenu {
+    let (added, updated, synced) = (view.clone(), view.clone(), view.clone());
+    menu.item(
+        PopupMenuItem::new(t!("submodule.add.menu")).on_click(move |_, window, cx| {
+            let _ = added.update(cx, |view, cx| view.ask_new_submodule(window, cx));
+        }),
+    )
+    .separator()
+    .item(
+        PopupMenuItem::new(t!("submodule.update_all")).on_click(move |_, _, cx| {
+            let _ = updated.update(cx, |view, cx| view.update_submodules(Vec::new(), cx));
+        }),
+    )
+    .item(
+        PopupMenuItem::new(t!("submodule.sync")).on_click(move |_, _, cx| {
+            let _ = synced.update(cx, |view, cx| view.sync_submodules(cx));
+        }),
+    )
 }
 
 /// Entries of the Tags section: a tag on HEAD.

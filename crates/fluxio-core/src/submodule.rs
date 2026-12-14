@@ -63,6 +63,18 @@ impl Submodule {
     }
 }
 
+/// The submodules left behind by a new expected commit: the parent moved, they did not.
+pub fn newly_outdated<'a>(before: &[Submodule], after: &'a [Submodule]) -> Vec<&'a Submodule> {
+    let moved = |sub: &Submodule| {
+        let old = before.iter().find(|old| old.path == sub.path);
+        old.is_none_or(|old| old.expected != sub.expected)
+    };
+    after
+        .iter()
+        .filter(|sub| sub.state() == SubmoduleState::OtherCommit && moved(sub))
+        .collect()
+}
+
 /// The commits between two commits of a submodule.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SubmoduleLog {
@@ -120,6 +132,37 @@ mod tests {
         assert_eq!(sub.state(), SubmoduleState::Missing);
         sub.conflict = true;
         assert_eq!(sub.state(), SubmoduleState::Conflict);
+    }
+
+    #[test]
+    fn outdated_only_when_the_expected_commit_moved() {
+        let before = vec![up_to_date()];
+        let mut moved = up_to_date();
+        moved.expected = id('b');
+        let after = vec![moved.clone()];
+        assert_eq!(newly_outdated(&before, &after), vec![&moved]);
+        // Already behind before: it was announced then, or the user chose it.
+        assert!(newly_outdated(&after, &after).is_empty());
+    }
+
+    #[test]
+    fn a_commit_moved_inside_the_submodule_is_not_outdated() {
+        let before = vec![up_to_date()];
+        let mut checked_out = up_to_date();
+        checked_out.current = id('c');
+        assert!(newly_outdated(&before, &[checked_out]).is_empty());
+    }
+
+    #[test]
+    fn a_new_submodule_on_another_commit_is_outdated() {
+        let mut new = up_to_date();
+        new.current = id('c');
+        let after = vec![new.clone()];
+        assert_eq!(newly_outdated(&[], &after), vec![&new]);
+        let mut not_cloned = up_to_date();
+        not_cloned.initialized = false;
+        not_cloned.current = None;
+        assert!(newly_outdated(&[], &[not_cloned]).is_empty());
     }
 
     #[test]

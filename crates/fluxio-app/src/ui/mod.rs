@@ -23,6 +23,7 @@ pub mod repo_view;
 pub mod search_bar;
 pub mod settings_window;
 pub mod setup;
+pub mod submodule_actions;
 pub mod tab_bar;
 pub mod tag_actions;
 pub mod theme;

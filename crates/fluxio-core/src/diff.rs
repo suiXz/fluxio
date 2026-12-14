@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::commit::Commit;
+use crate::commit::{Commit, CommitId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeStatus {
@@ -93,6 +93,29 @@ pub struct FileDiff {
     pub hunks: Vec<Hunk>,
 }
 
+impl FileDiff {
+    /// The commits of a submodule before and after, when the diff is the one git gives for a
+    /// submodule: `Subproject commit <id>` lines only.
+    pub fn submodule_commits(&self) -> Option<(Option<CommitId>, Option<CommitId>)> {
+        const PREFIX: &str = "Subproject commit ";
+        let lines: Vec<&DiffLine> = self.hunks.iter().flat_map(|h| &h.lines).collect();
+        let (mut old, mut new) = (None, None);
+        for line in lines.iter().filter(|line| line.kind != LineKind::Context) {
+            let id = line.content.strip_prefix(PREFIX)?.trim_end();
+            let valid = id.len() >= 40 && id.bytes().all(|b| b.is_ascii_hexdigit());
+            if !valid {
+                return None;
+            }
+            let side = match line.kind {
+                LineKind::Removed => &mut old,
+                _ => &mut new,
+            };
+            *side = Some(CommitId::new(id.to_owned()));
+        }
+        (old.is_some() || new.is_some()).then_some((old, new))
+    }
+}
+
 /// A commit that changed a file, and the file's path in that commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileRevision {
@@ -123,4 +146,66 @@ pub struct FileBlame {
     pub is_binary: bool,
     pub lines: Vec<BlamedLine>,
     pub origins: Vec<BlameOrigin>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(kind: LineKind, content: &str) -> DiffLine {
+        DiffLine {
+            kind,
+            old_line: None,
+            new_line: None,
+            content: content.into(),
+            ending: LineEnding::Lf,
+        }
+    }
+
+    fn diff(lines: Vec<DiffLine>) -> FileDiff {
+        FileDiff {
+            path: "libs/parser".into(),
+            old_path: None,
+            is_binary: false,
+            hunks: vec![Hunk {
+                old_start: 1,
+                old_lines: 1,
+                new_start: 1,
+                new_lines: 1,
+                lines,
+            }],
+        }
+    }
+
+    #[test]
+    fn a_submodule_diff_gives_both_commits() {
+        let (a, b) = ("a".repeat(40), "b".repeat(40));
+        let both = diff(vec![
+            line(LineKind::Removed, &format!("Subproject commit {a}")),
+            line(LineKind::Added, &format!("Subproject commit {b}")),
+        ]);
+        let ids = Some((Some(CommitId::new(a.clone())), Some(CommitId::new(b))));
+        assert_eq!(both.submodule_commits(), ids);
+        let added = diff(vec![line(
+            LineKind::Added,
+            &format!("Subproject commit {a}"),
+        )]);
+        assert_eq!(
+            added.submodule_commits(),
+            Some((None, Some(CommitId::new(a))))
+        );
+    }
+
+    #[test]
+    fn any_other_line_is_a_file() {
+        let a = "a".repeat(40);
+        let mixed = diff(vec![
+            line(LineKind::Added, &format!("Subproject commit {a}")),
+            line(LineKind::Added, "fn main() {}"),
+        ]);
+        assert_eq!(mixed.submodule_commits(), None);
+        let short = diff(vec![line(LineKind::Added, "Subproject commit abc")]);
+        assert_eq!(short.submodule_commits(), None);
+        assert_eq!(diff(Vec::new()).submodule_commits(), None);
+    }
 }

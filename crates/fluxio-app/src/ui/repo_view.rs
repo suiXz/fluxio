@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use fluxio_core::{
     ChangeArea, CommitDetails, CommitId, FileChange, GitRef, Head, ReadError, RepositoryReader,
+    Submodule,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, h_resizable, resizable_panel};
@@ -43,7 +44,7 @@ use super::{
 };
 use crate::i18n::{explain_read_error, sync_placeholder};
 use crate::model::ref_tree::{
-    PanelRow, SectionKind, folder_key, panel_rows, ref_tree, worktree_section,
+    PanelRow, SectionKind, folder_key, panel_rows, ref_tree, submodule_section, worktree_section,
 };
 use crate::model::search::SearchState;
 use crate::model::snapshot::RepoSnapshot;
@@ -109,6 +110,8 @@ pub struct RepoView {
     pub(super) queue: VecDeque<GitAction>,
     /// Folder of the worktree being added, opened in a tab once it is there.
     pub(super) open_added: Option<PathBuf>,
+    /// Submodules as last compared, to tell which ones the parent left behind.
+    pub(super) submodules_seen: Option<Arc<Vec<Submodule>>>,
     /// Set once git has been running long enough to be worth saying.
     pub(super) acting_slowly: bool,
     pub(super) _slow: Option<Task<()>>,
@@ -135,6 +138,8 @@ pub struct RepoView {
     pub(super) deleted_tag: Option<DeletedTag>,
     /// The tag just put back, announced once it is there.
     pub(super) restored_tag: Option<DeletedTag>,
+    /// A submodule removed by the last action, until it is committed.
+    pub(super) removed_submodule: Option<String>,
     pub(super) notifications: Notifications,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
@@ -282,6 +287,7 @@ impl RepoView {
             _patch: None,
             queue: VecDeque::new(),
             open_added: None,
+            submodules_seen: None,
             acting_slowly: false,
             _slow: None,
             changing_index: false,
@@ -296,6 +302,7 @@ impl RepoView {
             undone: None,
             deleted_tag: None,
             restored_tag: None,
+            removed_submodule: None,
             notifications: Notifications::default(),
             list_focus,
             scroll: VirtualListScrollHandle::new(),
@@ -397,6 +404,8 @@ impl RepoView {
         } else if let Some(Prompt::Tag(prompt)) = &self.prompt {
             prompt.focus(window, cx);
         } else if let Some(Prompt::Worktree(prompt)) = &self.prompt {
+            prompt.focus(window, cx);
+        } else if let Some(Prompt::Submodule(prompt)) = &self.prompt {
             prompt.focus(window, cx);
         } else if self.diff.is_some() || self.blame.is_some() {
             self.diff_focus.focus(window, cx);
@@ -596,8 +605,12 @@ impl RepoView {
         let Some(doc) = open.document.as_ref().filter(|doc| doc.dark != dark) else {
             return;
         };
-        let (path, diff) = (open.path.clone(), doc.diff.clone());
-        let task = cx.background_spawn(async move { DiffDocument::new(diff, dark) });
+        let (path, diff, submodule) = (open.path.clone(), doc.diff.clone(), doc.submodule.clone());
+        let task = cx.background_spawn(async move {
+            let mut document = DiffDocument::new(diff, dark);
+            document.submodule = submodule;
+            document
+        });
         self._diff_load = Some(cx.spawn(async move |this, cx| {
             let document = task.await;
             let _ = this.update(cx, |view, cx| {
@@ -666,7 +679,7 @@ impl RepoView {
                 DiffSource::Between(base, target) => reader.compare_file_diff(base, target, &path),
                 DiffSource::Working(area) => reader.working_file_diff(*area, &path),
             };
-            diff.map(|diff| DiffDocument::new(diff, dark))
+            diff.map(|diff| DiffDocument::new(diff, dark).with_submodule_log(reader.as_ref()))
         });
         self._diff_load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -799,6 +812,7 @@ impl RepoView {
                     let mut sections = ref_tree(&snapshot.refs, &snapshot.head, &filter);
                     let worktrees = &snapshot.worktrees;
                     sections.extend(worktree_section(worktrees, &self.path, &filter));
+                    sections.extend(submodule_section(&snapshot.submodules, &filter));
                     let filtering = !filter.trim().is_empty();
                     panel_rows(
                         &sections,
@@ -819,6 +833,27 @@ impl RepoView {
     pub fn open_worktree(&mut self, path: &Path, cx: &mut Context<Self>) {
         if path != self.path && path.is_dir() {
             cx.emit(RepoEvent::OpenRepo(path.to_path_buf()));
+        }
+    }
+
+    /// Whether the repository declares a submodule at `path`.
+    pub fn is_submodule(&self, path: &str) -> bool {
+        let snapshot = self.snapshot();
+        snapshot.is_some_and(|s| s.submodules.iter().any(|sub| sub.path == path))
+    }
+
+    /// Folder of the submodule at `path`.
+    pub fn submodule_folder(&self, path: &str) -> PathBuf {
+        self.path.join(path)
+    }
+
+    /// Opens a cloned submodule in its tab.
+    pub fn open_submodule(&mut self, path: &str, cx: &mut Context<Self>) {
+        let folder = self.submodule_folder(path);
+        if folder.join(".git").exists() {
+            cx.emit(RepoEvent::OpenRepo(folder));
+        } else {
+            self.offer_initialize(path, cx);
         }
     }
 
@@ -1039,6 +1074,7 @@ impl RepoView {
                 if let Some(news) = self.news.take() {
                     self.announce_news(news, cx);
                 }
+                self.check_submodules(cx);
                 if head_moved {
                     self.load_history(cx);
                     let head = self.snapshot().and_then(|s| s.head.target().cloned());
