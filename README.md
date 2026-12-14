@@ -63,6 +63,10 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 - Worktrees: list them in the side panel and open each one in its tab, create one from a branch or
   a commit, delete one (with a count of what would be lost) or clean up those whose folder is gone.
   A branch checked out in another worktree takes you there instead of failing.
+- Submodules: see what each one needs (not initialized, other commit, modified, in conflict), open
+  one in its tab, initialize or update them, add or remove one (with *Undo* until it is committed),
+  and read a changed submodule as the commits it gained or lost. After a checkout, pull, merge or
+  rebase, the submodules left behind are announced, or updated by themselves if you ask for it.
 - Undo the last cherry-pick, revert, merge or rebase, from its message or the *Repository* menu: the
   branch goes back where it was, or a revert is made if it was already pushed.
 - Merges, rebases, cherry-picks and reverts stopped by conflicts: a banner to continue, skip a
@@ -91,7 +95,7 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 
 ## Status
 
-Early days: **v0.17**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+Early days: **v0.18**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
 macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
 Windows will come later.
 
@@ -100,7 +104,7 @@ Windows will come later.
 The goal is a complete Git GUI. None of this exists yet; the order may change, and there are no
 dates.
 
-1. Submodules and the reflog.
+1. The reflog.
 
 Actions run your own `git`, so your hooks, configuration, keys and signatures apply as they do in a
 terminal. You choose which `git` at the first launch, and can change it in Settings.
