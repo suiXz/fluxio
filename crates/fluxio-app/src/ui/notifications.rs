@@ -35,6 +35,8 @@ struct Notification {
     undo: bool,
     /// Offers to force push the commits just rewritten.
     force_push: bool,
+    /// Offers to bring submodules to the commit the parent expects.
+    submodules: Option<SubmoduleOffer>,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -52,6 +54,22 @@ pub(super) struct Failure {
     pub failure: Option<GitFailure>,
     /// Git's message is shown under the files.
     pub details: bool,
+}
+
+/// A button that runs `git submodule update` on some submodules.
+#[derive(Clone)]
+pub(super) enum SubmoduleOffer {
+    Update(Vec<String>),
+    Initialize(String),
+}
+
+impl SubmoduleOffer {
+    fn paths(&self) -> Vec<String> {
+        match self {
+            SubmoduleOffer::Update(paths) => paths.clone(),
+            SubmoduleOffer::Initialize(path) => vec![path.clone()],
+        }
+    }
 }
 
 /// What was there before an action that has just ended.
@@ -81,6 +99,7 @@ impl Notifications {
             body,
             undo: false,
             force_push: false,
+            submodules: None,
             left,
             hovered: false,
         });
@@ -125,6 +144,21 @@ impl RepoView {
         self.notifications.push(title, Body::Text(text));
         if let Some(item) = self.notifications.items.last_mut() {
             item.undo = true;
+        }
+        cx.notify();
+    }
+
+    /// Says something about submodules, with a button to update them.
+    pub(super) fn announce_submodules(
+        &mut self,
+        title: String,
+        text: String,
+        offer: SubmoduleOffer,
+        cx: &mut Context<Self>,
+    ) {
+        self.notifications.push(title, Body::Text(text));
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.submodules = Some(offer);
         }
         cx.notify();
     }
@@ -486,6 +520,22 @@ fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
                 move |view, window, cx| {
                     view.close_notification(id, cx);
                     view.ask_force_push(window, cx);
+                },
+            ))
+        }))
+        .children(item.submodules.clone().map(|offer| {
+            let label = match offer {
+                SubmoduleOffer::Update(_) => t!("submodule.update"),
+                SubmoduleOffer::Initialize(_) => t!("submodule.initialize"),
+            };
+            button_row(button(
+                ("notification-submodules", id),
+                label,
+                Look::Plain,
+                cx,
+                move |view, _, cx| {
+                    view.close_notification(id, cx);
+                    view.update_submodules(offer.paths(), cx);
                 },
             ))
         }))

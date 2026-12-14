@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use fluxio_core::{
     ChangeArea, CommitDetails, CommitId, FileChange, GitRef, Head, ReadError, RepositoryReader,
+    Submodule,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, h_resizable, resizable_panel};
@@ -108,6 +109,8 @@ pub struct RepoView {
     pub(super) queue: VecDeque<GitAction>,
     /// Folder of the worktree being added, opened in a tab once it is there.
     pub(super) open_added: Option<PathBuf>,
+    /// Submodules as last compared, to tell which ones the parent left behind.
+    pub(super) submodules_seen: Option<Arc<Vec<Submodule>>>,
     /// Set once git has been running long enough to be worth saying.
     pub(super) acting_slowly: bool,
     pub(super) _slow: Option<Task<()>>,
@@ -277,6 +280,7 @@ impl RepoView {
             _patch: None,
             queue: VecDeque::new(),
             open_added: None,
+            submodules_seen: None,
             acting_slowly: false,
             _slow: None,
             changing_index: false,
@@ -833,6 +837,8 @@ impl RepoView {
         let folder = self.submodule_folder(path);
         if folder.join(".git").exists() {
             cx.emit(RepoEvent::OpenRepo(folder));
+        } else {
+            self.offer_initialize(path, cx);
         }
     }
 
@@ -1052,6 +1058,7 @@ impl RepoView {
                 if let Some(news) = self.news.take() {
                     self.announce_news(news, cx);
                 }
+                self.check_submodules(cx);
                 if head_moved {
                     self.load_history(cx);
                     let head = self.snapshot().and_then(|s| s.head.target().cloned());

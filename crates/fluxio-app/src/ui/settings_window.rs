@@ -16,7 +16,7 @@ use super::theme::{change_appearance, current_appearance};
 use crate::git_choice::{KnownGits, change_git, current_git, find_gits, known_gits, pick_git};
 use crate::i18n::{change_language, current_language};
 use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
-use crate::settings::{Appearance, Language};
+use crate::settings::{Appearance, Language, Settings as Preferences, settings_dir};
 
 /// The open settings window, if any.
 #[derive(Clone, Copy)]
@@ -113,6 +113,18 @@ fn appearance_field() -> SettingField<SharedString> {
             if let Some(appearance) = Appearance::from_code(&code) {
                 change_appearance(appearance, cx);
             }
+        },
+    )
+}
+
+fn submodules_field() -> SettingField<bool> {
+    SettingField::checkbox(
+        |cx| Preferences::load(&settings_dir(cx)).update_submodules_automatically,
+        |checked, cx| {
+            let dir = settings_dir(cx);
+            let mut settings = Preferences::load(&dir);
+            settings.update_submodules_automatically = checked;
+            let _ = settings.save(&dir);
         },
     )
 }
@@ -214,9 +226,18 @@ impl Render for SettingsView {
                                         appearance_field(),
                                     )),
                             )
-                            .group(SettingGroup::new().title(t!("settings.git.group")).item(
-                                SettingItem::new(t!("settings.git.label"), git_field(&known)),
-                            ))
+                            .group(
+                                SettingGroup::new()
+                                    .title(t!("settings.git.group"))
+                                    .item(SettingItem::new(
+                                        t!("settings.git.label"),
+                                        git_field(&known),
+                                    ))
+                                    .item(SettingItem::new(
+                                        t!("settings.submodules.label"),
+                                        submodules_field(),
+                                    )),
+                            )
                             .groups(apps),
                     ),
             )
