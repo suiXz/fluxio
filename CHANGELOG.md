@@ -3,6 +3,25 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.18.0] - 2026-12-14
+
+### Added
+
+- Submodules section in the side panel: each submodule with its folder, its commits and a badge for
+  what it needs (not initialized, other commit with how far ahead or behind, modified, in conflict,
+  missing). A double click or *Open in a Tab* opens a submodule in its own tab, marked with a
+  submodule icon; a double click on one never cloned offers to initialize it.
+- Initialize or update a submodule, update them all, or synchronize their URLs from the menus.
+- After a checkout, pull, merge or rebase, a message names the submodules left on another commit,
+  with an *Update* button. With *Update submodules automatically* (Settings › Git, off by default)
+  they are updated at once; a modified submodule is never moved and is named instead.
+- A changed submodule shows its old and new commit and the commits between them, instead of
+  `Subproject commit` lines. Discarding it puts it back on its commit; in a conflict, the side kept
+  gives its commit.
+- Add a submodule from a window: the repository to clone, its folder (named after the repository)
+  and an optional branch. Remove one: the window counts the changed files and the commits no remote
+  has that would be lost; its tab closes first. *Undo* brings it back until the removal is committed.
+
 ## [0.17.0] - 2026-12-13
 
 ### Added
@@ -351,6 +370,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.18.0]: https://github.com/suiXz/fluxio/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/suiXz/fluxio/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/suiXz/fluxio/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/suiXz/fluxio/compare/v0.14.0...v0.15.0
