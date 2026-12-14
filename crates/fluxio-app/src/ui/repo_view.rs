@@ -42,7 +42,7 @@ use super::{
 };
 use crate::i18n::{explain_read_error, sync_placeholder};
 use crate::model::ref_tree::{
-    PanelRow, SectionKind, folder_key, panel_rows, ref_tree, worktree_section,
+    PanelRow, SectionKind, folder_key, panel_rows, ref_tree, submodule_section, worktree_section,
 };
 use crate::model::search::SearchState;
 use crate::model::snapshot::RepoSnapshot;
@@ -789,6 +789,7 @@ impl RepoView {
                     let mut sections = ref_tree(&snapshot.refs, &snapshot.head, &filter);
                     let worktrees = &snapshot.worktrees;
                     sections.extend(worktree_section(worktrees, &self.path, &filter));
+                    sections.extend(submodule_section(&snapshot.submodules, &filter));
                     let filtering = !filter.trim().is_empty();
                     panel_rows(
                         &sections,
@@ -809,6 +810,19 @@ impl RepoView {
     pub fn open_worktree(&mut self, path: &Path, cx: &mut Context<Self>) {
         if path != self.path && path.is_dir() {
             cx.emit(RepoEvent::OpenRepo(path.to_path_buf()));
+        }
+    }
+
+    /// Folder of the submodule at `path`.
+    pub fn submodule_folder(&self, path: &str) -> PathBuf {
+        self.path.join(path)
+    }
+
+    /// Opens a cloned submodule in its tab.
+    pub fn open_submodule(&mut self, path: &str, cx: &mut Context<Self>) {
+        let folder = self.submodule_folder(path);
+        if folder.join(".git").exists() {
+            cx.emit(RepoEvent::OpenRepo(folder));
         }
     }
 
