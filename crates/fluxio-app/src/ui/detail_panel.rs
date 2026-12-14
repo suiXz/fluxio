@@ -4,7 +4,7 @@ use std::rc::Rc;
 use fluxio_core::{ChangeStatus, FileChange, TagInfo};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::{ActiveTheme, v_virtual_list};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable, v_virtual_list};
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, ElementId, FontWeight, Hsla, SharedString,
     TestSupportExt, Window, div, prelude::*, px, size,
@@ -16,6 +16,7 @@ pub(super) const FILE_ROW: f32 = 24.0;
 const MAX_MESSAGE_HEIGHT: f32 = 240.0;
 
 use super::file_history;
+use super::icons;
 use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
 use super::{PANEL_PADDING, scrolling, working, zoomed};
@@ -436,6 +437,16 @@ pub(super) fn change_row(
                 })
                 .child(div().flex_none().max_w_full().truncate().child(name)),
         )
+        .when(view.is_submodule(&change.path), |row| {
+            let id = ElementId::Name(format!("submodule-mark:{}", change.path).into());
+            row.child(
+                div()
+                    .id(id)
+                    .test_support()
+                    .flex_none()
+                    .child(Icon::new(icons::SUBMODULE).xsmall().text_color(muted)),
+            )
+        })
         .when(conflict, |row| {
             row.child(
                 div()

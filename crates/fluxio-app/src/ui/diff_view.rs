@@ -1,7 +1,9 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use fluxio_core::{DiffLine, FileDiff, LineEnding, LineKind};
+use fluxio_core::{
+    CommitId, DiffLine, FileDiff, LineEnding, LineKind, RepositoryReader, SubmoduleLog,
+};
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, v_virtual_list};
 use gpui_kit::{
     AnyElement, ClickEvent, Context, ElementId, HighlightStyle, Hsla, SharedString, StyledText,
@@ -40,8 +42,19 @@ pub enum SplitItem {
     Pair(usize, Option<usize>, Option<usize>),
 }
 
+/// A submodule moved from one commit to another, and the commits between them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubmoduleDiff {
+    pub from: Option<CommitId>,
+    pub to: Option<CommitId>,
+    /// None when the submodule is not cloned, or lacks one of the commits.
+    pub log: Option<SubmoduleLog>,
+}
+
 /// A file diff prepared for display: flat rows, highlights and hunk positions.
 pub struct DiffDocument {
+    /// Set when the file is a submodule: shown as commits, not lines.
+    pub submodule: Option<SubmoduleDiff>,
     pub diff: FileDiff,
     pub items: Vec<DiffItem>,
     pub split_items: Vec<SplitItem>,
@@ -116,6 +129,7 @@ impl DiffDocument {
             })
             .collect();
         Self {
+            submodule: None,
             diff,
             items,
             split_items,
@@ -129,6 +143,22 @@ impl DiffDocument {
     }
 
     /// Row of each hunk header in the given layout.
+    /// Reads the commits between the two commits of a submodule, when the file is one.
+    pub fn with_submodule_log(mut self, reader: &dyn RepositoryReader) -> Self {
+        let Some((from, to)) = self.diff.submodule_commits() else {
+            return self;
+        };
+        let log = match (&from, &to) {
+            (Some(from), Some(to)) => reader
+                .submodule_log(&self.diff.path, from, to)
+                .ok()
+                .flatten(),
+            _ => None,
+        };
+        self.submodule = Some(SubmoduleDiff { from, to, log });
+        self
+    }
+
     pub fn hunk_rows(&self, layout: DiffLayout) -> &[usize] {
         match layout {
             DiffLayout::Unified => &self.hunk_rows,
@@ -225,6 +255,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
             .text_color(muted)
             .child(t!("status.loading"))
             .into_any_element(),
+        Some(doc) if doc.submodule.is_some() => submodule_summary(path, doc, cx),
         Some(doc) if doc.diff.is_binary => div()
             .id("diff-binary")
             .test_support()
@@ -281,6 +312,109 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .child(header)
         .child(body)
         .children(selection_bar(view, cx))
+        .into_any_element()
+}
+
+/// A submodule change: its two commits, then the commits between them.
+fn submodule_summary(path: &str, doc: &DiffDocument, cx: &mut Context<RepoView>) -> AnyElement {
+    let Some(sub) = &doc.submodule else {
+        return div().into_any_element();
+    };
+    let (muted, added, removed) = (
+        cx.theme().muted_foreground,
+        rgb_hex(ADDED),
+        rgb_hex(REMOVED),
+    );
+    let short = |id: &Option<CommitId>| {
+        id.as_ref()
+            .map_or("—".to_owned(), |id| id.short().to_owned())
+    };
+    let title = format!("{path} : {} → {}", short(&sub.from), short(&sub.to));
+    let commit_row = |commit: &fluxio_core::Commit, sign: &'static str, color: Hsla| {
+        div()
+            .id(ElementId::Name(
+                format!("submodule-commit:{}", commit.id).into(),
+            ))
+            .test_support()
+            .aria_label(commit.summary.clone())
+            .flex()
+            .gap_3()
+            .py_1()
+            .child(div().flex_none().text_color(color).child(sign))
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(muted)
+                    .child(commit.id.short().to_owned()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(commit.summary.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(muted)
+                    .child(commit.author.name.clone()),
+            )
+    };
+    let (status, rows): (String, Vec<AnyElement>) = match &sub.log {
+        Some(log) => {
+            let mut parts = Vec::new();
+            if !log.ahead.is_empty() {
+                parts.push(t!("submodule.diff.ahead", count = log.ahead.len()).into_owned());
+            }
+            if !log.behind.is_empty() {
+                parts.push(t!("submodule.diff.behind", count = log.behind.len()).into_owned());
+            }
+            let ahead = log
+                .ahead
+                .iter()
+                .map(|c| commit_row(c, "+", added).into_any_element());
+            let behind = log
+                .behind
+                .iter()
+                .map(|c| commit_row(c, "−", removed).into_any_element());
+            (parts.join(" · "), ahead.chain(behind).collect())
+        }
+        None if sub.from.is_none() => (t!("submodule.diff.added").into_owned(), Vec::new()),
+        None if sub.to.is_none() => (t!("submodule.diff.removed").into_owned(), Vec::new()),
+        None => (t!("submodule.diff.unknown").into_owned(), Vec::new()),
+    };
+    let opened = path.to_owned();
+    div()
+        .id("diff-submodule")
+        .test_support()
+        .p_4()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .id("diff-submodule-title")
+                .test_support()
+                .aria_label(title.clone())
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .child(
+            div()
+                .id("diff-submodule-status")
+                .test_support()
+                .aria_label(status.clone())
+                .text_color(muted)
+                .child(status),
+        )
+        .child(div().flex().flex_col().children(rows))
+        .child(div().flex().child(button(
+            "diff-open-submodule",
+            t!("submodule.diff.open"),
+            cx,
+            move |view, _, cx| view.open_submodule(&opened, cx),
+        )))
         .into_any_element()
 }
 

@@ -4,9 +4,9 @@ use common::make_demo;
 use std::path::{Path, PathBuf};
 
 use fluxio_app::model::ref_tree::{
-    RefNode, SectionKind, ref_tree, worktree_label, worktree_section,
+    RefNode, SectionKind, ref_tree, submodule_section, worktree_label, worktree_section,
 };
-use fluxio_core::{CommitId, GitRef, Head, RepositoryReader, Worktree, WorktreeHead};
+use fluxio_core::{CommitId, GitRef, Head, RepositoryReader, Submodule, Worktree, WorktreeHead};
 use fluxio_git::GixRepository;
 
 fn demo_refs() -> (tempfile::TempDir, Vec<GitRef>, Head) {
@@ -24,6 +24,7 @@ fn names(nodes: &[RefNode]) -> Vec<String> {
             RefNode::Folder { name, .. } => format!("{name}/"),
             RefNode::Leaf { name, .. } => name.clone(),
             RefNode::Worktree { worktree, .. } => worktree.folder_name(),
+            RefNode::Submodule(sub) => sub.path.clone(),
         })
         .collect()
 }
@@ -183,4 +184,39 @@ fn a_worktree_label_is_its_branch_or_its_detached_commit() {
     let worktrees = three_worktrees();
     assert_eq!(worktree_label(&worktrees[2]), "fix/login");
     assert_eq!(worktree_label(&worktrees[1]), "HEAD detached · 4e8a1c2");
+}
+
+fn submodule(path: &str, url: &str) -> Submodule {
+    Submodule {
+        name: path.into(),
+        path: path.into(),
+        url: url.into(),
+        branch: None,
+        expected: Some(CommitId::new("a".repeat(40))),
+        current: Some(CommitId::new("a".repeat(40))),
+        initialized: true,
+        missing: false,
+        modified: false,
+        conflict: false,
+        relation: Some((0, 0)),
+    }
+}
+
+#[test]
+fn no_submodule_section_without_a_submodule() {
+    assert_eq!(submodule_section(&[], ""), None);
+}
+
+#[test]
+fn the_submodule_section_lists_them_and_filters_by_path_or_url() {
+    let subs = [
+        submodule("docs/theme", "https://example.test/theme.git"),
+        submodule("libs/parser", "https://example.test/parser.git"),
+    ];
+    let section = submodule_section(&subs, "").unwrap();
+    assert_eq!((section.kind, section.count), (SectionKind::Submodules, 2));
+    assert_eq!(names(&section.nodes), ["docs/theme", "libs/parser"]);
+    let by_url = submodule_section(&subs, "PARSER.git").unwrap();
+    assert_eq!(names(&by_url.nodes), ["libs/parser"]);
+    assert_eq!(submodule_section(&subs, "nothing"), None);
 }

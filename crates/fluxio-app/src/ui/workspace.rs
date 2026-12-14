@@ -5,7 +5,7 @@ use fluxio_git::{GixRepository, OpenError, RepositoryWatcher};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, Context, DispatchPhase, Entity, PathPromptOptions,
+    AnyElement, AnyWindowHandle, App, Context, DispatchPhase, Entity, Global, PathPromptOptions,
     ScrollEvent, Subscription, TitlebarOptions, Window, WindowOptions, canvas, div, prelude::*, px,
 };
 use rust_i18n::t;
@@ -91,6 +91,11 @@ pub struct Workspace {
     keeps_session: bool,
     _subscriptions: Vec<Subscription>,
 }
+
+/// Repositories opened while this is set are not watched: their changes show on the next read.
+pub struct Unwatched;
+
+impl Global for Unwatched {}
 
 impl Workspace {
     pub fn new(settings_dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -192,10 +197,14 @@ impl Workspace {
         let path = repo.root();
         let repo = Arc::new(repo);
         let (changes, feed) = futures::channel::mpsc::unbounded();
-        let watcher = RepositoryWatcher::start(&repo, move |change| {
-            let _ = changes.unbounded_send(change);
-        })
-        .ok();
+        let watcher = (!cx.has_global::<Unwatched>())
+            .then(|| {
+                RepositoryWatcher::start(&repo, move |change| {
+                    let _ = changes.unbounded_send(change);
+                })
+                .ok()
+            })
+            .flatten();
         let settings_dir = self.settings_dir.clone();
         let view = cx.new(|cx| RepoView::new(repo, path, &settings_dir, window, cx));
         view.update(cx, |view, cx| view.watch_changes(feed, watcher, cx));
