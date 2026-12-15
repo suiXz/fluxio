@@ -5,18 +5,19 @@ use std::rc::Rc;
 
 use fluxio_core::{CommitDetails, CommitId, ReflogEntry, ReflogRow};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme, Sizable, StyledExt, VirtualListScrollHandle, button::Button, v_virtual_list,
 };
 use gpui_kit::{
-    AnyElement, Context, Entity, SharedString, Subscription, TestSupportExt, Window, div,
-    prelude::*, px, size,
+    AnyElement, ClickEvent, Context, Entity, SharedString, Subscription, TestSupportExt, Window,
+    div, prelude::*, px, size,
 };
 use rust_i18n::t;
 
 use super::detail_panel::{FileRow, change_row};
+use super::reflog_actions::entry_menu;
 use super::repo_view::{DiffSource, RepoView};
 use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::i18n::edit_menu;
@@ -75,6 +76,11 @@ impl ReflogPanel {
     }
 
     /// The lines on screen.
+    /// Whether git has removed the commit shown off the graph.
+    pub fn is_gone(&self, id: &CommitId) -> bool {
+        matches!(&self.off_graph, Some((shown, Some(Err(())))) if shown == id)
+    }
+
     pub fn lines(&self, cx: &gpui_kit::App) -> Vec<ReflogLine> {
         let Some(entries) = &self.entries else {
             return Vec::new();
@@ -476,6 +482,8 @@ fn entry_row(
     let tip = format!("{}\n{}", entry.message, full_date(entry.time));
     let current = panel.current == Some(index);
     let lost = panel.is_lost(&entry.new);
+    let weak = cx.entity().downgrade();
+    let (selector, id, at) = (entry.selector.clone(), entry.new.clone(), entry.new.clone());
     let tag = |text: SharedString, color| {
         div()
             .flex_none()
@@ -500,7 +508,12 @@ fn entry_row(
         .cursor_pointer()
         .when(current, |row| row.bg(active))
         .when(!current, |row| row.hover(move |d| d.bg(hover)))
-        .on_click(cx.listener(move |view, _, _, cx| view.open_reflog_entry(index, cx)))
+        .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
+            view.open_reflog_entry(index, cx);
+            if event.click_count() == 2 {
+                view.ask_checkout_entry(at.clone(), window, cx);
+            }
+        }))
         .flex()
         .gap_2()
         .items_center()
@@ -531,6 +544,7 @@ fn entry_row(
         .when(index == 0 && !lost, |row| {
             row.child(tag(t!("reflog.current").into_owned().into(), muted))
         })
+        .context_menu(move |menu, _, cx| entry_menu(menu, &weak, selector.clone(), id.clone(), cx))
         .into_any_element()
 }
 
@@ -556,6 +570,8 @@ fn group_row(
         clock(entries[first].time)
     );
     let current = panel.current == Some(first);
+    let weak = cx.entity().downgrade();
+    let (selector, id) = (entries[first].selector.clone(), entries[first].new.clone());
     div()
         .id(("reflog-group", first))
         .test_support()
@@ -596,6 +612,7 @@ fn group_row(
                 )
                 .child(div().truncate().text_xs().text_color(muted).child(origin)),
         )
+        .context_menu(move |menu, _, cx| entry_menu(menu, &weak, selector.clone(), id.clone(), cx))
         .into_any_element()
 }
 
@@ -672,7 +689,31 @@ fn off_graph(
                 .font_semibold()
                 .child(commit.summary.clone()),
         )
-        .child(div().text_xs().text_color(muted).child(origin));
+        .child(div().text_xs().text_color(muted).child(origin))
+        .child(
+            div()
+                .flex()
+                .gap_2()
+                .py_1()
+                .child({
+                    let at = commit.id.clone();
+                    Button::new("reflog-create-branch")
+                        .small()
+                        .label(t!("branch.create.menu"))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            view.ask_new_branch(at.clone(), window, cx)
+                        }))
+                })
+                .child({
+                    let at = commit.id.clone();
+                    Button::new("reflog-checkout")
+                        .small()
+                        .label(t!("refs_menu.switch"))
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            view.ask_checkout_entry(at.clone(), window, cx)
+                        }))
+                }),
+        );
     for (i, change) in details.changes.iter().enumerate() {
         let path = change.path.clone();
         let row = FileRow {
