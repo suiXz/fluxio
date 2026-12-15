@@ -364,6 +364,14 @@ impl RepoSnapshot {
         tags
     }
 
+    /// Whether a ref reaches the commit, hidden from the graph or not.
+    pub fn knows(&self, id: &CommitId) -> bool {
+        match &self.all {
+            Some(all) => all.iter().any(|commit| &commit.id == id),
+            None => self.index.contains_key(id),
+        }
+    }
+
     pub fn row_of(&self, id: &CommitId) -> Option<usize> {
         self.index.get(id).copied()
     }

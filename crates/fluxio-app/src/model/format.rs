@@ -81,6 +81,18 @@ pub fn display_summary(summary: &str, is_stash: bool) -> &str {
         .unwrap_or(summary)
 }
 
+/// Calendar day in the time's own offset, as (year, month, day).
+pub fn day_of(time: Timestamp) -> (i64, i64, i64) {
+    let (year, month, day, _, _) = civil(time);
+    (year, month, day)
+}
+
+/// Hour and minute in the time's own offset, e.g. "14:32".
+pub fn clock(time: Timestamp) -> String {
+    let (_, _, _, hour, minute) = civil(time);
+    format!("{hour:02}:{minute:02}")
+}
+
 /// Calendar date and time in the commit's own offset (Howard Hinnant's days-to-civil algorithm).
 fn civil(time: Timestamp) -> (i64, i64, i64, i64, i64) {
     let local = time.seconds + i64::from(time.offset_minutes) * MINUTE;

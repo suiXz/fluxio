@@ -258,6 +258,7 @@ fn render_row(
                 } else {
                     menu.item(item("refs_menu.hide", RepoView::hide_ref))
                 };
+                let reflog = (entity.clone(), ref_name.clone());
                 let (entity, full_name) = (entity.clone(), full_name.clone());
                 menu.item(item("refs_menu.show_only", RepoView::show_only_ref))
                     .separator()
@@ -269,6 +270,14 @@ fn render_row(
                             },
                         ),
                     )
+                    .when(merges, |menu| {
+                        let (entity, name) = reflog;
+                        let label = t!("reflog.menu_branch", name = name);
+                        menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                            let _ =
+                                entity.update(cx, |view, cx| view.open_reflog(&name, window, cx));
+                        }))
+                    })
             })
             .into_any_element()
         }

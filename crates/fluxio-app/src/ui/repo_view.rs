@@ -35,6 +35,7 @@ use super::file_history::FileHistory;
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
 use super::rebase_plan::{self, OpenPlan};
+use super::reflog_panel::ReflogPanel;
 use super::undo::{DeletedTag, UndoKind, Undoable};
 use super::working::Working;
 use super::{
@@ -167,6 +168,7 @@ pub struct RepoView {
     pub(super) files_scroll: VirtualListScrollHandle,
     pub(super) staged_scroll: VirtualListScrollHandle,
     pub(super) history_scroll: VirtualListScrollHandle,
+    pub(super) reflog_scroll: VirtualListScrollHandle,
     pub(super) diff_focus: FocusHandle,
     pub(super) refocus_list: bool,
     search: Option<SearchUi>,
@@ -182,6 +184,9 @@ pub struct RepoView {
     _compare_load: Option<Task<()>>,
     pub(super) history: Option<FileHistory>,
     pub(super) _history_load: Option<Task<()>>,
+    pub(super) reflog: Option<ReflogPanel>,
+    pub(super) _reflog_load: Option<Task<()>>,
+    pub(super) _reflog_commit_load: Option<Task<()>>,
     _diff_load: Option<Task<()>>,
     _changes: Option<Task<()>>,
     _watcher: Option<RepositoryWatcher>,
@@ -322,6 +327,7 @@ impl RepoView {
             files_scroll: VirtualListScrollHandle::new(),
             staged_scroll: VirtualListScrollHandle::new(),
             history_scroll: VirtualListScrollHandle::new(),
+            reflog_scroll: VirtualListScrollHandle::new(),
             diff_focus: cx.focus_handle(),
             refocus_list: false,
             search: None,
@@ -335,6 +341,9 @@ impl RepoView {
             _compare_load: None,
             history: None,
             _history_load: None,
+            reflog: None,
+            _reflog_load: None,
+            _reflog_commit_load: None,
             _diff_load: None,
             _changes: None,
             _watcher: None,
@@ -374,6 +383,7 @@ impl RepoView {
             &self.files_scroll,
             &self.staged_scroll,
             &self.history_scroll,
+            &self.reflog_scroll,
         ] {
             let base = handle.base_handle();
             let offset = base.offset();
@@ -1060,6 +1070,7 @@ impl RepoView {
                 }
                 self.state = LoadState::Ready;
                 self.refresh_error = None;
+                self.load_reflog(cx);
                 if let Some(news) = self.news.take() {
                     self.announce_news(news, cx);
                 }
@@ -1146,6 +1157,8 @@ impl RepoView {
             self.close_diff(cx);
         } else if self.history.is_some() {
             self.close_history(cx);
+        } else if self.reflog.is_some() {
+            self.close_reflog(cx);
         } else if self.comparison.is_some() {
             self.close_comparison(cx);
         } else {
@@ -1523,6 +1536,7 @@ impl Render for RepoView {
             .key_context(REPO_VIEW)
             .on_action(cx.listener(Self::on_toggle_refs))
             .on_action(cx.listener(Self::on_undo_last))
+            .on_action(cx.listener(Self::on_show_reflog))
             .on_action(cx.listener(Self::on_close_overlay))
             .on_action(cx.listener(Self::on_search))
             .on_action(cx.listener(Self::on_focus_refs_filter))

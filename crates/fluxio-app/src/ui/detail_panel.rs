@@ -17,6 +17,7 @@ const MAX_MESSAGE_HEIGHT: f32 = 240.0;
 
 use super::file_history;
 use super::icons;
+use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
 use super::{PANEL_PADDING, scrolling, working, zoomed};
 use crate::model::format::{display_summary, full_date, initials, short_tag_message, tagged_by};
@@ -77,6 +78,9 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .text_sm();
     if let Some(history) = view.file_history() {
         return file_history::render(view, history, panel, cx);
+    }
+    if let Some(reflog) = view.reflog() {
+        return reflog_panel::render(view, reflog, panel, cx);
     }
     if let Some(comparison) = view.comparison() {
         return render_comparison(view, comparison, panel, cx);
