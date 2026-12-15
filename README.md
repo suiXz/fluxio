@@ -67,6 +67,9 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
   one in its tab, initialize or update them, add or remove one (with *Undo* until it is committed),
   and read a changed submodule as the commits it gained or lost. After a checkout, pull, merge or
   rebase, the submodules left behind are announced, or updated by themselves if you ask for it.
+- Reflog: where HEAD or a branch has been, with the commits no branch holds any more. Create a
+  branch on a lost commit, check it out, cherry-pick it, or put the current branch back on an entry
+  (with *Undo*).
 - Undo the last cherry-pick, revert, merge or rebase, from its message or the *Repository* menu: the
   branch goes back where it was, or a revert is made if it was already pushed.
 - Merges, rebases, cherry-picks and reverts stopped by conflicts: a banner to continue, skip a
@@ -95,16 +98,14 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 
 ## Status
 
-Early days: **v0.18**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+Early days: **v0.19**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
 macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
 Windows will come later.
 
 ## Roadmap
 
-The goal is a complete Git GUI. None of this exists yet; the order may change, and there are no
-dates.
-
-1. The reflog.
+The goal is a complete Git GUI. The first roadmap is done; the next steps will be listed here once
+chosen.
 
 Actions run your own `git`, so your hooks, configuration, keys and signatures apply as they do in a
 terminal. You choose which `git` at the first launch, and can change it in Settings.

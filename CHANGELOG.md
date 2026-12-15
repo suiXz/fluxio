@@ -3,6 +3,22 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.19.0] - 2026-12-15
+
+### Added
+
+- Reflog in the side panel (⌘Y, *Repository › Reflog*, or *Reflog of …* on a branch): where HEAD or
+  a branch has been, grouped by day, with each action (commit, amend, checkout, merge, pull, rebase,
+  reset, cherry-pick…) and its `name@{n}`. A rebase or a run of cherry-picks folds into one line.
+- Commits that no branch holds any more are marked *off the branches*; a checkbox keeps only them,
+  and a search filters by message, SHA or name. Choosing an entry selects its commit in the graph,
+  or shows a commit off the graph under the list, with a warning and its files.
+- From an entry: create a branch or a tag there, checkout, cherry-pick, compare with the current
+  branch, or copy its SHA or selector.
+- *Put ‹branch› Back Here…* moves the current branch to an entry with `git reset --keep`, after a
+  window that lists the commits leaving the branch and those coming back, and warns about commits
+  never pushed. *Undo* moves it back.
+
 ## [0.18.0] - 2026-12-14
 
 ### Added
@@ -370,6 +386,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.19.0]: https://github.com/suiXz/fluxio/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/suiXz/fluxio/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/suiXz/fluxio/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/suiXz/fluxio/compare/v0.15.0...v0.16.0
