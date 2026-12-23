@@ -1,0 +1,201 @@
+//! Launches the user's git, reads what it says and stops it.
+
+use std::io::{Read, Write};
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use crate::actions::{GitFailure, GitProblem};
+use crate::programs::TerminalEnv;
+
+const CHECK_EVERY: Duration = Duration::from_millis(20);
+const LAST_WORDS: Duration = Duration::from_secs(1);
+/// What git gets to clean up after itself before it is killed.
+const CLEAN_UP: Duration = Duration::from_secs(5);
+
+/// Variables that would send git to another repository than the one on screen.
+const FOREIGN: [&str; 4] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+];
+
+/// How a command ends when the user stops it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    Kill,
+    /// Asks git and the programs it started to end, so that they remove what they had begun.
+    Ask,
+}
+
+/// The user's git, about to run in `folder` and unable to ask anything.
+pub fn git(program: &Path, env: &TerminalEnv, folder: &Path) -> Command {
+    let mut command = Command::new(program);
+    command
+        .current_dir(folder)
+        .stdin(Stdio::null())
+        // Nobody could answer a question asked in a terminal.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_EDITOR", ":");
+    for name in FOREIGN {
+        command.env_remove(name);
+    }
+    let values = [("PATH", &env.path), ("SSH_AUTH_SOCK", &env.ssh_agent)];
+    for (name, value) in values {
+        if let Some(value) = value {
+            command.env(name, value);
+        }
+    }
+    command
+}
+
+/// Runs a command until its end, or until `cancelled` is set: the failure is then empty.
+///
+/// `heard` gets the errors as they come. They are given back, then the normal output, when `keep`
+/// is set.
+pub fn run(
+    command: &mut Command,
+    input: Option<Vec<u8>>,
+    cancelled: &AtomicBool,
+    keep: bool,
+    stop: Stop,
+    mut heard: impl FnMut(&[u8]),
+) -> Result<[String; 2], GitFailure> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let unusable = |err: std::io::Error| {
+        GitFailure::from(GitProblem::CannotRun(program.clone(), err.to_string()))
+    };
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
+    if stop == Stop::Ask {
+        // A group of its own: the programs git starts are stopped with it.
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(unusable)?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        // Written apart: git may answer before it has read everything.
+        std::thread::spawn(move || stdin.write_all(&input));
+    }
+    // Read apart: git would wait for ever once a pipe nobody reads is full.
+    let (pieces, news) = mpsc::channel();
+    let said = [
+        read(child.stderr.take(), Some(pieces)),
+        read(child.stdout.take(), None),
+    ];
+    let status = loop {
+        news.try_iter().for_each(|piece: Vec<u8>| heard(&piece));
+        if cancelled.load(Ordering::Relaxed) {
+            end(&mut child, stop);
+            // The last programs of the group hold the pipe until they are gone.
+            let _ = said[0].recv_timeout(LAST_WORDS);
+            return Err(GitFailure::default());
+        }
+        match child.try_wait().map_err(unusable)? {
+            Some(status) => break status,
+            None => std::thread::sleep(CHECK_EVERY),
+        }
+    };
+    if status.success() && !keep {
+        return Ok(Default::default());
+    }
+    // A program started by a hook may keep the pipe open after git has ended.
+    let said = said.map(|text| text.recv_timeout(LAST_WORDS).unwrap_or_default());
+    match status.success() {
+        true => Ok(said),
+        false => Err(failure(&said)),
+    }
+}
+
+fn end(child: &mut Child, stop: Stop) {
+    if stop == Stop::Ask {
+        signal_group(child.id(), "TERM");
+        let limit = Instant::now() + CLEAN_UP;
+        while Instant::now() < limit {
+            if !matches!(child.try_wait(), Ok(None)) {
+                return;
+            }
+            std::thread::sleep(CHECK_EVERY);
+        }
+        signal_group(child.id(), "KILL");
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// The standard library only knows how to kill one process.
+fn signal_group(group: u32, signal: &str) {
+    let _ = Command::new("/bin/sh")
+        .args(["-c", "kill -s \"$1\" -- \"-$2\"", "sh", signal])
+        .arg(group.to_string())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Reads a pipe to its end; `pieces` gets each part as it comes.
+fn read(
+    pipe: Option<impl Read + Send + 'static>,
+    pieces: Option<mpsc::Sender<Vec<u8>>>,
+) -> mpsc::Receiver<String> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut said = Vec::new();
+        let mut buffer = [0; 4096];
+        if let Some(mut pipe) = pipe {
+            loop {
+                match pipe.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(size) => {
+                        said.extend_from_slice(&buffer[..size]);
+                        if let Some(pieces) = &pieces {
+                            let _ = pieces.send(buffer[..size].to_vec());
+                        }
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
+        }
+        let _ = sender.send(String::from_utf8_lossy(&said).into_owned());
+    });
+    receiver
+}
+
+/// Reads what git wrote: its errors, then its normal output.
+fn failure(said: &[String; 2]) -> GitFailure {
+    let errors = without_colors(&said[0]);
+    let said = said.iter().map(|text| without_colors(text));
+    let said = said.map(|text| text.trim_end().to_owned());
+    let message = said
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    // Whatever its language, git writes each file on its own line, after a tab. Its normal output
+    // may hold a whole `git status`.
+    let files = errors
+        .lines()
+        .filter_map(|line| line.strip_prefix('\t'))
+        .map(|file| file.trim().to_owned())
+        .collect();
+    GitFailure {
+        message,
+        files,
+        ..Default::default()
+    }
+}
+
+/// Drops the color codes a hook may print.
+fn without_colors(text: &str) -> String {
+    let mut parts = text.split("\u{1b}[");
+    let mut plain = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let end = part.find(|c: char| c.is_ascii_alphabetic());
+        plain.push_str(end.map_or("", |end| &part[end + 1..]));
+    }
+    plain
+}

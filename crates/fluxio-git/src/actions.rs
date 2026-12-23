@@ -1,30 +1,17 @@
 //! Acts on a repository with the user's own git, as a command typed in a terminal would.
 
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
-use std::time::Duration;
+use std::process::Command;
+use std::sync::atomic::AtomicBool;
 
 use fluxio_core::{CommitId, OperationKind, PushTarget, RebasePlan};
 
+use crate::process::{self, Stop};
 use crate::programs::TerminalEnv;
 use crate::rebase::shell_quote;
 
 /// Folder of the git directory where an interactive rebase keeps its plan and messages.
 const REBASE_FILES: &str = "fluxio-rebase";
-
-const CHECK_EVERY: Duration = Duration::from_millis(20);
-const LAST_WORDS: Duration = Duration::from_secs(1);
-
-/// Variables that would send git to another repository than the one on screen.
-const FOREIGN: [&str; 4] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_COMMON_DIR",
-];
 
 /// How a pull brings the commits of the followed branch.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -792,6 +779,12 @@ pub enum GitProblem {
     EmptyUrl,
     /// The submodule has changed files, or commits no remote has, that a removal would lose.
     SubmoduleDirty(SubmoduleWork),
+    /// The folder of a new repository is one already.
+    AlreadyRepository(PathBuf),
+    /// The key of the SSH server was never accepted on this computer.
+    UnknownHost,
+    /// The server wants a user name or a password that git does not have.
+    MissingCredentials,
 }
 
 /// Work in a submodule that only its folder holds.
@@ -1247,41 +1240,7 @@ impl Git {
         cancelled: &AtomicBool,
         keep: bool,
     ) -> Result<[String; 2], GitFailure> {
-        let unusable = |err: std::io::Error| {
-            let program = self.program.display().to_string();
-            GitFailure::from(GitProblem::CannotRun(program, err.to_string()))
-        };
-        command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        if input.is_some() {
-            command.stdin(Stdio::piped());
-        }
-        let mut child = command.spawn().map_err(unusable)?;
-        if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
-            // Written apart: git may answer before it has read everything.
-            std::thread::spawn(move || stdin.write_all(&input));
-        }
-        // Read apart: git would wait for ever once a pipe nobody reads is full.
-        let said = [read(child.stderr.take()), read(child.stdout.take())];
-        let status = loop {
-            if cancelled.load(Ordering::Relaxed) {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(GitFailure::default());
-            }
-            match child.try_wait().map_err(unusable)? {
-                Some(status) => break status,
-                None => std::thread::sleep(CHECK_EVERY),
-            }
-        };
-        if status.success() && !keep {
-            return Ok(Default::default());
-        }
-        // A program started by a hook may keep the pipe open after git has ended.
-        let said = said.map(|text| text.recv_timeout(LAST_WORDS).unwrap_or_default());
-        match status.success() {
-            true => Ok(said),
-            false => Err(failure(&said)),
-        }
+        process::run(command, input, cancelled, keep, Stop::Kill, |_| {})
     }
 
     /// Starts a rebase; an interactive one gets its plan through `GIT_SEQUENCE_EDITOR`.
@@ -1449,26 +1408,7 @@ impl Git {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(&self.program);
-        command
-            .current_dir(&self.root)
-            .stdin(Stdio::null())
-            // Nobody could answer a question asked in a terminal.
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_EDITOR", ":");
-        for name in FOREIGN {
-            command.env_remove(name);
-        }
-        let values = [
-            ("PATH", &self.env.path),
-            ("SSH_AUTH_SOCK", &self.env.ssh_agent),
-        ];
-        for (name, value) in values {
-            if let Some(value) = value {
-                command.env(name, value);
-            }
-        }
-        command
+        process::git(&self.program, &self.env, &self.root)
     }
 }
 
@@ -1598,56 +1538,10 @@ fn short_ref(full_name: &str) -> &str {
         .unwrap_or(full_name)
 }
 
-fn read(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> {
-    let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut said = Vec::new();
-        if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_end(&mut said);
-        }
-        let _ = sender.send(String::from_utf8_lossy(&said).into_owned());
-    });
-    receiver
-}
-
-/// Reads what git wrote: its errors, then its normal output.
-fn failure(said: &[String; 2]) -> GitFailure {
-    let errors = without_colors(&said[0]);
-    let said = said.iter().map(|text| without_colors(text));
-    let said = said.map(|text| text.trim_end().to_owned());
-    let message = said
-        .filter(|text| !text.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
-    // Whatever its language, git writes each file on its own line, after a tab. Its normal output
-    // may hold a whole `git status`.
-    let files = errors
-        .lines()
-        .filter_map(|line| line.strip_prefix('\t'))
-        .map(|file| file.trim().to_owned())
-        .collect();
-    GitFailure {
-        message,
-        files,
-        ..Default::default()
-    }
-}
-
 /// Whether a push was refused for the commits it would lose; these words are never translated.
 fn is_rejected(message: &str) -> bool {
     let refused = |line: &str| line.starts_with("!\t") && line.contains("\t[rejected]");
     message.lines().any(refused)
-}
-
-/// Drops the color codes a hook may print.
-fn without_colors(text: &str) -> String {
-    let mut parts = text.split("\u{1b}[");
-    let mut plain = parts.next().unwrap_or_default().to_owned();
-    for part in parts {
-        let end = part.find(|c: char| c.is_ascii_alphabetic());
-        plain.push_str(end.map_or("", |end| &part[end + 1..]));
-    }
-    plain
 }
 
 /// Whether this is a full hexadecimal object id, never read as an option.

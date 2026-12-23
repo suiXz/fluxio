@@ -13,6 +13,9 @@ fn problems() -> Vec<GitProblem> {
         GitProblem::PushRejected,
         GitProblem::RemoteMoved,
         GitProblem::StagedChanges,
+        GitProblem::AlreadyRepository("/a".into()),
+        GitProblem::UnknownHost,
+        GitProblem::MissingCredentials,
         GitProblem::CannotRun("git".into(), "not found".into()),
     ]
 }
@@ -34,6 +37,9 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
             "The remote branch has commits that yours does not have. Nothing was sent.",
             "The remote branch has commits never seen here. Nothing was sent: fetch to see them first.",
             "Staged files would be mixed with the result. Put them aside first.",
+            "This folder is a repository already.",
+            "This SSH server is not known to your computer yet. Connect to it once from the terminal to check its key, then try again.",
+            "The server asks for a user name and a password. Save them with the credential helper of git, or use the SSH address.",
             "Cannot run git: not found",
         ]
     );
@@ -44,5 +50,5 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
         // A missing French text falls back to the English one.
         assert_ne!(en, fr, "not translated");
     }
-    assert!(french[9].contains("git") && french[9].contains("not found"));
+    assert!(french[12].contains("git") && french[12].contains("not found"));
 }

@@ -1,5 +1,6 @@
 //! Domain types, display order and graph layout for Fluxio; no I/O.
 
+mod address;
 mod commit;
 mod conflict;
 mod diff;
@@ -12,6 +13,7 @@ mod refs;
 mod submodule;
 mod worktree;
 
+pub use address::{folder_of_address, without_secrets};
 pub use commit::{Commit, CommitDetails, CommitId, Signature, Timestamp};
 pub use conflict::{Chunk, ChunkKind, ConflictFile, ConflictShape, SideLabel, ThreeWay};
 pub use diff::{
