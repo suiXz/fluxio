@@ -493,7 +493,9 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             if let Some(view) = entity.upgrade()
                 && view.read(cx).has_several()
             {
-                return selection_menu(menu, &entity, &view.read(cx).chosen_commits());
+                let view = view.read(cx);
+                let entries = view.selection_entries();
+                return selection_menu(menu, &entity, &view.chosen_commits(), entries);
             }
             let compare = entity.upgrade().and_then(|view| {
                 let name = view.read(cx).compare_base_label()?;

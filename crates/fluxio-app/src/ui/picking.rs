@@ -16,6 +16,9 @@ use super::repo_view::RepoView;
 pub enum Pick {
     CherryPick(CommitId),
     Revert(CommitId),
+    /// Several commits, in the order git applies them.
+    CherryPickAll(Vec<CommitId>),
+    RevertAll(Vec<CommitId>),
     /// A commit, shown by the name of a branch on it or by its own.
     Merge {
         commit: CommitId,
@@ -55,7 +58,7 @@ impl RepoView {
     }
 
     /// Why nothing can be applied on HEAD now.
-    fn busy_reason(&self) -> Option<String> {
+    pub(super) fn busy_reason(&self) -> Option<String> {
         let snapshot = self.snapshot()?;
         if snapshot.operation.is_some() {
             return Some(t!("pick.busy").into_owned());
@@ -175,6 +178,20 @@ impl RepoView {
         match pick {
             Pick::CherryPick(id) => self.cherry_pick(id, window, cx),
             Pick::Revert(id) => self.revert(id, window, cx),
+            Pick::CherryPickAll(commits) => self.run_action(
+                GitAction::CherryPick {
+                    commits,
+                    mainline: None,
+                },
+                cx,
+            ),
+            Pick::RevertAll(commits) => self.run_action(
+                GitAction::Revert {
+                    commits,
+                    mainline: None,
+                },
+                cx,
+            ),
             Pick::Merge { commit, name } => self.merge(commit, name, window, cx),
             Pick::Rebase(_) | Pick::RebaseWith { .. } | Pick::RebaseOnto { .. } => {}
         }
@@ -186,8 +203,8 @@ impl RepoView {
             return false;
         }
         let title = match pick {
-            Pick::CherryPick(_) => t!("pick.cherry_pick_failed"),
-            Pick::Revert(_) => t!("pick.revert_failed"),
+            Pick::CherryPick(_) | Pick::CherryPickAll(_) => t!("pick.cherry_pick_failed"),
+            Pick::Revert(_) | Pick::RevertAll(_) => t!("pick.revert_failed"),
             Pick::Merge { .. } => t!("merge.failed"),
             Pick::Rebase(_) | Pick::RebaseWith { .. } | Pick::RebaseOnto { .. } => {
                 t!("rebase.failed")

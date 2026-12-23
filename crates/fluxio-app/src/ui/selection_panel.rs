@@ -12,7 +12,9 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::{ExtendDown, ExtendUp};
+use super::branch_actions::{Look, button};
 use super::detail_panel::FILE_ROW;
+use super::picking::{Pick, PickEntry, pick_menu};
 use super::repo_view::RepoView;
 use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::model::selection::Selection;
@@ -137,6 +139,52 @@ impl RepoView {
         });
     }
 
+    /// What can be done with the selected commits, for the menu and the panel.
+    pub fn selection_entries(&self) -> Vec<PickEntry> {
+        let (Some(snapshot), commits) = (self.snapshot(), self.chosen_commits()) else {
+            return Vec::new();
+        };
+        let (count, name) = (commits.len(), self.head_name());
+        let merges = commits.iter().any(|commit| commit.parents.len() > 1);
+        let blocked = self
+            .busy_reason()
+            .or_else(|| merges.then(|| t!("selection.has_merge").into_owned()));
+        let inside = commits
+            .iter()
+            .filter(|c| snapshot.is_in_head(&c.id))
+            .count();
+        let outside = count - inside;
+        let already = match inside {
+            0 => None,
+            1 => Some(t!("selection.already_in.one", count = inside, name = name)),
+            _ => Some(t!(
+                "selection.already_in.other",
+                count = inside,
+                name = name
+            )),
+        };
+        let absent = match outside {
+            0 => None,
+            1 => Some(t!("selection.not_in.one", count = outside, name = name)),
+            _ => Some(t!("selection.not_in.other", count = outside, name = name)),
+        };
+        // A revert undoes the newest first, a cherry-pick starts from the oldest.
+        let newest_first: Vec<CommitId> = commits.iter().map(|c| c.id.clone()).collect();
+        let oldest_first = newest_first.iter().rev().cloned().collect();
+        vec![
+            PickEntry {
+                label: t!("selection.cherry_pick", count = count, name = name).into_owned(),
+                reason: blocked.clone().or(already.map(Into::into)),
+                pick: Pick::CherryPickAll(oldest_first),
+            },
+            PickEntry {
+                label: t!("selection.revert", count = count).into_owned(),
+                reason: blocked.or(absent.map(Into::into)),
+                pick: Pick::RevertAll(newest_first),
+            },
+        ]
+    }
+
     /// Compares two selected commits, from the oldest to the newest.
     fn compare_chosen(&mut self, cx: &mut Context<Self>) {
         let (rows, commits) = (self.chosen_rows(), self.chosen_commits());
@@ -176,6 +224,7 @@ pub(super) fn render(
                 .text_color(muted)
                 .child(title),
         )
+        .child(actions(view, cx))
         .child(scrolling(
             "selection-scroll",
             list,
@@ -183,6 +232,51 @@ pub(super) fn render(
             px(PANEL_PADDING * view.zoom()),
         ))
         .into_any_element()
+}
+
+/// What can be done with the commits; an action that cannot says why under its button.
+fn actions(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    let entries = view.selection_entries().into_iter().enumerate();
+    let buttons: Vec<AnyElement> = entries
+        .map(|(i, entry)| {
+            let look = match entry.reason {
+                Some(_) => Look::Off,
+                None => Look::Plain,
+            };
+            let pick = entry.pick;
+            // The title above says how many they are.
+            let label = match &pick {
+                Pick::CherryPickAll(_) => t!("pick.cherry_pick", name = view.head_name()).into(),
+                Pick::RevertAll(_) => t!("selection.revert_these").into(),
+                _ => entry.label,
+            };
+            let act = button(
+                ("selection-action", i),
+                label,
+                look,
+                cx,
+                move |view, window, cx| view.start_pick(pick.clone(), window, cx),
+            );
+            let reason = entry.reason.map(|reason| {
+                div()
+                    .id(("selection-reason", i))
+                    .test_support()
+                    .aria_label(reason.clone())
+                    .px_1()
+                    .text_color(muted)
+                    .child(reason)
+            });
+            div().child(act).children(reason).into_any_element()
+        })
+        .collect();
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .text_xs()
+        .children(buttons)
 }
 
 /// SHA and summary of a selected commit, with a button to take it out.
@@ -228,6 +322,7 @@ pub(super) fn selection_menu(
     menu: PopupMenu,
     view: &WeakEntity<RepoView>,
     commits: &[&Commit],
+    entries: Vec<PickEntry>,
 ) -> PopupMenu {
     let copy = |label: SharedString, lines: Vec<&str>| {
         let text = lines.join("\n");
@@ -243,6 +338,7 @@ pub(super) fn selection_menu(
     let menu = menu
         .item(copy_shas)
         .item(copy(copy_summaries.into(), summaries));
+    let menu = pick_menu(menu, entries, view);
     if count != 2 {
         return menu;
     }

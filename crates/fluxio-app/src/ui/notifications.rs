@@ -181,6 +181,22 @@ impl RepoView {
         }
     }
 
+    /// What a success of `action` says; several commits also say where they went.
+    pub(super) fn done_message(&self, action: &GitAction) -> Option<(String, String)> {
+        let (title, text) = done_message(action)?;
+        let several = match action {
+            GitAction::CherryPick { commits, .. } | GitAction::Revert { commits, .. } => {
+                commits.len() > 1
+            }
+            _ => false,
+        };
+        let text = match several {
+            true => t!("pick.series.on", name = self.head_name()).into_owned(),
+            false => text,
+        };
+        Some((title, text))
+    }
+
     pub fn show_failure(&mut self, title: String, message: String, cx: &mut Context<Self>) {
         let failure = GitFailure {
             message,
@@ -318,7 +334,7 @@ fn names<'a>(names: impl Iterator<Item = &'a String>) -> Option<String> {
 }
 
 /// Title and text for an action that went well, unless it shows by itself.
-pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
+fn done_message(action: &GitAction) -> Option<(String, String)> {
     let (title, text) = match action {
         GitAction::Switch { branch } | GitAction::Track { branch, .. } => {
             (t!("branch.done.switch"), branch.clone())

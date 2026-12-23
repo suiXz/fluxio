@@ -4,7 +4,7 @@ mod common;
 
 use std::path::PathBuf;
 
-use common::{git, open_demo};
+use common::{git, open_demo, with_git};
 use fluxio_app::ui::repo_view::RepoView;
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
 use gpui_kit::{
@@ -278,4 +278,125 @@ fn a_hidden_commit_leaves_the_selection(cx: &mut TestAppContext) {
     cx.update(|cx| f.view.update(cx, |view, cx| view.show_all_refs(cx)));
     cx.run_until_parked();
     assert_eq!(f.chosen(cx).len(), 2);
+}
+
+/// `side` has One, Two and Three, by date before the last commit of `main`.
+fn open_side(cx: &mut TestAppContext) -> Fixture {
+    let f = open(cx);
+    cx.update(with_git);
+    git(&f.demo, &["config", "user.name", "Test"]);
+    git(&f.demo, &["config", "user.email", "test@example.test"]);
+    git(&f.demo, &["stash", "-q", "--include-untracked"]);
+    git(&f.demo, &["switch", "-q", "-c", "side"]);
+    for (file, message) in [("1.txt", "One"), ("2.txt", "Two"), ("3.txt", "Three")] {
+        std::fs::write(f.demo.join(file), "new\n").unwrap();
+        git(&f.demo, &["add", file]);
+        git(&f.demo, &["commit", "-q", "-m", message]);
+    }
+    git(&f.demo, &["switch", "-q", "main"]);
+    f.reload(cx);
+    f
+}
+
+impl Fixture {
+    fn row(&self, cx: &mut TestAppContext, summary: &str) -> usize {
+        cx.update(|cx| {
+            let snapshot = self.view.read(cx).snapshot().unwrap();
+            let mut commits = snapshot.commits.iter();
+            commits.position(|c| c.summary == summary).unwrap()
+        })
+    }
+
+    /// Clicks the first commit, then adds the others.
+    fn take(&self, cx: &mut TestAppContext, summaries: &[&str]) {
+        for (i, summary) in summaries.iter().enumerate() {
+            let row = self.row(cx, summary);
+            let keys = if i == 0 {
+                Modifiers::default()
+            } else {
+                COMMAND
+            };
+            self.click_row(cx, row, keys);
+        }
+    }
+
+    fn log(&self, count: usize) -> Vec<String> {
+        let count = format!("-{count}");
+        let log = git(&self.demo, &["log", &count, "--format=%s"]);
+        log.lines().map(str::to_owned).collect()
+    }
+
+    fn undo(&self, cx: &mut TestAppContext) {
+        cx.update(|cx| self.view.update(cx, |view, cx| view.undo_last(cx)));
+        cx.run_until_parked();
+        self.reload(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn the_oldest_commit_is_copied_first_whatever_the_clicks(cx: &mut TestAppContext) {
+    let f = open_side(cx);
+    f.take(cx, &["Three", "One", "Two"]);
+    let row = f.row(cx, "Two");
+    f.right_click(cx, row);
+    f.choose(cx, "Cherry-pick 3 Commits onto main");
+    f.reload(cx);
+    assert_eq!(f.log(4), ["Three", "Two", "One", "Local work not pushed"]);
+    let title = f.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("3 commits copied"));
+    let text = f.label(cx, ("notification-text", 0usize));
+    assert_eq!(text.as_deref(), Some("On main"));
+    f.undo(cx);
+    assert_eq!(f.log(1), ["Local work not pushed"]);
+}
+
+#[gpui_kit::test]
+fn the_newest_commit_is_reverted_first(cx: &mut TestAppContext) {
+    let f = open_side(cx);
+    git(&f.demo, &["switch", "-q", "side"]);
+    f.reload(cx);
+    f.take(cx, &["One", "Three"]);
+    f.click(cx, ("selection-action", 1usize), Modifiers::default());
+    f.reload(cx);
+    assert_eq!(f.log(2), ["Revert \"One\"", "Revert \"Three\""]);
+    let title = f.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("2 commits reverted"));
+}
+
+#[gpui_kit::test]
+fn an_action_that_cannot_run_says_why(cx: &mut TestAppContext) {
+    let f = open_side(cx);
+    let reason = |cx: &mut TestAppContext, i: usize| f.label(cx, ("selection-reason", i));
+    f.take(cx, &["One", "Two", "Fix date format"]);
+    assert_eq!(
+        reason(cx, 0).as_deref(),
+        Some("1 commit is already in main")
+    );
+    assert_eq!(reason(cx, 1).as_deref(), Some("2 commits are not in main"));
+    f.click(cx, ("selection-action", 0usize), Modifiers::default());
+    assert_eq!(f.log(1), ["Local work not pushed"]);
+    let row = f.row(cx, "One");
+    f.right_click(cx, row);
+    let greyed = "Cherry-pick 3 Commits onto main — 1 commit is already in main";
+    assert!(f.has_entry(cx, greyed));
+    f.press(cx, "escape");
+    f.take(cx, &["One", "Merge topics a, b and c"]);
+    assert_eq!(reason(cx, 0).as_deref(), Some("a merge is selected"));
+    assert_eq!(reason(cx, 1).as_deref(), Some("a merge is selected"));
+}
+
+#[gpui_kit::test]
+fn staged_files_stop_the_series(cx: &mut TestAppContext) {
+    let f = open_side(cx);
+    std::fs::write(f.demo.join("staged.txt"), "staged\n").unwrap();
+    git(&f.demo, &["add", "staged.txt"]);
+    f.reload(cx);
+    f.label(cx, "toolbar");
+    cx.run_until_parked();
+    f.take(cx, &["One", "Two"]);
+    f.click(cx, ("selection-action", 0usize), Modifiers::default());
+    let title = f.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("The cherry-pick failed"));
+    assert!(f.label(cx, ("notification-stash", 0usize)).is_some());
+    assert_eq!(f.log(1), ["Local work not pushed"]);
 }
