@@ -103,17 +103,29 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
                     entry("clone-repo", t!("welcome.clone_repo"), border).on_click(
                         cx.listener(|workspace, _, window, cx| workspace.ask_clone(window, cx)),
                     ),
+                )
+                .child(
+                    entry("new-repo", t!("welcome.new_repo"), border).on_click(cx.listener(
+                        |workspace, _, window, cx| workspace.ask_new_repo(None, window, cx),
+                    )),
                 ),
         )
-        .when_some(workspace.error.clone(), |page, error| {
+        .when_some(workspace.error.as_ref(), |page, error| {
             page.child(
                 div()
                     .id("welcome-error")
                     .test_support()
-                    .aria_label(error.clone())
+                    .aria_label(error.text.clone())
                     .text_color(danger)
-                    .child(error),
+                    .child(error.text.clone()),
             )
+            .children(error.plain_folder.clone().map(|folder| {
+                entry("create-here", t!("welcome.create_here"), border).on_click(cx.listener(
+                    move |workspace, _, window, cx| {
+                        workspace.ask_new_repo(Some(&folder), window, cx)
+                    },
+                ))
+            }))
         })
         .child(
             div()

@@ -1,4 +1,4 @@
-//! Clones in the tabs of a window: from the form to the repository.
+//! Repositories a window makes: clones, from the form to their tab, and empty ones.
 
 use std::path::{Path, PathBuf};
 
@@ -7,9 +7,10 @@ use fluxio_git::create::CloneRequest;
 use gpui_kit::{Context, Entity, Window, prelude::*};
 use rust_i18n::t;
 
-use super::actions::CloneRepo;
+use super::actions::{CloneRepo, NewRepo};
 use super::clone_form::{CloneForm, CloneFormEvent};
 use super::clone_view::{CloneEvent, CloneView};
+use super::init_form::{InitForm, InitFormEvent};
 use super::tab_bar::RepoTab;
 use super::workspace::Workspace;
 use crate::settings::Settings;
@@ -26,7 +27,7 @@ impl Workspace {
 
     /// Asks what to clone, in the folder of the last clone.
     pub fn ask_clone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.setup || self.clone_form.is_some() {
+        if self.setup || self.dialog.is_some() {
             return;
         }
         self.settings = Settings::load(&self.settings_dir);
@@ -46,7 +47,7 @@ impl Workspace {
             &form,
             window,
             |workspace, _, event: &CloneFormEvent, window, cx| {
-                workspace.clone_form = None;
+                workspace.dialog = None;
                 match event {
                     CloneFormEvent::Cancelled => workspace.take_keyboard(window, cx),
                     CloneFormEvent::Confirmed(request) => {
@@ -56,7 +57,38 @@ impl Workspace {
                 cx.notify();
             },
         );
-        self.clone_form = Some((form, answers));
+        self.dialog = Some((form.into(), answers));
+        cx.notify();
+    }
+
+    pub(super) fn on_new_repo(&mut self, _: &NewRepo, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask_new_repo(None, window, cx);
+    }
+
+    /// Asks where to start an empty repository, `folder` being proposed.
+    pub fn ask_new_repo(
+        &mut self,
+        folder: Option<&Path>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.setup || self.dialog.is_some() {
+            return;
+        }
+        let form = cx.new(|cx| InitForm::new(folder, window, cx));
+        let answers = cx.subscribe_in(
+            &form,
+            window,
+            |workspace, _, event: &InitFormEvent, window, cx| {
+                workspace.dialog = None;
+                match event {
+                    InitFormEvent::Cancelled => workspace.take_keyboard(window, cx),
+                    InitFormEvent::Ready(folder) => workspace.open_recent(folder, window, cx),
+                }
+                cx.notify();
+            },
+        );
+        self.dialog = Some((form.into(), answers));
         cx.notify();
     }
 

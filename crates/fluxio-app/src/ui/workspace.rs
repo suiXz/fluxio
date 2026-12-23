@@ -5,8 +5,9 @@ use fluxio_git::{GixRepository, OpenError, RepositoryWatcher};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, Context, DispatchPhase, Entity, Global, PathPromptOptions,
-    ScrollEvent, Subscription, TitlebarOptions, Window, WindowOptions, canvas, div, prelude::*, px,
+    AnyElement, AnyView, AnyWindowHandle, App, Context, DispatchPhase, Entity, Global,
+    PathPromptOptions, ScrollEvent, Subscription, TitlebarOptions, Window, WindowOptions, canvas,
+    div, prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -15,7 +16,6 @@ use super::actions::{
     CloseTab, CloseWindow, LAST_TAB, NewTab, NextTab, OpenRepo, PreviousTab, Quit, SelectTab,
     ZoomIn, ZoomOut, ZoomReset,
 };
-use super::clone_form::CloneForm;
 use super::clone_view::CloneView;
 use super::repo_view::{RepoEvent, RepoView};
 use super::tab_bar::{self, RepoTab};
@@ -75,16 +75,36 @@ fn folder_prompt() -> PathPromptOptions {
     }
 }
 
+/// Why a repository did not open, for the welcome screen.
+pub(super) struct OpenFailure {
+    pub text: String,
+    /// The folder is there, but holds no repository: one can be made.
+    pub plain_folder: Option<PathBuf>,
+}
+
+impl OpenFailure {
+    fn new(error: &OpenError) -> Self {
+        let plain_folder = match error {
+            OpenError::NotARepository(path) if path.is_dir() => Some(path.clone()),
+            _ => None,
+        };
+        Self {
+            text: explain_open_error(error),
+            plain_folder,
+        }
+    }
+}
+
 /// Root of a window: its open repositories, one per tab, or the welcome screen.
 pub struct Workspace {
     pub(super) settings_dir: PathBuf,
     pub(super) settings: Settings,
     pub(super) welcome_filter: Entity<InputState>,
-    pub(super) error: Option<String>,
+    pub(super) error: Option<OpenFailure>,
     wheel: WheelZoom,
     pub(super) tabs: Vec<RepoTab>,
-    /// The window that asks what to clone, and what listens to it.
-    pub(super) clone_form: Option<(Entity<CloneForm>, Subscription)>,
+    /// The window shown over everything, and what listens to it.
+    pub(super) dialog: Option<(AnyView, Subscription)>,
     /// Tab shown, or shown again when the welcome screen closes.
     pub(super) active: usize,
     /// The welcome screen is shown, over the tabs if there are any.
@@ -124,7 +144,7 @@ impl Workspace {
             error: None,
             wheel: WheelZoom::default(),
             tabs: Vec::new(),
-            clone_form: None,
+            dialog: None,
             active: 0,
             welcome: true,
             setup: false,
@@ -250,7 +270,7 @@ impl Workspace {
     pub fn open_recent(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(err) = self.open_repo(path, window, cx) {
             self.show_welcome(window, cx);
-            self.error = Some(explain_open_error(&err));
+            self.error = Some(OpenFailure::new(&err));
         }
     }
 
@@ -326,7 +346,7 @@ impl Workspace {
                 Err(err) => {
                     self.remove_tab(index);
                     self.show_welcome(window, cx);
-                    self.error = Some(explain_open_error(&err));
+                    self.error = Some(OpenFailure::new(&err));
                     return;
                 }
             },
@@ -564,6 +584,7 @@ impl Render for Workspace {
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(Self::on_open_repo))
             .on_action(cx.listener(Self::on_clone_repo))
+            .on_action(cx.listener(Self::on_new_repo))
             .on_action(cx.listener(Self::on_quit))
             .on_action(cx.listener(Self::on_zoom_in))
             .on_action(cx.listener(Self::on_zoom_out))
@@ -579,7 +600,7 @@ impl Render for Workspace {
             .flex_col()
             .children(tab_bar)
             .child(div().flex_1().min_h_0().w_full().child(content))
-            .children(self.clone_form.as_ref().map(|(form, _)| form.clone()))
+            .children(self.dialog.as_ref().map(|(dialog, _)| dialog.clone()))
             .child(wheel_zoom)
     }
 }

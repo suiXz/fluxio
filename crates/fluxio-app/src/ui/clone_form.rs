@@ -146,30 +146,35 @@ impl CloneForm {
             cx.emit(CloneFormEvent::Confirmed(request));
         }
     }
+}
 
-    fn choose_parent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t!("worktree.create.choose").into_owned().into()),
+/// Lets the user pick a folder of the computer for a field.
+pub(super) fn choose_folder<V: 'static>(
+    field: &Entity<InputState>,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) {
+    let picked = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(t!("worktree.create.choose").into_owned().into()),
+    });
+    let field = field.downgrade();
+    cx.spawn_in(window, async move |_, cx| {
+        let Ok(Ok(Some(paths))) = picked.await else {
+            return;
+        };
+        let Some(path) = paths.into_iter().next() else {
+            return;
+        };
+        let _ = field.update_in(cx, |field, window, cx| {
+            field.set_value(home_path(&path), window, cx);
+            // Set by the program, a value does not tell that it changed.
+            cx.emit(InputEvent::Change);
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let _ = this.update_in(cx, |form, window, cx| {
-                let value = home_path(&path);
-                form.parent
-                    .update(cx, |parent, cx| parent.set_value(value, window, cx));
-                cx.notify();
-            });
-        })
-        .detach();
-    }
+    })
+    .detach();
 }
 
 impl Render for CloneForm {
@@ -209,7 +214,7 @@ impl Render for CloneForm {
                         t!("worktree.create.choose"),
                         Look::Plain,
                         cx,
-                        Self::choose_parent,
+                        |form: &mut Self, window, cx| choose_folder(&form.parent, window, cx),
                     )),
             )
             .child(label(t!("clone.name")))
