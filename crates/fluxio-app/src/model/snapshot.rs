@@ -120,7 +120,7 @@ impl RepoSnapshot {
             return self;
         }
         let (operation, tags, worktrees) = (self.operation, self.tags, self.worktrees);
-        let submodules = self.submodules;
+        let (submodules, remotes) = (self.submodules, self.remotes);
         let mut snapshot = Self::build(
             self.head,
             self.refs,
@@ -134,6 +134,7 @@ impl RepoSnapshot {
         snapshot.tags = tags;
         snapshot.worktrees = worktrees;
         snapshot.submodules = submodules;
+        snapshot.remotes = remotes;
         snapshot
     }
 

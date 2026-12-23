@@ -237,3 +237,11 @@ fn tags_are_read_with_the_snapshot_and_kept_when_filtered() {
     assert!(snapshot.filtered(&hidden).tag("v1.0").is_some());
     assert!(snapshot.with_working(true).tag("v1.0").is_some());
 }
+
+#[test]
+fn the_row_of_the_uncommitted_changes_keeps_the_remotes() {
+    let (_dir, snapshot) = demo_snapshot();
+    let remotes = snapshot.remotes.clone();
+    assert!(!remotes.is_empty());
+    assert_eq!(snapshot.with_working(true).remotes, remotes);
+}
