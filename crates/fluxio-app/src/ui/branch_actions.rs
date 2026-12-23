@@ -15,6 +15,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::notifications::{Failure, done_message};
+use super::remote_actions::{RemotePrompt, remote_card};
 use super::repo_view::{RepoEvent, RepoView};
 use super::submodule_actions::{SubmodulePrompt, submodule_card};
 use super::tag_actions::{TagPrompt, is_tag_push, tag_card, tag_push_message};
@@ -39,6 +40,7 @@ pub enum Prompt {
     Tag(TagPrompt),
     Worktree(WorktreePrompt),
     Submodule(SubmodulePrompt),
+    Remote(RemotePrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -97,7 +99,12 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Create { branch, .. } => t!("branch.failed.create", name = branch),
         GitAction::Rename { from, .. } => t!("branch.failed.rename", name = from),
         GitAction::Delete { branch } => t!("branch.failed.delete", name = branch),
-        GitAction::Fetch => t!("fetch.failed"),
+        GitAction::AddRemote { name, .. } => t!("remote.failed.add", name = name),
+        GitAction::RenameRemote { from: name, .. } | GitAction::SetRemoteAddress { name, .. } => {
+            t!("remote.failed.edit", name = name)
+        }
+        GitAction::RemoveRemote { name } => t!("remote.failed.remove", name = name),
+        GitAction::Fetch { .. } => t!("fetch.failed"),
         GitAction::Pull { .. } => t!("pull.failed"),
         GitAction::Push { .. }
         | GitAction::ForcePush { .. }
@@ -503,6 +510,7 @@ impl RepoView {
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
             Prompt::Worktree(prompt) => self.prompted_worktree(prompt, cx),
             Prompt::Submodule(prompt) => self.prompted_submodule(prompt, cx),
+            Prompt::Remote(prompt) => self.prompted_remote(prompt, cx)?.into_iter().next(),
             Prompt::Name(prompt) => {
                 let name = prompt.input.read(cx).value().trim().to_owned();
                 if matches!(prompt.purpose, Purpose::Stash) {
@@ -544,6 +552,10 @@ impl RepoView {
             }
             if let Some(Prompt::Tag(prompt)) = &self.prompt {
                 let actions = self.prompted_tag(prompt, cx).unwrap_or_default();
+                self.queue = actions.into_iter().skip(1).collect();
+            }
+            if let Some(Prompt::Remote(prompt)) = &self.prompt {
+                let actions = self.prompted_remote(prompt, cx).unwrap_or_default();
                 self.queue = actions.into_iter().skip(1).collect();
             }
             self.open_added = match (&self.prompt, &action) {
@@ -762,6 +774,9 @@ impl RepoView {
                             details: false,
                         };
                         view.notify_failure(title, failure, cx);
+                        if matches!(asked, GitAction::Fetch { remote: Some(_) }) {
+                            view.offer_retry_on_last(asked);
+                        }
                     }
                 }
                 cx.notify();
@@ -807,6 +822,7 @@ pub(super) fn render_prompt(
                             | Prompt::Tag(_)
                             | Prompt::Worktree(_)
                             | Prompt::Submodule(_)
+                            | Prompt::Remote(_)
                     )
                 );
                 if event.keystroke.key == "enter" && !typed {
@@ -819,6 +835,7 @@ pub(super) fn render_prompt(
         Prompt::Tag(prompt) => tag_card(view, prompt, card, cx).into_any_element(),
         Prompt::Worktree(prompt) => worktree_card(view, prompt, card, cx).into_any_element(),
         Prompt::Submodule(prompt) => submodule_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Remote(prompt) => remote_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
             .child(title(confirm.title.clone()))
             .child(
@@ -908,6 +925,37 @@ pub(super) fn render_prompt(
     )
 }
 
+/// A card over the whole window.
+pub(super) fn dialog(content: impl IntoElement, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let theme = cx.theme();
+    div()
+        .id("dialog-backdrop")
+        .absolute()
+        .size_full()
+        .top_0()
+        .left_0()
+        .occlude()
+        .p_4()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(theme_backdrop(cx))
+        .child(
+            div()
+                .id("dialog")
+                .test_support()
+                .w(zoomed(CARD_WIDTH))
+                .max_h_full()
+                .p_4()
+                .rounded_lg()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.popover)
+                .text_sm()
+                .child(content),
+        )
+}
+
 fn theme_backdrop(cx: &App) -> gpui_kit::Hsla {
     gpui_kit::black().opacity(if cx.theme().is_dark() { 0.5 } else { 0.25 })
 }
@@ -931,12 +979,12 @@ pub(super) enum Look {
     Off,
 }
 
-pub(super) fn button(
+pub(super) fn button<V: 'static>(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
     look: Look,
-    cx: &Context<RepoView>,
-    action: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
+    cx: &Context<V>,
+    action: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
 ) -> AnyElement {
     let theme = cx.theme();
     let hover = theme.list_hover;

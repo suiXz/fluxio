@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use fluxio_core::{PushTarget, ReadError, RefKind, Tracking, Upstream};
+use fluxio_core::{PushTarget, ReadError, RefKind, Remote, Tracking, Upstream};
 use gix::remote::Direction;
 
 use crate::convert::{backend, text};
@@ -25,6 +25,27 @@ pub fn tracking(repo: &gix::Repository) -> Result<Vec<Tracking>, ReadError> {
                 push,
             })
         })
+        .collect()
+}
+
+/// The remotes that have an address, by name.
+pub fn remotes(repo: &gix::Repository) -> Vec<Remote> {
+    let config = repo.config_snapshot();
+    let all = |name: &str, key: &str| -> Vec<String> {
+        let values = config.plumbing().strings(&format!("remote.{name}.{key}"));
+        let values = values.unwrap_or_default().into_iter();
+        let values = values.map(|value| text(value.as_ref()));
+        values.filter(|value| !value.is_empty()).collect()
+    };
+    let names: BTreeSet<String> = repo.remote_names().iter().map(|n| text(n)).collect();
+    let remotes = names.into_iter().map(|name| Remote {
+        addresses: all(&name, "url"),
+        push_addresses: all(&name, "pushurl"),
+        name,
+    });
+    // One without an address only holds settings, often those of the user for any "origin".
+    remotes
+        .filter(|r| !r.addresses.is_empty() || !r.push_addresses.is_empty())
         .collect()
 }
 

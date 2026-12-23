@@ -98,6 +98,9 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::OutsideRepository(_) => t!("submodule.outside"),
         GitProblem::EmptyUrl => t!("submodule.empty_url"),
         GitProblem::SubmoduleDirty(_) => t!("submodule.dirty"),
+        GitProblem::AlreadyRepository(_) => t!("create.already_repository"),
+        GitProblem::UnknownHost => t!("clone.unknown_host"),
+        GitProblem::MissingCredentials => t!("clone.missing_credentials"),
         GitProblem::CannotRun(program, cause) => {
             t!("error.cannot_run", program = program, error = cause)
         }

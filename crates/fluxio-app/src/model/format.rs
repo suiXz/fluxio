@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use fluxio_core::{Signature, TagInfo, Timestamp};
+use fluxio_core::{Remote, Signature, TagInfo, Timestamp, without_secrets};
 use rust_i18n::t;
 
 const MINUTE: i64 = 60;
@@ -129,6 +129,18 @@ pub fn tag_summary(tag: &TagInfo) -> String {
     lines.join("\n")
 }
 
+/// Where a remote is, and where pushes go when it is elsewhere; passwords are hidden.
+pub fn remote_summary(remote: &Remote) -> String {
+    let address = remote.address().map(without_secrets);
+    let push = remote.push_address();
+    let push = push.map(|to| t!("remote.push_to", address = without_secrets(to)));
+    address
+        .into_iter()
+        .chain(push)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Who made an annotated tag, and when.
 pub fn tagged_by(tagger: &Signature) -> String {
     t!("tag.by", name = tagger.name, date = full_date(tagger.time)).into_owned()
@@ -141,4 +153,20 @@ pub fn short_tag_message(message: &str) -> String {
         true => lines[..TAG_MESSAGE_LINES].join("\n") + "…",
         false => message.to_owned(),
     }
+}
+
+/// A size for people, such as "18.4 MiB".
+pub fn size_text(bytes: u64) -> String {
+    let value = |unit: u64| {
+        let value = format!("{:.1}", bytes as f64 / unit as f64);
+        value.replace('.', &t!("size.decimal_mark"))
+    };
+    const MIB: u64 = 1 << 20;
+    const GIB: u64 = 1 << 30;
+    match bytes {
+        0..MIB => t!("size.kib", value = value(1 << 10)),
+        MIB..GIB => t!("size.mib", value = value(MIB)),
+        _ => t!("size.gib", value = value(GIB)),
+    }
+    .into_owned()
 }

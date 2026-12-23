@@ -6,7 +6,7 @@ use crate::diff::{
 use crate::operation::Operation;
 use crate::rebase::RebasePlan;
 use crate::reflog::ReflogEntry;
-use crate::refs::{GitRef, Head, TagInfo, Tracking};
+use crate::refs::{GitRef, Head, Remote, TagInfo, Tracking};
 use crate::submodule::{Submodule, SubmoduleLog};
 use crate::worktree::Worktree;
 
@@ -70,6 +70,10 @@ pub trait RepositoryReader: Send + Sync {
     }
     /// One entry per local branch.
     fn tracking(&self) -> Result<Vec<Tracking>, ReadError>;
+    /// The remotes of the settings, by name.
+    fn remotes(&self) -> Result<Vec<Remote>, ReadError> {
+        Ok(Vec::new())
+    }
     /// The versions of a file a merge or a rebase left in conflict.
     fn conflict(&self, path: &str) -> Result<ConflictFile, ReadError>;
     /// The merge or rebase waiting for the user, if any.

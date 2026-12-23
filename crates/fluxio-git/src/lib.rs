@@ -4,9 +4,11 @@ pub mod actions;
 mod blame;
 mod conflict;
 mod convert;
+pub mod create;
 mod diff;
 mod history;
 mod operation;
+mod process;
 pub mod programs;
 mod rebase;
 mod reflog;
@@ -27,7 +29,7 @@ pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
     ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, FileBlame, FileChange,
-    FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RebasePlan, ReflogEntry,
+    FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RebasePlan, ReflogEntry, Remote,
     RepositoryReader, Submodule, SubmoduleLog, TagInfo, Tracking, WorkingChanges, Worktree,
 };
 
@@ -125,6 +127,12 @@ impl RepositoryReader for GixRepository {
         // Opened again: the settings are only read at the opening, and git changes them.
         let repo = gix::open(self.repo.git_dir()).map_err(convert::backend)?;
         tracking::tracking(&repo)
+    }
+
+    fn remotes(&self) -> Result<Vec<Remote>, ReadError> {
+        // Opened again, as for `tracking`.
+        let repo = gix::open(self.repo.git_dir()).map_err(convert::backend)?;
+        Ok(tracking::remotes(&repo))
     }
 
     fn conflict(&self, path: &str) -> Result<ConflictFile, ReadError> {

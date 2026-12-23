@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use fluxio_core::{GitRef, RefKind, Submodule, SubmoduleState, Worktree};
+use fluxio_core::{
+    GitRef, RefKind, Remote, Submodule, SubmoduleState, Worktree, safe_to_copy, without_secrets,
+};
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
@@ -16,13 +18,16 @@ use rust_i18n::t;
 use super::icons;
 use super::notifications::home_path;
 use super::picking::pick_menu;
+use super::remote_actions::{add_entry, change_entries};
 use super::repo_view::RepoView;
 use super::tag_actions::{push_tags_entries, tag_entries};
 use super::worktree_actions::WorktreeSource;
 use super::{scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
-use crate::model::format::tag_summary;
-use crate::model::ref_tree::{PanelRow, SectionKind, section_label, section_title, worktree_label};
+use crate::model::format::{remote_summary, tag_summary};
+use crate::model::ref_tree::{
+    PanelRow, SectionKind, remote_of_folder, section_label, section_title, worktree_label,
+};
 
 const INDENT: f32 = 12.0;
 const ROW: f32 = 24.0;
@@ -42,8 +47,13 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                 .unwrap_or_default();
             let counts = |row: &PanelRow| remote_counts(view, row);
             let tip = |row: &PanelRow| tag_tip(view, row).or_else(|| busy_tip(view, row));
+            let remotes = view.snapshot().map(|s| s.remotes.clone());
+            let remotes = remotes.unwrap_or_default();
             range
-                .map(|i| render_row(&rows[i], counts(&rows[i]), tip(&rows[i]), &hidden, cx))
+                .map(|i| match remote_of(&remotes, &rows[i]) {
+                    Some(remote) => remote_row(remote, &rows[i], cx),
+                    None => render_row(&rows[i], counts(&rows[i]), tip(&rows[i]), &hidden, cx),
+                })
                 .collect()
         },
     );
@@ -64,6 +74,15 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
         )
         .child(scrolling("refs-scroll", list, &view.refs_scroll, px(0.)))
         .into_any_element()
+}
+
+/// The remote a row stands for.
+fn remote_of<'a>(remotes: &'a [Remote], row: &PanelRow) -> Option<&'a Remote> {
+    match row {
+        PanelRow::Folder { key, .. } => remote_of_folder(remotes, key),
+        PanelRow::Remote(name) => remotes.iter().find(|r| r.name == *name),
+        _ => None,
+    }
 }
 
 /// How far a local branch is from the remote one it follows.
@@ -135,6 +154,11 @@ fn render_row(
                 ))
                 .child(count.to_string());
             match kind {
+                SectionKind::Remote => {
+                    let entity = cx.entity().downgrade();
+                    row.context_menu(move |menu, _, cx| remotes_section_entries(menu, &entity, cx))
+                        .into_any_element()
+                }
                 SectionKind::Tags => {
                     let entity = cx.entity().downgrade();
                     row.context_menu(move |menu, _, cx| tags_section_entries(menu, &entity, cx))
@@ -160,14 +184,9 @@ fn render_row(
             name,
             depth,
             expanded,
-        } => {
-            let toggled = key.clone();
-            line(ElementId::Name(format!("folder:{key}").into()), *depth)
-                .test_support()
-                .on_click(cx.listener(move |view, _, _, cx| view.toggle_folder(&toggled, cx)))
-                .child(format!("{} {name}", if *expanded { "▾" } else { "▸" }))
-                .into_any_element()
-        }
+        } => folder_line(key, name, *depth, *expanded, cx)
+            .test_support()
+            .into_any_element(),
         PanelRow::Leaf {
             git_ref,
             name,
@@ -283,7 +302,114 @@ fn render_row(
         }
         PanelRow::Worktree { worktree, current } => worktree_row(worktree, *current, cx),
         PanelRow::Submodule(sub) => submodule_row(sub, cx),
+        // The settings no longer name it.
+        PanelRow::Remote(name) => line("remote-gone".into(), 1)
+            .child(name.clone())
+            .into_any_element(),
     }
+}
+
+fn folder_line(
+    key: &str,
+    name: &str,
+    depth: usize,
+    expanded: bool,
+    cx: &mut Context<RepoView>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let toggled = key.to_owned();
+    line(ElementId::Name(format!("folder:{key}").into()), depth)
+        .on_click(cx.listener(move |view, _, _, cx| view.toggle_folder(&toggled, cx)))
+        .child(format!("{} {name}", if expanded { "▾" } else { "▸" }))
+}
+
+/// A remote: the folder of its branches, or its name alone before the first fetch.
+fn remote_row(remote: &Remote, row: &PanelRow, cx: &mut Context<RepoView>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let line = match row {
+        PanelRow::Folder {
+            key,
+            name,
+            depth,
+            expanded,
+        } => folder_line(key, name, *depth, *expanded, cx),
+        _ => line(ElementId::Name(format!("remote:{}", remote.name).into()), 1)
+            .w_full()
+            .overflow_hidden()
+            .gap_2()
+            .child(div().flex_none().child(remote.name.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(t!("remote.not_fetched").into_owned()),
+            ),
+    };
+    let tip = remote_summary(remote);
+    let entity = cx.entity().downgrade();
+    let remote = remote.clone();
+    line.test_support()
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .context_menu(move |menu, _, cx| remote_entries(menu, &remote, &entity, cx))
+        .into_any_element()
+}
+
+/// Entries that act on a remote.
+fn remote_entries(
+    menu: PopupMenu,
+    remote: &Remote,
+    view: &WeakEntity<RepoView>,
+    cx: &App,
+) -> PopupMenu {
+    let copied = remote.address().map(|a| safe_to_copy(a).into_owned());
+    let menu = menu
+        .item(fetch_entry(
+            t!("remote.fetch", name = remote.name).into_owned(),
+            Some(remote.name.clone()),
+            view,
+            cx,
+        ))
+        .item(
+            PopupMenuItem::new(t!("remote.copy_address"))
+                .disabled(copied.is_none())
+                .on_click(move |_, _, cx| {
+                    let copied = copied.clone().unwrap_or_default();
+                    cx.write_to_clipboard(ClipboardItem::new_string(copied));
+                }),
+        );
+    change_entries(menu.separator(), remote, view)
+        .separator()
+        .item(add_entry(view))
+}
+
+/// Entries of the Remote section: add one, or fetch from them all.
+fn remotes_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &App) -> PopupMenu {
+    menu.item(add_entry(view))
+        .item(fetch_entry(t!("fetch.menu").into_owned(), None, view, cx))
+}
+
+/// Fetches from `remote`, or from them all; off while git works or without any remote.
+fn fetch_entry(
+    label: String,
+    remote: Option<String>,
+    view: &WeakEntity<RepoView>,
+    cx: &App,
+) -> PopupMenuItem {
+    let ready = view.upgrade().is_some_and(|view| {
+        let view = view.read(cx);
+        !view.is_acting() && !view.remotes().is_empty()
+    });
+    let view = view.clone();
+    PopupMenuItem::new(label)
+        .disabled(!ready)
+        .on_click(move |_, _, cx| {
+            let fetch = GitAction::Fetch {
+                remote: remote.clone(),
+            };
+            let _ = view.update(cx, |view, cx| view.run_action(fetch, cx));
+        })
 }
 
 /// What a submodule needs, as its badge says it; nothing when it is up to date.
@@ -330,7 +456,7 @@ fn submodule_commits(sub: &Submodule) -> String {
 
 /// Everything known about a submodule, one line each.
 fn submodule_tip(sub: &Submodule) -> String {
-    let mut lines = vec![sub.path.clone(), sub.url.clone()];
+    let mut lines = vec![sub.path.clone(), without_secrets(&sub.url).into_owned()];
     lines.extend(
         sub.branch
             .as_ref()

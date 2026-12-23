@@ -64,7 +64,7 @@ impl WorktreePrompt {
 }
 
 /// A path typed by the user, with `~` for the home folder.
-fn typed_path(text: &str) -> PathBuf {
+pub(super) fn typed_path(text: &str) -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     match (text.strip_prefix("~/"), home) {
         (Some(rest), Some(home)) => home.join(rest),
@@ -73,7 +73,7 @@ fn typed_path(text: &str) -> PathBuf {
 }
 
 /// Whether a folder holds something: a new worktree cannot go there.
-fn holds_files(path: &Path) -> bool {
+pub(super) fn holds_files(path: &Path) -> bool {
     std::fs::read_dir(path).map_or(path.exists(), |mut entries| entries.next().is_some())
 }
 

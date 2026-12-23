@@ -7,6 +7,8 @@ actions!(
         SelectNext,
         SelectPrevious,
         OpenRepo,
+        CloneRepo,
+        NewRepo,
         ToggleRefsPanel,
         FocusRefsFilter,
         Search,
@@ -63,6 +65,9 @@ pub const REPO_VIEW: &str = "RepoView";
 /// Key context of the conflict editor; its keys are free in the text field.
 pub const CONFLICT_EDITOR: &str = "ConflictEditor";
 
+/// Key context of a window over the workspace.
+pub const DIALOG: &str = "Dialog";
+
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("down", SelectNext, Some(COMMIT_LIST)),
@@ -70,6 +75,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", SelectPrevious, Some(COMMIT_LIST)),
         KeyBinding::new("k", SelectPrevious, Some(COMMIT_LIST)),
         KeyBinding::new("cmd-o", OpenRepo, None),
+        KeyBinding::new("cmd-shift-o", CloneRepo, None),
+        KeyBinding::new("cmd-n", NewRepo, None),
+        KeyBinding::new("escape", CloseOverlay, Some(DIALOG)),
         KeyBinding::new("cmd-j", ToggleRefsPanel, Some(REPO_VIEW)),
         KeyBinding::new("cmd-y", ShowReflog, Some(REPO_VIEW)),
         KeyBinding::new("cmd-alt-f", FocusRefsFilter, Some(REPO_VIEW)),
@@ -122,6 +130,8 @@ pub fn install_menus(cx: &mut App) {
         Menu::new(t!("menu.file.title")).items([
             MenuItem::action(t!("menu.file.new_tab"), NewTab),
             MenuItem::action(t!("menu.file.open_repo"), OpenRepo),
+            MenuItem::action(t!("menu.file.clone_repo"), CloneRepo),
+            MenuItem::action(t!("menu.file.new_repo"), NewRepo),
             MenuItem::separator(),
             MenuItem::action(t!("menu.file.close_tab"), CloseTab),
             MenuItem::action(t!("menu.file.close_window"), CloseWindow),

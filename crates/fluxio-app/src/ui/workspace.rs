@@ -5,16 +5,18 @@ use fluxio_git::{GixRepository, OpenError, RepositoryWatcher};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, Context, DispatchPhase, Entity, Global, PathPromptOptions,
-    ScrollEvent, Subscription, TitlebarOptions, Window, WindowOptions, canvas, div, prelude::*, px,
+    AnyElement, AnyView, AnyWindowHandle, App, Context, DispatchPhase, Entity, Global,
+    PathPromptOptions, ScrollEvent, Subscription, TitlebarOptions, Window, WindowOptions, canvas,
+    div, prelude::*, px,
 };
 use rust_i18n::t;
 
 use super::BASE_REM;
 use super::actions::{
-    CloseTab, CloseWindow, LAST_TAB, NewTab, NextTab, OpenRepo, PreviousTab, SelectTab, ZoomIn,
-    ZoomOut, ZoomReset,
+    CloseTab, CloseWindow, LAST_TAB, NewTab, NextTab, OpenRepo, PreviousTab, Quit, SelectTab,
+    ZoomIn, ZoomOut, ZoomReset,
 };
+use super::clone_view::CloneView;
 use super::repo_view::{RepoEvent, RepoView};
 use super::tab_bar::{self, RepoTab};
 use super::{setup, welcome};
@@ -73,16 +75,38 @@ fn folder_prompt() -> PathPromptOptions {
     }
 }
 
+/// Why a repository did not open, for the welcome screen.
+pub(super) struct OpenFailure {
+    pub text: String,
+    /// The folder is there, but holds no repository: one can be made.
+    pub plain_folder: Option<PathBuf>,
+}
+
+impl OpenFailure {
+    fn new(error: &OpenError) -> Self {
+        let plain_folder = match error {
+            OpenError::NotARepository(path) if path.is_dir() => Some(path.clone()),
+            _ => None,
+        };
+        Self {
+            text: explain_open_error(error),
+            plain_folder,
+        }
+    }
+}
+
 /// Root of a window: its open repositories, one per tab, or the welcome screen.
 pub struct Workspace {
     pub(super) settings_dir: PathBuf,
     pub(super) settings: Settings,
     pub(super) welcome_filter: Entity<InputState>,
-    pub(super) error: Option<String>,
+    pub(super) error: Option<OpenFailure>,
     wheel: WheelZoom,
-    tabs: Vec<RepoTab>,
+    pub(super) tabs: Vec<RepoTab>,
+    /// The window shown over everything, and what listens to it.
+    pub(super) dialog: Option<(AnyView, Subscription)>,
     /// Tab shown, or shown again when the welcome screen closes.
-    active: usize,
+    pub(super) active: usize,
     /// The welcome screen is shown, over the tabs if there are any.
     welcome: bool,
     /// The first launch screen is shown, instead of everything else.
@@ -100,6 +124,11 @@ impl Global for Unwatched {}
 impl Workspace {
     pub fn new(settings_dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         window.set_window_title("Fluxio");
+        let this = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            this.update(cx, |workspace, cx| workspace.may_close(window, cx))
+                .unwrap_or(true)
+        });
         let welcome_filter =
             cx.new(|cx| InputState::new(window, cx).placeholder(t!("welcome.filter_placeholder")));
         welcome_filter.update(cx, |input, cx| input.focus(window, cx));
@@ -115,6 +144,7 @@ impl Workspace {
             error: None,
             wheel: WheelZoom::default(),
             tabs: Vec::new(),
+            dialog: None,
             active: 0,
             welcome: true,
             setup: false,
@@ -134,7 +164,11 @@ impl Workspace {
         self.tabs = tabs
             .into_iter()
             .filter(|path| path.is_dir())
-            .map(|path| RepoTab { path, view: None })
+            .map(|path| RepoTab {
+                path,
+                view: None,
+                clone: None,
+            })
             .collect();
         let active = self
             .tabs
@@ -143,13 +177,21 @@ impl Workspace {
         self.show_tab(active.unwrap_or(0), window, cx);
     }
 
-    fn save_session(&mut self) {
+    pub(super) fn save_session(&mut self) {
         if !self.keeps_session {
             return;
         }
+        // A clone is not taken up again: its tab is not kept.
+        let kept = |tab: &&RepoTab| tab.clone.is_none();
+        let before = self.tabs.iter().take(self.active);
         let session = Session {
-            tabs: self.tabs.iter().map(|tab| tab.path.clone()).collect(),
-            active: self.active,
+            active: before.filter(kept).count(),
+            tabs: self
+                .tabs
+                .iter()
+                .filter(kept)
+                .map(|tab| tab.path.clone())
+                .collect(),
         };
         self.settings = Settings::load(&self.settings_dir);
         if self.settings.session != session {
@@ -182,13 +224,17 @@ impl Workspace {
         }
 
         let view = Some(self.load_repo(repo, window, cx));
-        self.tabs.push(RepoTab { path, view });
+        self.tabs.push(RepoTab {
+            path,
+            view,
+            clone: None,
+        });
         self.show_tab(self.tabs.len() - 1, window, cx);
         Ok(())
     }
 
     /// Starts reading a repository and watching its changes.
-    fn load_repo(
+    pub(super) fn load_repo(
         &self,
         repo: GixRepository,
         window: &mut Window,
@@ -224,13 +270,18 @@ impl Workspace {
     pub fn open_recent(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(err) = self.open_repo(path, window, cx) {
             self.show_welcome(window, cx);
-            self.error = Some(explain_open_error(&err));
+            self.error = Some(OpenFailure::new(&err));
         }
     }
 
     /// Repository on screen, if any.
     pub fn active_repo(&self) -> Option<&Entity<RepoView>> {
         self.tabs[self.shown_tab()?].view.as_ref()
+    }
+
+    /// Clone on screen, if any.
+    pub fn active_clone(&self) -> Option<&Entity<CloneView>> {
+        self.tabs[self.shown_tab()?].clone.as_ref()
     }
 
     /// Position of the tab on screen; `None` on the welcome screen.
@@ -241,6 +292,17 @@ impl Workspace {
     pub(super) fn tab_names(&self) -> Vec<String> {
         let paths: Vec<&Path> = self.tabs.iter().map(|tab| tab.path.as_path()).collect();
         tab_bar::tab_names(&paths)
+    }
+
+    /// Names of the tabs, with how far the clones are.
+    pub(super) fn tab_titles(&self, cx: &App) -> Vec<String> {
+        let names = self.tab_names().into_iter().zip(&self.tabs);
+        names
+            .map(|(name, tab)| match &tab.clone {
+                Some(clone) => clone.read(cx).tab_name(),
+                None => name,
+            })
+            .collect()
     }
 
     pub(super) fn tab_path(&self, index: usize) -> &Path {
@@ -268,6 +330,15 @@ impl Workspace {
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
+        if let Some(clone) = tab.clone.clone() {
+            self.active = index;
+            self.welcome = false;
+            self.save_session();
+            clone.update(cx, |clone, cx| clone.take_keyboard(window, cx));
+            window.set_window_title(&format!("Fluxio — {}", self.tab_names()[index]));
+            cx.notify();
+            return;
+        }
         let view = match &tab.view {
             Some(view) => view.clone(),
             None => match GixRepository::open(&tab.path) {
@@ -275,7 +346,7 @@ impl Workspace {
                 Err(err) => {
                     self.remove_tab(index);
                     self.show_welcome(window, cx);
-                    self.error = Some(explain_open_error(&err));
+                    self.error = Some(OpenFailure::new(&err));
                     return;
                 }
             },
@@ -291,9 +362,10 @@ impl Workspace {
 
     /// Gives the keyboard to what is on screen.
     pub(super) fn take_keyboard(&self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.active_repo() {
-            Some(view) => view.update(cx, |view, cx| view.activate(window, cx)),
-            None => self
+        match (self.active_repo(), self.active_clone()) {
+            (Some(view), _) => view.update(cx, |view, cx| view.activate(window, cx)),
+            (None, Some(clone)) => clone.update(cx, |clone, cx| clone.take_keyboard(window, cx)),
+            (None, None) => self
                 .welcome_filter
                 .update(cx, |input, cx| input.focus(window, cx)),
         }
@@ -325,7 +397,7 @@ impl Workspace {
 
     /// Closes a repository; the last one closes the window, unless the welcome screen is shown.
     pub fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if index >= self.tabs.len() {
+        if index >= self.tabs.len() || !self.may_close_tab(index, window, cx) {
             return;
         }
         if self.tabs.len() == 1 && !self.welcome {
@@ -343,7 +415,7 @@ impl Workspace {
         }
     }
 
-    fn remove_tab(&mut self, index: usize) {
+    pub(super) fn remove_tab(&mut self, index: usize) {
         self.tabs.remove(index);
         if index < self.active || self.active == self.tabs.len() {
             self.active = self.active.saturating_sub(1);
@@ -461,8 +533,16 @@ impl Workspace {
         self.prompt_open(window, cx);
     }
 
-    fn on_close_window(&mut self, _: &CloseWindow, window: &mut Window, _: &mut Context<Self>) {
-        window.remove_window();
+    fn on_close_window(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
+        if self.may_close(window, cx) {
+            window.remove_window();
+        }
+    }
+
+    fn on_quit(&mut self, _: &Quit, window: &mut Window, cx: &mut Context<Self>) {
+        if self.may_close(window, cx) {
+            cx.quit();
+        }
     }
 }
 
@@ -491,10 +571,11 @@ impl Render for Workspace {
         )
         .absolute()
         .size_full();
-        let content: AnyElement = match self.active_repo() {
+        let content: AnyElement = match (self.active_repo(), self.active_clone()) {
             _ if self.setup => setup::render(cx),
-            Some(view) => view.clone().into_any_element(),
-            None => welcome::render(self, window, cx),
+            (Some(view), _) => view.clone().into_any_element(),
+            (None, Some(clone)) => clone.clone().into_any_element(),
+            (None, None) => welcome::render(self, window, cx),
         };
         let tab_bar = (!self.tabs.is_empty() && !self.setup).then(|| tab_bar::render(self, cx));
         div()
@@ -502,6 +583,9 @@ impl Render for Workspace {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(Self::on_open_repo))
+            .on_action(cx.listener(Self::on_clone_repo))
+            .on_action(cx.listener(Self::on_new_repo))
+            .on_action(cx.listener(Self::on_quit))
             .on_action(cx.listener(Self::on_zoom_in))
             .on_action(cx.listener(Self::on_zoom_out))
             .on_action(cx.listener(Self::on_zoom_reset))
@@ -516,6 +600,7 @@ impl Render for Workspace {
             .flex_col()
             .children(tab_bar)
             .child(div().flex_1().min_h_0().w_full().child(content))
+            .children(self.dialog.as_ref().map(|(dialog, _)| dialog.clone()))
             .child(wheel_zoom)
     }
 }

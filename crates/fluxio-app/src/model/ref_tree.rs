@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-use fluxio_core::{GitRef, Head, RefKind, Submodule, Worktree, WorktreeHead};
+use fluxio_core::{GitRef, Head, RefKind, Remote, Submodule, Worktree, WorktreeHead};
 use rust_i18n::t;
 
 use super::version_order::newest_first;
@@ -35,6 +35,8 @@ pub enum RefNode {
         current: bool,
     },
     Submodule(Submodule),
+    /// A remote without any branch here: never fetched, or empty.
+    Remote(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,6 +80,48 @@ pub fn ref_tree(refs: &[GitRef], head: &Head, filter: &str) -> Vec<RefSection> {
         })
         .filter(|section| needle.is_empty() || section.count > 0)
         .collect()
+}
+
+/// Adds to the Remote section the remotes without any branch; a non-empty filter keeps those
+/// whose name matches.
+pub fn add_bare_remotes(
+    sections: &mut Vec<RefSection>,
+    remotes: &[Remote],
+    refs: &[GitRef],
+    filter: &str,
+) {
+    let needle = filter.trim().to_lowercase();
+    let bare = remotes
+        .iter()
+        .filter(|remote| {
+            let mut of_remotes = refs
+                .iter()
+                .filter(|r| matches!(r.kind, RefKind::RemoteBranch { .. }));
+            !of_remotes.any(|r| remote.holds(&r.name))
+        })
+        .filter(|remote| remote.name.to_lowercase().contains(&needle));
+    let bare: Vec<_> = bare.map(|r| RefNode::Remote(r.name.clone())).collect();
+    if bare.is_empty() {
+        return;
+    }
+    let place = sections.iter().position(|s| s.kind == SectionKind::Remote);
+    let place = place.unwrap_or_else(|| {
+        let after_local = usize::from(
+            sections
+                .first()
+                .is_some_and(|s| s.kind == SectionKind::Local),
+        );
+        let section = RefSection {
+            kind: SectionKind::Remote,
+            count: 0,
+            nodes: Vec::new(),
+        };
+        sections.insert(after_local, section);
+        after_local
+    });
+    let nodes = &mut sections[place].nodes;
+    nodes.extend(bare);
+    nodes.sort_by(|a, b| node_name(a).cmp(node_name(b)));
 }
 
 /// The Worktrees section, once the repository has a linked worktree; a non-empty filter keeps
@@ -231,7 +275,7 @@ fn flat(refs: &[&GitRef]) -> Vec<RefNode> {
 
 fn node_name(node: &RefNode) -> &str {
     match node {
-        RefNode::Folder { name, .. } | RefNode::Leaf { name, .. } => name,
+        RefNode::Folder { name, .. } | RefNode::Leaf { name, .. } | RefNode::Remote(name) => name,
         RefNode::Worktree { .. } | RefNode::Submodule(_) => "",
     }
 }
@@ -241,6 +285,7 @@ fn leaves(nodes: &[RefNode]) -> usize {
         .iter()
         .map(|node| match node {
             RefNode::Folder { children, .. } => leaves(children),
+            RefNode::Remote(_) => 0,
             RefNode::Leaf { .. } | RefNode::Worktree { .. } | RefNode::Submodule(_) => 1,
         })
         .sum()
@@ -271,6 +316,8 @@ pub enum PanelRow {
         current: bool,
     },
     Submodule(Submodule),
+    /// A remote without any branch here.
+    Remote(String),
 }
 
 /// Stable name of a section, used in element ids and folder keys.
@@ -301,6 +348,12 @@ pub fn section_label(kind: SectionKind) -> String {
 /// Key of a folder in the expanded set, e.g. "Local:feature".
 pub fn folder_key(kind: SectionKind, path: &str) -> String {
     format!("{}:{path}", section_title(kind))
+}
+
+/// The remote a folder of the panel stands for, if any.
+pub fn remote_of_folder<'a>(remotes: &'a [Remote], key: &str) -> Option<&'a Remote> {
+    let mut remotes = remotes.iter();
+    remotes.find(|r| folder_key(SectionKind::Remote, &r.name) == key)
 }
 
 /// Visible rows: collapsed sections hide their nodes; while filtering every folder is open.
@@ -374,6 +427,7 @@ fn push_rows(
                 current: *current,
             }),
             RefNode::Submodule(sub) => rows.push(PanelRow::Submodule(sub.clone())),
+            RefNode::Remote(name) => rows.push(PanelRow::Remote(name.clone())),
         }
     }
 }

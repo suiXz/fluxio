@@ -1,6 +1,6 @@
 //! Tags: the window that creates one, and the remotes they are sent to.
 
-use fluxio_core::{CommitId, RefKind};
+use fluxio_core::CommitId;
 use fluxio_git::actions::{GitAction, PushReport, is_branch_name};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -41,27 +41,13 @@ impl TagPrompt {
 }
 
 impl RepoView {
-    /// Remotes known here, the one the current branch is pushed to first, then origin.
+    /// The remotes, the one the current branch is pushed to first, then origin.
     pub fn remotes(&self) -> Vec<String> {
         let Some(snapshot) = self.snapshot() else {
             return Vec::new();
         };
-        let mut names: Vec<String> = snapshot
-            .refs
-            .iter()
-            .filter_map(|r| match &r.kind {
-                RefKind::RemoteBranch { remote } => Some(remote.clone()),
-                _ => None,
-            })
-            .chain(
-                snapshot
-                    .head_state()
-                    .and_then(|s| s.tracking.push.clone())
-                    .map(|p| p.remote),
-            )
-            .collect();
-        names.sort();
-        names.dedup();
+        let remotes = snapshot.remotes.iter();
+        let mut names: Vec<String> = remotes.map(|r| r.name.clone()).collect();
         let first = snapshot
             .head_state()
             .and_then(|state| state.tracking.push.as_ref())

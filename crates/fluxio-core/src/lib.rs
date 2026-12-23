@@ -1,5 +1,6 @@
 //! Domain types, display order and graph layout for Fluxio; no I/O.
 
+mod address;
 mod commit;
 mod conflict;
 mod diff;
@@ -12,6 +13,7 @@ mod refs;
 mod submodule;
 mod worktree;
 
+pub use address::{HIDDEN_SECRET, folder_of_address, safe_to_copy, without_secrets};
 pub use commit::{Commit, CommitDetails, CommitId, Signature, Timestamp};
 pub use conflict::{Chunk, ChunkKind, ConflictFile, ConflictShape, SideLabel, ThreeWay};
 pub use diff::{
@@ -23,6 +25,8 @@ pub use operation::{Operation, OperationKind, Stop};
 pub use reader::{ReadError, RepositoryReader};
 pub use rebase::{PlanProblem, PlanSummary, RebaseAction, RebasePlan, RebaseStep};
 pub use reflog::{GroupKind, ReflogAction, ReflogEntry, ReflogRow, group as group_reflog};
-pub use refs::{Annotation, GitRef, Head, PushTarget, RefKind, TagInfo, Tracking, Upstream};
+pub use refs::{
+    Annotation, GitRef, Head, PushTarget, RefKind, Remote, TagInfo, Tracking, Upstream,
+};
 pub use submodule::{Submodule, SubmoduleLog, SubmoduleState, newly_outdated};
 pub use worktree::{Worktree, WorktreeHead};

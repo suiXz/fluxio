@@ -33,6 +33,34 @@ impl Head {
     }
 }
 
+/// A remote of the settings, with its addresses as they are written there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Remote {
+    pub name: String,
+    pub addresses: Vec<String>,
+    /// Empty when pushes go where fetches come from.
+    pub push_addresses: Vec<String>,
+}
+
+impl Remote {
+    /// Where fetches come from.
+    pub fn address(&self) -> Option<&str> {
+        self.addresses.first().map(String::as_str)
+    }
+
+    /// Where pushes go, when it is somewhere else.
+    pub fn push_address(&self) -> Option<&str> {
+        let push = self.push_addresses.first().map(String::as_str);
+        push.filter(|push| Some(*push) != self.address())
+    }
+
+    /// Whether `branch`, such as "origin/main", is one of its own.
+    pub fn holds(&self, branch: &str) -> bool {
+        let rest = branch.strip_prefix(self.name.as_str());
+        rest.is_some_and(|rest| rest.starts_with('/'))
+    }
+}
+
 /// How a local branch relates to the remotes, as set in the repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tracking {

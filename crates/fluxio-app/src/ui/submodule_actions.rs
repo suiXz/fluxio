@@ -2,7 +2,7 @@
 
 use std::path::{Component, Path};
 
-use fluxio_core::{SubmoduleState, newly_outdated};
+use fluxio_core::{SubmoduleState, folder_of_address, newly_outdated};
 use fluxio_git::actions::{Git, GitAction, SubmoduleWork, is_branch_name};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -103,13 +103,6 @@ impl SubmodulePrompt {
     }
 }
 
-/// The folder a clone of `url` takes by default: the name of the repository.
-pub fn folder_of_url(url: &str) -> String {
-    let url = url.trim().trim_end_matches('/');
-    let last = url.rsplit(['/', ':', '\\']).next().unwrap_or(url);
-    last.strip_suffix(".git").unwrap_or(last).to_owned()
-}
-
 /// Whether a path, given from the top of the repository, stays inside it.
 fn is_inside(path: &str) -> bool {
     let components = Path::new(path).components();
@@ -158,7 +151,7 @@ impl RepoView {
         let Some(Prompt::Submodule(prompt)) = &mut self.prompt else {
             return;
         };
-        let proposed = folder_of_url(&prompt.url.read(cx).value());
+        let proposed = folder_of_address(&prompt.url.read(cx).value());
         if prompt.folder.read(cx).value().as_ref() == prompt.proposed {
             let value = proposed.clone();
             prompt

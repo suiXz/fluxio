@@ -4,9 +4,12 @@ use common::make_demo;
 use std::path::{Path, PathBuf};
 
 use fluxio_app::model::ref_tree::{
-    RefNode, SectionKind, ref_tree, submodule_section, worktree_label, worktree_section,
+    RefNode, SectionKind, add_bare_remotes, ref_tree, submodule_section, worktree_label,
+    worktree_section,
 };
-use fluxio_core::{CommitId, GitRef, Head, RepositoryReader, Submodule, Worktree, WorktreeHead};
+use fluxio_core::{
+    CommitId, GitRef, Head, Remote, RepositoryReader, Submodule, Worktree, WorktreeHead,
+};
 use fluxio_git::GixRepository;
 
 fn demo_refs() -> (tempfile::TempDir, Vec<GitRef>, Head) {
@@ -25,6 +28,7 @@ fn names(nodes: &[RefNode]) -> Vec<String> {
             RefNode::Leaf { name, .. } => name.clone(),
             RefNode::Worktree { worktree, .. } => worktree.folder_name(),
             RefNode::Submodule(sub) => sub.path.clone(),
+            RefNode::Remote(name) => name.clone(),
         })
         .collect()
 }
@@ -219,4 +223,24 @@ fn the_submodule_section_lists_them_and_filters_by_path_or_url() {
     let by_url = submodule_section(&subs, "PARSER.git").unwrap();
     assert_eq!(names(&by_url.nodes), ["libs/parser"]);
     assert_eq!(submodule_section(&subs, "nothing"), None);
+}
+
+#[test]
+fn a_remote_without_a_branch_is_listed_too() {
+    let (_dir, refs, head) = demo_refs();
+    let remotes = ["backup", "origin", "upstream"].map(|name| Remote {
+        name: name.into(),
+        addresses: vec![format!("/srv/{name}")],
+        push_addresses: Vec::new(),
+    });
+    let remote_names = |filter: &str| {
+        let mut tree = ref_tree(&refs, &head, filter);
+        add_bare_remotes(&mut tree, &remotes, &refs, filter);
+        let place = tree.iter().position(|s| s.kind == SectionKind::Remote);
+        place.map(|i| (i, tree[i].count, names(&tree[i].nodes)))
+    };
+    let all = ["backup", "origin/", "upstream"].map(String::from).to_vec();
+    assert_eq!(remote_names(""), Some((1, 2, all)));
+    assert_eq!(remote_names("BACK"), Some((0, 0, vec!["backup".into()])));
+    assert_eq!(remote_names("nothing"), None);
 }
