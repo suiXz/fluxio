@@ -129,6 +129,26 @@ pub enum GitAction {
         branch: String,
     },
     /// Reads every remote again; the local branches and the files do not change.
+    /// Adds a remote, without fetching from it.
+    AddRemote {
+        name: String,
+        address: String,
+    },
+    /// Renames a remote, its branches here and what follows them.
+    RenameRemote {
+        from: String,
+        to: String,
+    },
+    /// Changes where fetches come from, or where pushes go.
+    SetRemoteAddress {
+        name: String,
+        address: String,
+        push: bool,
+    },
+    /// Forgets a remote and its branches here; nothing changes on the server.
+    RemoveRemote {
+        name: String,
+    },
     /// From one remote, or from them all.
     Fetch {
         remote: Option<String>,
@@ -375,7 +395,14 @@ impl GitAction {
             GitAction::PushTag { name, remote } | GitAction::DeleteRemoteTag { name, remote } => {
                 vec![name, remote]
             }
-            GitAction::PushTags { remote } => vec![remote],
+            GitAction::PushTags { remote }
+            | GitAction::Fetch {
+                remote: Some(remote),
+            } => vec![remote],
+            GitAction::AddRemote { name, .. }
+            | GitAction::SetRemoteAddress { name, .. }
+            | GitAction::RemoveRemote { name } => vec![name],
+            GitAction::RenameRemote { from, to } => vec![from, to],
             GitAction::AddWorktree { target, .. } => match target {
                 WorktreeTarget::Branch(name) | WorktreeTarget::NewBranch { name, .. } => {
                     vec![name]
@@ -515,6 +542,19 @@ impl GitAction {
             }
             GitAction::Rename { from, to } => vec!["branch", "--move", from, to],
             GitAction::Delete { branch } => vec!["branch", "--delete", branch],
+            GitAction::AddRemote { name, address } => vec!["remote", "add", "--", name, address],
+            GitAction::RenameRemote { from, to } => vec!["remote", "rename", "--", from, to],
+            GitAction::SetRemoteAddress {
+                name,
+                address,
+                push,
+            } => {
+                let mut args = vec!["remote", "set-url"];
+                args.extend(push.then_some("--push"));
+                args.extend(["--", name, address]);
+                args
+            }
+            GitAction::RemoveRemote { name } => vec!["remote", "remove", "--", name],
             GitAction::Fetch { remote: None } => vec!["fetch", "--all"],
             GitAction::Fetch {
                 remote: Some(remote),

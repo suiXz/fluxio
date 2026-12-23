@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 /// What replaces a password or a token on screen.
-const HIDDEN: &str = "•••";
+pub const HIDDEN_SECRET: &str = "•••";
 
 /// The folder a clone of `address` takes by default: the name of the repository.
 pub fn folder_of_address(address: &str) -> String {
@@ -61,8 +61,8 @@ fn is_web(before: &str) -> bool {
 /// Over HTTP a token may stand for the user name, so nothing of it is kept.
 fn hidden_user(before: &str, user: &str) -> String {
     match user.split_once(':') {
-        _ if is_web(before) => format!("{HIDDEN}@"),
-        Some((name, _)) => format!("{name}:{HIDDEN}@"),
+        _ if is_web(before) => format!("{HIDDEN_SECRET}@"),
+        Some((name, _)) => format!("{name}:{HIDDEN_SECRET}@"),
         None => format!("{user}@"),
     }
 }

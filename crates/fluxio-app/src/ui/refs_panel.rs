@@ -18,6 +18,7 @@ use rust_i18n::t;
 use super::icons;
 use super::notifications::home_path;
 use super::picking::pick_menu;
+use super::remote_actions::{add_entry, change_entries};
 use super::repo_view::RepoView;
 use super::tag_actions::{push_tags_entries, tag_entries};
 use super::worktree_actions::WorktreeSource;
@@ -363,25 +364,30 @@ fn remote_entries(
     cx: &App,
 ) -> PopupMenu {
     let copied = remote.address().map(|a| safe_to_copy(a).into_owned());
-    menu.item(fetch_entry(
-        t!("remote.fetch", name = remote.name).into_owned(),
-        Some(remote.name.clone()),
-        view,
-        cx,
-    ))
-    .item(
-        PopupMenuItem::new(t!("remote.copy_address"))
-            .disabled(copied.is_none())
-            .on_click(move |_, _, cx| {
-                let copied = copied.clone().unwrap_or_default();
-                cx.write_to_clipboard(ClipboardItem::new_string(copied));
-            }),
-    )
+    let menu = menu
+        .item(fetch_entry(
+            t!("remote.fetch", name = remote.name).into_owned(),
+            Some(remote.name.clone()),
+            view,
+            cx,
+        ))
+        .item(
+            PopupMenuItem::new(t!("remote.copy_address"))
+                .disabled(copied.is_none())
+                .on_click(move |_, _, cx| {
+                    let copied = copied.clone().unwrap_or_default();
+                    cx.write_to_clipboard(ClipboardItem::new_string(copied));
+                }),
+        );
+    change_entries(menu.separator(), remote, view)
+        .separator()
+        .item(add_entry(view))
 }
 
-/// Entries of the Remote section: fetch from them all.
+/// Entries of the Remote section: add one, or fetch from them all.
 fn remotes_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &App) -> PopupMenu {
-    menu.item(fetch_entry(t!("fetch.menu").into_owned(), None, view, cx))
+    menu.item(add_entry(view))
+        .item(fetch_entry(t!("fetch.menu").into_owned(), None, view, cx))
 }
 
 /// Fetches from `remote`, or from them all; off while git works or without any remote.

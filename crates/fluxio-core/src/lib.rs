@@ -13,7 +13,7 @@ mod refs;
 mod submodule;
 mod worktree;
 
-pub use address::{folder_of_address, safe_to_copy, without_secrets};
+pub use address::{HIDDEN_SECRET, folder_of_address, safe_to_copy, without_secrets};
 pub use commit::{Commit, CommitDetails, CommitId, Signature, Timestamp};
 pub use conflict::{Chunk, ChunkKind, ConflictFile, ConflictShape, SideLabel, ThreeWay};
 pub use diff::{

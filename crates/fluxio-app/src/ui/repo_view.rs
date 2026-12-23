@@ -408,6 +408,8 @@ impl RepoView {
             prompt.focus(window, cx);
         } else if let Some(Prompt::Submodule(prompt)) = &self.prompt {
             prompt.focus(window, cx);
+        } else if let Some(Prompt::Remote(prompt)) = &self.prompt {
+            prompt.focus(window, cx);
         } else if self.diff.is_some() || self.blame.is_some() {
             self.diff_focus.focus(window, cx);
         } else {
@@ -1399,7 +1401,18 @@ impl Render for RepoView {
             (LoadState::Ready, Some(snapshot))
                 if snapshot.commits.is_empty() && !snapshot.has_working() =>
             {
-                message("empty-repo", t!("status.empty_repo").into_owned()).into_any_element()
+                let add = branch_actions::button(
+                    "empty-add-remote",
+                    t!("remote.add.menu"),
+                    branch_actions::Look::Plain,
+                    cx,
+                    |view: &mut Self, window, cx| view.ask_new_remote(window, cx),
+                );
+                message("empty-repo", t!("status.empty_repo").into_owned())
+                    .flex_col()
+                    .gap_3()
+                    .when(snapshot.remotes.is_empty(), |page| page.child(add))
+                    .into_any_element()
             }
             (LoadState::Ready, _) => {
                 self.report_timing();

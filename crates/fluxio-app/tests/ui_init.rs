@@ -108,6 +108,8 @@ fn an_empty_repository_opens_once_made(cx: &mut TestAppContext) {
     assert!(f.shows(cx, "empty-repo") && !f.shows(cx, "dialog"));
     assert_eq!(git(&folder, &["symbolic-ref", "HEAD"]), "refs/heads/trunk");
     assert_eq!(Settings::load(&f.settings).recent, [folder]);
+    f.click(cx, "empty-add-remote");
+    assert!(f.shows(cx, "remote-name"));
 }
 
 #[gpui_kit::test]

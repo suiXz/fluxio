@@ -37,6 +37,8 @@ struct Notification {
     force_push: bool,
     /// Offers to bring submodules to the commit the parent expects.
     submodules: Option<SubmoduleOffer>,
+    /// Offers to do again what failed.
+    retry: Option<GitAction>,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -100,6 +102,7 @@ impl Notifications {
             undo: false,
             force_push: false,
             submodules: None,
+            retry: None,
             left,
             hovered: false,
         });
@@ -169,6 +172,13 @@ impl RepoView {
             item.force_push = true;
         }
         cx.notify();
+    }
+
+    /// Adds a button that does `action` again to the last message.
+    pub(super) fn offer_retry_on_last(&mut self, action: GitAction) {
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.retry = Some(action);
+        }
     }
 
     pub fn show_failure(&mut self, title: String, message: String, cx: &mut Context<Self>) {
@@ -352,6 +362,15 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         ),
         GitAction::ResolveSubmodule { path, .. } => (t!("submodule.done.resolve"), path.clone()),
         GitAction::RestoreSubmodule { path } => (t!("submodule.done.restore"), path.clone()),
+        GitAction::AddRemote { name, .. } => (t!("remote.done.add"), name.clone()),
+        GitAction::RenameRemote { from, to } => {
+            (t!("remote.done.rename"), format!("{from} → {to}"))
+        }
+        GitAction::SetRemoteAddress { name, push, .. } => match push {
+            true => (t!("remote.done.push_address"), name.clone()),
+            false => (t!("remote.done.address"), name.clone()),
+        },
+        GitAction::RemoveRemote { name } => (t!("remote.done.remove"), name.clone()),
         // Announced once the repository is read again, or by the caller.
         GitAction::Fetch { .. }
         | GitAction::Pull { .. }
@@ -528,6 +547,18 @@ fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
                 move |view, window, cx| {
                     view.close_notification(id, cx);
                     view.ask_force_push(window, cx);
+                },
+            ))
+        }))
+        .children(item.retry.clone().map(|action| {
+            button_row(button(
+                ("notification-retry", id),
+                t!("clone.retry"),
+                Look::Plain,
+                cx,
+                move |view, _, cx| {
+                    view.close_notification(id, cx);
+                    view.run_action(action.clone(), cx);
                 },
             ))
         }))

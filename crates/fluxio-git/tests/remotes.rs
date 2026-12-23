@@ -655,3 +655,46 @@ fn a_failed_fetch_hides_the_password_of_the_address() {
         "{message}"
     );
 }
+
+#[test]
+fn a_remote_is_added_renamed_changed_then_removed() {
+    let fixture = fixture();
+    let demo = &fixture.demo;
+    let run = |action: GitAction| fixture.user.run(&action).unwrap();
+    run(GitAction::AddRemote {
+        name: "backup".into(),
+        address: "/srv/a".into(),
+    });
+    assert_eq!(git(demo, &["remote", "get-url", "backup"]), "/srv/a");
+    run(GitAction::RenameRemote {
+        from: "origin".into(),
+        to: "home".into(),
+    });
+    let upstream = git(demo, &["rev-parse", "--abbrev-ref", "main@{upstream}"]);
+    assert_eq!(upstream, "home/main");
+    for (address, push) in [("/srv/b", false), ("/srv/c", true)] {
+        run(GitAction::SetRemoteAddress {
+            name: "backup".into(),
+            address: address.into(),
+            push,
+        });
+    }
+    assert_eq!(git(demo, &["remote", "get-url", "backup"]), "/srv/b");
+    let push = git(demo, &["remote", "get-url", "--push", "backup"]);
+    assert_eq!(push, "/srv/c");
+    run(GitAction::RemoveRemote {
+        name: "home".into(),
+    });
+    assert_eq!(git(demo, &["remote"]), "backup");
+    assert_eq!(fixture.tracking("main").upstream, None);
+}
+
+#[test]
+fn a_remote_named_like_an_option_never_reaches_git() {
+    let fixture = fixture();
+    let failure = fixture.user.run(&GitAction::Fetch {
+        remote: Some("--upload-pack=x".into()),
+    });
+    let problem = failure.unwrap_err().problem;
+    assert!(matches!(problem, Some(GitProblem::InvalidName(_))));
+}
