@@ -1,5 +1,5 @@
 use fluxio_app::model::format::{
-    display_summary, full_date, initials, relative_date, short_tag_message, tag_summary,
+    display_summary, full_date, initials, relative_date, short_tag_message, size_text, tag_summary,
 };
 use fluxio_core::{Annotation, CommitId, Signature, TagInfo, Timestamp};
 
@@ -92,4 +92,12 @@ fn tag_summary_says_its_kind_commit_tagger_and_first_line() {
 fn long_tag_messages_are_cut_after_three_lines() {
     assert_eq!(short_tag_message("one\ntwo"), "one\ntwo");
     assert_eq!(short_tag_message("1\n2\n3\n4"), "1\n2\n3…");
+}
+
+#[test]
+fn sizes_are_short() {
+    assert_eq!(size_text(0), "0.0 KiB");
+    assert_eq!(size_text(1_536), "1.5 KiB");
+    assert_eq!(size_text(19_293_798), "18.4 MiB");
+    assert_eq!(size_text(3 << 30), "3.0 GiB");
 }

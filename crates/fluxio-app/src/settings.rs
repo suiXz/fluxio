@@ -32,6 +32,8 @@ pub struct Settings {
     /// The first launch screen was shown and left.
     pub welcomed: bool,
     pub session: Session,
+    /// Where the last repository was cloned.
+    pub clone_folder: Option<PathBuf>,
     /// Refs hidden from the graph of each repository, as given by `RepoSnapshot::hidden_keys`.
     pub hidden_refs: BTreeMap<PathBuf, BTreeSet<String>>,
     /// Commit message being written in each repository.
@@ -79,6 +81,7 @@ impl Default for Settings {
             git: None,
             welcomed: false,
             session: Session::default(),
+            clone_folder: None,
             hidden_refs: BTreeMap::new(),
             drafts: BTreeMap::new(),
             pull_modes: BTreeMap::new(),

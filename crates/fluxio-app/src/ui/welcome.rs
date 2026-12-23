@@ -92,15 +92,18 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
         .child(div().text_2xl().child("Fluxio"))
         .child(
             div()
-                .id("open-repo")
-                .px_4()
-                .py_2()
-                .rounded_md()
-                .border_1()
-                .border_color(border)
-                .cursor_pointer()
-                .on_click(cx.listener(|workspace, _, window, cx| workspace.prompt_open(window, cx)))
-                .child(t!("welcome.open_repo")),
+                .flex()
+                .gap_2()
+                .child(
+                    entry("open-repo", t!("welcome.open_repo"), border).on_click(
+                        cx.listener(|workspace, _, window, cx| workspace.prompt_open(window, cx)),
+                    ),
+                )
+                .child(
+                    entry("clone-repo", t!("welcome.clone_repo"), border).on_click(
+                        cx.listener(|workspace, _, window, cx| workspace.ask_clone(window, cx)),
+                    ),
+                ),
         )
         .when_some(workspace.error.clone(), |page, error| {
             page.child(
@@ -132,4 +135,22 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
                 .children(recent),
         )
         .into_any_element()
+}
+
+/// A way to get a repository.
+fn entry(
+    id: &'static str,
+    text: std::borrow::Cow<'static, str>,
+    border: gpui_kit::Hsla,
+) -> impl StatefulInteractiveElement + IntoElement + use<> {
+    div()
+        .id(id)
+        .test_support()
+        .px_4()
+        .py_2()
+        .rounded_md()
+        .border_1()
+        .border_color(border)
+        .cursor_pointer()
+        .child(text.into_owned())
 }

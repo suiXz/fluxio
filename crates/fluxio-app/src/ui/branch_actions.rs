@@ -908,6 +908,37 @@ pub(super) fn render_prompt(
     )
 }
 
+/// A card over the whole window.
+pub(super) fn dialog(content: impl IntoElement, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let theme = cx.theme();
+    div()
+        .id("dialog-backdrop")
+        .absolute()
+        .size_full()
+        .top_0()
+        .left_0()
+        .occlude()
+        .p_4()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(theme_backdrop(cx))
+        .child(
+            div()
+                .id("dialog")
+                .test_support()
+                .w(zoomed(CARD_WIDTH))
+                .max_h_full()
+                .p_4()
+                .rounded_lg()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.popover)
+                .text_sm()
+                .child(content),
+        )
+}
+
 fn theme_backdrop(cx: &App) -> gpui_kit::Hsla {
     gpui_kit::black().opacity(if cx.theme().is_dark() { 0.5 } else { 0.25 })
 }
@@ -931,12 +962,12 @@ pub(super) enum Look {
     Off,
 }
 
-pub(super) fn button(
+pub(super) fn button<V: 'static>(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
     look: Look,
-    cx: &Context<RepoView>,
-    action: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
+    cx: &Context<V>,
+    action: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
 ) -> AnyElement {
     let theme = cx.theme();
     let hover = theme.list_hover;

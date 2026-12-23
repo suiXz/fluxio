@@ -3,6 +3,9 @@
 pub mod actions;
 pub mod blame_view;
 pub mod branch_actions;
+pub mod clone_form;
+pub mod clone_view;
+pub mod cloning;
 pub mod commit_form;
 pub mod commit_list;
 pub mod conflict_editor;

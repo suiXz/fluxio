@@ -142,3 +142,19 @@ pub fn short_tag_message(message: &str) -> String {
         false => message.to_owned(),
     }
 }
+
+/// A size for people, such as "18.4 MiB".
+pub fn size_text(bytes: u64) -> String {
+    let value = |unit: u64| {
+        let value = format!("{:.1}", bytes as f64 / unit as f64);
+        value.replace('.', &t!("size.decimal_mark"))
+    };
+    const MIB: u64 = 1 << 20;
+    const GIB: u64 = 1 << 30;
+    match bytes {
+        0..MIB => t!("size.kib", value = value(1 << 10)),
+        MIB..GIB => t!("size.mib", value = value(MIB)),
+        _ => t!("size.gib", value = value(GIB)),
+    }
+    .into_owned()
+}

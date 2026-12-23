@@ -10,6 +10,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::clone_view::CloneView;
 use super::icons;
 use super::repo_view::RepoView;
 use super::workspace::Workspace;
@@ -23,6 +24,8 @@ pub struct RepoTab {
     pub path: PathBuf,
     /// `None` until the tab is first shown.
     pub view: Option<Entity<RepoView>>,
+    /// Set while the repository is being cloned, or could not be.
+    pub clone: Option<Entity<CloneView>>,
 }
 
 /// A tab being moved with the mouse; also what follows the pointer.
@@ -100,7 +103,7 @@ pub fn submodule_of(path: &Path) -> Option<String> {
 }
 
 pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
-    let names = workspace.tab_names();
+    let names = workspace.tab_titles(cx);
     let shown = workspace.shown_tab();
     let (drop_target, drag_border) = (cx.theme().drop_target, cx.theme().drag_border);
     let mut tabs: Vec<AnyElement> = names
