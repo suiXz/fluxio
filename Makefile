@@ -1,4 +1,4 @@
-.PHONY: check coverage linux demo perf graph install
+.PHONY: check coverage linux demo perf graph app install licenses dmg
 
 check:
 	cargo fmt --all --check
@@ -27,24 +27,32 @@ perf:
 graph:
 	cargo run --release -q -p fluxio-git --example graph -- $(REPO) $(ARGS)
 
-APP := $(HOME)/Applications/Fluxio.app
-ICONSET := target/fluxio.iconset
+APP := target/Fluxio.app
+INSTALLED := $(HOME)/Applications/Fluxio.app
+COMMAND := $(HOME)/.local/bin/fluxio
 
-# The binary is compressed by the file system (macOS unpacks it on the fly): grammars shrink a lot.
-# `install` and `mv` replace each file (new inode): overwriting a running binary in place gets it killed at its next launch.
-install:
+app:
 	cargo build --release -p fluxio-app
-	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources" $(ICONSET)
-	ditto --noclone --hfsCompression target/release/fluxio "$(APP)/Contents/MacOS/fluxio.new"
-	mv -f "$(APP)/Contents/MacOS/fluxio.new" "$(APP)/Contents/MacOS/fluxio"
-	install -m 644 packaging/Info.plist "$(APP)/Contents/Info.plist"
-	python3 -I scripts/make-icon.py target/fluxio-icon.png
-	for s in 16 32 128 256 512; do \
-		sips -z $$s $$s target/fluxio-icon.png --out $(ICONSET)/icon_$${s}x$${s}.png >/dev/null; \
-		sips -z $$((s * 2)) $$((s * 2)) target/fluxio-icon.png --out $(ICONSET)/icon_$${s}x$${s}@2x.png >/dev/null; \
-	done
-	iconutil -c icns $(ICONSET) -o target/fluxio.icns
-	install -m 644 target/fluxio.icns "$(APP)/Contents/Resources/fluxio.icns"
-	mkdir -p $(HOME)/.local/bin
-	install -m 755 scripts/fluxio $(HOME)/.local/bin/fluxio
+	scripts/make-app.sh target/release/fluxio $(APP)
+
+# The app is compressed by the file system (macOS unpacks it on the fly): grammars shrink a lot.
+# The new app takes the place of the old one: a Fluxio that is open keeps its own files until it quits.
+install: app
+	mkdir -p "$(dir $(INSTALLED))" "$(dir $(COMMAND))"
+	rm -rf "$(INSTALLED).new"
+	ditto --noclone --hfsCompression $(APP) "$(INSTALLED).new"
+	rm -rf "$(INSTALLED)"
+	mv "$(INSTALLED).new" "$(INSTALLED)"
+	ln -sf "$(INSTALLED)/Contents/Resources/fluxio" "$(COMMAND)"
 	@case ":$$PATH:" in *":$(HOME)/.local/bin:"*) ;; *) echo "~/.local/bin n'est pas dans le PATH : ajoute-le dans ~/.zshrc pour utiliser la commande fluxio." ;; esac
+
+# Needs cargo-about, for the licenses of the packages the app is made with.
+licenses:
+	mkdir -p target
+	cargo about generate --locked --fail -c packaging/about.toml -m crates/fluxio-app/Cargo.toml \
+		-o target/licenses.txt packaging/licenses.hbs
+
+dmg: licenses
+	cargo build --release -p fluxio-app
+	scripts/make-app.sh target/release/fluxio $(APP) target/licenses.txt
+	scripts/make-dmg.sh $(APP) target/dist
