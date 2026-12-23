@@ -91,6 +91,12 @@ pub fn search_again(cx: &mut App) {
     .detach();
 }
 
+/// Whether the terminal looks for programs in this folder; `None` until it is known.
+pub fn terminal_finds(folder: &Path, cx: &App) -> Option<bool> {
+    let path = known_gits(cx).found?.env.path?;
+    Some(std::env::split_paths(&path).any(|place| place == folder))
+}
+
 /// The git chosen by the user, or the first one found when it is gone.
 pub fn current_git(cx: &App) -> Option<GitProgram> {
     let chosen = Settings::load(&settings_dir(cx)).git;
