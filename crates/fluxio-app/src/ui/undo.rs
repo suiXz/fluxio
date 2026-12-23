@@ -234,6 +234,13 @@ impl RepoView {
         })
     }
 
+    /// Whether Undo has something to do.
+    pub(super) fn can_undo(&self) -> bool {
+        self.deleted_tag.is_some()
+            || self.removed_submodule.is_some()
+            || self.undo_action().is_some()
+    }
+
     pub fn undo_last(&mut self, cx: &mut Context<Self>) {
         if self.is_acting() {
             return;

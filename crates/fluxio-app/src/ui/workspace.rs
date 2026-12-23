@@ -17,6 +17,7 @@ use super::actions::{
     ZoomIn, ZoomOut, ZoomReset,
 };
 use super::clone_view::CloneView;
+use super::command_palette::OpenPalette;
 use super::repo_view::{RepoEvent, RepoView};
 use super::tab_bar::{self, RepoTab};
 use super::{setup, welcome};
@@ -105,6 +106,8 @@ pub struct Workspace {
     pub(super) tabs: Vec<RepoTab>,
     /// The window shown over everything, and what listens to it.
     pub(super) dialog: Option<(AnyView, Subscription)>,
+    /// The command palette, while it is open.
+    pub(super) palette: Option<OpenPalette>,
     /// Tab shown, or shown again when the welcome screen closes.
     pub(super) active: usize,
     /// The welcome screen is shown, over the tabs if there are any.
@@ -145,6 +148,7 @@ impl Workspace {
             wheel: WheelZoom::default(),
             tabs: Vec::new(),
             dialog: None,
+            palette: None,
             active: 0,
             welcome: true,
             setup: false,
@@ -327,6 +331,7 @@ impl Workspace {
     }
 
     pub fn show_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.palette = None;
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
@@ -373,6 +378,7 @@ impl Workspace {
 
     /// Shows the recent repositories, as a blank tab when others are open.
     pub fn show_welcome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.palette = None;
         self.welcome = true;
         self.error = None;
         self.settings = Settings::load(&self.settings_dir);
@@ -595,12 +601,14 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_next_tab))
             .on_action(cx.listener(Self::on_previous_tab))
             .on_action(cx.listener(Self::on_select_tab))
+            .on_action(cx.listener(Self::on_toggle_palette))
             .relative()
             .flex()
             .flex_col()
             .children(tab_bar)
             .child(div().flex_1().min_h_0().w_full().child(content))
             .children(self.dialog.as_ref().map(|(dialog, _)| dialog.clone()))
+            .children(self.palette.as_ref().map(|open| open.view.clone()))
             .child(wheel_zoom)
     }
 }

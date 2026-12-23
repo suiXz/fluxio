@@ -919,7 +919,7 @@ pub(super) fn render_prompt(
             .flex()
             .items_center()
             .justify_center()
-            .bg(theme_backdrop(cx))
+            .bg(backdrop(cx))
             .child(card)
             .into_any_element(),
     )
@@ -939,7 +939,7 @@ pub(super) fn dialog(content: impl IntoElement, cx: &App) -> gpui_kit::Stateful<
         .flex()
         .items_center()
         .justify_center()
-        .bg(theme_backdrop(cx))
+        .bg(backdrop(cx))
         .child(
             div()
                 .id("dialog")
@@ -956,7 +956,8 @@ pub(super) fn dialog(content: impl IntoElement, cx: &App) -> gpui_kit::Stateful<
         )
 }
 
-fn theme_backdrop(cx: &App) -> gpui_kit::Hsla {
+/// Color over what a window hides.
+pub(super) fn backdrop(cx: &App) -> gpui_kit::Hsla {
     gpui_kit::black().opacity(if cx.theme().is_dark() { 0.5 } else { 0.25 })
 }
 

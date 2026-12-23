@@ -436,33 +436,6 @@ pub(super) fn tag_entries(
         )
 }
 
-/// Entries that send every tag, one per remote.
-pub(super) fn push_tags_entries(
-    menu: PopupMenu,
-    view: &WeakEntity<RepoView>,
-    cx: &App,
-) -> PopupMenu {
-    let Some(entity) = view.upgrade() else {
-        return menu;
-    };
-    let (remotes, acting) = {
-        let view = entity.read(cx);
-        (view.remotes(), view.is_acting())
-    };
-    remotes.into_iter().fold(menu, |menu, remote| {
-        let view = view.clone();
-        let label = t!("tag.push.all_menu", remote = remote);
-        let push = GitAction::PushTags { remote };
-        menu.item(
-            PopupMenuItem::new(label)
-                .disabled(acting)
-                .on_click(move |_, _, cx| {
-                    let _ = view.update(cx, |view, cx| view.run_action(push.clone(), cx));
-                }),
-        )
-    })
-}
-
 impl RepoView {
     /// Asks before deleting a tag: here only, or on a remote too.
     pub fn ask_delete_tag(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {

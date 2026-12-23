@@ -13,8 +13,10 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::commands::{RepoCommand, command_item, pull_mode_name};
 use super::repo_view::RepoView;
 use super::{icons, zoomed};
+use crate::i18n::current_language;
 use crate::model::branch_state::BranchState;
 
 const HEIGHT: f32 = 44.0;
@@ -153,11 +155,6 @@ impl RepoView {
         }
     }
 
-    fn can_stash(&self) -> bool {
-        let head = self.snapshot().map(|s| &s.head);
-        !self.working.is_empty() && head.is_some_and(|head| head.target().is_some())
-    }
-
     /// Brings the files of the newest stash back.
     pub fn pop_stash(&mut self, cx: &mut Context<Self>) {
         if let Some(stash) = self.newest_stash() {
@@ -165,7 +162,7 @@ impl RepoView {
         }
     }
 
-    fn newest_stash(&self) -> Option<fluxio_core::CommitId> {
+    pub(super) fn newest_stash(&self) -> Option<fluxio_core::CommitId> {
         let refs = &self.snapshot()?.refs;
         let stash = refs.iter().find(|r| r.kind == RefKind::Stash)?;
         Some(stash.target.clone())
@@ -178,6 +175,14 @@ pub(super) fn counts(state: &BranchState) -> String {
     let parts = parts.into_iter().filter(|(_, count)| *count > 0);
     let parts: Vec<_> = parts.map(|(sign, n)| format!("{sign}{n}")).collect();
     parts.join(" ")
+}
+
+/// The name of a button, with how many commits it is about: "Pull ↓1".
+pub(super) fn counts_of(text: impl std::fmt::Display, sign: &str, count: usize) -> String {
+    match count {
+        0 => text.to_string(),
+        _ => format!("{text} {sign}{count}"),
+    }
 }
 
 pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement {
@@ -273,35 +278,20 @@ fn running(view: &RepoView, cx: &Context<RepoView>) -> Option<impl IntoElement> 
 }
 
 fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
-    let state = view.head_state();
-    let with_count = |text: String, sign: &str, count: usize| match count {
-        0 => text,
-        _ => format!("{text} {sign}{count}"),
-    };
-    let (ahead, behind) = state.map_or((0, 0), |s| (s.ahead, s.behind));
-    let has_branch = state.is_some();
-    let has_head = view.snapshot().is_some_and(|s| s.head.target().is_some());
-    let pull = with_count(t!("pull.button").into_owned(), "↓", behind);
-    let push = with_count(t!("push.button").into_owned(), "↑", ahead);
     let entity = cx.entity().downgrade();
     let current = view.pull_mode;
     let menu = Button::new("pull-menu-button")
         .icon(icons::MORE)
         .ghost()
         .xsmall()
-        .dropdown_menu(move |menu, _, _| {
-            let fetch = entity.clone();
-            let menu = menu
-                .item(
-                    PopupMenuItem::new(t!("fetch.menu")).on_click(move |_, _, cx| {
-                        let _ = fetch.update(cx, |view, cx| view.fetch(cx));
-                    }),
-                )
-                .separator();
+        .dropdown_menu(move |menu, _, cx| {
+            let fetch = command_item(&entity, RepoCommand::Fetch, cx);
+            let menu = menu.when_some(fetch, |menu, item| menu.item(item).separator());
+            let language = current_language().code();
             PullMode::ALL.into_iter().fold(menu, |menu, mode| {
                 let entity = entity.clone();
                 menu.item(
-                    PopupMenuItem::new(mode_name(mode))
+                    PopupMenuItem::new(pull_mode_name(mode, language))
                         .checked(mode == current)
                         .on_click(move |_, _, cx| {
                             let _ = entity.update(cx, |view, cx| view.choose_pull_mode(mode, cx));
@@ -314,69 +304,24 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
         .icon(icons::MORE)
         .ghost()
         .xsmall()
-        .dropdown_menu(move |menu, _, _| {
-            let entity = entity.clone();
-            menu.item(
-                PopupMenuItem::new(t!("push.force.menu")).on_click(move |_, window, cx| {
-                    let _ = entity.update(cx, |view, cx| view.ask_force_push(window, cx));
-                }),
-            )
+        .dropdown_menu(move |menu, _, cx| {
+            let force = command_item(&entity, RepoCommand::ForcePush, cx);
+            menu.when_some(force, |menu, item| menu.item(item))
         });
-    let item =
-        |id, icon, text: String, usable, action| button(view, id, icon, text, usable, action, cx);
+    let item = |id, icon, command| button(view, id, icon, command, cx);
     div()
         .flex_none()
         .flex()
         .items_center()
         .gap_1()
-        .child(item(
-            "pull",
-            icons::PULL,
-            pull,
-            has_branch,
-            |view, _, cx| view.pull(cx),
-        ))
+        .child(item("pull", icons::PULL, RepoCommand::Pull))
         .children(mode_tag(current, cx))
         .child(div().id("pull-menu").test_support().child(menu))
-        .child(item(
-            "push",
-            icons::PUSH,
-            push,
-            has_branch,
-            |view, window, cx| view.push(window, cx),
-        ))
+        .child(item("push", icons::PUSH, RepoCommand::Push))
         .child(div().id("push-menu").test_support().child(push_menu))
-        .child(item(
-            "new-branch",
-            icons::BRANCH,
-            t!("toolbar.branch").into_owned(),
-            has_head,
-            |view, window, cx| view.ask_branch_here(window, cx),
-        ))
-        .child(item(
-            "stash-push",
-            icons::STASH_PUSH,
-            t!("stash.push.confirm").into_owned(),
-            view.can_stash(),
-            |view, window, cx| view.ask_stash(window, cx),
-        ))
-        .child(item(
-            "stash-pop",
-            icons::STASH_POP,
-            t!("stash.pop.menu").into_owned(),
-            view.newest_stash().is_some(),
-            |view, _, cx| view.pop_stash(cx),
-        ))
-}
-
-/// Entry of the Pull menu.
-fn mode_name(mode: PullMode) -> String {
-    match mode {
-        PullMode::Merge => t!("pull.mode.merge"),
-        PullMode::FastForward => t!("pull.mode.ff"),
-        PullMode::Rebase => t!("pull.mode.rebase"),
-    }
-    .into_owned()
+        .child(item("new-branch", icons::BRANCH, RepoCommand::NewBranch))
+        .child(item("stash-push", icons::STASH_PUSH, RepoCommand::Stash))
+        .child(item("stash-pop", icons::STASH_POP, RepoCommand::Pop))
 }
 
 /// What the Pull button does, when it is not the default; git's own words in every language.
@@ -395,24 +340,28 @@ fn mode_tag(mode: PullMode, cx: &Context<RepoView>) -> Option<impl IntoElement> 
     })
 }
 
-type Action = fn(&mut RepoView, &mut Window, &mut Context<RepoView>);
-
 /// Dimmed when there is nothing to do, or while git takes its time.
 fn button(
     view: &RepoView,
     id: &'static str,
     icon: IconName,
-    text: String,
-    usable: bool,
-    action: Action,
+    command: RepoCommand,
     cx: &Context<RepoView>,
 ) -> AnyElement {
     let theme = cx.theme();
     let hover = theme.list_hover;
-    let usable = usable && !view.acting_slowly;
-    let label = match id {
-        "stash-pop" => t!("toolbar.pop").into_owned(),
-        _ => text.clone(),
+    // Not `Command::reason`: a short action must not make the toolbar blink.
+    let ready = view.snapshot().is_some() && view.command_reason(&command).is_none();
+    let usable = ready && !view.acting_slowly;
+    let name = view.command(command.clone()).label;
+    // Two buttons are too narrow for the whole name.
+    let (text, label) = match command {
+        RepoCommand::NewBranch => {
+            let text = t!("toolbar.branch").into_owned();
+            (text.clone(), text)
+        }
+        RepoCommand::Pop => (t!("stash.pop.menu").into_owned(), name),
+        _ => (name.clone(), name),
     };
     div()
         .id(id)
@@ -429,7 +378,9 @@ fn button(
             true => button
                 .cursor_pointer()
                 .hover(move |d| d.bg(hover))
-                .on_click(cx.listener(move |view, _, window, cx| action(view, window, cx))),
+                .on_click(
+                    cx.listener(move |view, _, window, cx| view.run_command(&command, window, cx)),
+                ),
             false => button.text_color(theme.muted_foreground.opacity(0.6)),
         })
         .child(Icon::new(icon).small())
