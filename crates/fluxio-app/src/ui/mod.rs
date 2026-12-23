@@ -20,6 +20,7 @@ pub mod notifications;
 pub mod operation_banner;
 pub mod picking;
 pub mod rebase_plan;
+pub mod reflog_actions;
 pub mod reflog_panel;
 pub mod refs_panel;
 pub mod repo_view;
