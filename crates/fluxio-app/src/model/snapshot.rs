@@ -371,6 +371,13 @@ impl RepoSnapshot {
     }
 
     /// Whether a ref reaches the commit, hidden from the graph or not.
+    /// Every commit read, the hidden branches' included.
+    pub fn all_commits(&self) -> &[Commit] {
+        self.all
+            .as_deref()
+            .map_or(&self.commits, |all| all.as_slice())
+    }
+
     pub fn knows(&self, id: &CommitId) -> bool {
         match &self.all {
             Some(all) => all.iter().any(|commit| &commit.id == id),
