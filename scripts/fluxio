@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Opens a repository in Fluxio: fluxio [path], the current directory by default.
+# It lives in Fluxio.app/Contents/Resources and opens the app it comes from, even through a link.
 set -euo pipefail
 target="$(cd "${1:-.}" && pwd)"
-exec open -n -a "$HOME/Applications/Fluxio.app" --args "$target"
+script="$(readlink -f "$0")"
+app="$(cd "$(dirname "$script")/../.." && pwd)"
+exec open -n -a "$app" --args "$target"
