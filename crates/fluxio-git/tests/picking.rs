@@ -173,7 +173,7 @@ fn a_cherry_pick_copies_the_commit_on_the_branch() {
     let fixture = fixture();
     let picked = fixture.id("side");
     let action = GitAction::CherryPick {
-        commit: picked,
+        commits: vec![picked],
         mainline: None,
     };
     fixture.user.run(&action).unwrap();
@@ -186,7 +186,7 @@ fn a_cherry_pick_copies_the_commit_on_the_branch() {
 fn a_conflicting_cherry_pick_leaves_the_files_to_resolve() {
     let fixture = fixture();
     let action = GitAction::CherryPick {
-        commit: fixture.id("side~1"),
+        commits: vec![fixture.id("side~1")],
         mainline: None,
     };
     let failure = fixture.user.run(&action).unwrap_err();
@@ -207,7 +207,7 @@ fn a_merge_commit_is_picked_against_the_parent_chosen() {
     let merge = fixture.id("merged");
     git(&fixture.demo, &["switch", "-q", "main"]);
     let action = GitAction::CherryPick {
-        commit: merge.clone(),
+        commits: vec![merge.clone()],
         mainline: Some(2),
     };
     fixture.user.run(&action).unwrap();
@@ -221,7 +221,7 @@ fn a_merge_commit_is_picked_against_the_parent_chosen() {
 fn a_commit_that_is_not_an_id_never_reaches_git() {
     let fixture = fixture();
     let action = GitAction::CherryPick {
-        commit: CommitId::new("--abort"),
+        commits: vec![CommitId::new("--abort")],
         mainline: None,
     };
     let failure = fixture.user.run(&action).unwrap_err();
@@ -233,7 +233,7 @@ fn a_revert_undoes_the_commit_with_a_new_one() {
     let fixture = fixture();
     git(&fixture.demo, &["switch", "-q", "side"]);
     let action = GitAction::Revert {
-        commit: fixture.id("side"),
+        commits: vec![fixture.id("side")],
         mainline: None,
     };
     fixture.user.run(&action).unwrap();
@@ -259,7 +259,7 @@ fn a_merge_commit_is_reverted_against_its_first_parent() {
     );
     assert!(fixture.demo.join("side.txt").exists());
     let action = GitAction::Revert {
-        commit: fixture.id("HEAD"),
+        commits: vec![fixture.id("HEAD")],
         mainline: Some(1),
     };
     fixture.user.run(&action).unwrap();
@@ -273,7 +273,7 @@ fn a_conflicting_revert_leaves_the_files_to_resolve() {
     git(&fixture.demo, &["switch", "-q", "side"]);
     write_commit(&fixture.demo, "README.md", "later\n", "Later readme");
     let action = GitAction::Revert {
-        commit: fixture.id("HEAD~2"),
+        commits: vec![fixture.id("HEAD~2")],
         mainline: None,
     };
     let failure = fixture.user.run(&action).unwrap_err();
@@ -360,7 +360,7 @@ fn undoing_brings_the_branch_back_and_keeps_the_changes() {
     let fixture = fixture();
     let before = fixture.id("main");
     let pick = GitAction::CherryPick {
-        commit: fixture.id("side"),
+        commits: vec![fixture.id("side")],
         mainline: None,
     };
     fixture.user.run(&pick).unwrap();

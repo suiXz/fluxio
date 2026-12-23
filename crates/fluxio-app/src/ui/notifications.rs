@@ -336,10 +336,20 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::Continue(kind) => (finished(*kind), String::new()),
         GitAction::KeepEmpty => (finished(OperationKind::CherryPick), String::new()),
         GitAction::SkipCommit(_) => (t!("operation.skipped"), String::new()),
-        GitAction::CherryPick { commit, .. } => {
-            (t!("pick.cherry_pick_done"), commit.short().to_owned())
-        }
-        GitAction::Revert { commit, .. } => (t!("pick.revert_done"), commit.short().to_owned()),
+        GitAction::CherryPick { commits, .. } => match commits.as_slice() {
+            [commit] => (t!("pick.cherry_pick_done"), commit.short().to_owned()),
+            _ => (
+                t!("pick.cherry_picks_done", count = commits.len()),
+                String::new(),
+            ),
+        },
+        GitAction::Revert { commits, .. } => match commits.as_slice() {
+            [commit] => (t!("pick.revert_done"), commit.short().to_owned()),
+            _ => (
+                t!("pick.reverts_done", count = commits.len()),
+                String::new(),
+            ),
+        },
         GitAction::Merge { message, .. } => (t!("merge.done"), first_line(message)),
         GitAction::ResolveWhole { path, keep: None } => (t!("conflict.deleted"), path.clone()),
         GitAction::ResolveWhole { path, .. } => (t!("conflict.kept"), path.clone()),
@@ -621,6 +631,9 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
     let said = || failure.message.lines().map(str::to_owned).collect();
     if let Some(problem) = &failure.problem {
         let mut body = vec![plain_text(id, failure.message.clone().into(), cx)];
+        if let GitProblem::ChangedFilesInSeries(files) = problem {
+            body.push(code(("notification-files", id), first_files(files), cx));
+        }
         type Act = fn(&mut RepoView, &mut Window, &mut Context<RepoView>);
         let offers: &[(&'static str, &str, Act)] = match problem {
             GitProblem::PushRejected => &[
@@ -654,7 +667,7 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
                 "merge.with_commit",
                 |view, _, cx| view.merge_with_commit(cx),
             )],
-            GitProblem::StagedChanges => {
+            GitProblem::StagedChanges | GitProblem::ChangedFilesInSeries(_) => {
                 &[("notification-stash", "pick.stash", |view, window, cx| {
                     view.ask_stash(window, cx)
                 })]
@@ -687,10 +700,7 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
     if failure.files.is_empty() {
         return vec![code(("notification-message", id), said(), cx)];
     }
-    let mut files: Vec<String> = failure.files.iter().take(MAX_FILES).cloned().collect();
-    if failure.files.len() > MAX_FILES {
-        files.push(format!("+{}", failure.files.len() - MAX_FILES));
-    }
+    let files = first_files(&failure.files);
     let last = match body.details {
         true => code(("notification-message", id), said(), cx),
         false => button_row(button(
@@ -713,6 +723,15 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
         code(("notification-files", id), files, cx),
         last,
     ]
+}
+
+/// The first files, then how many others there are.
+fn first_files(files: &[String]) -> Vec<String> {
+    let mut shown: Vec<String> = files.iter().take(MAX_FILES).cloned().collect();
+    if files.len() > MAX_FILES {
+        shown.push(format!("+{}", files.len() - MAX_FILES));
+    }
+    shown
 }
 
 fn button_row(button: AnyElement) -> AnyElement {

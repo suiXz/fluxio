@@ -21,7 +21,7 @@ pub use diff::{
     FileRevision, Hunk, LineEnding, LineKind, WorkingChanges,
 };
 pub use graph::{GraphBuilder, GraphRow, Segment, layout, order_commits, render_ascii};
-pub use operation::{Operation, OperationKind, Stop};
+pub use operation::{Operation, OperationKind, Series, Stop};
 pub use reader::{ReadError, RepositoryReader};
 pub use rebase::{PlanProblem, PlanSummary, RebaseAction, RebasePlan, RebaseStep};
 pub use reflog::{GroupKind, ReflogAction, ReflogEntry, ReflogRow, group as group_reflog};

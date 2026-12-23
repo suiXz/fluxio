@@ -155,6 +155,7 @@ fn leaves_operation(action: &GitAction) -> bool {
         GitAction::Pull { .. }
             | GitAction::Continue(_)
             | GitAction::SkipCommit(_)
+            | GitAction::KeepEmpty
             | GitAction::CherryPick { .. }
             | GitAction::Revert { .. }
             | GitAction::Merge { .. }

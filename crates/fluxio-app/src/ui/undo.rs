@@ -87,6 +87,8 @@ impl RepoView {
         }
         match action {
             GitAction::SkipCommit(OperationKind::Rebase) if self.undoes(UndoKind::Rebase) => {}
+            // The rest of the series is still undone with the commits before it.
+            GitAction::SkipCommit(_) if self.in_series() => {}
             GitAction::Abort(_) | GitAction::SkipCommit(_) => self.undoable = None,
             GitAction::Continue(_) | GitAction::KeepEmpty => {}
             _ => {
@@ -130,6 +132,7 @@ impl RepoView {
             GitAction::Continue(
                 OperationKind::Merge | OperationKind::CherryPick | OperationKind::Revert,
             )
+            | GitAction::SkipCommit(OperationKind::CherryPick | OperationKind::Revert)
             | GitAction::KeepEmpty => true,
             GitAction::Continue(OperationKind::Rebase)
             | GitAction::SkipCommit(OperationKind::Rebase) => self.undoes(UndoKind::Rebase),
@@ -177,6 +180,11 @@ impl RepoView {
                 other.2 = now;
             }
         }
+    }
+
+    fn in_series(&self) -> bool {
+        let operation = self.snapshot().and_then(|s| s.operation.as_ref());
+        operation.is_some_and(|operation| operation.series.is_some())
     }
 
     fn undoes(&self, kind: UndoKind) -> bool {
@@ -229,7 +237,7 @@ impl RepoView {
         }
         let mainline = (commit.parents.len() > 1).then_some(1);
         Some(GitAction::Revert {
-            commit: after.clone(),
+            commits: vec![after.clone()],
             mainline,
         })
     }

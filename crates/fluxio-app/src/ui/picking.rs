@@ -209,7 +209,7 @@ impl RepoView {
         let parents = commit.parents.clone();
         if parents.len() < 2 {
             let action = GitAction::CherryPick {
-                commit: id,
+                commits: vec![id],
                 mainline: None,
             };
             self.run_action(action, cx);
@@ -218,7 +218,7 @@ impl RepoView {
         // A merge brings the changes of one side to the other: which ones to copy is asked.
         let name = |parent: &CommitId| self.commit_name(parent);
         let pick = |mainline: u8| GitAction::CherryPick {
-            commit: id.clone(),
+            commits: vec![id.clone()],
             mainline: Some(mainline),
         };
         let confirm = Confirm {
@@ -245,7 +245,7 @@ impl RepoView {
         let parents = commit.parents.clone();
         if parents.len() < 2 {
             let action = GitAction::Revert {
-                commit: id,
+                commits: vec![id],
                 mainline: None,
             };
             self.run_action(action, cx);
@@ -265,7 +265,7 @@ impl RepoView {
             button: t!("pick.revert_merge.confirm").into_owned(),
             lines: Vec::new(),
             actions: vec![GitAction::Revert {
-                commit: id,
+                commits: vec![id],
                 mainline: Some(1),
             }],
             other: None,
