@@ -15,13 +15,13 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::commands::{RepoCommand, command_item};
 use super::icons;
 use super::notifications::home_path;
 use super::picking::pick_menu;
-use super::remote_actions::{add_entry, change_entries};
+use super::remote_actions::change_entries;
 use super::repo_view::RepoView;
-use super::tag_actions::{push_tags_entries, tag_entries};
-use super::worktree_actions::WorktreeSource;
+use super::tag_actions::tag_entries;
 use super::{scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::format::{remote_summary, tag_summary};
@@ -173,8 +173,10 @@ fn render_row(
                 }
                 SectionKind::Submodules => {
                     let entity = cx.entity().downgrade();
-                    row.context_menu(move |menu, _, _| submodules_section_entries(menu, &entity))
-                        .into_any_element()
+                    row.context_menu(move |menu, _, cx| {
+                        submodules_section_entries(menu, &entity, cx)
+                    })
+                    .into_any_element()
                 }
                 _ => row.into_any_element(),
             }
@@ -364,52 +366,23 @@ fn remote_entries(
     cx: &App,
 ) -> PopupMenu {
     let copied = remote.address().map(|a| safe_to_copy(a).into_owned());
-    let menu = menu
-        .item(fetch_entry(
-            t!("remote.fetch", name = remote.name).into_owned(),
-            Some(remote.name.clone()),
-            view,
-            cx,
-        ))
-        .item(
-            PopupMenuItem::new(t!("remote.copy_address"))
-                .disabled(copied.is_none())
-                .on_click(move |_, _, cx| {
-                    let copied = copied.clone().unwrap_or_default();
-                    cx.write_to_clipboard(ClipboardItem::new_string(copied));
-                }),
-        );
-    change_entries(menu.separator(), remote, view)
-        .separator()
-        .item(add_entry(view))
+    let fetch = RepoCommand::FetchFrom(remote.name.clone());
+    let menu = section_entries(menu, [fetch], view, cx).item(
+        PopupMenuItem::new(t!("remote.copy_address"))
+            .disabled(copied.is_none())
+            .on_click(move |_, _, cx| {
+                let copied = copied.clone().unwrap_or_default();
+                cx.write_to_clipboard(ClipboardItem::new_string(copied));
+            }),
+    );
+    let menu = change_entries(menu.separator(), remote, view).separator();
+    section_entries(menu, [RepoCommand::AddRemote], view, cx)
 }
 
 /// Entries of the Remote section: add one, or fetch from them all.
 fn remotes_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &App) -> PopupMenu {
-    menu.item(add_entry(view))
-        .item(fetch_entry(t!("fetch.menu").into_owned(), None, view, cx))
-}
-
-/// Fetches from `remote`, or from them all; off while git works or without any remote.
-fn fetch_entry(
-    label: String,
-    remote: Option<String>,
-    view: &WeakEntity<RepoView>,
-    cx: &App,
-) -> PopupMenuItem {
-    let ready = view.upgrade().is_some_and(|view| {
-        let view = view.read(cx);
-        !view.is_acting() && !view.remotes().is_empty()
-    });
-    let view = view.clone();
-    PopupMenuItem::new(label)
-        .disabled(!ready)
-        .on_click(move |_, _, cx| {
-            let fetch = GitAction::Fetch {
-                remote: remote.clone(),
-            };
-            let _ = view.update(cx, |view, cx| view.run_action(fetch, cx));
-        })
+    let commands = [RepoCommand::AddRemote, RepoCommand::Fetch];
+    section_entries(menu, commands, view, cx)
 }
 
 /// What a submodule needs, as its badge says it; nothing when it is up to date.
@@ -802,64 +775,37 @@ fn branch_entries(
     .separator()
 }
 
+/// Entries of a section: the commands about what it lists.
+fn section_entries(
+    menu: PopupMenu,
+    commands: impl IntoIterator<Item = RepoCommand>,
+    view: &WeakEntity<RepoView>,
+    cx: &App,
+) -> PopupMenu {
+    let items = commands.into_iter();
+    let items = items.filter_map(|command| command_item(view, command, cx));
+    items.fold(menu, PopupMenu::item)
+}
+
 /// Entries of the Worktrees section: a new one on HEAD.
 fn worktrees_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &App) -> PopupMenu {
-    let prunable = view
-        .upgrade()
-        .is_some_and(|v| v.read(cx).has_prunable_worktree());
-    let pruned = view.clone();
-    let prune = PopupMenuItem::new(t!("worktree.prune.section"))
-        .disabled(!prunable)
-        .on_click(move |_, _, cx| {
-            let _ = pruned.update(cx, |view, cx| view.prune_worktrees(cx));
-        });
-    let view = view.clone();
-    let menu = menu.item(PopupMenuItem::new(t!("worktree.create.menu")).on_click(
-        move |_, window, cx| {
-            let _ = view.update(cx, |view, cx| {
-                if let Some(at) = view.snapshot().and_then(|s| s.head.target().cloned()) {
-                    view.ask_new_worktree(WorktreeSource::Commit(at), window, cx);
-                }
-            });
-        },
-    ));
-    menu.item(prune)
+    let commands = [RepoCommand::NewWorktree, RepoCommand::PruneWorktrees];
+    section_entries(menu, commands, view, cx)
 }
 
 /// Entries of the Submodules section: update or synchronize them all.
-fn submodules_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>) -> PopupMenu {
-    let (added, updated, synced) = (view.clone(), view.clone(), view.clone());
-    menu.item(
-        PopupMenuItem::new(t!("submodule.add.menu")).on_click(move |_, window, cx| {
-            let _ = added.update(cx, |view, cx| view.ask_new_submodule(window, cx));
-        }),
-    )
-    .separator()
-    .item(
-        PopupMenuItem::new(t!("submodule.update_all")).on_click(move |_, _, cx| {
-            let _ = updated.update(cx, |view, cx| view.update_submodules(Vec::new(), cx));
-        }),
-    )
-    .item(
-        PopupMenuItem::new(t!("submodule.sync")).on_click(move |_, _, cx| {
-            let _ = synced.update(cx, |view, cx| view.sync_submodules(cx));
-        }),
-    )
+fn submodules_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &App) -> PopupMenu {
+    let menu = section_entries(menu, [RepoCommand::AddSubmodule], view, cx).separator();
+    let all = [RepoCommand::UpdateSubmodules, RepoCommand::SyncSubmodules];
+    section_entries(menu, all, view, cx)
 }
 
 /// Entries of the Tags section: a tag on HEAD.
 fn tags_section_entries(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &App) -> PopupMenu {
-    let menu = push_tags_entries(menu, view, cx).separator();
-    let view = view.clone();
-    menu.item(
-        PopupMenuItem::new(t!("tag.create.on_head")).on_click(move |_, window, cx| {
-            let _ = view.update(cx, |view, cx| {
-                if let Some(at) = view.snapshot().and_then(|s| s.head.target().cloned()) {
-                    view.ask_new_tag(at, window, cx);
-                }
-            });
-        }),
-    )
+    let remotes = view.upgrade().map(|view| view.read(cx).remotes());
+    let push = remotes.unwrap_or_default().into_iter();
+    let menu = section_entries(menu, push.map(RepoCommand::PushTags), view, cx);
+    section_entries(menu.separator(), [RepoCommand::NewTag], view, cx)
 }
 
 /// Entries that act on a stash.

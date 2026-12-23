@@ -1,0 +1,569 @@
+//! What can be asked from the command palette, the toolbar and the menus of the sections.
+
+use fluxio_core::{ChangeArea, ChangeStatus, RebaseAction};
+use fluxio_git::actions::{GitAction, PullMode};
+use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::{Action, App, Context, WeakEntity, Window};
+use rust_i18n::t;
+
+use super::actions::{
+    CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenRepo, OpenSettings, Quit, ShowReflog,
+    ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, UndoLast, ZoomIn,
+    ZoomOut, ZoomReset,
+};
+use super::operation_banner::can_skip;
+use super::picking::{Pick, PickEntry};
+use super::repo_view::RepoView;
+use super::toolbar::counts_of;
+use super::worktree_actions::WorktreeSource;
+use crate::i18n::current_language;
+use crate::settings::{Column, Language};
+
+/// Something the application does, with or without a repository.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppCommand {
+    OpenRepo,
+    CloneRepo,
+    NewRepo,
+    NewTab,
+    CloseTab,
+    CloseWindow,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    Settings,
+    Quit,
+}
+
+/// Something done to the repository on screen, or to how it is shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RepoCommand {
+    Continue,
+    Skip,
+    KeepEmpty,
+    Abort,
+    /// Opens the first file in conflict.
+    Resolve,
+    Fetch,
+    FetchFrom(String),
+    /// As the Pull button does.
+    Pull,
+    PullBy(PullMode),
+    Push,
+    ForcePush,
+    NewBranch,
+    NewTag,
+    NewWorktree,
+    Stash,
+    Pop,
+    StageAll,
+    UnstageAll,
+    DiscardAll,
+    Amend,
+    Undo,
+    Reflog,
+    PushTags(String),
+    AddRemote,
+    AddSubmodule,
+    UpdateSubmodules,
+    SyncSubmodules,
+    PruneWorktrees,
+    RefsPanel,
+    Column(Column),
+    ShowAllRefs,
+    /// An entry of the menu of the selected commit.
+    Pick(Pick),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandId {
+    App(AppCommand),
+    Repo(RepoCommand),
+}
+
+/// A command as it can be asked now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Command {
+    pub id: CommandId,
+    pub label: String,
+    /// The label in the other language: it is found by both.
+    pub other_name: String,
+    /// What it applies to, when the label does not say it.
+    pub note: Option<String>,
+    /// Why it cannot be used, when it cannot.
+    pub reason: Option<String>,
+}
+
+impl AppCommand {
+    const ALL: [AppCommand; 11] = [
+        AppCommand::OpenRepo,
+        AppCommand::CloneRepo,
+        AppCommand::NewRepo,
+        AppCommand::NewTab,
+        AppCommand::CloseTab,
+        AppCommand::CloseWindow,
+        AppCommand::ZoomIn,
+        AppCommand::ZoomOut,
+        AppCommand::ZoomReset,
+        AppCommand::Settings,
+        AppCommand::Quit,
+    ];
+
+    pub fn action(self) -> Box<dyn Action> {
+        match self {
+            AppCommand::OpenRepo => Box::new(OpenRepo),
+            AppCommand::CloneRepo => Box::new(CloneRepo),
+            AppCommand::NewRepo => Box::new(NewRepo),
+            AppCommand::NewTab => Box::new(NewTab),
+            AppCommand::CloseTab => Box::new(CloseTab),
+            AppCommand::CloseWindow => Box::new(CloseWindow),
+            AppCommand::ZoomIn => Box::new(ZoomIn),
+            AppCommand::ZoomOut => Box::new(ZoomOut),
+            AppCommand::ZoomReset => Box::new(ZoomReset),
+            AppCommand::Settings => Box::new(OpenSettings),
+            AppCommand::Quit => Box::new(Quit),
+        }
+    }
+
+    fn name(self, language: &str) -> String {
+        match self {
+            AppCommand::OpenRepo => t!("menu.file.open_repo", locale = language),
+            AppCommand::CloneRepo => t!("menu.file.clone_repo", locale = language),
+            AppCommand::NewRepo => t!("menu.file.new_repo", locale = language),
+            AppCommand::NewTab => t!("menu.file.new_tab", locale = language),
+            AppCommand::CloseTab => t!("menu.file.close_tab", locale = language),
+            AppCommand::CloseWindow => t!("menu.file.close_window", locale = language),
+            AppCommand::ZoomIn => t!("menu.view.zoom_in", locale = language),
+            AppCommand::ZoomOut => t!("menu.view.zoom_out", locale = language),
+            AppCommand::ZoomReset => t!("menu.view.actual_size", locale = language),
+            AppCommand::Settings => t!("menu.app.settings", locale = language),
+            AppCommand::Quit => t!("menu.app.quit", locale = language),
+        }
+        .into_owned()
+    }
+}
+
+/// The commands that need no repository.
+pub fn app_commands() -> Vec<Command> {
+    let command = |id: AppCommand| {
+        let (label, other_name) = names(|language| id.name(language));
+        Command {
+            id: CommandId::App(id),
+            label,
+            other_name,
+            note: None,
+            reason: None,
+        }
+    };
+    AppCommand::ALL.into_iter().map(command).collect()
+}
+
+/// A text in the current language, then in the other one.
+fn names(text: impl Fn(&str) -> String) -> (String, String) {
+    let current = current_language();
+    let other = Language::ALL.into_iter().find(|l| *l != current);
+    (text(current.code()), text(other.unwrap_or(current).code()))
+}
+
+impl RepoCommand {
+    /// The action whose keys do the same.
+    pub fn action(&self) -> Option<Box<dyn Action>> {
+        Some(match self {
+            RepoCommand::Undo => Box::new(UndoLast),
+            RepoCommand::Reflog => Box::new(ShowReflog),
+            RepoCommand::RefsPanel => Box::new(ToggleRefsPanel),
+            RepoCommand::Column(Column::Author) => Box::new(ToggleAuthorColumn),
+            RepoCommand::Column(Column::Date) => Box::new(ToggleDateColumn),
+            RepoCommand::Column(Column::Sha) => Box::new(ToggleShaColumn),
+            _ => return None,
+        })
+    }
+
+    /// Whether git runs at once: it only does one thing at a time.
+    fn runs_git(&self) -> bool {
+        !matches!(
+            self,
+            RepoCommand::Resolve
+                | RepoCommand::ForcePush
+                | RepoCommand::NewBranch
+                | RepoCommand::NewTag
+                | RepoCommand::NewWorktree
+                | RepoCommand::Stash
+                | RepoCommand::DiscardAll
+                | RepoCommand::Amend
+                | RepoCommand::Reflog
+                | RepoCommand::AddRemote
+                | RepoCommand::AddSubmodule
+                | RepoCommand::RefsPanel
+                | RepoCommand::Column(_)
+                | RepoCommand::ShowAllRefs
+        )
+    }
+}
+
+impl CommandId {
+    pub fn action(&self) -> Option<Box<dyn Action>> {
+        match self {
+            CommandId::App(command) => Some(command.action()),
+            CommandId::Repo(command) => command.action(),
+        }
+    }
+}
+
+/// Entry of the Pull menu.
+pub(super) fn pull_mode_name(mode: PullMode, language: &str) -> String {
+    match mode {
+        PullMode::Merge => t!("pull.mode.merge", locale = language),
+        PullMode::FastForward => t!("pull.mode.ff", locale = language),
+        PullMode::Rebase => t!("pull.mode.rebase", locale = language),
+    }
+    .into_owned()
+}
+
+impl RepoView {
+    /// Commands of the operation git stopped in; none without one.
+    pub fn operation_commands(&self) -> Vec<Command> {
+        let Some(operation) = self.operation() else {
+            return Vec::new();
+        };
+        let conflicts = self.conflicts().len();
+        let empty = self.is_empty_pick(&operation, conflicts);
+        let mut ids = Vec::new();
+        if conflicts > 0 {
+            ids.push(RepoCommand::Resolve);
+        }
+        ids.push(match empty {
+            true => RepoCommand::KeepEmpty,
+            false => RepoCommand::Continue,
+        });
+        if can_skip(&operation, conflicts) {
+            ids.push(RepoCommand::Skip);
+        }
+        ids.push(RepoCommand::Abort);
+        ids.into_iter().map(|id| self.command(id)).collect()
+    }
+
+    /// Commands of the toolbar.
+    pub fn toolbar_commands(&self) -> Vec<Command> {
+        let ids = [
+            RepoCommand::Fetch,
+            RepoCommand::Pull,
+            RepoCommand::Push,
+            RepoCommand::NewBranch,
+            RepoCommand::Stash,
+            RepoCommand::Pop,
+        ];
+        ids.into_iter().map(|id| self.command(id)).collect()
+    }
+
+    /// Everything that can be asked about this repository, the operation in progress left out.
+    pub fn commands(&self) -> Vec<Command> {
+        let mut commands = self.toolbar_commands();
+        let remotes = self.remotes();
+        let mut ids = PullMode::ALL.map(RepoCommand::PullBy).to_vec();
+        if remotes.len() > 1 {
+            ids.extend(remotes.iter().cloned().map(RepoCommand::FetchFrom));
+        }
+        ids.extend([
+            RepoCommand::ForcePush,
+            RepoCommand::NewTag,
+            RepoCommand::NewWorktree,
+            RepoCommand::StageAll,
+            RepoCommand::UnstageAll,
+            RepoCommand::DiscardAll,
+            RepoCommand::Amend,
+            RepoCommand::Undo,
+            RepoCommand::Reflog,
+        ]);
+        ids.extend(remotes.into_iter().map(RepoCommand::PushTags));
+        ids.extend([
+            RepoCommand::AddRemote,
+            RepoCommand::AddSubmodule,
+            RepoCommand::UpdateSubmodules,
+            RepoCommand::SyncSubmodules,
+            RepoCommand::PruneWorktrees,
+            RepoCommand::RefsPanel,
+            RepoCommand::Column(Column::Author),
+            RepoCommand::Column(Column::Date),
+            RepoCommand::Column(Column::Sha),
+        ]);
+        if self.snapshot().is_some_and(|s| s.hidden_count() > 0) {
+            ids.push(RepoCommand::ShowAllRefs);
+        }
+        commands.extend(ids.into_iter().map(|id| self.command(id)));
+        commands.extend(self.selected_commit_commands());
+        commands
+    }
+
+    /// The entries of the menu of the selected commit.
+    fn selected_commit_commands(&self) -> Vec<Command> {
+        let Some(commit) = self.selected_commit_id() else {
+            return Vec::new();
+        };
+        let sha = commit.short().to_owned();
+        let entries = self.pick_entries(&commit).into_iter();
+        let command = |entry: PickEntry| {
+            let head = self.head_name();
+            let (_, other) = names(|language| pick_name(&entry.pick, &head, language));
+            let rebases = matches!(
+                entry.pick,
+                Pick::Rebase(_) | Pick::RebaseWith { .. } | Pick::RebaseOnto { .. }
+            );
+            let plan = rebases.then(|| self.plan_reason()).flatten();
+            Command {
+                reason: entry.reason.or(plan).or_else(|| self.acting_reason()),
+                label: entry.label,
+                // The commit can be typed too.
+                other_name: format!("{other} {sha}"),
+                note: Some(sha.clone()),
+                id: CommandId::Repo(RepoCommand::Pick(entry.pick)),
+            }
+        };
+        entries.map(command).collect()
+    }
+
+    /// A command by its id, with why it cannot be used now.
+    pub fn command(&self, id: RepoCommand) -> Command {
+        let (label, other_name) = names(|language| self.command_name(&id, language));
+        let acting = || id.runs_git().then(|| self.acting_reason()).flatten();
+        let reason = self.command_reason(&id).or_else(acting);
+        Command {
+            id: CommandId::Repo(id),
+            label,
+            other_name,
+            note: None,
+            reason,
+        }
+    }
+
+    fn acting_reason(&self) -> Option<String> {
+        self.is_acting().then(|| t!("branch.running").into_owned())
+    }
+
+    /// Why nothing may take the place of the graph.
+    pub(super) fn plan_reason(&self) -> Option<String> {
+        self.rebase_plan()
+            .is_some()
+            .then(|| t!("palette.why.plan_open").into_owned())
+    }
+
+    fn command_name(&self, id: &RepoCommand, language: &str) -> String {
+        let (ahead, behind) = self.head_state().map_or((0, 0), |s| (s.ahead, s.behind));
+        let button = match id {
+            RepoCommand::Pull => {
+                return counts_of(t!("pull.button", locale = language), "↓", behind);
+            }
+            RepoCommand::Push => {
+                return counts_of(t!("push.button", locale = language), "↑", ahead);
+            }
+            RepoCommand::PullBy(mode) => return pull_mode_name(*mode, language),
+            RepoCommand::Pick(pick) => return pick_name(pick, &self.head_name(), language),
+            other => other,
+        };
+        match button {
+            RepoCommand::Continue => t!("operation.continue", locale = language),
+            RepoCommand::Skip => t!("operation.skip", locale = language),
+            RepoCommand::KeepEmpty => t!("operation.keep_empty", locale = language),
+            RepoCommand::Abort => t!("operation.abort", locale = language),
+            RepoCommand::Resolve => t!("conflict.resolve", locale = language),
+            RepoCommand::Fetch => t!("fetch.menu", locale = language),
+            RepoCommand::FetchFrom(name) => t!("remote.fetch", locale = language, name = name),
+            RepoCommand::ForcePush => t!("push.force.menu", locale = language),
+            RepoCommand::NewBranch => t!("branch.create.menu", locale = language),
+            RepoCommand::NewTag => t!("tag.create.on_head", locale = language),
+            RepoCommand::NewWorktree => t!("worktree.create.menu", locale = language),
+            RepoCommand::Stash => t!("stash.push.confirm", locale = language),
+            RepoCommand::Pop => t!("toolbar.pop", locale = language),
+            RepoCommand::StageAll => t!("stage.all", locale = language),
+            RepoCommand::UnstageAll => t!("unstage.all", locale = language),
+            RepoCommand::DiscardAll => t!("discard.all.button", locale = language),
+            RepoCommand::Amend => t!("commit.amend.choice", locale = language),
+            RepoCommand::Undo => t!("menu.repo.undo", locale = language),
+            RepoCommand::Reflog => t!("reflog.menu", locale = language),
+            RepoCommand::PushTags(remote) => {
+                t!("tag.push.all_menu", locale = language, remote = remote)
+            }
+            RepoCommand::AddRemote => t!("remote.add.menu", locale = language),
+            RepoCommand::AddSubmodule => t!("submodule.add.menu", locale = language),
+            RepoCommand::UpdateSubmodules => t!("submodule.update_all", locale = language),
+            RepoCommand::SyncSubmodules => t!("submodule.sync", locale = language),
+            RepoCommand::PruneWorktrees => t!("worktree.prune.section", locale = language),
+            RepoCommand::RefsPanel => t!("palette.refs_panel", locale = language),
+            RepoCommand::Column(Column::Author) => t!("menu.view.author_column", locale = language),
+            RepoCommand::Column(Column::Date) => t!("menu.view.date_column", locale = language),
+            RepoCommand::Column(Column::Sha) => t!("menu.view.sha_column", locale = language),
+            RepoCommand::ShowAllRefs => t!("palette.show_all_refs", locale = language),
+            RepoCommand::Pull
+            | RepoCommand::Push
+            | RepoCommand::PullBy(_)
+            | RepoCommand::Pick(_) => return String::new(),
+        }
+        .into_owned()
+    }
+
+    /// Why a command has nothing to do; a git already at work is told apart.
+    pub(super) fn command_reason(&self, id: &RepoCommand) -> Option<String> {
+        let snapshot = self.snapshot()?;
+        let head = snapshot.head.target();
+        let no_commit = || head.is_none().then(|| t!("pick.no_commit"));
+        let no_remote = || {
+            let none = snapshot.remotes.is_empty();
+            none.then(|| t!("palette.why.no_remote"))
+        };
+        let no_branch = || {
+            let none = self.head_state().is_none();
+            no_commit().or(none.then(|| t!("palette.why.no_branch")))
+        };
+        let no_submodule = || {
+            let none = snapshot.submodules.is_empty();
+            none.then(|| t!("palette.why.no_submodule"))
+        };
+        let holds = |area, conflicts: bool| {
+            let mut files = self.working.files(area).iter();
+            files.any(|f| conflicts || f.status != ChangeStatus::Conflicted)
+        };
+        let reason =
+            match id {
+                RepoCommand::Continue => match self.conflicts().len() {
+                    0 => None,
+                    1 => Some(t!("operation.conflicts.one", count = 1)),
+                    count => Some(t!("operation.conflicts.other", count = count)),
+                },
+                RepoCommand::Fetch | RepoCommand::FetchFrom(_) | RepoCommand::PushTags(_) => {
+                    no_remote()
+                }
+                RepoCommand::Pull | RepoCommand::PullBy(_) | RepoCommand::Push => no_branch(),
+                RepoCommand::ForcePush => no_branch().or_else(no_remote),
+                RepoCommand::NewBranch
+                | RepoCommand::NewTag
+                | RepoCommand::NewWorktree
+                | RepoCommand::Amend => no_commit(),
+                RepoCommand::Stash => {
+                    let none = self.working.is_empty();
+                    no_commit().or(none.then(|| t!("palette.why.no_file")))
+                }
+                RepoCommand::Pop => {
+                    let none = self.newest_stash().is_none();
+                    none.then(|| t!("palette.why.no_stash"))
+                }
+                RepoCommand::StageAll => (!holds(ChangeArea::Unstaged, false))
+                    .then(|| t!("palette.why.nothing_to_stage")),
+                RepoCommand::UnstageAll => {
+                    (!holds(ChangeArea::Staged, true)).then(|| t!("palette.why.nothing_staged"))
+                }
+                RepoCommand::DiscardAll => (!holds(ChangeArea::Unstaged, false))
+                    .then(|| t!("palette.why.nothing_to_discard")),
+                RepoCommand::Undo => (!self.can_undo()).then(|| t!("palette.why.nothing_to_undo")),
+                RepoCommand::UpdateSubmodules | RepoCommand::SyncSubmodules => no_submodule(),
+                RepoCommand::PruneWorktrees => {
+                    (!self.has_prunable_worktree()).then(|| t!("palette.why.no_missing_worktree"))
+                }
+                _ => None,
+            };
+        reason.map(|reason| reason.into_owned())
+    }
+
+    /// Does what the command says, with the questions it always asks.
+    pub fn run_command(&mut self, id: &RepoCommand, window: &mut Window, cx: &mut Context<Self>) {
+        let head = self.snapshot().and_then(|s| s.head.target().cloned());
+        match id {
+            RepoCommand::Continue => self.continue_operation(cx),
+            RepoCommand::Skip => self.skip_commit(cx),
+            RepoCommand::KeepEmpty => self.keep_empty_commit(cx),
+            RepoCommand::Abort => self.abort_operation(cx),
+            RepoCommand::Resolve => self.resolve_first(window, cx),
+            RepoCommand::Fetch => self.fetch(cx),
+            RepoCommand::FetchFrom(name) => {
+                let remote = Some(name.clone());
+                self.run_action(GitAction::Fetch { remote }, cx);
+            }
+            RepoCommand::Pull => self.pull(cx),
+            RepoCommand::PullBy(mode) => self.pull_by(*mode, cx),
+            RepoCommand::Push => self.push(window, cx),
+            RepoCommand::ForcePush => self.ask_force_push(window, cx),
+            RepoCommand::NewBranch => self.ask_branch_here(window, cx),
+            RepoCommand::NewTag => {
+                if let Some(head) = head {
+                    self.ask_new_tag(head, window, cx);
+                }
+            }
+            RepoCommand::NewWorktree => {
+                if let Some(head) = head {
+                    self.ask_new_worktree(WorktreeSource::Commit(head), window, cx);
+                }
+            }
+            RepoCommand::Stash => self.ask_stash(window, cx),
+            RepoCommand::Pop => self.pop_stash(cx),
+            RepoCommand::StageAll => self.toggle_all_staged(ChangeArea::Unstaged, cx),
+            RepoCommand::UnstageAll => self.toggle_all_staged(ChangeArea::Staged, cx),
+            RepoCommand::DiscardAll => self.ask_discard(None, window, cx),
+            RepoCommand::Amend => self.amend_last_commit(cx),
+            RepoCommand::Undo => self.undo_last(cx),
+            RepoCommand::Reflog => self.on_show_reflog(&ShowReflog, window, cx),
+            RepoCommand::PushTags(remote) => {
+                let remote = remote.clone();
+                self.run_action(GitAction::PushTags { remote }, cx);
+            }
+            RepoCommand::AddRemote => self.ask_new_remote(window, cx),
+            RepoCommand::AddSubmodule => self.ask_new_submodule(window, cx),
+            RepoCommand::UpdateSubmodules => self.update_submodules(Vec::new(), cx),
+            RepoCommand::SyncSubmodules => self.sync_submodules(cx),
+            RepoCommand::PruneWorktrees => self.prune_worktrees(cx),
+            RepoCommand::RefsPanel => self.toggle_refs_panel(cx),
+            RepoCommand::Column(column) => self.toggle_column(*column, cx),
+            RepoCommand::ShowAllRefs => self.show_all_refs(cx),
+            RepoCommand::Pick(pick) => self.start_pick(pick.clone(), window, cx),
+        }
+    }
+}
+
+/// The entry of the commit menu in one language, as `pick_entries` writes it.
+fn pick_name(pick: &Pick, head: &str, language: &str) -> String {
+    match pick {
+        Pick::CherryPick(_) => t!("pick.cherry_pick", locale = language, name = head),
+        Pick::Revert(_) => t!("pick.revert", locale = language),
+        Pick::Merge {
+            name: Some(name), ..
+        } => t!("merge.menu", locale = language, name = name, head = head),
+        Pick::Merge { name: None, .. } => t!("merge.menu_commit", locale = language, head = head),
+        Pick::Rebase(_) => t!("rebase.menu", locale = language, head = head),
+        Pick::RebaseOnto {
+            name,
+            interactive: false,
+            ..
+        } => t!(
+            "rebase.onto_menu",
+            locale = language,
+            head = head,
+            name = name
+        ),
+        Pick::RebaseOnto { name, .. } => t!(
+            "rebase.onto_interactive_menu",
+            locale = language,
+            head = head,
+            name = name
+        ),
+        Pick::RebaseWith { action, .. } => match action {
+            RebaseAction::Reword => t!("rebase.reword_menu", locale = language),
+            RebaseAction::Squash => t!("rebase.squash_menu", locale = language),
+            RebaseAction::Fixup => t!("rebase.fixup_menu", locale = language),
+            RebaseAction::Drop => t!("rebase.drop_menu", locale = language),
+            _ => t!("rebase.menu", locale = language, head = head),
+        },
+    }
+    .into_owned()
+}
+
+/// The entry of a menu that runs a command, greyed when it cannot be used.
+pub(super) fn command_item(
+    view: &WeakEntity<RepoView>,
+    id: RepoCommand,
+    cx: &App,
+) -> Option<PopupMenuItem> {
+    let command = view.upgrade()?.read(cx).command(id.clone());
+    let view = view.clone();
+    let item = PopupMenuItem::new(command.label).disabled(command.reason.is_some());
+    Some(item.on_click(move |_, window, cx| {
+        let _ = view.update(cx, |view, cx| view.run_command(&id, window, cx));
+    }))
+}

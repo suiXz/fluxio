@@ -57,6 +57,7 @@ impl Workspace {
                 cx.notify();
             },
         );
+        self.palette = None;
         self.dialog = Some((form.into(), answers));
         cx.notify();
     }
@@ -88,6 +89,7 @@ impl Workspace {
                 cx.notify();
             },
         );
+        self.palette = None;
         self.dialog = Some((form.into(), answers));
         cx.notify();
     }

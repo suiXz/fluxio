@@ -1,0 +1,422 @@
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::{git, make_demo, menu_items, open_test_window, with_git};
+use fluxio_app::settings::Column;
+use fluxio_app::ui::actions::{bind_keys, install_menus};
+use fluxio_app::ui::repo_view::RepoView;
+use fluxio_app::ui::workspace::{Unwatched, Workspace};
+use gpui_kit::component::IndexPath;
+use gpui_kit::test::{TestEventExt, TestWindowExt};
+use gpui_kit::{AnyWindowHandle, AppContext, Entity, MouseButton, TestAppContext, point, px};
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    demo: PathBuf,
+    handle: AnyWindowHandle,
+    workspace: Entity<Workspace>,
+}
+
+/// A window without any repository.
+fn blank(cx: &mut TestAppContext) -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let demo = make_demo(dir.path());
+    cx.update(bind_keys);
+    cx.update(|cx| cx.set_global(Unwatched));
+    let settings = dir.path().join("settings");
+    let global = fluxio_app::settings::SettingsDir(settings.clone());
+    cx.update(|cx| cx.set_global(global));
+    let (handle, workspace) = open_test_window(cx, |window, cx| {
+        cx.new(|cx| Workspace::new(settings, window, cx))
+    });
+    cx.update(with_git);
+    Fixture {
+        _dir: dir,
+        demo,
+        handle,
+        workspace,
+    }
+}
+
+/// A window on the demo repository, once `prepare` has changed it.
+fn open(cx: &mut TestAppContext, prepare: impl FnOnce(&Path)) -> Fixture {
+    let f = blank(cx);
+    prepare(&f.demo);
+    cx.update_window(f.handle, |_, window, cx| {
+        f.workspace
+            .update(cx, |w, cx| w.open_recent(&f.demo, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    f
+}
+
+impl Fixture {
+    fn repo(&self, cx: &mut TestAppContext) -> Entity<RepoView> {
+        cx.update(|cx| self.workspace.read(cx).active_repo().unwrap().clone())
+    }
+
+    fn press(&self, cx: &mut TestAppContext, keys: &str) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(keys, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn type_text(&self, cx: &mut TestAppContext, text: &str) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.input(text, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    /// Opens the palette, then types.
+    fn ask(&self, cx: &mut TestAppContext, text: &str) {
+        self.press(cx, "cmd-p");
+        assert!(self.is_open(cx));
+        self.type_text(cx, text);
+    }
+
+    fn is_open(&self, cx: &mut TestAppContext) -> bool {
+        cx.update(|cx| self.workspace.read(cx).palette().is_some())
+    }
+
+    /// Lines on screen, group after group.
+    fn lines(&self, cx: &mut TestAppContext) -> Vec<String> {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            let places = (0..4).flat_map(|s| (0..90).map(move |r| IndexPath::new(r).section(s)));
+            places
+                .filter_map(|place| Some(window.try_find(place)?.label()?.to_owned()))
+                .collect()
+        })
+        .unwrap()
+    }
+
+    fn label_of(&self, cx: &mut TestAppContext, id: &'static str) -> Option<String> {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+            Some(window.try_find(id)?.label()?.to_owned())
+        })
+        .unwrap()
+    }
+
+    fn click_at(&self, cx: &mut TestAppContext, x: f32, y: f32) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let place = point(px(x), px(y));
+            window.pointer_move(place, None, cx);
+            window.pointer_down(place, MouseButton::Left, cx);
+            window.pointer_up(place, MouseButton::Left, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+/// A merge of `side` into `main` that stops on a conflict.
+fn conflict(demo: &Path) {
+    git(demo, &["stash", "-q", "-u"]);
+    git(demo, &["switch", "-q", "-c", "side"]);
+    std::fs::write(demo.join("clash.txt"), "side\n").unwrap();
+    git(demo, &["add", "clash.txt"]);
+    git(demo, &["commit", "-q", "-m", "Side"]);
+    git(demo, &["switch", "-q", "main"]);
+    std::fs::write(demo.join("clash.txt"), "main\n").unwrap();
+    git(demo, &["add", "clash.txt"]);
+    git(demo, &["commit", "-q", "-m", "Main"]);
+    let merge = std::process::Command::new("git")
+        .current_dir(demo)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.test"])
+        .args(["merge", "-q", "side"])
+        .output()
+        .unwrap();
+    assert!(!merge.status.success());
+}
+
+#[gpui_kit::test]
+fn the_shortcut_opens_and_closes_it_and_the_keyboard_goes_back(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    cx.update(|cx| {
+        install_menus(cx);
+        assert_eq!(menu_items(cx, "View")[0], "Command Palette…");
+    });
+    let repo = f.repo(cx);
+    let row = |cx: &mut TestAppContext| cx.update(|cx| repo.read(cx).selected_row());
+    f.press(cx, "down");
+    let before = row(cx);
+    for close in ["escape", "cmd-p"] {
+        f.press(cx, "cmd-p");
+        assert!(f.is_open(cx));
+        // The field keeps ⇥ and the arrows, the graph does not move.
+        f.press(cx, "tab");
+        f.press(cx, "down");
+        assert!(f.is_open(cx));
+        assert_eq!(row(cx), before);
+        f.press(cx, close);
+        assert!(!f.is_open(cx), "{close}");
+    }
+    f.press(cx, "down");
+    assert_eq!(row(cx), before.map(|row| row + 1));
+}
+
+#[gpui_kit::test]
+fn escape_closes_it_even_with_a_text_and_so_does_a_click_beside(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    f.ask(cx, "pull");
+    f.press(cx, "escape");
+    assert!(!f.is_open(cx));
+    f.press(cx, "cmd-p");
+    // On the field, then beside.
+    f.click_at(cx, 600., 95.);
+    assert!(f.is_open(cx));
+    f.click_at(cx, 40., 700.);
+    assert!(!f.is_open(cx));
+}
+
+#[gpui_kit::test]
+fn an_empty_field_lists_the_toolbar(cx: &mut TestAppContext) {
+    let f = open(cx, |demo| {
+        git(demo, &["stash", "-q", "-u"]);
+        git(demo, &["stash", "clear"]);
+    });
+    f.press(cx, "cmd-p");
+    let lines = f.lines(cx);
+    assert_eq!(lines[0], "Fetch All Remotes");
+    assert_eq!(lines[3], "Create a Branch Here…");
+    assert_eq!(lines[4], "Stash — no uncommitted file");
+    assert_eq!(lines[5], "Pop the newest stash — no stash");
+    assert_eq!(lines.len(), 6, "{lines:?}");
+    let keys = f.label_of(cx, "palette-keys").unwrap();
+    assert_eq!(keys, "↵ run, Esc close");
+}
+
+#[gpui_kit::test]
+fn enter_runs_the_first_line(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    let repo = f.repo(cx);
+    let shown =
+        |cx: &mut TestAppContext| cx.update(|cx| repo.read(cx).columns().shows(Column::Author));
+    let before = shown(cx);
+    f.ask(cx, "author");
+    assert_eq!(f.lines(cx)[0], "Author Column");
+    f.press(cx, "enter");
+    assert!(!f.is_open(cx));
+    assert_eq!(shown(cx), !before);
+}
+
+#[gpui_kit::test]
+fn a_click_runs_a_line(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    f.ask(cx, "reflog");
+    cx.update_window(f.handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        window.click(IndexPath::new(0), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(!f.is_open(cx));
+    let repo = f.repo(cx);
+    cx.update(|cx| assert!(repo.read(cx).reflog().is_some()));
+}
+
+#[gpui_kit::test]
+fn a_command_is_found_in_both_languages(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    f.ask(cx, "reglages");
+    assert_eq!(f.lines(cx)[0], "Settings…");
+    f.press(cx, "escape");
+    f.ask(cx, "settings");
+    assert_eq!(f.lines(cx)[0], "Settings…");
+}
+
+#[gpui_kit::test]
+fn more_than_five_lines_are_folded(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    f.ask(cx, "re");
+    let folded = f.lines(cx);
+    assert!(folded[5].ends_with("more actions"), "{folded:?}");
+    assert_eq!(folded[6], "Search “re” in the commits");
+    assert_eq!(folded.len(), 7);
+    let repo = f.repo(cx);
+    let selected = cx.update(|cx| repo.read(cx).selected_row());
+    f.press(cx, "up");
+    f.press(cx, "up");
+    let keys = f.label_of(cx, "palette-keys").unwrap();
+    assert_eq!(keys, "↵ show, Esc close");
+    f.press(cx, "enter");
+    assert!(f.is_open(cx));
+    let all = f.lines(cx);
+    assert!(all.len() > 7, "{all:?}");
+    assert_eq!(all[..5], folded[..5]);
+    assert_eq!(cx.update(|cx| repo.read(cx).selected_row()), selected);
+}
+
+#[gpui_kit::test]
+fn typing_chooses_the_first_line_again(cx: &mut TestAppContext) {
+    // Without a remote, the second line is the first that can be used.
+    let f = open(cx, |demo| drop(git(demo, &["remote", "remove", "origin"])));
+    f.press(cx, "cmd-p");
+    assert_eq!(f.lines(cx)[0], "Fetch All Remotes — no remote");
+    let zoom = |cx: &mut TestAppContext| cx.update(|cx| f.workspace.read(cx).zoom());
+    let before = zoom(cx);
+    f.type_text(cx, "zoom");
+    assert_eq!(f.lines(cx)[..2], ["Zoom In", "Zoom Out"]);
+    f.press(cx, "enter");
+    assert!(zoom(cx) > before);
+}
+
+#[gpui_kit::test]
+fn a_command_that_cannot_be_used_says_why_and_is_skipped(cx: &mut TestAppContext) {
+    let f = open(cx, |demo| {
+        git(demo, &["stash", "-q", "-u"]);
+        git(demo, &["stash", "clear"]);
+    });
+    f.ask(cx, "stash");
+    let lines = f.lines(cx);
+    assert_eq!(lines[0], "Stash — no uncommitted file");
+    // Nothing else can be used: ↵ searches the commits.
+    f.press(cx, "enter");
+    let repo = f.repo(cx);
+    cx.update(|cx| {
+        let repo = repo.read(cx);
+        assert!(repo.prompt().is_none());
+        assert_eq!(repo.search().unwrap().query, "stash");
+    });
+}
+
+#[gpui_kit::test]
+fn the_window_of_a_command_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    f.ask(cx, "create a branch");
+    f.press(cx, "enter");
+    let repo = f.repo(cx);
+    cx.update(|cx| assert!(repo.read(cx).prompt().is_some()));
+    // A question on screen comes first.
+    f.press(cx, "cmd-p");
+    assert!(!f.is_open(cx));
+    f.type_text(cx, "from-palette");
+    f.press(cx, "enter");
+    let branches = git(&f.demo, &["branch", "--list", "from-palette"]);
+    assert!(branches.contains("from-palette"), "{branches}");
+}
+
+#[gpui_kit::test]
+fn a_force_push_still_asks(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    let before = git(&f.demo, &["ls-remote", "origin"]);
+    f.ask(cx, "force push");
+    f.press(cx, "enter");
+    let repo = f.repo(cx);
+    cx.update(|cx| assert!(repo.read(cx).prompt().is_some()));
+    assert_eq!(git(&f.demo, &["ls-remote", "origin"]), before);
+}
+
+#[gpui_kit::test]
+fn the_selected_commit_can_be_picked_and_its_id_typed(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    let head = git(&f.demo, &["rev-parse", "HEAD"]);
+    f.ask(cx, &head[..7]);
+    let lines = f.lines(cx);
+    assert!(
+        lines.iter().any(|l| l.starts_with("Revert This Commit")),
+        "{lines:?}"
+    );
+    let greyed = "Interactive rebase of main from here… — ";
+    f.press(cx, "escape");
+    f.ask(cx, "interactive rebase from here");
+    assert!(f.lines(cx)[0].starts_with(greyed), "{:?}", f.lines(cx));
+}
+
+#[gpui_kit::test]
+fn the_operation_in_progress_comes_first(cx: &mut TestAppContext) {
+    let f = open(cx, conflict);
+    f.press(cx, "cmd-p");
+    let lines = f.lines(cx);
+    assert_eq!(lines[0], "Resolve in Fluxio");
+    assert_eq!(lines[1], "Continue — 1 file in conflict");
+    assert_eq!(lines[2], "Abort");
+    f.type_text(cx, "abort");
+    f.press(cx, "enter");
+    assert!(!f.demo.join(".git/MERGE_HEAD").exists());
+}
+
+#[gpui_kit::test]
+fn what_runs_git_waits_for_the_end_of_an_action(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    f.press(cx, "cmd-p");
+    let repo = f.repo(cx);
+    cx.update(|cx| repo.update(cx, |repo, cx| repo.fetch(cx)));
+    cx.update(|cx| assert!(repo.read(cx).is_acting()));
+    // Drawn before git ends: the palette follows the repository.
+    let lines = f.lines(cx);
+    assert_eq!(lines[0], "Fetch All Remotes — Git is working…");
+    assert_eq!(lines[3], "Create a Branch Here…");
+    cx.run_until_parked();
+    assert_eq!(f.lines(cx)[0], "Fetch All Remotes");
+}
+
+#[gpui_kit::test]
+fn the_text_goes_to_the_search_of_commits(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    let title = git(&f.demo, &["log", "-1", "--skip=2", "--format=%s"]);
+    f.ask(cx, &title);
+    let lines = f.lines(cx);
+    assert_eq!(lines, [format!("Search “{title}” in the commits")]);
+    let keys = f.label_of(cx, "palette-keys").unwrap();
+    assert_eq!(keys, "↵ search, Esc close");
+    f.press(cx, "enter");
+    let repo = f.repo(cx);
+    cx.update(|cx| {
+        let search = repo.read(cx).search().unwrap();
+        assert_eq!(search.query, title);
+        assert!(!search.matches.is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn without_a_repository_it_offers_the_application(cx: &mut TestAppContext) {
+    let f = blank(cx);
+    f.press(cx, "cmd-p");
+    let lines = f.lines(cx);
+    assert_eq!(lines[0], "Open Repository…");
+    assert!(!lines.iter().any(|line| line.contains("Fetch")));
+    f.type_text(cx, "zoom in");
+    let zoom = |cx: &mut TestAppContext| cx.update(|cx| f.workspace.read(cx).zoom());
+    let before = zoom(cx);
+    f.press(cx, "enter");
+    assert!(zoom(cx) > before);
+    f.ask(cx, "clone");
+    f.press(cx, "enter");
+    // The window that asks what to clone is open.
+    f.press(cx, "cmd-p");
+    assert!(!f.is_open(cx));
+}
+
+#[gpui_kit::test]
+fn a_conflict_not_saved_keeps_its_place(cx: &mut TestAppContext) {
+    let f = open(cx, conflict);
+    f.ask(cx, "resolve in");
+    f.press(cx, "enter");
+    let repo = f.repo(cx);
+    let path =
+        |cx: &mut TestAppContext| cx.update(|cx| repo.read(cx).conflict_path().map(str::to_owned));
+    assert_eq!(path(cx).as_deref(), Some("clash.txt"));
+    f.press(cx, "alt-cmd-left");
+    cx.update(|cx| assert!(repo.read(cx).conflict_unsaved(cx)));
+    f.ask(cx, "xyz");
+    f.press(cx, "enter");
+    assert!(path(cx).is_some());
+    f.ask(cx, "xyz");
+    f.press(cx, "enter");
+    assert!(path(cx).is_none());
+    cx.update(|cx| assert!(repo.read(cx).search().is_some()));
+}

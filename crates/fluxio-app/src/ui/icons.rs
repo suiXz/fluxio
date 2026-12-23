@@ -13,7 +13,8 @@ icon_assets!(
         ArchiveRestore,
         Lock,
         FolderGit2,
-        Boxes
+        Boxes,
+        Play
     ]
 );
 
@@ -47,9 +48,11 @@ pub const MORE: IconName = IconName::ChevronDown;
 pub const LOCK: IconName = IconName::Lock;
 pub const WORKTREE: IconName = IconName::FolderGit2;
 pub const SUBMODULE: IconName = IconName::Boxes;
+pub const COMMAND: IconName = IconName::Play;
+pub const SEARCH: IconName = IconName::Search;
 
 /// Every icon the app draws; each must be in `AppAssets`.
-pub const ALL: [IconName; 12] = [
+pub const ALL: [IconName; 14] = [
     STASH,
     COLUMNS_MENU,
     OPEN_REPO,
@@ -62,4 +65,6 @@ pub const ALL: [IconName; 12] = [
     LOCK,
     WORKTREE,
     SUBMODULE,
+    COMMAND,
+    SEARCH,
 ];
