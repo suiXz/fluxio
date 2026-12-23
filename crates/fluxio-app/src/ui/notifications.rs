@@ -244,7 +244,7 @@ impl RepoView {
     /// What to remember before an action whose result shows once the repository is read again.
     pub(super) fn news_of(&self, action: &GitAction) -> Option<News> {
         match action {
-            GitAction::Fetch => Some(News::Fetched(self.fetched_refs())),
+            GitAction::Fetch { .. } => Some(News::Fetched(self.fetched_refs())),
             GitAction::Pull { .. } => self.shared_snapshot().map(News::Pulled),
             _ => None,
         }
@@ -353,7 +353,7 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::ResolveSubmodule { path, .. } => (t!("submodule.done.resolve"), path.clone()),
         GitAction::RestoreSubmodule { path } => (t!("submodule.done.restore"), path.clone()),
         // Announced once the repository is read again, or by the caller.
-        GitAction::Fetch
+        GitAction::Fetch { .. }
         | GitAction::Pull { .. }
         | GitAction::Push { .. }
         | GitAction::ForcePush { .. }

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use common::{git, make_demo};
-use fluxio_core::{Operation, OperationKind, PushTarget, RepositoryReader, Tracking};
+use fluxio_core::{Operation, OperationKind, PushTarget, Remote, RepositoryReader, Tracking};
 use fluxio_git::GixRepository;
 use fluxio_git::actions::{Git, GitAction, GitProblem, PullMode};
 use fluxio_git::programs::TerminalEnv;
@@ -281,7 +281,10 @@ fn a_push_is_refused_when_the_remote_has_other_commits() {
         let failure = fixture.user.run(&fixture.push_of("main")).unwrap_err();
         assert_eq!(failure.problem, Some(GitProblem::PushRejected));
         assert_eq!(last(&fixture.origin, "main"), "From elsewhere");
-        fixture.user.run(&GitAction::Fetch).unwrap();
+        fixture
+            .user
+            .run(&GitAction::Fetch { remote: None })
+            .unwrap();
     }
 }
 
@@ -554,7 +557,10 @@ fn a_force_push_replaces_what_was_seen_on_the_remote() {
     let fixture = fixture();
     fixture.push_elsewhere("From elsewhere");
     commit(&fixture.demo, "Mine");
-    fixture.user.run(&GitAction::Fetch).unwrap();
+    fixture
+        .user
+        .run(&GitAction::Fetch { remote: None })
+        .unwrap();
     let seen = fixture.seen("origin/main");
     fixture.user.run(&fixture.force_push(Some(&seen))).unwrap();
     assert_eq!(last(&fixture.origin, "main"), "Mine");
@@ -598,4 +604,54 @@ fn a_force_push_of_a_branch_never_seen_needs_it_to_be_absent() {
         .run(&pages(Some(fluxio_core::CommitId::new(&theirs))))
         .unwrap();
     assert_eq!(last(&fixture.origin, "gh-pages"), "Publish docs");
+}
+
+#[test]
+fn every_remote_is_listed_with_its_addresses_as_soon_as_it_is_added() {
+    let fixture = fixture();
+    let repo = GixRepository::open(&fixture.demo).unwrap();
+    git(&fixture.demo, &["config", "remote.settings.prune", "true"]);
+    git(&fixture.demo, &["remote", "add", "backup", "/srv/a"]);
+    let set = ["remote", "set-url", "--add", "--push", "backup", "/srv/b"];
+    git(&fixture.demo, &set);
+    let remotes = repo.remotes().unwrap();
+    let names: Vec<_> = remotes.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["backup", "origin"]);
+    let backup = Remote {
+        name: "backup".into(),
+        addresses: vec!["/srv/a".into()],
+        push_addresses: vec!["/srv/b".into()],
+    };
+    assert_eq!(remotes[0], backup);
+}
+
+#[test]
+fn a_fetch_can_reach_a_single_remote() {
+    let fixture = fixture();
+    let origin = fixture.origin.to_str().unwrap();
+    git(&fixture.demo, &["remote", "add", "backup", origin]);
+    git(&fixture.demo, &["remote", "add", "gone", "/gone/x.git"]);
+    let fetch = |remote: &str| {
+        fixture.user.run(&GitAction::Fetch {
+            remote: Some(remote.into()),
+        })
+    };
+    fetch("backup").unwrap();
+    assert!(!git(&fixture.demo, &["rev-parse", "backup/main"]).is_empty());
+    assert!(fetch("gone").unwrap_err().message.contains("/gone/x.git"));
+}
+
+#[test]
+fn a_failed_fetch_hides_the_password_of_the_address() {
+    let fixture = fixture();
+    let address = "http://me:secret@127.0.0.1:1/x.git";
+    git(&fixture.demo, &["remote", "add", "web", address]);
+    let failure = fixture.user.run(&GitAction::Fetch {
+        remote: Some("web".into()),
+    });
+    let message = failure.unwrap_err().message;
+    assert!(
+        !message.contains("secret") && !message.is_empty(),
+        "{message}"
+    );
 }

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
-use fluxio_core::{CommitId, OperationKind, PushTarget, RebasePlan};
+use fluxio_core::{CommitId, OperationKind, PushTarget, RebasePlan, without_secrets};
 
 use crate::process::{self, Stop};
 use crate::programs::TerminalEnv;
@@ -129,7 +129,10 @@ pub enum GitAction {
         branch: String,
     },
     /// Reads every remote again; the local branches and the files do not change.
-    Fetch,
+    /// From one remote, or from them all.
+    Fetch {
+        remote: Option<String>,
+    },
     /// Fetches from the remote, then brings the commits of the followed branch to the current one.
     Pull {
         branch: String,
@@ -392,7 +395,7 @@ impl GitAction {
     pub fn uses_network(&self) -> bool {
         matches!(
             self,
-            GitAction::Fetch
+            GitAction::Fetch { .. }
                 | GitAction::Pull { .. }
                 | GitAction::Push { .. }
                 | GitAction::ForcePush { .. }
@@ -512,7 +515,10 @@ impl GitAction {
             }
             GitAction::Rename { from, to } => vec!["branch", "--move", from, to],
             GitAction::Delete { branch } => vec!["branch", "--delete", branch],
-            GitAction::Fetch => vec!["fetch", "--all"],
+            GitAction::Fetch { remote: None } => vec!["fetch", "--all"],
+            GitAction::Fetch {
+                remote: Some(remote),
+            } => vec!["fetch", "--", remote],
             // Followed by the merge.
             GitAction::Pull { remote, .. } => vec!["fetch", remote],
             GitAction::Abort(kind) => vec![command_of(*kind), "--abort"],
@@ -852,6 +858,14 @@ impl Git {
 
     /// Stops git as soon as `cancelled` is set; the failure is then empty.
     pub fn run_until(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
+        self.perform(action, cancelled).map_err(|mut failure| {
+            // Git names the address it could not reach, its password included.
+            failure.message = without_secrets(&failure.message).into_owned();
+            failure
+        })
+    }
+
+    fn perform(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
         check_names(action)?;
         if let GitAction::RebaseInteractive { plan, branches, .. } = action {
             let ids = plan.steps.iter().map(|step| &step.commit);

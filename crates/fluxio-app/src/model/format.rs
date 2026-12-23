@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use fluxio_core::{Signature, TagInfo, Timestamp};
+use fluxio_core::{Remote, Signature, TagInfo, Timestamp, without_secrets};
 use rust_i18n::t;
 
 const MINUTE: i64 = 60;
@@ -127,6 +127,18 @@ pub fn tag_summary(tag: &TagInfo) -> String {
     lines.extend(annotation.tagger.as_ref().map(tagged_by));
     lines.extend(annotation.message.lines().next().map(str::to_owned));
     lines.join("\n")
+}
+
+/// Where a remote is, and where pushes go when it is elsewhere; passwords are hidden.
+pub fn remote_summary(remote: &Remote) -> String {
+    let address = remote.address().map(without_secrets);
+    let push = remote.push_address();
+    let push = push.map(|to| t!("remote.push_to", address = without_secrets(to)));
+    address
+        .into_iter()
+        .chain(push)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Who made an annotated tag, and when.

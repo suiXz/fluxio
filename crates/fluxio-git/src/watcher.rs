@@ -29,7 +29,7 @@ const OPERATIONS: [&str; 6] = [
 pub enum RepoChange {
     /// The index or a file of the work tree.
     Files,
-    /// HEAD or a ref; the files may have changed too.
+    /// HEAD, a ref or the settings; the files may have changed too.
     History,
 }
 
@@ -49,6 +49,7 @@ impl RepositoryWatcher {
         let paths = Paths {
             head: git_dir.join("HEAD"),
             index: git_dir.join("index"),
+            config: common_dir.join("config"),
             packed_refs: common_dir.join("packed-refs"),
             refs: common_dir.join("refs"),
             git_dir: git_dir.clone(),
@@ -91,6 +92,7 @@ impl RepositoryWatcher {
 struct Paths {
     head: PathBuf,
     index: PathBuf,
+    config: PathBuf,
     packed_refs: PathBuf,
     refs: PathBuf,
     git_dir: PathBuf,
@@ -106,6 +108,7 @@ impl Paths {
                 .iter()
                 .any(|name| path == self.git_dir.join(name));
             let is_history = path == self.head
+                || path == self.config
                 || path == self.packed_refs
                 || path.starts_with(&self.refs)
                 || is_operation;

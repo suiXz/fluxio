@@ -162,3 +162,12 @@ fn a_merge_or_rebase_started_or_ended_elsewhere_changes_the_history() {
         assert!(history_changed(&rx), "{name}");
     }
 }
+
+#[test]
+fn a_remote_added_elsewhere_is_seen() {
+    let dir = repo_with_one_commit();
+    let repo = GixRepository::open(dir.path()).unwrap();
+    let (_watcher, rx) = watch(&repo);
+    git(dir.path(), &["remote", "add", "origin", "/srv/a"]);
+    assert!(history_changed(&rx));
+}

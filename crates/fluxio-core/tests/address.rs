@@ -1,4 +1,4 @@
-use fluxio_core::{folder_of_address, without_secrets};
+use fluxio_core::{Remote, folder_of_address, safe_to_copy, without_secrets};
 
 #[test]
 fn the_folder_is_the_name_of_the_repository() {
@@ -53,4 +53,35 @@ fn addresses_without_a_secret_stay_as_they_are() {
     ] {
         assert_eq!(without_secrets(text), text);
     }
+}
+
+#[test]
+fn a_copied_address_has_no_secret_and_still_works() {
+    for (address, copied) in [
+        ("https://me:secret@a.test/x.git", "https://a.test/x.git"),
+        ("https://token@a.test/x.git", "https://a.test/x.git"),
+        ("ssh://git:secret@a.test/x.git", "ssh://git@a.test/x.git"),
+        ("git@a.test:x.git", "git@a.test:x.git"),
+        ("/srv/git/x", "/srv/git/x"),
+    ] {
+        assert_eq!(safe_to_copy(address), copied);
+    }
+}
+
+#[test]
+fn a_remote_tells_its_push_address_only_when_it_differs() {
+    let mut remote = Remote {
+        name: "origin".into(),
+        addresses: vec!["/a".into()],
+        push_addresses: Vec::new(),
+    };
+    assert_eq!(
+        (remote.address(), remote.push_address()),
+        (Some("/a"), None)
+    );
+    remote.push_addresses = vec!["/a".into()];
+    assert_eq!(remote.push_address(), None);
+    remote.push_addresses = vec!["/b".into()];
+    assert_eq!(remote.push_address(), Some("/b"));
+    assert!(remote.holds("origin/main") && !remote.holds("origin2/main"));
 }

@@ -280,7 +280,7 @@ fn a_fetch_only_moves_the_remote_branches() {
     let (dir, demo, user) = demo();
     let pushed = push_from_elsewhere(dir.path());
     let head = git(&demo, &["rev-parse", "HEAD"]);
-    user.run(&GitAction::Fetch).unwrap();
+    user.run(&GitAction::Fetch { remote: None }).unwrap();
     assert_eq!(git(&demo, &["rev-parse", "origin/main"]), pushed);
     assert_eq!(git(&demo, &["rev-parse", "HEAD"]), head);
 }
@@ -289,7 +289,7 @@ fn a_fetch_only_moves_the_remote_branches() {
 fn a_fetch_that_fails_says_why() {
     let (_dir, demo, user) = demo();
     git(&demo, &["remote", "set-url", "origin", "/gone/origin.git"]);
-    let failure = user.run(&GitAction::Fetch).unwrap_err();
+    let failure = user.run(&GitAction::Fetch { remote: None }).unwrap_err();
     assert!(failure.message.contains("/gone/origin.git"), "{failure:?}");
     assert!(failure.files.is_empty() && !failure.done);
 }
@@ -308,7 +308,7 @@ fn a_fetch_that_hangs_can_be_cancelled() {
     let cancelled = Arc::new(AtomicBool::new(false));
     let start = std::time::Instant::now();
     let flag = cancelled.clone();
-    let run = std::thread::spawn(move || user.run_until(&GitAction::Fetch, &flag));
+    let run = std::thread::spawn(move || user.run_until(&GitAction::Fetch { remote: None }, &flag));
     std::thread::sleep(std::time::Duration::from_millis(500));
     assert!(!run.is_finished());
     cancelled.store(true, Ordering::Relaxed);

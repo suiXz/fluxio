@@ -22,7 +22,7 @@ const HEIGHT: f32 = 44.0;
 impl RepoView {
     /// Fetches from every remote.
     pub fn fetch(&mut self, cx: &mut Context<Self>) {
-        self.run_action(GitAction::Fetch, cx);
+        self.run_action(GitAction::Fetch { remote: None }, cx);
     }
 
     /// Whether git talks to a remote, which can be stopped.

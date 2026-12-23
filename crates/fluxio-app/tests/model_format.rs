@@ -1,7 +1,8 @@
 use fluxio_app::model::format::{
-    display_summary, full_date, initials, relative_date, short_tag_message, size_text, tag_summary,
+    display_summary, full_date, initials, relative_date, remote_summary, short_tag_message,
+    size_text, tag_summary,
 };
-use fluxio_core::{Annotation, CommitId, Signature, TagInfo, Timestamp};
+use fluxio_core::{Annotation, CommitId, Remote, Signature, TagInfo, Timestamp};
 
 const T: i64 = 1_767_600_000; // 2026-01-05 08:00 UTC
 
@@ -100,4 +101,17 @@ fn sizes_are_short() {
     assert_eq!(size_text(1_536), "1.5 KiB");
     assert_eq!(size_text(19_293_798), "18.4 MiB");
     assert_eq!(size_text(3 << 30), "3.0 GiB");
+}
+
+#[test]
+fn a_remote_shows_its_addresses_without_their_password() {
+    let mut remote = Remote {
+        name: "origin".into(),
+        addresses: vec!["https://me:secret@a.test/x.git".into()],
+        push_addresses: Vec::new(),
+    };
+    assert_eq!(remote_summary(&remote), "https://•••@a.test/x.git");
+    remote.push_addresses = vec!["git@b.test:x.git".into()];
+    let summary = remote_summary(&remote);
+    assert_eq!(summary.lines().last(), Some("Push: git@b.test:x.git"));
 }

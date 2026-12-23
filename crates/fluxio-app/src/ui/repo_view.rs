@@ -44,7 +44,8 @@ use super::{
 };
 use crate::i18n::{explain_read_error, sync_placeholder};
 use crate::model::ref_tree::{
-    PanelRow, SectionKind, folder_key, panel_rows, ref_tree, submodule_section, worktree_section,
+    PanelRow, SectionKind, add_bare_remotes, folder_key, panel_rows, ref_tree, submodule_section,
+    worktree_section,
 };
 use crate::model::search::SearchState;
 use crate::model::snapshot::RepoSnapshot;
@@ -810,6 +811,8 @@ impl RepoView {
             let rows = match &self.snapshot {
                 Some(snapshot) => {
                     let mut sections = ref_tree(&snapshot.refs, &snapshot.head, &filter);
+                    let remotes = &snapshot.remotes;
+                    add_bare_remotes(&mut sections, remotes, &snapshot.refs, &filter);
                     let worktrees = &snapshot.worktrees;
                     sections.extend(worktree_section(worktrees, &self.path, &filter));
                     sections.extend(submodule_section(&snapshot.submodules, &filter));

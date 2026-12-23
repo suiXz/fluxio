@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use fluxio_core::{
-    Commit, CommitId, GitRef, GraphBuilder, GraphRow, Head, Operation, ReadError, RefKind,
+    Commit, CommitId, GitRef, GraphBuilder, GraphRow, Head, Operation, ReadError, RefKind, Remote,
     RepositoryReader, Submodule, TagInfo, Worktree, order_commits,
 };
 
@@ -45,6 +45,8 @@ pub struct RepoSnapshot {
     pub worktrees: Arc<Vec<Worktree>>,
     /// Every submodule the repository declares, by path.
     pub submodules: Arc<Vec<Submodule>>,
+    /// The remotes of the settings, by name.
+    pub remotes: Arc<Vec<Remote>>,
     index: HashMap<CommitId, usize>,
     stash_rows: HashSet<usize>,
     /// Lanes carrying a stash link in each row, below the stash itself.
@@ -75,6 +77,8 @@ impl RepoSnapshot {
         snapshot.worktrees = Arc::new(reader.worktrees().unwrap_or_default());
         // Submodules that cannot be read only leave their section out.
         snapshot.submodules = Arc::new(reader.submodules().unwrap_or_default());
+        // Remotes that cannot be read only show through their branches.
+        snapshot.remotes = Arc::new(reader.remotes().unwrap_or_default());
         Ok(snapshot)
     }
 
@@ -106,6 +110,7 @@ impl RepoSnapshot {
         snapshot.tags = self.tags.clone();
         snapshot.worktrees = self.worktrees.clone();
         snapshot.submodules = self.submodules.clone();
+        snapshot.remotes = self.remotes.clone();
         snapshot
     }
 
@@ -267,6 +272,7 @@ impl RepoSnapshot {
             tags: Arc::default(),
             worktrees: Arc::default(),
             submodules: Arc::default(),
+            remotes: Arc::default(),
             index,
             stash_rows,
             stash_links,

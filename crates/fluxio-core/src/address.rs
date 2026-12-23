@@ -15,6 +15,20 @@ pub fn folder_of_address(address: &str) -> String {
 
 /// Hides the passwords and tokens of every address found in `text`.
 pub fn without_secrets(text: &str) -> Cow<'_, str> {
+    each_user(text, hidden_user)
+}
+
+/// The address without its password or token: it can be used, and given to somebody else.
+pub fn safe_to_copy(address: &str) -> Cow<'_, str> {
+    each_user(address, |before, user| match user.split_once(':') {
+        _ if is_web(before) => String::new(),
+        Some((name, _)) => format!("{name}@"),
+        None => format!("{user}@"),
+    })
+}
+
+/// Rewrites the user part of every address, `@` included; `rewrite` gets the scheme and the user.
+fn each_user(text: &str, rewrite: impl Fn(&str, &str) -> String) -> Cow<'_, str> {
     let mut shown = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("://") {
@@ -26,8 +40,7 @@ pub fn without_secrets(text: &str) -> Cow<'_, str> {
         let (authority, tail) = after.split_at(end);
         match authority.rsplit_once('@') {
             Some((user, host)) => {
-                shown.push_str(&hidden_user(before, user));
-                shown.push('@');
+                shown.push_str(&rewrite(before, user));
                 shown.push_str(host);
             }
             None => shown.push_str(authority),
@@ -41,12 +54,15 @@ pub fn without_secrets(text: &str) -> Cow<'_, str> {
     Cow::Owned(shown)
 }
 
+fn is_web(before: &str) -> bool {
+    before.ends_with("http://") || before.ends_with("https://")
+}
+
 /// Over HTTP a token may stand for the user name, so nothing of it is kept.
 fn hidden_user(before: &str, user: &str) -> String {
-    let web = before.ends_with("http://") || before.ends_with("https://");
     match user.split_once(':') {
-        _ if web => HIDDEN.to_owned(),
-        Some((name, _)) => format!("{name}:{HIDDEN}"),
-        None => user.to_owned(),
+        _ if is_web(before) => format!("{HIDDEN}@"),
+        Some((name, _)) => format!("{name}:{HIDDEN}@"),
+        None => format!("{user}@"),
     }
 }

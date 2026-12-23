@@ -97,7 +97,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Create { branch, .. } => t!("branch.failed.create", name = branch),
         GitAction::Rename { from, .. } => t!("branch.failed.rename", name = from),
         GitAction::Delete { branch } => t!("branch.failed.delete", name = branch),
-        GitAction::Fetch => t!("fetch.failed"),
+        GitAction::Fetch { .. } => t!("fetch.failed"),
         GitAction::Pull { .. } => t!("pull.failed"),
         GitAction::Push { .. }
         | GitAction::ForcePush { .. }
