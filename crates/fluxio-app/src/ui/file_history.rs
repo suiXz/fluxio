@@ -120,6 +120,7 @@ impl RepoView {
         if let Some(row) = row {
             let changed = self.selected != Some(row);
             self.selected = Some(row);
+            self.selection.clear();
             self.working.deselect();
             self.scroll_to_row(row);
             if changed {

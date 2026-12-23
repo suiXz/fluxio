@@ -10,5 +10,6 @@ pub mod palette;
 pub mod ref_tree;
 pub mod reflog_list;
 pub mod search;
+pub mod selection;
 pub mod snapshot;
 pub mod version_order;

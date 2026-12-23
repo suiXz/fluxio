@@ -48,6 +48,7 @@ use crate::model::ref_tree::{
     worktree_section,
 };
 use crate::model::search::SearchState;
+use crate::model::selection::Selection;
 use crate::model::snapshot::RepoSnapshot;
 use crate::settings::{Column, Columns, DiffLayout, Draft, Settings};
 
@@ -95,6 +96,8 @@ pub struct RepoView {
     refresh_error: Option<String>,
     snapshot: Option<Arc<RepoSnapshot>>,
     pub(super) selected: Option<usize>,
+    /// The commits chosen with the selected one.
+    pub(super) selection: Selection,
     pub(super) working: Working,
     pub(super) form: CommitForm,
     /// Text to write in the form at the next render.
@@ -277,6 +280,7 @@ impl RepoView {
             refresh_error: None,
             snapshot: None,
             selected: None,
+            selection: Selection::default(),
             working: Working::default(),
             form,
             fill_form: None,
@@ -874,7 +878,7 @@ impl RepoView {
     }
 
     /// Selects a row as an arrow key does: while it is held, only the first and last commits are read.
-    fn pass_row(&mut self, row: usize, cx: &mut Context<Self>) {
+    pub(super) fn pass_row(&mut self, row: usize, cx: &mut Context<Self>) {
         if !self.move_selection(row, cx) {
             return;
         }
@@ -902,6 +906,7 @@ impl RepoView {
         }
         let changed = self.selected != Some(row);
         self.selected = Some(row);
+        self.selection.clear();
         self.working.deselect();
         self.follow_head = false;
         if changed {
@@ -994,11 +999,8 @@ impl RepoView {
         };
         let previous = self.selected_commit_id();
         let filtered = snapshot.filtered(&hidden);
-        let row = previous
-            .as_ref()
-            .and_then(|id| filtered.row_of(id))
-            .or_else(|| filtered.head_row())
-            .or((!filtered.commits.is_empty()).then_some(0));
+        let row = self.row_kept(&filtered, previous.as_ref());
+        self.selection.retain_shown(&filtered);
         self.keep_hidden_keys(filtered.hidden_keys());
         self.set_snapshot(filtered);
         if let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) {
@@ -1060,11 +1062,8 @@ impl RepoView {
                     .is_some_and(|old| old.head.target() != snapshot.head.target());
                 let follows_head = head_moved && std::mem::take(&mut self.follow_head);
                 let previous = self.selected_commit_id().filter(|_| !follows_head);
-                let row = previous
-                    .as_ref()
-                    .and_then(|id| snapshot.row_of(id))
-                    .or_else(|| snapshot.head_row())
-                    .or((!snapshot.commits.is_empty()).then_some(0));
+                let row = self.row_kept(&snapshot, previous.as_ref());
+                self.selection.retain_shown(&snapshot);
                 if self.snapshot.is_none() {
                     self.expand_head_folder(&snapshot.head);
                 }
@@ -1166,6 +1165,8 @@ impl RepoView {
             self.close_reflog(cx);
         } else if self.comparison.is_some() {
             self.close_comparison(cx);
+        } else if self.has_several() {
+            self.leave_selection(cx);
         } else {
             self.close_last_notification(cx);
         }
@@ -1184,7 +1185,7 @@ impl RepoView {
     }
 
     /// A row's first branch or tag, else its short SHA.
-    fn row_label(&self, row: usize) -> Option<String> {
+    pub(super) fn row_label(&self, row: usize) -> Option<String> {
         let snapshot = self.snapshot.as_ref()?;
         let label = snapshot.labels.get(row)?.first().map(|l| l.text.clone());
         label.or_else(|| Some(snapshot.commits.get(row)?.id.short().to_owned()))
@@ -1436,6 +1437,8 @@ impl Render for RepoView {
                     .key_context(super::actions::COMMIT_LIST)
                     .on_action(cx.listener(Self::on_select_next))
                     .on_action(cx.listener(Self::on_select_previous))
+                    .on_action(cx.listener(Self::on_extend_down))
+                    .on_action(cx.listener(Self::on_extend_up))
                     .child(commit_list::render(self, window, cx));
                 if self.refocus_list {
                     self.refocus_list = false;

@@ -19,7 +19,7 @@ use super::file_history;
 use super::icons;
 use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
-use super::{PANEL_PADDING, scrolling, working, zoomed};
+use super::{PANEL_PADDING, scrolling, selection_panel, working, zoomed};
 use crate::model::format::{display_summary, full_date, initials, short_tag_message, tagged_by};
 use crate::open_with::{AppKind, containing_folder, current_app, working_file};
 
@@ -87,6 +87,9 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
     }
     if view.on_working() {
         return working::render_panel(view, panel, cx);
+    }
+    if view.has_several() {
+        return selection_panel::render(view, panel, cx);
     }
     let (Some(snapshot), Some(row)) = (view.snapshot(), view.selected_row()) else {
         return panel.into_any_element();
