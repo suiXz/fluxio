@@ -1242,6 +1242,18 @@ impl RepoView {
         self.start_comparison(base, head_label, target, target_label, cx);
     }
 
+    /// Compares two commits given by id, with the names shown above the changes.
+    pub(super) fn compare_commits(
+        &mut self,
+        base: CommitId,
+        base_label: String,
+        target: CommitId,
+        target_label: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_comparison(base, base_label, target, target_label, cx);
+    }
+
     fn start_comparison(
         &mut self,
         base: CommitId,

@@ -14,6 +14,8 @@ pub enum UndoKind {
     Revert,
     Merge,
     Rebase,
+    /// The current branch put back on a reflog entry.
+    Reset,
 }
 
 /// A tag deleted here: its object, and the remote it was deleted on too.
@@ -44,6 +46,7 @@ impl UndoKind {
             GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => {
                 Some(UndoKind::Rebase)
             }
+            GitAction::ResetBranch { .. } => Some(UndoKind::Reset),
             _ => None,
         }
     }
@@ -208,7 +211,8 @@ impl RepoView {
         if !current || snapshot.operation.is_some() {
             return None;
         }
-        if !snapshot.is_pushed(after) {
+        // A reset only moved the branch: moving it back is always safe.
+        if undoable.kind == UndoKind::Reset || !snapshot.is_pushed(after) {
             return Some(GitAction::UndoTo {
                 branch: undoable.branch.clone(),
                 from: after.clone(),
@@ -276,6 +280,7 @@ impl RepoView {
             UndoKind::Revert => t!("undo.revert"),
             UndoKind::Merge => t!("undo.merge"),
             UndoKind::Rebase => t!("undo.rebase"),
+            UndoKind::Reset => t!("undo.reset"),
         };
         let text = t!("undo.back", name = branch, sha = sha);
         Some((title.into_owned(), text.into_owned()))

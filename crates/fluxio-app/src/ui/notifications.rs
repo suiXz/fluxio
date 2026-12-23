@@ -371,6 +371,9 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
             false => (t!("remote.done.address"), name.clone()),
         },
         GitAction::RemoveRemote { name } => (t!("remote.done.remove"), name.clone()),
+        GitAction::ResetBranch { branch, to, .. } => {
+            (t!("reflog.back.done"), format!("{branch} → {}", to.short()))
+        }
         // Announced once the repository is read again, or by the caller.
         GitAction::Fetch { .. }
         | GitAction::Pull { .. }
@@ -380,7 +383,6 @@ pub(super) fn done_message(action: &GitAction) -> Option<(String, String)> {
         | GitAction::PushTags { .. }
         | GitAction::DeleteRemoteTag { .. }
         | GitAction::UndoTo { .. }
-        | GitAction::ResetBranch { .. }
         | GitAction::MoveBranch { .. }
         | GitAction::Rebase { .. }
         | GitAction::RebaseInteractive { .. } => return None,
