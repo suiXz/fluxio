@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use fluxio_core::{Commit, CommitId};
+use fluxio_core::{Commit, CommitId, RebaseAction};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
@@ -19,6 +19,9 @@ use super::repo_view::RepoView;
 use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::model::selection::Selection;
 use crate::model::snapshot::RepoSnapshot;
+
+/// The first entries of the menu are also buttons of the panel.
+const IN_PANEL: usize = 3;
 
 impl RepoView {
     /// Rows of the selected commits, in the order of the graph: one, or several chosen together.
@@ -171,7 +174,7 @@ impl RepoView {
         // A revert undoes the newest first, a cherry-pick starts from the oldest.
         let newest_first: Vec<CommitId> = commits.iter().map(|c| c.id.clone()).collect();
         let oldest_first = newest_first.iter().rev().cloned().collect();
-        vec![
+        let mut entries = vec![
             PickEntry {
                 label: t!("selection.cherry_pick", count = count, name = name).into_owned(),
                 reason: blocked.clone().or(already.map(Into::into)),
@@ -179,10 +182,37 @@ impl RepoView {
             },
             PickEntry {
                 label: t!("selection.revert", count = count).into_owned(),
-                reason: blocked.or(absent.map(Into::into)),
-                pick: Pick::RevertAll(newest_first),
+                reason: blocked.or(absent.clone().map(Into::into)),
+                pick: Pick::RevertAll(newest_first.clone()),
             },
-        ]
+        ];
+        let oldest = commits.last();
+        let base = oldest.and_then(|commit| commit.parents.first().cloned());
+        let reason = self
+            .busy_reason()
+            .or_else(|| absent.map(Into::into))
+            .or_else(|| match &base {
+                Some(base) => self.rebase_reason(base),
+                None => Some(t!("selection.first_commit").into_owned()),
+            });
+        let Some(base) = base.or_else(|| newest_first.last().cloned()) else {
+            return entries;
+        };
+        let labels = [
+            (RebaseAction::Squash, t!("selection.squash")),
+            (RebaseAction::Fixup, t!("selection.fixup")),
+            (RebaseAction::Drop, t!("selection.drop", count = count)),
+        ];
+        entries.extend(labels.map(|(action, label)| PickEntry {
+            label: label.into_owned(),
+            reason: reason.clone(),
+            pick: Pick::RebaseAll {
+                base: base.clone(),
+                commits: newest_first.clone(),
+                action,
+            },
+        }));
+        entries
     }
 
     /// Compares two selected commits, from the oldest to the newest.
@@ -237,8 +267,9 @@ pub(super) fn render(
 /// What can be done with the commits; an action that cannot says why under its button.
 fn actions(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    let entries = view.selection_entries().into_iter().enumerate();
+    let entries = view.selection_entries().into_iter().take(IN_PANEL);
     let buttons: Vec<AnyElement> = entries
+        .enumerate()
         .map(|(i, entry)| {
             let look = match entry.reason {
                 Some(_) => Look::Off,

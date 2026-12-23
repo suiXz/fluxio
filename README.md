@@ -79,6 +79,9 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 - Messages stacked at the bottom right, which leave by themselves; errors stay until closed.
 - Hide branches or tags from the graph, or show only one (right click in the side panel);
   remembered for each repository.
+- Select several commits with ⌘ click or ⇧ click, which follows the branch: cherry-pick or revert them
+  in one go, squash, fixup or drop them through a plan already set, copy their SHAs or summaries, or
+  compare two of them. A conflict on the way says how far the series is, and *Undo* takes it all back.
 - Right click on a commit to copy its SHA, its summary or the name of its branches and tags.
 - Commit details: author, committer, parents and changed files.
 - Diff viewer with syntax highlighting for more than 30 languages (tree-sitter) and hunk-by-hunk
@@ -139,6 +142,8 @@ Run `make install` again after pulling new changes.
 | Keys | Action |
 |---|---|
 | ↑ / ↓ (or K / J) | Previous / next commit |
+| ⇧↑ / ⇧↓ | Select one commit more or less |
+| ⌘ click, ⇧ click | Add or take out a commit, select up to a commit |
 | ⌘F | Search commits (Enter or ↓: next match, ↑: previous) |
 | ⌘⌥F | Filter branches and tags |
 | ⌘J | Show or hide the branch panel |

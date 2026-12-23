@@ -32,6 +32,12 @@ pub enum Pick {
         name: String,
         interactive: bool,
     },
+    /// The same plan, from `base`, with several commits already given an action.
+    RebaseAll {
+        base: CommitId,
+        commits: Vec<CommitId>,
+        action: fluxio_core::RebaseAction,
+    },
     /// The same plan, from `base`, with `commit` already given an action.
     RebaseWith {
         base: CommitId,
@@ -165,6 +171,11 @@ impl RepoView {
                 commit,
                 action,
             } => return self.open_plan_with(base, &commit, action, window, cx),
+            Pick::RebaseAll {
+                base,
+                commits,
+                action,
+            } => return self.open_plan_gathered(base, &commits, action, window, cx),
             Pick::RebaseOnto {
                 onto,
                 name,
@@ -193,7 +204,10 @@ impl RepoView {
                 cx,
             ),
             Pick::Merge { commit, name } => self.merge(commit, name, window, cx),
-            Pick::Rebase(_) | Pick::RebaseWith { .. } | Pick::RebaseOnto { .. } => {}
+            Pick::Rebase(_)
+            | Pick::RebaseWith { .. }
+            | Pick::RebaseAll { .. }
+            | Pick::RebaseOnto { .. } => {}
         }
     }
 
@@ -206,7 +220,10 @@ impl RepoView {
             Pick::CherryPick(_) | Pick::CherryPickAll(_) => t!("pick.cherry_pick_failed"),
             Pick::Revert(_) | Pick::RevertAll(_) => t!("pick.revert_failed"),
             Pick::Merge { .. } => t!("merge.failed"),
-            Pick::Rebase(_) | Pick::RebaseWith { .. } | Pick::RebaseOnto { .. } => {
+            Pick::Rebase(_)
+            | Pick::RebaseWith { .. }
+            | Pick::RebaseAll { .. }
+            | Pick::RebaseOnto { .. } => {
                 t!("rebase.failed")
             }
         };

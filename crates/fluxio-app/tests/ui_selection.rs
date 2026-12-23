@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use common::{git, open_demo, with_git};
 use fluxio_app::ui::repo_view::RepoView;
+use fluxio_core::RebaseAction;
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
 use gpui_kit::{
     AnyWindowHandle, AppContext, ElementId, Entity, Modifiers, MouseButton, TestAppContext,
@@ -399,4 +400,85 @@ fn staged_files_stop_the_series(cx: &mut TestAppContext) {
     assert_eq!(title.as_deref(), Some("The cherry-pick failed"));
     assert!(f.label(cx, ("notification-stash", 0usize)).is_some());
     assert_eq!(f.log(1), ["Local work not pushed"]);
+}
+
+/// On `side`, with One and Three selected.
+fn on_side(cx: &mut TestAppContext) -> Fixture {
+    let f = open_side(cx);
+    git(&f.demo, &["switch", "-q", "side"]);
+    f.reload(cx);
+    f.take(cx, &["One", "Three"]);
+    f
+}
+
+fn plan_of(f: &Fixture, cx: &mut TestAppContext) -> Vec<(String, RebaseAction)> {
+    cx.update(|cx| {
+        let plan = f.view.read(cx).rebase_plan().expect("plan open");
+        let steps = plan.steps.iter();
+        steps.map(|s| (s.summary.clone(), s.action)).collect()
+    })
+}
+
+fn steps(expected: &[(&str, RebaseAction)]) -> Vec<(String, RebaseAction)> {
+    let expected = expected.iter();
+    expected.map(|(name, a)| (name.to_string(), *a)).collect()
+}
+
+#[gpui_kit::test]
+fn a_squash_opens_the_plan_with_the_commits_joined(cx: &mut TestAppContext) {
+    use RebaseAction::{Pick, Squash};
+    let f = on_side(cx);
+    f.click(cx, ("selection-action", 2usize), Modifiers::default());
+    let expected = steps(&[("Two", Pick), ("Three", Squash), ("One", Pick)]);
+    assert_eq!(plan_of(&f, cx), expected);
+    let moved = f.label(cx, ("plan-moved", 1usize));
+    assert_eq!(moved.as_deref(), Some("Moved down 1 row"));
+    assert_eq!(f.label(cx, ("plan-moved", 0usize)), None);
+    // Nothing runs before the button of the plan.
+    assert_eq!(f.log(3), ["Three", "Two", "One"]);
+    f.click(cx, "plan-start", Modifiers::default());
+    f.reload(cx);
+    assert_eq!(f.log(3), ["Two", "One", "Local work not pushed"]);
+    let message = git(&f.demo, &["log", "-1", "--format=%B", "HEAD~1"]);
+    assert_eq!(message.trim(), "One\n\nThree");
+}
+
+#[gpui_kit::test]
+fn a_fixup_and_a_drop_open_the_plan_already_set(cx: &mut TestAppContext) {
+    use RebaseAction::{Drop, Fixup, Pick};
+    let f = on_side(cx);
+    let row = f.row(cx, "One");
+    f.right_click(cx, row);
+    f.choose(cx, "Fixup into the Oldest…");
+    let expected = steps(&[("Two", Pick), ("Three", Fixup), ("One", Pick)]);
+    assert_eq!(plan_of(&f, cx), expected);
+    f.press(cx, "escape");
+
+    f.take(cx, &["One", "Three"]);
+    let row = f.row(cx, "One");
+    f.right_click(cx, row);
+    f.choose(cx, "Drop These 2 Commits…");
+    let expected = steps(&[("Three", Drop), ("Two", Pick), ("One", Drop)]);
+    assert_eq!(plan_of(&f, cx), expected);
+}
+
+#[gpui_kit::test]
+fn a_squash_that_cannot_run_says_why(cx: &mut TestAppContext) {
+    let f = open_side(cx);
+    let reason = |cx: &mut TestAppContext| f.label(cx, ("selection-reason", 2usize));
+    f.take(cx, &["One", "Local work not pushed"]);
+    assert_eq!(reason(cx).as_deref(), Some("1 commit is not in main"));
+    f.take(cx, &["Local work not pushed", "Fix date format"]);
+    assert_eq!(
+        reason(cx).as_deref(),
+        Some("A merge is in the range: it cannot be kept yet.")
+    );
+    // Too far down to be clicked.
+    let oldest = f.row(cx, "Initial commit");
+    f.take(cx, &["Local work not pushed"]);
+    cx.update(|cx| f.view.update(cx, |view, cx| view.toggle_row(oldest, cx)));
+    assert_eq!(
+        reason(cx).as_deref(),
+        Some("nothing comes before the oldest")
+    );
 }
