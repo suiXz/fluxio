@@ -6,6 +6,7 @@ mod conflict;
 mod convert;
 pub mod create;
 mod diff;
+mod files;
 mod history;
 mod operation;
 mod process;
@@ -121,6 +122,10 @@ impl RepositoryReader for GixRepository {
 
     fn reflog_names(&self) -> Result<Vec<String>, ReadError> {
         reflog::reflog_names(&self.local())
+    }
+
+    fn tracked_files(&self) -> Result<Vec<String>, ReadError> {
+        files::tracked(&self.local())
     }
 
     fn tracking(&self) -> Result<Vec<Tracking>, ReadError> {
