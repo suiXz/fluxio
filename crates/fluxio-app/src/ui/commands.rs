@@ -11,6 +11,7 @@ use super::actions::{
     ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, UndoLast, ZoomIn,
     ZoomOut, ZoomReset,
 };
+use super::file_commands::FileAction;
 use super::operation_banner::can_skip;
 use super::picking::{Pick, PickEntry};
 use super::ref_commands::{BranchChoice, RefAction};
@@ -76,6 +77,8 @@ pub enum RepoCommand {
     Pick(Pick),
     /// Something done with a branch or a tag.
     Ref(GitRef, RefAction),
+    /// Something done with a file, by its path.
+    File(String, FileAction),
     /// Asks for the branch, in the palette.
     AskBranch(BranchChoice),
 }
@@ -205,6 +208,7 @@ impl RepoCommand {
                 | RepoCommand::RefsPanel
                 | RepoCommand::Column(_)
                 | RepoCommand::ShowAllRefs
+                | RepoCommand::File(..)
                 | RepoCommand::AskBranch(_)
         )
     }
@@ -393,6 +397,7 @@ impl RepoView {
             RepoCommand::PullBy(mode) => return pull_mode_name(*mode, language),
             RepoCommand::Pick(pick) => return pick_name(pick, &self.head_name(), language),
             RepoCommand::Ref(git_ref, action) => return action.name(git_ref, language),
+            RepoCommand::File(path, action) => return action.name(path, language),
             RepoCommand::AskBranch(choice) => return choice.name(&self.head_name(), language),
             other => other,
         };
@@ -434,6 +439,7 @@ impl RepoView {
             | RepoCommand::PullBy(_)
             | RepoCommand::Pick(_)
             | RepoCommand::Ref(..)
+            | RepoCommand::File(..)
             | RepoCommand::AskBranch(_) => return String::new(),
         }
         .into_owned()
@@ -443,6 +449,7 @@ impl RepoView {
     pub(super) fn command_reason(&self, id: &RepoCommand) -> Option<String> {
         match id {
             RepoCommand::Ref(git_ref, action) => return self.ref_reason(git_ref, action),
+            RepoCommand::File(path, action) => return self.file_reason(path, action),
             RepoCommand::AskBranch(choice) => return self.choice_reason(*choice),
             _ => {}
         }
@@ -557,6 +564,7 @@ impl RepoView {
             RepoCommand::ShowAllRefs => self.show_all_refs(cx),
             RepoCommand::Pick(pick) => self.start_pick(pick.clone(), window, cx),
             RepoCommand::Ref(git_ref, action) => self.run_ref_action(git_ref, action, window, cx),
+            RepoCommand::File(path, action) => self.run_file_action(path, action, window, cx),
             // The palette asks.
             RepoCommand::AskBranch(_) => {}
         }

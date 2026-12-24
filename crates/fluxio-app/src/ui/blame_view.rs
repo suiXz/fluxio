@@ -79,15 +79,28 @@ impl RepoView {
         let Some((commit, committed)) = self.file_origin(path) else {
             return;
         };
+        let line = self.current_hunk_line(path).unwrap_or(0);
+        self.open_blame_from(commit, committed, line, window, cx);
+    }
+
+    /// The same in `commit`, for the file named `path` there, around `line`.
+    pub(super) fn open_blame_from(
+        &mut self,
+        commit: CommitId,
+        path: String,
+        line: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.blame = Some(OpenBlame {
             commit: commit.clone(),
-            path: committed.clone(),
-            line: self.current_hunk_line(path).unwrap_or(0),
+            path: path.clone(),
+            line,
             document: None,
         });
         self.blame_scroll = VirtualListScrollHandle::new();
         self.diff_focus.focus(window, cx);
-        let (reader, path) = (self.reader.clone(), committed);
+        let reader = self.reader.clone();
         let dark = cx.theme().is_dark();
         let task = cx.background_spawn(async move {
             reader

@@ -12,7 +12,7 @@ use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, IndexPath, Sizable};
 use gpui_kit::{
     Action, AnyElement, App, Context, Entity, EventEmitter, FocusHandle, FontWeight,
-    HighlightStyle, KeystrokeEvent, MouseButton, SharedString, StyledText, Subscription,
+    HighlightStyle, KeystrokeEvent, MouseButton, SharedString, StyledText, Subscription, Task,
     TestSupportExt, Window, div, prelude::*,
 };
 use rust_i18n::t;
@@ -20,6 +20,7 @@ use rust_i18n::t;
 use super::actions::{REPO_VIEW, Search, TogglePalette};
 use super::branch_actions::backdrop;
 use super::commands::{Command, CommandId, RepoCommand, app_commands};
+use super::file_commands::{FileAction, FileApps, FileList};
 use super::operation_banner::operation_title;
 use super::ref_commands::{BranchChoice, RefAction};
 use super::repo_view::RepoView;
@@ -56,6 +57,8 @@ pub enum PaletteEvent {
 enum PageKind {
     /// The actions of a branch or a tag.
     Ref(GitRef),
+    /// The actions of a file.
+    File(String),
     /// The branches an action can be done with.
     Ask(BranchChoice),
 }
@@ -98,7 +101,7 @@ impl Group {
             let target = Target::new(command.label.clone())
                 .or(&command.other_name)
                 .disabled(command.reason.is_some());
-            // Only a branch or a tag is called by its label alone.
+            // Only a branch, a tag or a file is called by its label alone.
             match command.label == command.other_name {
                 true => target,
                 false => target.sentence(),
@@ -126,6 +129,14 @@ impl Group {
     }
 }
 
+fn more_files(count: usize) -> String {
+    match count {
+        1 => t!("palette.more_files.one", count = count),
+        _ => t!("palette.more_files.other", count = count),
+    }
+    .into_owned()
+}
+
 /// A line on screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Line {
@@ -151,6 +162,10 @@ pub struct CommandPalette {
     first: Vec<Group>,
     /// Searched once something is; read then, since what a commit allows takes the whole history.
     all: Vec<Group>,
+    /// Searched after the groups; none until the repository has been read.
+    files: Option<FileList>,
+    apps: FileApps,
+    _reading: Option<Task<()>>,
     /// Chosen before in this repository, the last one first.
     recent: Vec<CommandId>,
     page: Option<Page>,
@@ -191,6 +206,9 @@ impl CommandPalette {
             state,
             first: Vec::new(),
             all: Vec::new(),
+            files: None,
+            apps: FileApps::find(cx),
+            _reading: None,
             recent,
             page: None,
             unfolded: Vec::new(),
@@ -213,6 +231,7 @@ impl CommandPalette {
     fn read_commands(&mut self, cx: &mut Context<Self>) {
         let actions = t!("palette.actions").into_owned();
         self.follow_page(cx);
+        self.read_files(cx);
         self.first = match self.ready_repo(cx) {
             Some(repo) if self.page.is_some() => self.page_groups(repo),
             Some(repo) => {
@@ -228,6 +247,30 @@ impl CommandPalette {
         };
         self.all.clear();
         self.find(cx);
+    }
+
+    /// Lists the files in the background, once.
+    fn read_files(&mut self, cx: &mut Context<Self>) {
+        if self._reading.is_some() {
+            return;
+        }
+        let Some(reading) = self.ready_repo(cx).map(RepoView::file_reading) else {
+            return;
+        };
+        let task = cx.background_spawn(async move { reading.read() });
+        self._reading = Some(cx.spawn(async move |this, cx| {
+            // Without the list, everything else can still be asked.
+            let Ok(files) = task.await else {
+                return;
+            };
+            let _ = this.update(cx, |palette, cx| {
+                palette.files = Some(files);
+                if !palette.typed.is_empty() {
+                    palette.from_top = true;
+                    palette.find(cx);
+                }
+            });
+        }));
     }
 
     fn read_all(&self, cx: &App) -> Vec<Group> {
@@ -260,6 +303,7 @@ impl CommandPalette {
                 let commands = repo.ref_commands(git_ref).into_iter().flatten().collect();
                 (t!("palette.actions"), commands)
             }
+            PageKind::File(path) => (t!("palette.actions"), repo.file_commands(path, &self.apps)),
             PageKind::Ask(choice) => (t!("palette.branches"), repo.branch_choices(*choice)),
         };
         vec![Group::new(title.into_owned(), commands)]
@@ -331,6 +375,7 @@ impl CommandPalette {
                     RefKind::Tag => icons::TAG,
                     _ => icons::BRANCH,
                 },
+                CommandId::Repo(RepoCommand::File(_, FileAction::Show)) => icons::FILE,
                 _ if asks => icons::BRANCH,
                 _ => icons::COMMAND,
             }),
@@ -354,36 +399,54 @@ impl CommandPalette {
         if self.all.is_empty() {
             self.all = self.read_all(cx);
         }
-        let results: Vec<_> = self
+        let mut results: Vec<_> = self
             .all
             .iter()
             .map(|group| search(&group.targets, &self.typed))
             .collect();
         // A page has nothing else to show.
         let whole = self.page.is_some();
+        let repo = self.ready_repo(cx);
+        let files = self.files.as_ref().filter(|_| !whole);
+        results.extend(files.map(|files| search(&files.targets, &self.typed)));
         for index in arrange(&results) {
-            let (group, results) = (&self.all[index], &results[index]);
+            let results = &results[index];
             let (count, left) = shown(results.total, whole || self.unfolded.contains(&index));
             let found = results.found.iter().take(count);
-            let mut lines: Vec<Line> = found
-                .map(|found| line(&group.commands[found.index], found.letters.clone()))
-                .collect();
+            let (title, more, mut lines) = match (self.all.get(index), files, repo) {
+                (Some(group), ..) => {
+                    let lines = found.map(|f| line(&group.commands[f.index], f.letters.clone()));
+                    (group.title.clone(), group.more, lines.collect::<Vec<_>>())
+                }
+                (None, Some(files), Some(repo)) => {
+                    let lines = found.map(|f| {
+                        let path = files.targets[f.index].label();
+                        line(
+                            &repo.file_command(path, FileAction::Show),
+                            f.letters.clone(),
+                        )
+                    });
+                    let more: fn(usize) -> String = more_files;
+                    (t!("palette.files").into_owned(), more, lines.collect())
+                }
+                _ => continue,
+            };
             if left > 0 {
                 lines.push(Line {
                     choice: Choice::Unfold(index),
                     icon: None,
-                    label: (group.more)(left).into(),
+                    label: more(left).into(),
                     letters: Vec::new(),
                     note: None,
                     reason: None,
                 });
             }
             sections.push(Section {
-                title: Some(group.title.clone()),
+                title: Some(title),
                 lines,
             });
         }
-        if let Some(repo) = self.ready_repo(cx).filter(|_| self.page.is_none()) {
+        if let Some(repo) = repo.filter(|_| !whole) {
             let label = t!("palette.search_commits", text = self.typed);
             sections.push(Section {
                 title: None,
@@ -420,10 +483,9 @@ impl CommandPalette {
             }
             // The keyboard stays here, even when there is nothing to open.
             "tab" => {
-                let opened = self.chosen(cx).and_then(|line| self.opened_ref(line));
-                if let Some(git_ref) = opened.cloned().filter(|_| !modified) {
-                    let title = git_ref.name.clone();
-                    self.open_page(PageKind::Ref(git_ref), title, window, cx);
+                let opened = self.chosen(cx).and_then(|line| self.opens(line));
+                if let Some((page, title)) = opened.filter(|_| !modified) {
+                    self.open_page(page, title, window, cx);
                 }
             }
             _ => return,
@@ -473,25 +535,36 @@ impl CommandPalette {
         line_at(&self.sections, self.state.read(cx).selected_index()?)
     }
 
-    /// The branch or tag whose actions ⇥ opens.
-    fn opened_ref<'a>(&self, line: &'a Line) -> Option<&'a GitRef> {
-        match &line.choice {
-            Choice::Run(CommandId::Repo(RepoCommand::Ref(git_ref, _))) if self.page.is_none() => {
-                Some(git_ref)
-            }
-            _ => None,
-        }
+    /// The page ⇥ opens, and its title.
+    fn opens(&self, line: &Line) -> Option<(PageKind, String)> {
+        let Choice::Run(CommandId::Repo(command)) = &line.choice else {
+            return None;
+        };
+        let page = match command {
+            _ if self.page.is_some() => return None,
+            RepoCommand::Ref(r, _) => (PageKind::Ref(r.clone()), r.name.clone()),
+            RepoCommand::File(path, _) => (PageKind::File(path.clone()), path.clone()),
+            _ => return None,
+        };
+        Some(page)
     }
 
     /// What ⌘↵ does.
     fn second(&self, line: &Line, cx: &App) -> Option<Command> {
-        let Choice::Run(CommandId::Repo(RepoCommand::Ref(git_ref, RefAction::Reveal))) =
-            &line.choice
-        else {
+        let Choice::Run(CommandId::Repo(command)) = &line.choice else {
             return None;
         };
         let repo = self.ready_repo(cx)?;
-        Some(repo.ref_command(git_ref, repo.main_ref_action(git_ref)))
+        match command {
+            RepoCommand::Ref(git_ref, RefAction::Reveal) => {
+                Some(repo.ref_command(git_ref, repo.main_ref_action(git_ref)))
+            }
+            RepoCommand::File(path, FileAction::Show) => {
+                let edit = repo.edit_action(path, &self.apps)?;
+                Some(repo.file_command(path, edit))
+            }
+            _ => None,
+        }
     }
 
     /// The keys that help on a line, with what they do.
@@ -501,6 +574,13 @@ impl CommandPalette {
             let enter = match &line.choice {
                 Choice::Run(CommandId::Repo(RepoCommand::Ref(_, RefAction::Reveal))) => {
                     t!("palette.key.reveal")
+                }
+                Choice::Run(CommandId::Repo(RepoCommand::File(path, FileAction::Show))) => {
+                    let repo = self.ready_repo(cx);
+                    match repo.is_some_and(|repo| repo.is_committed(path)) {
+                        true => t!("palette.key.history"),
+                        false => t!("palette.key.diff"),
+                    }
                 }
                 Choice::Run(_) => t!("palette.key.run"),
                 Choice::Search(_) => t!("palette.key.search"),
@@ -513,11 +593,12 @@ impl CommandPalette {
                     CommandId::Repo(RepoCommand::Ref(_, RefAction::GoToWorktree)) => {
                         t!("palette.key.go_to_worktree")
                     }
+                    CommandId::Repo(RepoCommand::File(..)) => t!("palette.key.edit"),
                     _ => t!("palette.key.checkout"),
                 };
                 keys.push(("⌘↵".to_owned(), what.into_owned()));
             }
-            if self.opened_ref(line).is_some() {
+            if self.opens(line).is_some() {
                 keys.push(("⇥".to_owned(), t!("palette.key.actions").into_owned()));
             }
         }
@@ -574,7 +655,7 @@ impl Render for CommandPalette {
         self.choose_first(window, cx);
         let placeholder = match self.page.as_ref().map(|page| &page.kind) {
             None => t!("palette.placeholder"),
-            Some(PageKind::Ref(_)) => t!("palette.action_placeholder"),
+            Some(PageKind::Ref(_) | PageKind::File(_)) => t!("palette.action_placeholder"),
             Some(PageKind::Ask(_)) => t!("palette.branch_placeholder"),
         };
         let mut list = CommandList::new(&self.state)

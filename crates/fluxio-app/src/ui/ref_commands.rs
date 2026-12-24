@@ -7,6 +7,7 @@ use gpui_kit::{App, ClipboardItem, Context, WeakEntity, Window};
 use rust_i18n::t;
 
 use super::commands::{Command, CommandId, RepoCommand, command_item, names};
+use super::file_commands::FileAction;
 use super::picking::{Pick, PickEntry, pick_menu};
 use super::repo_view::RepoView;
 
@@ -405,6 +406,12 @@ impl RepoView {
                     ..self.ref_command(now, action.clone())
                 }
             }
+            RepoCommand::File(path, _) if !self.path().join(path).exists() => return None,
+            RepoCommand::File(path, FileAction::Show) => self.file_command(path, FileAction::Show),
+            RepoCommand::File(path, _) => Command {
+                note: Some(path.clone()),
+                ..self.command(id.clone())
+            },
             RepoCommand::FetchFrom(remote) | RepoCommand::PushTags(remote)
                 if !self.remotes().contains(remote) =>
             {

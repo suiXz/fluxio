@@ -212,7 +212,7 @@ fn no_french_text_left_in_views() {
 }
 
 /// Texts written the same in French: git's own words, and a few that both languages share.
-const SAME_IN_FRENCH: [&str; 55] = [
+const SAME_IN_FRENCH: [&str; 56] = [
     "blame.open",
     "columns.date",
     "columns.menu.date",
@@ -233,6 +233,7 @@ const SAME_IN_FRENCH: [&str; 55] = [
     "palette.branches",
     "palette.key.actions",
     "palette.key.checkout",
+    "palette.key.diff",
     "palette.ref.tag",
     "pick.revert_merge.confirm",
     "pick.stash",

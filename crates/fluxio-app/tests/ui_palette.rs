@@ -1,8 +1,11 @@
 mod common;
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use common::{git, make_demo, menu_items, open_test_window, with_git};
+use fluxio_app::open_with::OpenWith;
 use fluxio_app::settings::Column;
 use fluxio_app::ui::actions::{bind_keys, install_menus};
 use fluxio_app::ui::repo_view::RepoView;
@@ -14,6 +17,8 @@ use gpui_kit::{AnyWindowHandle, AppContext, Entity, MouseButton, TestAppContext,
 
 struct Fixture {
     _dir: tempfile::TempDir,
+    /// Applications files can be opened in.
+    _apps: Option<tempfile::TempDir>,
     demo: PathBuf,
     handle: AnyWindowHandle,
     workspace: Entity<Workspace>,
@@ -34,6 +39,7 @@ fn blank(cx: &mut TestAppContext) -> Fixture {
     cx.update(with_git);
     Fixture {
         _dir: dir,
+        _apps: None,
         demo,
         handle,
         workspace,
@@ -605,4 +611,143 @@ fn an_empty_field_starts_with_the_last_choices(cx: &mut TestAppContext) {
     cx.run_until_parked();
     f.press(cx, "cmd-p");
     assert_eq!(f.lines(cx)[0], "topic/b");
+}
+
+/// A modified file, a new one, a deleted one, and an editor.
+fn open_files(cx: &mut TestAppContext) -> (Fixture, Rc<RefCell<Vec<PathBuf>>>) {
+    let apps = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(apps.path().join("Zed.app")).unwrap();
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let record = opened.clone();
+    let folders = vec![apps.path().to_path_buf()];
+    cx.update(|cx| {
+        cx.set_global(OpenWith {
+            folders,
+            open: Rc::new(move |_, target, _| record.borrow_mut().push(target.to_path_buf())),
+        });
+    });
+    let mut f = open(cx, |demo| {
+        std::fs::create_dir_all(demo.join("palette")).unwrap();
+        for name in ["kept", "changed", "gone"] {
+            std::fs::write(demo.join(format!("palette/{name}.txt")), "one\n").unwrap();
+        }
+        git(demo, &["add", "palette"]);
+        git(demo, &["commit", "-q", "-m", "Palette files"]);
+        std::fs::write(demo.join("palette/changed.txt"), "two\n").unwrap();
+        std::fs::write(demo.join("palette/new.txt"), "new\n").unwrap();
+        std::fs::remove_file(demo.join("palette/gone.txt")).unwrap();
+    });
+    f._apps = Some(apps);
+    (f, opened)
+}
+
+#[gpui_kit::test]
+fn a_file_is_found_with_the_new_ones_and_without_the_deleted_ones(cx: &mut TestAppContext) {
+    let (f, _) = open_files(cx);
+    f.ask(cx, "palette txt");
+    let lines = f.lines(cx);
+    let files = ["palette/new.txt", "palette/kept.txt", "palette/changed.txt"];
+    assert_eq!(lines[..3], files);
+    assert!(lines[3].starts_with("Search"), "{lines:?}");
+}
+
+#[gpui_kit::test]
+fn a_file_opens_its_history_from_head(cx: &mut TestAppContext) {
+    let (f, _) = open_files(cx);
+    let repo = f.repo(cx);
+    // A commit that has no such file is selected.
+    cx.update(|cx| repo.update(cx, |repo, cx| repo.select_row(6, cx)));
+    f.ask(cx, "kept");
+    assert_eq!(f.lines(cx)[0], "palette/kept.txt");
+    let keys = f.label_of(cx, "palette-keys").unwrap();
+    assert_eq!(
+        keys,
+        "↵ history, ⌘↵ open in the editor, ⇥ actions, Esc close"
+    );
+    f.press(cx, "enter");
+    cx.update(|cx| {
+        let history = repo.read(cx).file_history().unwrap();
+        assert_eq!(history.path(), "palette/kept.txt");
+        assert_eq!(history.commits().count(), 1);
+    });
+}
+
+#[gpui_kit::test]
+fn a_file_never_committed_opens_its_diff(cx: &mut TestAppContext) {
+    let (f, _) = open_files(cx);
+    f.ask(cx, "new.txt");
+    let keys = f.label_of(cx, "palette-keys").unwrap();
+    assert!(keys.starts_with("↵ diff"), "{keys}");
+    f.press(cx, "enter");
+    let repo = f.repo(cx);
+    cx.update(|cx| {
+        let repo = repo.read(cx);
+        assert_eq!(repo.diff_path(), Some("palette/new.txt"));
+        assert!(repo.on_working() && repo.file_history().is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn command_enter_opens_a_file_in_the_editor(cx: &mut TestAppContext) {
+    let (f, opened) = open_files(cx);
+    f.ask(cx, "kept");
+    f.press(cx, "cmd-enter");
+    assert!(!f.is_open(cx));
+    assert_eq!(opened.borrow().len(), 1);
+    assert!(opened.borrow()[0].ends_with("palette/kept.txt"));
+}
+
+#[gpui_kit::test]
+fn tab_opens_the_actions_of_a_file(cx: &mut TestAppContext) {
+    let (f, _) = open_files(cx);
+    let repo = f.repo(cx);
+    f.ask(cx, "new.txt");
+    f.press(cx, "tab");
+    let lines = f.lines(cx);
+    assert_eq!(lines[0], "File History — never committed");
+    f.press(cx, "escape");
+    f.press(cx, "escape");
+    f.ask(cx, "changed.txt");
+    f.press(cx, "tab");
+    let actions = [
+        "File History",
+        "Blame",
+        "Uncommitted Changes",
+        "Discard…",
+        "Copy Path",
+        "Open in Zed",
+    ];
+    assert_eq!(f.lines(cx), actions);
+    f.type_text(cx, "blame");
+    f.press(cx, "enter");
+    let blame =
+        |cx: &mut TestAppContext| cx.update(|cx| repo.read(cx).blame_path().map(str::to_owned));
+    assert_eq!(blame(cx).as_deref(), Some("palette/changed.txt"));
+    // Another choice takes the place of the blame.
+    f.ask(cx, "changed.txt");
+    f.press(cx, "tab");
+    f.type_text(cx, "uncommitted");
+    f.press(cx, "enter");
+    assert_eq!(blame(cx), None);
+    cx.update(|cx| assert_eq!(repo.read(cx).diff_path(), Some("palette/changed.txt")));
+    // Then the last choices, with the file they are about.
+    f.press(cx, "cmd-p");
+    assert_eq!(f.lines(cx)[..2], ["Uncommitted Changes", "Blame"]);
+}
+
+#[gpui_kit::test]
+fn a_renamed_file_keeps_its_history(cx: &mut TestAppContext) {
+    let f = open(cx, |demo| {
+        std::fs::write(demo.join("before.txt"), "one\ntwo\nthree\n").unwrap();
+        git(demo, &["add", "before.txt"]);
+        git(demo, &["commit", "-q", "-m", "Before"]);
+        git(demo, &["mv", "before.txt", "after.txt"]);
+    });
+    f.ask(cx, "after.txt");
+    f.press(cx, "enter");
+    let repo = f.repo(cx);
+    cx.update(|cx| {
+        let history = repo.read(cx).file_history().unwrap();
+        assert_eq!(history.path(), "before.txt");
+    });
 }
