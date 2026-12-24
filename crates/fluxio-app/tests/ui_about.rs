@@ -50,6 +50,16 @@ fn there_is_one_about_window_and_cmd_w_closes_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_window_shows_the_logo(cx: &mut TestAppContext) {
+    let (_dir, about) = open(cx);
+    cx.update_window(about, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("logo").visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn the_version_is_copied_with_the_system(cx: &mut TestAppContext) {
     let (_dir, about) = open(cx);
     click(cx, about, "about-copy");

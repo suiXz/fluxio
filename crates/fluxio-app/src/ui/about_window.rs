@@ -1,26 +1,19 @@
 //! *About Fluxio*: the version in use, and where to find the others. It connects to nothing itself.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
 
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
-    App, ClipboardItem, Context, FocusHandle, Image, ImageFormat, TestSupportExt, Window, div, img,
-    prelude::*, px, size,
+    App, ClipboardItem, Context, FocusHandle, TestSupportExt, Window, div, prelude::*, px, size,
 };
 use rust_i18n::t;
 
 use super::actions::{CloseTab, CloseWindow};
 use super::app_window;
+use super::logo::logo;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
-
-/// Drawn by `scripts/make-icon.py`, then reduced.
-static ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
-    let png = include_bytes!("../../assets/icon.png");
-    Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec()))
-});
 
 pub fn open_about(cx: &mut App) {
     app_window::show(
@@ -108,7 +101,7 @@ impl Render for AboutView {
             .justify_center()
             .gap_3()
             .text_sm()
-            .child(img(ICON.clone()).size(px(80.)))
+            .child(logo(px(80.)))
             .child(div().text_xl().child("Fluxio"))
             .child(
                 div()

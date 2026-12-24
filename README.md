@@ -1,3 +1,5 @@
+<p align="center"><img src="packaging/icon.png" width="128" alt=""></p>
+
 # Fluxio
 
 **A fast, visual Git GUI — free, native on macOS, written in Rust.**

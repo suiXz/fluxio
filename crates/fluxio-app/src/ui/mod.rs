@@ -24,6 +24,7 @@ pub mod history_search;
 pub mod icons;
 pub mod init_form;
 pub mod line_staging;
+pub mod logo;
 pub mod notifications;
 pub mod operation_banner;
 pub mod picking;

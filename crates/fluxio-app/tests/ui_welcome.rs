@@ -41,6 +41,7 @@ fn welcome_lists_recent_repositories(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.find("welcome").visible());
+        assert!(window.find("logo").visible());
         assert_eq!(
             window.find(("recent-repo", 0usize)).label(),
             Some(demo.to_str().unwrap())
