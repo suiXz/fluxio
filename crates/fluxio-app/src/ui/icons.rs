@@ -14,7 +14,8 @@ icon_assets!(
         Lock,
         FolderGit2,
         Boxes,
-        Play
+        Play,
+        Tag
     ]
 );
 
@@ -41,6 +42,7 @@ pub const COLUMNS_MENU: IconName = IconName::Settings2;
 pub const OPEN_REPO: IconName = IconName::FolderOpen;
 pub const PULL: IconName = IconName::ArrowDownToLine;
 pub const PUSH: IconName = IconName::ArrowUpFromLine;
+pub const TAG: IconName = IconName::Tag;
 pub const BRANCH: IconName = IconName::GitBranch;
 pub const STASH_PUSH: IconName = IconName::Archive;
 pub const STASH_POP: IconName = IconName::ArchiveRestore;
@@ -52,13 +54,14 @@ pub const COMMAND: IconName = IconName::Play;
 pub const SEARCH: IconName = IconName::Search;
 
 /// Every icon the app draws; each must be in `AppAssets`.
-pub const ALL: [IconName; 14] = [
+pub const ALL: [IconName; 15] = [
     STASH,
     COLUMNS_MENU,
     OPEN_REPO,
     PULL,
     PUSH,
     BRANCH,
+    TAG,
     STASH_PUSH,
     STASH_POP,
     MORE,

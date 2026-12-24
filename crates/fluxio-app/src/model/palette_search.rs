@@ -10,7 +10,7 @@ const KEPT: usize = 200;
 /// How well a line fits, the best first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rank {
-    /// Start of the name, after the last `/`.
+    /// Start of the name, after the last `/`, or of the path when folders are typed too.
     Start,
     /// Start of a word.
     Word,
@@ -44,10 +44,10 @@ impl Plain {
         Self { text, places, name }
     }
 
-    fn rank_at(&self, at: usize) -> Rank {
+    fn rank_at(&self, at: usize, word: &str) -> Rank {
         let before = self.text[..at].chars().next_back();
         match before {
-            _ if at == self.name => Rank::Start,
+            _ if at == self.name || (at == 0 && word.contains('/')) => Rank::Start,
             Some(letter) if letter.is_alphanumeric() => Rank::Inside,
             _ => Rank::Word,
         }
@@ -56,7 +56,7 @@ impl Plain {
     /// Best place of a word, the first one when several are equal.
     fn find_word(&self, word: &str) -> Option<(Rank, usize)> {
         let places = self.text.match_indices(word);
-        places.map(|(at, _)| (self.rank_at(at), at)).min()
+        places.map(|(at, _)| (self.rank_at(at, word), at)).min()
     }
 
     /// Bytes of the letters in order, looked for in the name first.
@@ -144,6 +144,15 @@ impl Target {
 
     pub fn or(mut self, other: &str) -> Self {
         self.other = Some(Plain::new(other));
+        self
+    }
+
+    /// A sentence rather than a path: a `/` in it starts no name.
+    pub fn sentence(mut self) -> Self {
+        self.plain.name = 0;
+        if let Some(other) = &mut self.other {
+            other.name = 0;
+        }
         self
     }
 

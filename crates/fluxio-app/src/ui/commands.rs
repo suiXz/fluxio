@@ -1,6 +1,6 @@
 //! What can be asked from the command palette, the toolbar and the menus of the sections.
 
-use fluxio_core::{ChangeArea, ChangeStatus, RebaseAction};
+use fluxio_core::{ChangeArea, ChangeStatus, GitRef, RebaseAction};
 use fluxio_git::actions::{GitAction, PullMode};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::{Action, App, Context, WeakEntity, Window};
@@ -13,6 +13,7 @@ use super::actions::{
 };
 use super::operation_banner::can_skip;
 use super::picking::{Pick, PickEntry};
+use super::ref_commands::{BranchChoice, RefAction};
 use super::repo_view::RepoView;
 use super::toolbar::counts_of;
 use super::worktree_actions::WorktreeSource;
@@ -73,6 +74,10 @@ pub enum RepoCommand {
     ShowAllRefs,
     /// An entry of the menu of the selected commit.
     Pick(Pick),
+    /// Something done with a branch or a tag.
+    Ref(GitRef, RefAction),
+    /// Asks for the branch, in the palette.
+    AskBranch(BranchChoice),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,7 +164,7 @@ pub fn app_commands() -> Vec<Command> {
 }
 
 /// A text in the current language, then in the other one.
-fn names(text: impl Fn(&str) -> String) -> (String, String) {
+pub(super) fn names(text: impl Fn(&str) -> String) -> (String, String) {
     let current = current_language();
     let other = Language::ALL.into_iter().find(|l| *l != current);
     (text(current.code()), text(other.unwrap_or(current).code()))
@@ -181,6 +186,9 @@ impl RepoCommand {
 
     /// Whether git runs at once: it only does one thing at a time.
     fn runs_git(&self) -> bool {
+        if let RepoCommand::Ref(git_ref, action) = self {
+            return action.runs_git(git_ref);
+        }
         !matches!(
             self,
             RepoCommand::Resolve
@@ -197,6 +205,21 @@ impl RepoCommand {
                 | RepoCommand::RefsPanel
                 | RepoCommand::Column(_)
                 | RepoCommand::ShowAllRefs
+                | RepoCommand::AskBranch(_)
+        )
+    }
+
+    /// Whether it still means something later: not what an operation or a commit offered.
+    pub(super) fn can_come_back(&self) -> bool {
+        !matches!(
+            self,
+            RepoCommand::Continue
+                | RepoCommand::Skip
+                | RepoCommand::KeepEmpty
+                | RepoCommand::Abort
+                | RepoCommand::Resolve
+                | RepoCommand::ShowAllRefs
+                | RepoCommand::Pick(_)
         )
     }
 }
@@ -290,6 +313,7 @@ impl RepoView {
         if self.snapshot().is_some_and(|s| s.hidden_count() > 0) {
             ids.push(RepoCommand::ShowAllRefs);
         }
+        ids.extend(BranchChoice::ALL.map(RepoCommand::AskBranch));
         commands.extend(ids.into_iter().map(|id| self.command(id)));
         commands.extend(self.selected_commit_commands());
         commands
@@ -300,26 +324,36 @@ impl RepoView {
         let Some(commit) = self.selected_commit_id() else {
             return Vec::new();
         };
-        let sha = commit.short().to_owned();
+        let sha = commit.short();
         let entries = self.pick_entries(&commit).into_iter();
-        let command = |entry: PickEntry| {
-            let head = self.head_name();
-            let (_, other) = names(|language| pick_name(&entry.pick, &head, language));
-            let rebases = matches!(
-                entry.pick,
-                Pick::Rebase(_) | Pick::RebaseWith { .. } | Pick::RebaseOnto { .. }
-            );
-            let plan = rebases.then(|| self.plan_reason()).flatten();
+        let command = |entry| {
+            let command = self.pick_command(entry);
             Command {
-                reason: entry.reason.or(plan).or_else(|| self.acting_reason()),
-                label: entry.label,
                 // The commit can be typed too.
-                other_name: format!("{other} {sha}"),
-                note: Some(sha.clone()),
-                id: CommandId::Repo(RepoCommand::Pick(entry.pick)),
+                other_name: format!("{} {sha}", command.other_name),
+                note: Some(sha.to_owned()),
+                ..command
             }
         };
         entries.map(command).collect()
+    }
+
+    /// The command of an entry about a commit or a branch.
+    pub(super) fn pick_command(&self, entry: PickEntry) -> Command {
+        let head = self.head_name();
+        let (_, other_name) = names(|language| pick_name(&entry.pick, &head, language));
+        let rebases = matches!(
+            entry.pick,
+            Pick::Rebase(_) | Pick::RebaseWith { .. } | Pick::RebaseOnto { .. }
+        );
+        let plan = rebases.then(|| self.plan_reason()).flatten();
+        Command {
+            reason: entry.reason.or(plan).or_else(|| self.acting_reason()),
+            label: entry.label,
+            other_name,
+            note: None,
+            id: CommandId::Repo(RepoCommand::Pick(entry.pick)),
+        }
     }
 
     /// A command by its id, with why it cannot be used now.
@@ -336,7 +370,7 @@ impl RepoView {
         }
     }
 
-    fn acting_reason(&self) -> Option<String> {
+    pub(super) fn acting_reason(&self) -> Option<String> {
         self.is_acting().then(|| t!("branch.running").into_owned())
     }
 
@@ -358,6 +392,8 @@ impl RepoView {
             }
             RepoCommand::PullBy(mode) => return pull_mode_name(*mode, language),
             RepoCommand::Pick(pick) => return pick_name(pick, &self.head_name(), language),
+            RepoCommand::Ref(git_ref, action) => return action.name(git_ref, language),
+            RepoCommand::AskBranch(choice) => return choice.name(&self.head_name(), language),
             other => other,
         };
         match button {
@@ -396,13 +432,20 @@ impl RepoView {
             RepoCommand::Pull
             | RepoCommand::Push
             | RepoCommand::PullBy(_)
-            | RepoCommand::Pick(_) => return String::new(),
+            | RepoCommand::Pick(_)
+            | RepoCommand::Ref(..)
+            | RepoCommand::AskBranch(_) => return String::new(),
         }
         .into_owned()
     }
 
     /// Why a command has nothing to do; a git already at work is told apart.
     pub(super) fn command_reason(&self, id: &RepoCommand) -> Option<String> {
+        match id {
+            RepoCommand::Ref(git_ref, action) => return self.ref_reason(git_ref, action),
+            RepoCommand::AskBranch(choice) => return self.choice_reason(*choice),
+            _ => {}
+        }
         let snapshot = self.snapshot()?;
         let head = snapshot.head.target();
         let no_commit = || head.is_none().then(|| t!("pick.no_commit"));
@@ -513,6 +556,9 @@ impl RepoView {
             RepoCommand::Column(column) => self.toggle_column(*column, cx),
             RepoCommand::ShowAllRefs => self.show_all_refs(cx),
             RepoCommand::Pick(pick) => self.start_pick(pick.clone(), window, cx),
+            RepoCommand::Ref(git_ref, action) => self.run_ref_action(git_ref, action, window, cx),
+            // The palette asks.
+            RepoCommand::AskBranch(_) => {}
         }
     }
 }
@@ -555,15 +601,22 @@ fn pick_name(pick: &Pick, head: &str, language: &str) -> String {
 }
 
 /// The entry of a menu that runs a command, greyed when it cannot be used.
-pub(super) fn command_item(
+pub(super) fn command_item(view: &WeakEntity<RepoView>, command: Command) -> PopupMenuItem {
+    let view = view.clone();
+    let item = PopupMenuItem::new(command.label).disabled(command.reason.is_some());
+    item.on_click(move |_, window, cx| {
+        if let CommandId::Repo(id) = &command.id {
+            let _ = view.update(cx, |view, cx| view.run_command(id, window, cx));
+        }
+    })
+}
+
+/// The same from the id of the command; none once the repository is closed.
+pub(super) fn item_of(
     view: &WeakEntity<RepoView>,
     id: RepoCommand,
     cx: &App,
 ) -> Option<PopupMenuItem> {
-    let command = view.upgrade()?.read(cx).command(id.clone());
-    let view = view.clone();
-    let item = PopupMenuItem::new(command.label).disabled(command.reason.is_some());
-    Some(item.on_click(move |_, window, cx| {
-        let _ = view.update(cx, |view, cx| view.run_command(&id, window, cx));
-    }))
+    let command = view.upgrade()?.read(cx).command(id);
+    Some(command_item(view, command))
 }

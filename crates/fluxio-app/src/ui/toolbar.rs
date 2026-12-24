@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::commands::{RepoCommand, command_item, pull_mode_name};
+use super::commands::{RepoCommand, item_of, pull_mode_name};
 use super::repo_view::RepoView;
 use super::{icons, zoomed};
 use crate::i18n::current_language;
@@ -285,7 +285,7 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
         .ghost()
         .xsmall()
         .dropdown_menu(move |menu, _, cx| {
-            let fetch = command_item(&entity, RepoCommand::Fetch, cx);
+            let fetch = item_of(&entity, RepoCommand::Fetch, cx);
             let menu = menu.when_some(fetch, |menu, item| menu.item(item).separator());
             let language = current_language().code();
             PullMode::ALL.into_iter().fold(menu, |menu, mode| {
@@ -305,7 +305,7 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
         .ghost()
         .xsmall()
         .dropdown_menu(move |menu, _, cx| {
-            let force = command_item(&entity, RepoCommand::ForcePush, cx);
+            let force = item_of(&entity, RepoCommand::ForcePush, cx);
             menu.when_some(force, |menu, item| menu.item(item))
         });
     let item = |id, icon, command| button(view, id, icon, command, cx);

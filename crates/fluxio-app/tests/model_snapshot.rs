@@ -245,3 +245,16 @@ fn the_row_of_the_uncommitted_changes_keeps_the_remotes() {
     assert!(!remotes.is_empty());
     assert_eq!(snapshot.with_working(true).remotes, remotes);
 }
+
+#[test]
+fn the_history_of_a_commit_goes_through_hidden_branches_too() {
+    let (_dir, s) = demo_snapshot();
+    let id = |summary: &str| s.commits[row(&s, summary)].id.clone();
+    let (topic, export) = (id("Topic a"), id("Add logo"));
+    let filtered = s.filtered(&["feature/export".to_owned()].into_iter().collect());
+    let main = filtered.head.target().unwrap();
+    let history = filtered.history_of(main);
+    assert!(history.contains(main) && history.contains(&topic));
+    assert!(!history.contains(&export));
+    assert!(filtered.history_of(&export).contains(&id("Initial commit")));
+}

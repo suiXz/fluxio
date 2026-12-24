@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -18,6 +19,7 @@ use super::actions::{
 };
 use super::clone_view::CloneView;
 use super::command_palette::OpenPalette;
+use super::commands::CommandId;
 use super::repo_view::{RepoEvent, RepoView};
 use super::tab_bar::{self, RepoTab};
 use super::{setup, welcome};
@@ -108,6 +110,8 @@ pub struct Workspace {
     pub(super) dialog: Option<(AnyView, Subscription)>,
     /// The command palette, while it is open.
     pub(super) palette: Option<OpenPalette>,
+    /// The last choices made in it, for each repository.
+    pub(super) recent_commands: HashMap<PathBuf, Vec<CommandId>>,
     /// Tab shown, or shown again when the welcome screen closes.
     pub(super) active: usize,
     /// The welcome screen is shown, over the tabs if there are any.
@@ -149,6 +153,7 @@ impl Workspace {
             tabs: Vec::new(),
             dialog: None,
             palette: None,
+            recent_commands: HashMap::new(),
             active: 0,
             welcome: true,
             setup: false,

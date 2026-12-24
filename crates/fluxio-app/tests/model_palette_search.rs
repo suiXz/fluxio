@@ -143,3 +143,18 @@ fn a_letter_answers_fast_on_100_000_files() {
         assert!(took < Duration::from_millis(50));
     }
 }
+
+#[test]
+fn a_path_typed_from_its_start_comes_before_a_sentence_about_it() {
+    let sentence = |label: &str| vec![Target::new(label).sentence()];
+    let (action, branch) = (
+        sentence("Merge into topic/b…"),
+        vec![Target::new("topic/b")],
+    );
+    for typed in ["topic/b", "b"] {
+        let results = [search(&action, typed), search(&branch, typed)];
+        assert_eq!(arrange(&results), [1, 0], "{typed}");
+    }
+    // A folder alone is not the name.
+    assert_eq!(search(&branch, "topic").found[0].rank, Rank::Word);
+}

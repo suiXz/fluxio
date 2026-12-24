@@ -590,13 +590,22 @@ impl RepoView {
         cx.notify();
     }
 
-    /// Searches the commits for `text`, in the graph; a conflict not saved keeps its place.
-    pub fn search_for(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// Closes what hides the graph; `false` while a conflict not saved keeps its place.
+    pub(super) fn free_graph(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.may_leave_conflict(cx) {
-            return;
+            return false;
         }
         self.conflict = None;
         self.blame = None;
+        self.close_diff(cx);
+        true
+    }
+
+    /// Searches the commits for `text`, in the graph; a conflict not saved keeps its place.
+    pub fn search_for(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.free_graph(cx) {
+            return;
+        }
         self.on_search(&Search, window, cx);
         if let Some(search) = &self.search {
             let text = text.to_owned();

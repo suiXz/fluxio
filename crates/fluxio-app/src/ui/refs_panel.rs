@@ -15,13 +15,12 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::commands::{RepoCommand, command_item};
+use super::commands::{RepoCommand, item_of};
 use super::icons;
 use super::notifications::home_path;
-use super::picking::pick_menu;
+use super::ref_commands::ref_menu;
 use super::remote_actions::change_entries;
 use super::repo_view::RepoView;
-use super::tag_actions::tag_entries;
 use super::{scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::format::{remote_summary, tag_summary};
@@ -196,9 +195,7 @@ fn render_row(
             is_head,
         } => {
             let target = git_ref.clone();
-            let (menu_ref, is_current) = (git_ref.clone(), *is_head);
-            let ref_name = git_ref.name.clone();
-            let full_name = git_ref.full_name.clone();
+            let menu_ref = git_ref.clone();
             let is_hidden = hidden.contains(&git_ref.name);
             let busy = git_ref.kind == RefKind::LocalBranch && tip.is_some();
             let entity = cx.entity().downgrade();
@@ -246,59 +243,11 @@ fn render_row(
                     .child(counts)
             }))
             .context_menu(move |menu, _, cx| {
-                let menu = branch_entries(menu, &menu_ref, is_current, &entity, cx);
-                let merges = matches!(
-                    menu_ref.kind,
-                    RefKind::LocalBranch | RefKind::RemoteBranch { .. }
-                );
-                let merge = entity
-                    .upgrade()
-                    .filter(|_| merges && !is_current)
-                    .map(|view| {
-                        let view = view.read(cx);
-                        view.merge_entry(&menu_ref.target, Some(menu_ref.name.clone()))
-                    });
-                let rebases = entity
-                    .upgrade()
-                    .filter(|_| merges && !is_current)
-                    .map(|view| view.read(cx).rebase_onto_entries(&menu_ref))
-                    .unwrap_or_default();
-                let entries: Vec<_> = merge.into_iter().chain(rebases).collect();
-                let menu = match entries.is_empty() {
-                    false => pick_menu(menu, entries, &entity).separator(),
-                    true => menu,
+                let menu = match menu_ref.kind {
+                    RefKind::Stash => stash_entries(menu, &menu_ref, &entity).separator(),
+                    _ => menu,
                 };
-                let item = |key: &str, action: fn(&mut RepoView, &str, &mut Context<RepoView>)| {
-                    let (entity, name) = (entity.clone(), ref_name.clone());
-                    PopupMenuItem::new(t!(key)).on_click(move |_, _, cx| {
-                        let _ = entity.update(cx, |view, cx| action(view, &name, cx));
-                    })
-                };
-                let menu = if is_hidden {
-                    menu.item(item("refs_menu.show", RepoView::show_ref))
-                } else {
-                    menu.item(item("refs_menu.hide", RepoView::hide_ref))
-                };
-                let reflog = (entity.clone(), ref_name.clone());
-                let (entity, full_name) = (entity.clone(), full_name.clone());
-                menu.item(item("refs_menu.show_only", RepoView::show_only_ref))
-                    .separator()
-                    .item(
-                        PopupMenuItem::new(t!("refs_menu.compare_with_head")).on_click(
-                            move |_, _, cx| {
-                                let _ = entity
-                                    .update(cx, |view, cx| view.compare_with_head(&full_name, cx));
-                            },
-                        ),
-                    )
-                    .when(merges, |menu| {
-                        let (entity, name) = reflog;
-                        let label = t!("reflog.menu_branch", name = name);
-                        menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                            let _ =
-                                entity.update(cx, |view, cx| view.open_reflog(&name, window, cx));
-                        }))
-                    })
+                ref_menu(menu, &menu_ref, &entity, cx)
             })
             .into_any_element()
         }
@@ -702,79 +651,6 @@ fn reveal_in_finder(path: &std::path::Path) {
     let _ = command.arg(path).spawn();
 }
 
-/// Entries that act on a branch; a tag can only be the start of a new one.
-fn branch_entries(
-    menu: PopupMenu,
-    git_ref: &GitRef,
-    is_current: bool,
-    view: &WeakEntity<RepoView>,
-    cx: &App,
-) -> PopupMenu {
-    if git_ref.kind == RefKind::Stash {
-        return stash_entries(menu, git_ref, view).separator();
-    }
-    if git_ref.kind == RefKind::Tag {
-        return tag_entries(menu, &git_ref.name, &git_ref.target, view, cx).separator();
-    }
-    type Action = fn(&mut RepoView, &GitRef, &mut Window, &mut Context<RepoView>);
-    let item = |key: &str, action: Action| {
-        let (view, git_ref) = (view.clone(), git_ref.clone());
-        PopupMenuItem::new(t!(key)).on_click(move |_, window, cx| {
-            let _ = view.update(cx, |view, cx| action(view, &git_ref, window, cx));
-        })
-    };
-    let is_local = git_ref.kind == RefKind::LocalBranch;
-    let busy = view
-        .upgrade()
-        .and_then(|v| v.read(cx).busy_worktree(git_ref));
-    let busy_here = busy.is_some() && is_local;
-    let menu = match &busy {
-        Some(path) => {
-            let (view, path) = (view.clone(), path.clone());
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-            let label = t!("worktree.go_to", name = name.unwrap_or_default());
-            menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
-                let _ = view.update(cx, |view, cx| view.open_worktree(&path, cx));
-            }))
-        }
-        None => {
-            let switch = item("refs_menu.switch", |view, r, _, cx| view.switch_to(r, cx));
-            menu.item(switch.disabled(is_current))
-        }
-    };
-    menu.item(item("branch.create.menu", |view, r, window, cx| {
-        view.ask_new_branch(r.target.clone(), window, cx)
-    }))
-    .when(git_ref.kind != RefKind::Tag, |menu| {
-        menu.item(item("tag.create.menu", |view, r, window, cx| {
-            view.ask_new_tag(r.target.clone(), window, cx)
-        }))
-    })
-    .when_some(
-        view.upgrade()
-            .and_then(|v| v.read(cx).worktree_source(git_ref)),
-        |menu, source| {
-            let (view, name) = (view.clone(), git_ref.name.clone());
-            let label = t!("worktree.create.menu_branch", name = name);
-            menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                let source = source.clone();
-                let _ = view.update(cx, |view, cx| view.ask_new_worktree(source, window, cx));
-            }))
-        },
-    )
-    .when(is_local, |menu| {
-        let delete = item("refs_menu.delete", |view, r, window, cx| {
-            view.ask_delete(&r.name, window, cx)
-        });
-        let rename = item("refs_menu.rename", |view, r, window, cx| {
-            view.ask_rename(&r.name, window, cx)
-        });
-        menu.item(rename.disabled(busy_here))
-            .item(delete.disabled(is_current || busy_here))
-    })
-    .separator()
-}
-
 /// Entries of a section: the commands about what it lists.
 fn section_entries(
     menu: PopupMenu,
@@ -783,7 +659,7 @@ fn section_entries(
     cx: &App,
 ) -> PopupMenu {
     let items = commands.into_iter();
-    let items = items.filter_map(|command| command_item(view, command, cx));
+    let items = items.filter_map(|command| item_of(view, command, cx));
     items.fold(menu, PopupMenu::item)
 }
 

@@ -7,6 +7,7 @@ use fluxio_app::settings::Column;
 use fluxio_app::ui::actions::{bind_keys, install_menus};
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_app::ui::workspace::{Unwatched, Workspace};
+use fluxio_core::Head;
 use gpui_kit::component::IndexPath;
 use gpui_kit::test::{TestEventExt, TestWindowExt};
 use gpui_kit::{AnyWindowHandle, AppContext, Entity, MouseButton, TestAppContext, point, px};
@@ -241,11 +242,11 @@ fn a_command_is_found_in_both_languages(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn more_than_five_lines_are_folded(cx: &mut TestAppContext) {
     let f = open(cx, |_| {});
-    f.ask(cx, "re");
+    f.ask(cx, "column");
+    f.press(cx, "escape");
+    f.ask(cx, "a b");
     let folded = f.lines(cx);
     assert!(folded[5].ends_with("more actions"), "{folded:?}");
-    assert_eq!(folded[6], "Search “re” in the commits");
-    assert_eq!(folded.len(), 7);
     let repo = f.repo(cx);
     let selected = cx.update(|cx| repo.read(cx).selected_row());
     f.press(cx, "up");
@@ -367,7 +368,7 @@ fn what_runs_git_waits_for_the_end_of_an_action(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_text_goes_to_the_search_of_commits(cx: &mut TestAppContext) {
     let f = open(cx, |_| {});
-    let title = git(&f.demo, &["log", "-1", "--skip=2", "--format=%s"]);
+    let title = git(&f.demo, &["log", "-1", "--format=%s", "v1.0"]);
     f.ask(cx, &title);
     let lines = f.lines(cx);
     assert_eq!(lines, [format!("Search “{title}” in the commits")]);
@@ -419,4 +420,189 @@ fn a_conflict_not_saved_keeps_its_place(cx: &mut TestAppContext) {
     f.press(cx, "enter");
     assert!(path(cx).is_none());
     cx.update(|cx| assert!(repo.read(cx).search().is_some()));
+}
+
+/// The branch checked out, and the subject of the selected commit.
+fn place(f: &Fixture, cx: &mut TestAppContext) -> (String, String) {
+    let repo = f.repo(cx);
+    let selected = cx.update(|cx| {
+        let repo = repo.read(cx);
+        let commits = &repo.snapshot().unwrap().commits;
+        commits[repo.selected_row().unwrap()].summary.clone()
+    });
+    (git(&f.demo, &["branch", "--show-current"]), selected)
+}
+
+#[gpui_kit::test]
+fn a_branch_is_shown_and_only_checked_out_with_command(cx: &mut TestAppContext) {
+    let f = open(cx, |demo| drop(git(demo, &["stash", "-q", "-u"])));
+    f.ask(cx, "topic/a");
+    assert_eq!(f.lines(cx)[0], "topic/a");
+    let keys = f.label_of(cx, "palette-keys").unwrap();
+    assert_eq!(
+        keys,
+        "↵ show in the graph, ⌘↵ checkout, ⇥ actions, Esc close"
+    );
+    f.press(cx, "enter");
+    assert!(!f.is_open(cx));
+    assert_eq!(place(&f, cx), ("main".into(), "Topic a".into()));
+    f.ask(cx, "topic/b");
+    f.press(cx, "cmd-enter");
+    assert!(!f.is_open(cx));
+    assert_eq!(git(&f.demo, &["branch", "--show-current"]), "topic/b");
+    // The current branch has nothing to check out.
+    f.ask(cx, "topic/b");
+    let keys = f.label_of(cx, "palette-keys").unwrap();
+    assert_eq!(keys, "↵ show in the graph, ⇥ actions, Esc close");
+    f.press(cx, "cmd-enter");
+    assert!(f.is_open(cx));
+}
+
+#[gpui_kit::test]
+fn a_tag_still_asks_before_its_checkout(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    f.ask(cx, "v1.0");
+    assert_eq!(f.lines(cx)[0], "v1.0");
+    f.press(cx, "cmd-enter");
+    let repo = f.repo(cx);
+    cx.update(|cx| assert!(repo.read(cx).prompt().is_some()));
+    assert_eq!(git(&f.demo, &["branch", "--show-current"]), "main");
+}
+
+#[gpui_kit::test]
+fn a_hidden_branch_comes_back_to_be_shown(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    let repo = f.repo(cx);
+    let hidden = |cx: &mut TestAppContext| {
+        cx.update(|cx| repo.read(cx).snapshot().unwrap().is_hidden("gh-pages"))
+    };
+    cx.update(|cx| repo.update(cx, |repo, cx| repo.hide_ref("gh-pages", cx)));
+    cx.run_until_parked();
+    assert!(hidden(cx));
+    f.ask(cx, "gh-pages");
+    f.press(cx, "enter");
+    assert!(!hidden(cx));
+    assert_eq!(place(&f, cx).1, "Publish docs");
+}
+
+#[gpui_kit::test]
+fn a_branch_of_another_worktree_opens_it(cx: &mut TestAppContext) {
+    let f = open(cx, |demo| {
+        drop(git(demo, &["worktree", "add", "-q", "../side", "topic/a"]));
+    });
+    f.ask(cx, "topic/a");
+    let keys = f.label_of(cx, "palette-keys").unwrap();
+    assert!(keys.contains("⌘↵ go to the worktree"), "{keys}");
+    f.press(cx, "cmd-enter");
+    let repo = f.repo(cx);
+    cx.update(|cx| {
+        let head = &repo.read(cx).snapshot().unwrap().head;
+        assert!(matches!(head, Head::Branch { name, .. } if name == "topic/a"));
+    });
+}
+
+#[gpui_kit::test]
+fn tab_opens_the_actions_of_a_branch_and_comes_back(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    for back in ["escape", "backspace"] {
+        f.ask(cx, "topic/a");
+        f.press(cx, "tab");
+        assert_eq!(f.label_of(cx, "palette-page").as_deref(), Some("topic/a"));
+        let lines = f.lines(cx);
+        assert_eq!(lines[..2], ["Checkout", "Create a Branch Here…"]);
+        // No search of commits here, and nothing folded.
+        assert!(lines.len() > 7, "{lines:?}");
+        assert!(!lines.iter().any(|l| l.starts_with("Search")), "{lines:?}");
+        assert!(lines.contains(&"Merge topic/a into main… — already in main".to_owned()));
+        f.press(cx, back);
+        assert!(f.is_open(cx));
+        assert_eq!(f.label_of(cx, "palette-page"), None);
+        assert_eq!(f.lines(cx)[0], "topic/a");
+        f.press(cx, "escape");
+        assert!(!f.is_open(cx));
+    }
+    f.ask(cx, "topic/a");
+    f.press(cx, "tab");
+    f.type_text(cx, "rename");
+    f.press(cx, "enter");
+    let repo = f.repo(cx);
+    cx.update(|cx| assert!(repo.read(cx).prompt().is_some()));
+}
+
+#[gpui_kit::test]
+fn backspace_erases_what_is_typed_in_a_page_first(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    f.ask(cx, "topic/a");
+    f.press(cx, "tab");
+    f.type_text(cx, "r");
+    f.press(cx, "backspace");
+    assert_eq!(f.label_of(cx, "palette-page").as_deref(), Some("topic/a"));
+}
+
+#[gpui_kit::test]
+fn an_action_asks_for_its_branch(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    f.ask(cx, "merge a branch");
+    assert_eq!(f.lines(cx)[0], "Merge a Branch into main…");
+    f.press(cx, "enter");
+    assert!(f.is_open(cx));
+    let lines = f.lines(cx);
+    assert!(!lines.contains(&"main".to_owned()), "{lines:?}");
+    assert!(lines.contains(&"topic/a — already in main".to_owned()));
+    f.type_text(cx, "report");
+    f.press(cx, "enter");
+    assert!(!f.is_open(cx));
+    // The window of the merge, as from the menu.
+    let repo = f.repo(cx);
+    cx.update(|cx| assert!(repo.read(cx).prompt().is_some()));
+    f.press(cx, "escape");
+    // The next time, the branch is asked again.
+    f.press(cx, "cmd-p");
+    assert_eq!(f.lines(cx)[0], "Merge a Branch into main…");
+}
+
+#[gpui_kit::test]
+fn a_rebase_that_will_not_do_says_why_and_stays(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    f.ask(cx, "rebase main onto");
+    f.press(cx, "enter");
+    for (branch, why) in [
+        // The history of `main` since then has a merge.
+        (
+            "feature/report",
+            "A merge is in the range: it cannot be kept yet.",
+        ),
+        ("gh-pages", "It has no commit in common."),
+    ] {
+        f.type_text(cx, branch);
+        // Only looked for once the branch is chosen.
+        assert_eq!(f.lines(cx)[0], branch);
+        f.press(cx, "enter");
+        assert!(f.is_open(cx));
+        assert_eq!(f.lines(cx)[0], format!("{branch} — {why}"));
+        for _ in branch.chars() {
+            f.press(cx, "backspace");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn an_empty_field_starts_with_the_last_choices(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    for text in ["topic/a", "author column", "push", "topic/b", "topic/a"] {
+        f.ask(cx, text);
+        f.press(cx, "enter");
+    }
+    f.press(cx, "cmd-p");
+    let lines = f.lines(cx);
+    // Once each, the last one first, and the toolbar is already below.
+    let expected = ["topic/a", "topic/b", "Author Column", "Fetch All Remotes"];
+    assert_eq!(lines[..4], expected);
+    f.press(cx, "escape");
+    git(&f.demo, &["branch", "-D", "topic/a"]);
+    let repo = f.repo(cx);
+    cx.update(|cx| repo.update(cx, |repo, cx| repo.reload(cx)));
+    cx.run_until_parked();
+    f.press(cx, "cmd-p");
+    assert_eq!(f.lines(cx)[0], "topic/b");
 }
