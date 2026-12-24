@@ -1,14 +1,15 @@
 use fluxio_core::GraphRow;
 use gpui_kit::component::{ActiveTheme, Icon};
 use gpui_kit::{
-    App, Bounds, FontWeight, Hsla, PathBuilder, Pixels, Point, TestSupportExt, Window, canvas, div,
-    point, prelude::*, px,
+    App, Bounds, FontWeight, Hsla, PathBuilder, Pixels, Point, TestSupportExt, Window, black,
+    canvas, div, linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
 use super::commit_list::DIMMED;
 use super::icons;
 use super::theme::{lane_hsla, rgb_hex, skin};
 use crate::model::geometry::{Dotted, Metrics, Pt, Stroke, corner, lane_x, row_strokes};
+use crate::model::graph_column::{GraphColumn, Pile};
 use crate::model::skin::Skin;
 
 const MERGE_DOT: f32 = 10.0;
@@ -18,6 +19,10 @@ const STASH_ICON: f32 = 12.0;
 /// Dash of a stash link, and about how far the next one starts.
 const DASH: f32 = 2.0;
 const DASH_STEP: f32 = 5.0;
+/// Shadow of the pile on the lanes it covers.
+const SHADOW: f32 = 12.0;
+const SHADOW_ON_DARK: f32 = 0.4;
+const SHADOW_ON_LIGHT: f32 = 0.12;
 
 /// How the commit's node is drawn.
 pub enum NodeStyle {
@@ -68,8 +73,7 @@ pub fn graph_cell(
     row_ix: usize,
     row: &GraphRow,
     content: CellContent,
-    metrics: Metrics,
-    width: f32,
+    column: GraphColumn,
     cx: &App,
 ) -> impl IntoElement {
     let CellContent {
@@ -78,8 +82,13 @@ pub fn graph_cell(
         labelled,
         dimmed,
     } = content;
+    let GraphColumn {
+        metrics,
+        width,
+        pile,
+    } = column;
     let strokes = row_strokes(row, &metrics, &dotted);
-    let node_x = lane_x(row.lane, &metrics);
+    let node_x = column.node_x(row.lane);
     let mid = metrics.row_height / 2.0;
     let skin = skin(cx);
     let color = lane_hsla(row.lane, cx);
@@ -154,17 +163,30 @@ pub fn graph_cell(
             )
         })
         .child(
-            canvas(
-                |_, _, _| {},
-                move |bounds, _, window, cx| {
-                    for stroke in &strokes {
-                        let color = lane_hsla(stroke.lane, cx);
-                        paint_stroke(window, bounds, stroke, &metrics, skin, color);
-                    }
-                },
-            )
-            .absolute()
-            .size_full(),
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w(px(column.lines_end()))
+                .h_full()
+                .overflow_hidden()
+                .child(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, cx| {
+                            for stroke in &strokes {
+                                let color = lane_hsla(stroke.lane, cx);
+                                paint_stroke(window, bounds, stroke, &metrics, skin, color);
+                            }
+                        },
+                    )
+                    .size_full(),
+                ),
+        )
+        // Without a lane left beside it, the pile covers nothing.
+        .children(
+            pile.filter(|pile| pile.edge > lane_x(0, &metrics))
+                .map(|pile| pile_shadow(row_ix, pile, zoom, cx)),
         )
         .child(
             div()
@@ -182,6 +204,27 @@ pub fn graph_cell(
                         .child(node_element),
                 ),
         )
+}
+
+/// Shows that the pile is above the lanes, which go on under it.
+fn pile_shadow(row_ix: usize, pile: Pile, zoom: f32, cx: &App) -> impl IntoElement {
+    let strength = match cx.theme().is_dark() {
+        true => SHADOW_ON_DARK,
+        false => SHADOW_ON_LIGHT,
+    };
+    div()
+        .id(("graph-pile", row_ix))
+        .test_support()
+        .absolute()
+        .top_0()
+        .left(px(pile.edge - SHADOW * zoom))
+        .w(px(SHADOW * zoom))
+        .h_full()
+        .bg(linear_gradient(
+            90.,
+            linear_color_stop(black().opacity(0.), 0.),
+            linear_color_stop(black().opacity(strength), 1.),
+        ))
 }
 
 fn paint_stroke(

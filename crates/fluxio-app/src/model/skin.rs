@@ -36,7 +36,7 @@ pub struct Skin {
     pub file_row: f32,
     /// Row of a commit.
     pub commit_row: f32,
-    /// Widest lane of the graph.
+    /// Lane of the graph.
     pub lane_width: f32,
     pub line_width: f32,
     /// Node with the initials of an author.
@@ -172,7 +172,7 @@ pub static LAGON: Skin = Skin {
     ref_row: 28.0,
     file_row: 30.0,
     commit_row: 31.0,
-    lane_width: 20.0,
+    lane_width: 24.0,
     line_width: 2.0,
     node: 22.0,
     band_opacity: 0.0,
@@ -221,7 +221,7 @@ pub static GALET: Skin = Skin {
     ref_row: 27.0,
     file_row: 28.0,
     commit_row: 30.0,
-    lane_width: 18.0,
+    lane_width: 22.0,
     line_width: 1.6,
     node: 20.0,
     band_opacity: 0.0,
@@ -270,7 +270,7 @@ pub static RECIF: Skin = Skin {
     ref_row: 31.0,
     file_row: 34.0,
     commit_row: 34.0,
-    lane_width: 23.0,
+    lane_width: 27.0,
     line_width: 3.0,
     node: 28.0,
     band_opacity: 0.14,

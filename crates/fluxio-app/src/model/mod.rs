@@ -1,9 +1,11 @@
 //! Presentation logic without GPUI, tested with plain unit tests.
 
 pub mod branch_state;
+pub mod column_widths;
 pub mod diff_rows;
 pub mod format;
 pub mod geometry;
+pub mod graph_column;
 pub mod line_map;
 pub mod merge_result;
 pub mod palette_search;

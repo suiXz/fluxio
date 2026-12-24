@@ -3,9 +3,8 @@ mod common;
 use std::sync::Arc;
 
 use common::{git, make_demo, open_demo, open_repo};
-use fluxio_app::model::geometry::lane_x;
+use fluxio_app::model::graph_column::GraphColumn;
 use fluxio_app::model::skin::LAGON;
-use fluxio_app::ui::commit_list::graph_metrics;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, TestAppContext, px};
 
@@ -139,13 +138,17 @@ fn nodes_are_centered_on_their_line_however_many_lanes(cx: &mut TestAppContext) 
     });
     let count = lanes.iter().max().unwrap() + 1;
     assert!(count >= 20, "{count} lanes");
-    let (metrics, _) = graph_metrics(count, &LAGON);
+    let width = cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.find(("graph-cell", 0usize)).bounds().size.width / px(1.)
+    });
+    let column = GraphColumn::fit(count, &LAGON, Some(width.unwrap()), f32::INFINITY);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         for (row, lane) in lanes.into_iter().enumerate() {
             let cell = window.find(("graph-cell", row)).bounds();
             let node = window.find(("graph-node", row)).bounds();
-            let line = cell.left() + px(lane_x(lane, &metrics));
+            let line = cell.left() + px(column.node_x(lane));
             assert!(
                 (node.center().x - line).abs() <= px(0.6),
                 "lane {lane}: node at {:?}, line at {line:?}",

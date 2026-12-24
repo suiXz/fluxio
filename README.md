@@ -115,6 +115,8 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
   search runs, the other commits are dimmed, and the text is highlighted in the diff.
 - Optional Author, Date and SHA columns (gear button, right click on the headers, or the
   *View* menu), remembered between launches.
+- Columns that resize by dragging their edge, all along the list; a double click gives the first width
+  back. In a narrow graph, the last branches pile up at its edge, down to a single line of commits.
 - Zoom of the whole window with ⌘= / ⌘− / ⌘0 or ⌘ + scroll wheel.
 - Light, dark or system theme, and English or French interface, chosen at the first launch and in
   Settings (⌘,); changes apply at once.

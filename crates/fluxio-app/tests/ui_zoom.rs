@@ -132,8 +132,8 @@ fn the_whole_layout_follows_the_zoom(cx: &mut TestAppContext) {
         ("detail-file", 0usize).into(),
         "section:Local".into(),
     ];
-    let widths: [ElementId; 5] = [
-        ("graph-cell", 3usize).into(),
+    // Not the graph column: it gives way to the message once the list is short of room.
+    let widths: [ElementId; 4] = [
         ("graph-node", 3usize).into(),
         "header-refs".into(),
         "refs-panel".into(),

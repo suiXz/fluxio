@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use fluxio_app::model::column_widths::{ColumnWidths, SizedColumn};
 use fluxio_app::settings::{Appearance, Column, Columns, DiffLayout, Language, Settings, SkinName};
 
 #[test]
@@ -261,4 +262,18 @@ fn each_theme_is_saved_by_its_name() {
         let plain = theme.skin().name.to_lowercase().replace('é', "e");
         assert_eq!(plain, theme.code());
     }
+}
+
+#[test]
+fn column_widths_are_first_widths_until_chosen_and_are_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = Settings::default();
+    assert_eq!(settings.column_widths, ColumnWidths::default());
+    settings.column_widths.set(SizedColumn::Graph, Some(90.0));
+    settings.column_widths.set(SizedColumn::Sha, Some(70.0));
+    settings.column_widths.set(SizedColumn::Sha, None);
+    settings.save(dir.path()).unwrap();
+    let widths = Settings::load(dir.path()).column_widths;
+    assert_eq!(widths.get(SizedColumn::Graph), Some(90.0));
+    assert_eq!(widths.get(SizedColumn::Sha), None);
 }

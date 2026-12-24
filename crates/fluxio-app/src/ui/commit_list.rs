@@ -11,6 +11,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
+use super::column_resize::{HANDLE, handle, measure, tracker};
 use super::graph_cell::{CellContent, NodeStyle, graph_cell};
 use super::icons;
 use super::notifications::home_path;
@@ -22,18 +23,23 @@ use super::tag_actions::tag_entries;
 use super::theme::{lane_hsla, muted_on, rgb_hex, selection, skin};
 use super::worktree_actions::WorktreeSource;
 use super::{scrolling, working, zoomed};
+use crate::model::column_widths::{ColumnWidths, SizedColumn};
 use crate::model::format::{display_summary, initials, now_seconds, relative_date, tag_summary};
-use crate::model::geometry::{Metrics, lane_x};
-use crate::model::skin::{LabelStyle, Skin};
+use crate::model::graph_column::GraphColumn;
+use crate::model::skin::LabelStyle;
 use crate::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
 use crate::settings::{Column, Columns};
 
 pub const HEADER_HEIGHT: f32 = 24.0;
+/// Widths of the columns until the user drags them.
 const REFS_WIDTH: f32 = 176.0;
-const MIN_LANE_WIDTH: f32 = 12.0;
-const MAX_GRAPH_WIDTH: f32 = 330.0;
-/// Narrowest graph column: room for its header in every language.
-const MIN_GRAPH_WIDTH: f32 = 56.0;
+const AUTHOR_WIDTH: f32 = 120.0;
+const DATE_WIDTH: f32 = 84.0;
+const SHA_WIDTH: f32 = 60.0;
+/// Narrowest column, except the graph.
+const MIN_COLUMN_WIDTH: f32 = 40.0;
+/// Graph column too narrow for its title: an icon takes its place.
+const GRAPH_TITLE_WIDTH: f32 = 52.0;
 /// Narrowest commit message: the optional columns are cut first.
 const MIN_MESSAGE_WIDTH: f32 = 160.0;
 /// Lane bar then gap before the commit message.
@@ -48,72 +54,111 @@ const LABEL_DOT: f32 = 6.0;
 /// Space before each optional column and at the end of a row.
 const COLUMN_GAP: f32 = 8.0;
 
-/// An optional column: which one, its header and its text key, the id prefix of its cells and its width.
+/// An optional column: which one, its width, its header and its text key, and the id prefix of its cells.
 struct OptionalColumn {
     column: Column,
+    sized: SizedColumn,
     header_id: &'static str,
     title_key: &'static str,
     cell_id: &'static str,
-    width: f32,
 }
 
 const OPTIONAL_COLUMNS: [OptionalColumn; 3] = [
     OptionalColumn {
         column: Column::Author,
+        sized: SizedColumn::Author,
         header_id: "header-author",
         title_key: "columns.author",
         cell_id: "commit-author",
-        width: 120.0,
     },
     OptionalColumn {
         column: Column::Date,
+        sized: SizedColumn::Date,
         header_id: "header-date",
         title_key: "columns.date",
         cell_id: "commit-date",
-        width: 84.0,
     },
     OptionalColumn {
         column: Column::Sha,
+        sized: SizedColumn::Sha,
         header_id: "header-sha",
         title_key: "columns.sha",
         cell_id: "commit-sha",
-        width: 60.0,
     },
 ];
 
 /// Opacity of the commits a search did not find: still easy to read.
 pub(super) const DIMMED: f32 = 0.62;
 
-/// Lane metrics and graph column width: lanes narrow down so every lane fits the column.
-pub fn graph_metrics(lanes: usize, skin: &Skin) -> (Metrics, f32) {
-    let lanes = lanes.max(1) as f32;
-    let lane_width = (MAX_GRAPH_WIDTH / lanes).clamp(MIN_LANE_WIDTH, skin.lane_width);
-    let margin = ((skin.node - lane_width) / 2.0).max(0.0);
-    let metrics = Metrics {
-        row_height: skin.commit_row,
-        lane_width,
-        margin,
-        ..Metrics::default()
+/// The graph column, for the lanes of the repository and the width chosen. It gives way to the others
+/// in a narrow list: its lanes can pile up.
+fn graph_column(view: &RepoView, cx: &App) -> GraphColumn {
+    let lanes = view.snapshot().map_or(0, |s| s.max_lanes);
+    let room = match view.list_width {
+        Some(list_width) => width_range(view, SizedColumn::Graph, list_width, cx).1,
+        None => f32::INFINITY,
     };
-    let width = lanes * lane_width + 2.0 * margin;
-    (metrics, width.max(MIN_GRAPH_WIDTH))
+    GraphColumn::fit(lanes, skin(cx), view.column_widths().graph, room)
+}
+
+/// Width of a column on screen, at 100 % zoom.
+pub(super) fn column_width(view: &RepoView, column: SizedColumn, cx: &App) -> f32 {
+    let first = match column {
+        SizedColumn::Graph => return graph_column(view, cx).width,
+        SizedColumn::Refs => REFS_WIDTH,
+        SizedColumn::Author => AUTHOR_WIDTH,
+        SizedColumn::Date => DATE_WIDTH,
+        SizedColumn::Sha => SHA_WIDTH,
+    };
+    let chosen = view.column_widths().get(column);
+    chosen.map_or(first, |width| width.max(MIN_COLUMN_WIDTH))
+}
+
+/// Narrowest and widest a column may be in a list of `list_width`: the message keeps some room.
+pub(super) fn width_range(
+    view: &RepoView,
+    column: SizedColumn,
+    list_width: f32,
+    cx: &App,
+) -> (f32, f32) {
+    let min = match column {
+        SizedColumn::Graph => GraphColumn::min_width(skin(cx)),
+        _ => MIN_COLUMN_WIDTH,
+    };
+    let refs = match column {
+        SizedColumn::Refs => 0.0,
+        _ => column_width(view, SizedColumn::Refs, cx),
+    };
+    let graph = match column {
+        SizedColumn::Graph => 0.0,
+        _ => GraphColumn::min_width(skin(cx)),
+    };
+    let after: f32 = shown_columns(view.columns())
+        .map(|shown| match shown.sized == column {
+            true => COLUMN_GAP,
+            false => COLUMN_GAP + column_width(view, shown.sized, cx),
+        })
+        .sum();
+    let max = list_width - refs - graph - after - MIN_MESSAGE_WIDTH - COLUMN_GAP;
+    (min, max.max(min))
+}
+
+fn shown_columns(columns: Columns) -> impl Iterator<Item = &'static OptionalColumn> {
+    OPTIONAL_COLUMNS
+        .iter()
+        .filter(move |c| columns.shows(c.column))
 }
 
 /// Column headers, then the virtualized commit rows.
 pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> impl IntoElement {
-    let lanes = view.snapshot().map_or(0, |s| s.max_lanes);
-    let (_, graph_width) = graph_metrics(lanes, skin(cx));
-    div()
+    let refs_end = column_width(view, SizedColumn::Refs, cx);
+    let graph_end = refs_end + column_width(view, SizedColumn::Graph, cx);
+    let list = div()
+        .relative()
         .size_full()
-        .px(zoomed(LIST_INSET))
         .flex()
         .flex_col()
-        .child(header(
-            view.columns(),
-            graph_width,
-            view.list_focus.clone(),
-            cx,
-        ))
+        .child(header(view, cx))
         .child(scrolling(
             "commit-scroll",
             v_virtual_list(
@@ -133,18 +178,32 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
             &view.scroll,
             px(0.),
         ))
+        .child(handle(SizedColumn::Refs, refs_end, view, cx))
+        .child(handle(SizedColumn::Graph, graph_end, view, cx))
+        .child(measure(view, cx))
+        .children(tracker(view, cx));
+    div().size_full().px(zoomed(LIST_INSET)).child(list)
 }
 
 /// Titles aligned on the row cells; right click or the button opens the column menu.
-fn header(
-    columns: Columns,
-    graph_width: f32,
-    list_focus: FocusHandle,
-    cx: &mut Context<RepoView>,
-) -> impl IntoElement {
-    let theme = cx.theme();
-    let title = |id: &'static str, key: &str| {
-        let text: SharedString = t!(key).into_owned().into();
+fn header(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
+    let columns = view.columns();
+    let menu = ColumnMenu {
+        columns,
+        resized: view.column_widths() != ColumnWidths::default(),
+        list_focus: view.list_focus.clone(),
+        view: cx.entity().downgrade(),
+    };
+    let graph_width = column_width(view, SizedColumn::Graph, cx);
+    let muted = cx.theme().muted_foreground;
+    let optional: Vec<_> = shown_columns(columns)
+        .map(|c| {
+            let width = column_width(view, c.sized, cx);
+            // Its left edge, in the middle of the gap before it.
+            (c, width, handle(c.sized, -COLUMN_GAP / 2.0, view, cx))
+        })
+        .collect();
+    let cell = |id: &'static str, text: &SharedString| {
         div()
             .id(id)
             .test_support()
@@ -153,9 +212,13 @@ fn header(
             .flex()
             .items_center()
             .truncate()
-            .child(text)
     };
-    let menu_focus = list_focus.clone();
+    let title = |id: &'static str, key: &str| {
+        let text: SharedString = t!(key).into_owned().into();
+        cell(id, &text).child(text)
+    };
+    let graph_title: SharedString = t!("columns.graph").into_owned().into();
+    let button_menu = menu.clone();
     div()
         .id("commit-header")
         .test_support()
@@ -167,17 +230,23 @@ fn header(
         .items_center()
         .pr(zoomed(COLUMN_GAP))
         .text_xs()
-        .text_color(theme.muted_foreground)
+        .text_color(muted)
         .child(
             title("header-refs", "columns.refs")
-                .w(zoomed(REFS_WIDTH))
+                .w(zoomed(column_width(view, SizedColumn::Refs, cx)))
                 .flex_none()
                 .pl_2(),
         )
         .child(
-            title("header-graph", "columns.graph")
+            cell("header-graph", &graph_title)
                 .w(zoomed(graph_width))
-                .flex_none(),
+                .flex_none()
+                .map(|cell| match graph_width < GRAPH_TITLE_WIDTH {
+                    true => cell
+                        .justify_center()
+                        .child(Icon::new(icons::BRANCH).xsmall()),
+                    false => cell.pl(zoomed(HANDLE)).child(graph_title.clone()),
+                }),
         )
         .child(
             title("header-message", "columns.message")
@@ -185,17 +254,16 @@ fn header(
                 .min_w(zoomed(MIN_MESSAGE_WIDTH))
                 .pl(zoomed(MESSAGE_INSET)),
         )
-        .children(
-            OPTIONAL_COLUMNS
-                .iter()
-                .filter(|c| columns.shows(c.column))
-                .map(|c| {
-                    title(c.header_id, c.title_key)
-                        .w(zoomed(c.width))
-                        .flex_none()
-                        .ml(zoomed(COLUMN_GAP))
-                }),
-        )
+        .children(optional.into_iter().map(|(c, width, handle)| {
+            div()
+                .relative()
+                .h_full()
+                .w(zoomed(width))
+                .flex_none()
+                .ml(zoomed(COLUMN_GAP))
+                .child(title(c.header_id, c.title_key).w_full())
+                .child(handle)
+        }))
         .child(
             div()
                 .id("columns-menu")
@@ -212,32 +280,50 @@ fn header(
                         .ghost()
                         .xsmall()
                         .tooltip(t!("columns.menu_tooltip"))
-                        .dropdown_menu(move |menu, _, _| {
-                            column_menu(menu, columns, list_focus.clone())
-                        }),
+                        .dropdown_menu(move |menu, _, _| button_menu.fill(menu)),
                 ),
         )
-        .context_menu(move |menu, _, _| column_menu(menu, columns, menu_focus.clone()))
+        .context_menu(move |popup, _, _| menu.fill(popup))
 }
 
-/// Check items for the optional columns; actions go to the commit list.
-fn column_menu(menu: PopupMenu, columns: Columns, list_focus: FocusHandle) -> PopupMenu {
-    menu.action_context(list_focus)
-        .menu_with_check(
-            t!("columns.menu.author"),
-            columns.author,
-            Box::new(ToggleAuthorColumn),
-        )
-        .menu_with_check(
-            t!("columns.menu.date"),
-            columns.date,
-            Box::new(ToggleDateColumn),
-        )
-        .menu_with_check(
-            t!("columns.menu.sha"),
-            columns.sha,
-            Box::new(ToggleShaColumn),
-        )
+/// Menu of the headers: check items for the optional columns, whose actions go to the commit list,
+/// then the way back to the first widths.
+#[derive(Clone)]
+struct ColumnMenu {
+    columns: Columns,
+    resized: bool,
+    list_focus: FocusHandle,
+    view: WeakEntity<RepoView>,
+}
+
+impl ColumnMenu {
+    fn fill(&self, menu: PopupMenu) -> PopupMenu {
+        let view = self.view.clone();
+        menu.action_context(self.list_focus.clone())
+            .menu_with_check(
+                t!("columns.menu.author"),
+                self.columns.author,
+                Box::new(ToggleAuthorColumn),
+            )
+            .menu_with_check(
+                t!("columns.menu.date"),
+                self.columns.date,
+                Box::new(ToggleDateColumn),
+            )
+            .menu_with_check(
+                t!("columns.menu.sha"),
+                self.columns.sha,
+                Box::new(ToggleShaColumn),
+            )
+            .separator()
+            .item(
+                PopupMenuItem::new(t!("columns.menu.reset_widths"))
+                    .disabled(!self.resized)
+                    .on_click(move |_, _, cx| {
+                        let _ = view.update(cx, |view, cx| view.reset_column_widths(cx));
+                    }),
+            )
+    }
 }
 
 /// What the commit menu can copy for one row.
@@ -342,8 +428,7 @@ pub(super) fn row_frame(
     selected: bool,
     cx: &App,
 ) -> Div {
-    let lanes = view.snapshot().map_or(0, |s| s.max_lanes);
-    let (metrics, width) = graph_metrics(lanes, skin(cx));
+    let refs_width = column_width(view, SizedColumn::Refs, cx);
     div()
         .h(zoomed(skin(cx).commit_row))
         .w_full()
@@ -356,38 +441,39 @@ pub(super) fn row_frame(
         .when(selected && !skin(cx).has_bands(), |row| {
             row.bg(selection(cx))
         })
-        .children(lane_band(
-            usize::MAX,
-            lane_x(row.lane, &metrics),
-            row.lane,
-            selected,
-            cx,
-        ))
-        .child(refs_cell(usize::MAX, &[], row.lane, cx, None, None, None))
+        .children(lane_band(view, usize::MAX, row.lane, selected, cx))
+        .child(div().w(zoomed(refs_width)).h_full().flex_none())
         .child(graph_cell(
             usize::MAX,
             row,
             content,
-            metrics.scaled(view.zoom()),
-            width * view.zoom(),
+            graph_column(view, cx).scaled(view.zoom()),
             cx,
         ))
         .child(message_cell(row.lane, text, cx))
 }
 
 /// The color of its lane behind a row, from its node to its end, where the theme draws one.
-fn lane_band(row: usize, node_x: f32, lane: usize, selected: bool, cx: &App) -> Option<AnyElement> {
+fn lane_band(
+    view: &RepoView,
+    row: usize,
+    lane: usize,
+    selected: bool,
+    cx: &App,
+) -> Option<AnyElement> {
     let look = skin(cx);
     let opacity = match selected {
         true => look.selected_band_opacity,
         false => look.band_opacity,
     };
-    (look.band_opacity > 0.0).then(|| {
+    look.has_bands().then(|| {
+        let refs_width = column_width(view, SizedColumn::Refs, cx);
+        let node_x = graph_column(view, cx).node_x(lane);
         div()
             .id(("lane-band", row))
             .test_support()
             .absolute()
-            .left(zoomed(REFS_WIDTH + node_x))
+            .left(zoomed(refs_width + node_x))
             .right_0()
             .top(zoomed(BAND_INSET))
             .bottom(zoomed(BAND_INSET))
@@ -454,7 +540,6 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
     let mut stashes = snapshot.refs.iter().filter(|r| r.kind == RefKind::Stash);
     let stash = stashes.find(|r| r.target == commit.id).cloned();
     let columns = view.columns();
-    let (metrics, width) = graph_metrics(snapshot.max_lanes, skin(cx));
     let entity = cx.entity().downgrade();
     let theme = cx.theme();
     let hover = theme.list_hover;
@@ -483,7 +568,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             true => row.bg(selection(cx)),
             false => row.hover(move |row| row.bg(hover)),
         })
-        .children(lane_band(row, lane_x(lane, &metrics), lane, selected, cx))
+        .children(lane_band(view, row, lane, selected, cx))
         .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
             view.list_focus.focus(window, cx);
             view.click_row(row, event.modifiers(), cx);
@@ -497,8 +582,8 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                     row,
                     &snapshot.labels[row],
                     lane,
+                    view,
                     cx,
-                    Some(entity.clone()),
                     tag_label(snapshot, &snapshot.labels[row]),
                     busy_label(view, &snapshot.labels[row]),
                 )),
@@ -514,8 +599,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 row,
                 &snapshot.rows[row],
                 content,
-                metrics.scaled(view.zoom()),
-                width * view.zoom(),
+                graph_column(view, cx).scaled(view.zoom()),
                 cx,
             )
         })
@@ -525,22 +609,17 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 .test_support()
                 .when(dimmed, |cell| cell.opacity(DIMMED)),
         )
-        .children(
-            OPTIONAL_COLUMNS
-                .iter()
-                .filter(|c| columns.shows(c.column))
-                .map(|c| {
-                    div()
-                        .id((c.cell_id, row))
-                        .test_support()
-                        .w(zoomed(c.width))
-                        .flex_none()
-                        .ml(zoomed(COLUMN_GAP))
-                        .truncate()
-                        .text_color(muted)
-                        .child(optional_text(c.column))
-                }),
-        )
+        .children(shown_columns(columns).map(|c| {
+            div()
+                .id((c.cell_id, row))
+                .test_support()
+                .w(zoomed(column_width(view, c.sized, cx)))
+                .flex_none()
+                .ml(zoomed(COLUMN_GAP))
+                .truncate()
+                .text_color(muted)
+                .child(optional_text(c.column))
+        }))
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |view, _, window, cx| {
@@ -650,13 +729,14 @@ fn refs_cell(
     row: usize,
     labels: &[RefLabel],
     lane: usize,
-    cx: &App,
-    view: Option<WeakEntity<RepoView>>,
+    view: &RepoView,
+    cx: &Context<RepoView>,
     tag: Option<TagLabel>,
     busy: Option<String>,
 ) -> AnyElement {
+    let width = column_width(view, SizedColumn::Refs, cx);
     let cell = div()
-        .w(zoomed(REFS_WIDTH))
+        .w(zoomed(width))
         .h_full()
         .flex_none()
         .flex()
@@ -692,6 +772,7 @@ fn refs_cell(
         true => theme.foreground,
         false => theme.input,
     };
+    let view = cx.entity().downgrade();
     let view_for_menu = view.clone();
     cell.pl_1()
         .child(
@@ -699,7 +780,7 @@ fn refs_cell(
                 .id(("ref-label", row))
                 .test_support()
                 .aria_label(text.clone())
-                .max_w(zoomed(REFS_WIDTH - 16.))
+                .max_w(zoomed(width - 16.))
                 .h(zoomed(LABEL_HEIGHT))
                 .px(zoomed(9.))
                 .flex()
@@ -721,12 +802,10 @@ fn refs_cell(
                         label.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     },
                 )
-                .when_some(view, |label, view| {
-                    label.on_click(move |event: &ClickEvent, _, cx| {
-                        if event.click_count() == 2 {
-                            let _ = view.update(cx, |view, cx| view.switch_to_label(&first, cx));
-                        }
-                    })
+                .on_click(move |event: &ClickEvent, _, cx| {
+                    if event.click_count() == 2 {
+                        let _ = view.update(cx, |view, cx| view.switch_to_label(&first, cx));
+                    }
                 })
                 .when(busy.is_some(), |label| {
                     label.child(
@@ -749,13 +828,13 @@ fn refs_cell(
                 .children(is_head.then(|| icon(("label-current", icons::CURRENT))))
                 .child(div().min_w_0().truncate().child(text))
                 .children(places)
-                .map(|label| match (tag, view_for_menu) {
-                    (Some(tag), Some(view)) => label
+                .map(|label| match tag {
+                    Some(tag) => label
                         .context_menu(move |menu, _, cx| {
-                            tag_entries(menu, &tag.name, &tag.at, &view, cx)
+                            tag_entries(menu, &tag.name, &tag.at, &view_for_menu, cx)
                         })
                         .into_any_element(),
-                    _ => label.into_any_element(),
+                    None => label.into_any_element(),
                 }),
         )
         .child(
