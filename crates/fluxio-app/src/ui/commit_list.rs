@@ -16,6 +16,7 @@ use super::notifications::home_path;
 use super::picking::{PickEntry, pick_menu};
 use super::refs_panel::stash_entries;
 use super::repo_view::{ROW_HEIGHT, RepoView};
+use super::selection_panel::selection_menu;
 use super::tag_actions::tag_entries;
 use super::worktree_actions::WorktreeSource;
 use super::{scrolling, working, zoomed};
@@ -376,7 +377,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
     let summary: SharedString = display_summary(&commit.summary, snapshot.is_stash(row))
         .to_owned()
         .into();
-    let selected = view.selected_row() == Some(row);
+    let selected = view.is_chosen(row);
     let matched = view
         .search()
         .is_some_and(|search| search.matches.binary_search(&row).is_ok());
@@ -427,9 +428,9 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             row.bg(theme.warning.opacity(0.15))
         })
         .when(selected, |row| row.bg(theme.list_active))
-        .on_click(cx.listener(move |view, _, window, cx| {
+        .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
             view.list_focus.focus(window, cx);
-            view.select_row(row, cx);
+            view.click_row(row, event.modifiers(), cx);
         }))
         .child(refs_cell(
             row,
@@ -481,11 +482,21 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             MouseButton::Right,
             cx.listener(move |view, _, window, cx| {
                 view.list_focus.focus(window, cx);
+                if view.has_several() && view.is_chosen(row) {
+                    return;
+                }
                 view.remember_compare_base(row);
                 view.select_row(row, cx);
             }),
         )
         .context_menu(move |menu, _, cx| {
+            if let Some(view) = entity.upgrade()
+                && view.read(cx).has_several()
+            {
+                let view = view.read(cx);
+                let entries = view.selection_entries();
+                return selection_menu(menu, &entity, &view.chosen_commits(), entries);
+            }
             let compare = entity.upgrade().and_then(|view| {
                 let name = view.read(cx).compare_base_label()?;
                 Some((name, entity.clone(), row))

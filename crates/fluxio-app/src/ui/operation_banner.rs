@@ -47,7 +47,8 @@ impl RepoView {
     /// A cherry-pick whose changes are already here: nothing is left to commit.
     pub(super) fn is_empty_pick(&self, operation: &Operation, conflicts: usize) -> bool {
         let staged = self.working.files(ChangeArea::Staged).is_empty();
-        operation.kind == OperationKind::CherryPick && conflicts == 0 && staged
+        let applying = operation.kind == OperationKind::CherryPick && operation.stopped.is_none();
+        applying && conflicts == 0 && staged
     }
 
     /// Opens every file in conflict in the editor chosen in Settings.
@@ -80,9 +81,18 @@ pub(super) fn operation_title(operation: &Operation) -> String {
 
 /// Whether the commit can be left out; an edit stop would lose the changes made to it.
 pub(super) fn can_skip(operation: &Operation, conflicts: usize) -> bool {
-    let editing = matches!(operation.stopped, Some(Stop::Edit(_))) && conflicts == 0;
-    let kinds = [OperationKind::Rebase, OperationKind::CherryPick];
-    !editing && kinds.contains(&operation.kind)
+    match (&operation.stopped, operation.kind) {
+        (Some(Stop::Edit(_)), _) if conflicts == 0 => false,
+        (Some(Stop::Between | Stop::Blocked(_)), _) => false,
+        (_, OperationKind::Rebase | OperationKind::CherryPick) => true,
+        (_, OperationKind::Revert) => operation.series.is_some(),
+        (_, OperationKind::Merge) => false,
+    }
+}
+
+/// Whether git can go on: not when a commit of the series would be left out.
+pub(super) fn can_continue(operation: &Operation) -> bool {
+    !matches!(operation.stopped, Some(Stop::Blocked(_)))
 }
 
 /// Where the operation is, then what is left to do.
@@ -95,6 +105,49 @@ fn summary(operation: &Operation, conflicts: usize, empty: bool) -> String {
         _ => t!("operation.conflicts.other", count = conflicts),
     };
     t!("operation.summary", what = what, state = state).into_owned()
+}
+
+/// A series that waits with no commit being applied: why, and what Abort does.
+fn series_stop(view: &RepoView, operation: &Operation) -> Option<(String, String)> {
+    let what = match operation.kind {
+        OperationKind::Revert => t!("operation.series.revert"),
+        _ => t!("operation.series.cherry_pick"),
+    };
+    let (text, note) = match operation.stopped.as_ref()? {
+        Stop::Edit(_) => return None,
+        Stop::Between => {
+            let left = operation.series.map_or(0, |series| series.left);
+            let text = t!("operation.series.between", what = what, left = left);
+            (text, t!("operation.series.between_note"))
+        }
+        Stop::Blocked(id) => {
+            let title = view.commit_title(id).unwrap_or_default();
+            let sha = id.short();
+            let text = t!(
+                "operation.series.blocked",
+                what = what,
+                sha = sha,
+                title = title
+            );
+            (text, t!("operation.series.blocked_note"))
+        }
+    };
+    Some((text.into_owned(), note.into_owned()))
+}
+
+/// How far a series is, and that Abort takes all of it back.
+fn series_note(operation: &Operation) -> Option<String> {
+    let series = operation.series?;
+    let (done, left) = (series.done, series.left);
+    let note = match operation.kind {
+        OperationKind::Revert => t!("operation.series.revert_note", done = done, left = left),
+        _ => t!(
+            "operation.series.cherry_pick_note",
+            done = done,
+            left = left
+        ),
+    };
+    Some(note.into_owned())
 }
 
 /// A rebase stopped on an `edit`: which commit, and what Continue does with the staged files.
@@ -117,14 +170,21 @@ fn edit_stop(view: &RepoView, operation: &Operation) -> Option<(String, String)>
 
 pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyElement> {
     let operation = view.operation()?;
+    let waiting = matches!(operation.stopped, Some(Stop::Between | Stop::Blocked(_)));
+    // Seen for an instant between two commits while git runs.
+    if waiting && view.is_acting() {
+        return None;
+    }
     let conflicts = view.conflicts().len();
     let empty = view.is_empty_pick(&operation, conflicts);
     let stop = edit_stop(view, &operation).filter(|_| conflicts == 0);
+    let stop = stop.or_else(|| series_stop(view, &operation));
     let text = SharedString::from(match &stop {
         Some((text, _)) => text.clone(),
         None => summary(&operation, conflicts, empty),
     });
-    let note = stop.map(|(_, note)| {
+    let note = stop.map(|(_, note)| note);
+    let note = note.or_else(|| series_note(&operation)).map(|note| {
         div()
             .id("operation-note")
             .test_support()
@@ -189,7 +249,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
         cx,
         |view, _, cx| view.continue_operation(cx),
     );
-    let go_on = (!empty).then_some(go_on);
+    let go_on = (!empty && can_continue(&operation)).then_some(go_on);
     Some(
         div()
             .id("operation")

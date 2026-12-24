@@ -129,7 +129,7 @@ impl RepoView {
     }
 
     /// Why the commits after `id` cannot be rebased, read from the graph already loaded.
-    fn rebase_reason(&self, id: &CommitId) -> Option<String> {
+    pub(super) fn rebase_reason(&self, id: &CommitId) -> Option<String> {
         let snapshot = self.snapshot()?;
         if snapshot.operation.is_some() {
             return Some(t!("pick.busy").into_owned());
@@ -162,7 +162,8 @@ impl RepoView {
     }
 
     fn commit_by_id(&self, id: &CommitId) -> Option<&fluxio_core::Commit> {
-        self.snapshot()?.commits.iter().find(|c| &c.id == id)
+        let snapshot = self.snapshot()?;
+        snapshot.commits.get(snapshot.row_of(id)?)
     }
 
     pub fn rebase_plan(&self) -> Option<&RebasePlan> {
@@ -229,6 +230,26 @@ impl RepoView {
         });
         if let Some(index) = index {
             self.set_step_action(index, action, cx);
+            self.select_step(index, cx);
+        }
+    }
+
+    /// Opens the plan with several commits already joined to the oldest, or dropped.
+    pub fn open_plan_gathered(
+        &mut self,
+        base: CommitId,
+        commits: &[CommitId],
+        action: RebaseAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_plan(base, window, cx);
+        let Some(open) = &mut self.plan else {
+            return;
+        };
+        open.plan.gather(commits, action);
+        let mut steps = open.plan.steps.iter();
+        if let Some(index) = steps.position(|step| commits.contains(&step.commit)) {
             self.select_step(index, cx);
         }
     }
@@ -797,6 +818,21 @@ pub(super) fn render(
                 .text_color(danger)
                 .child(t!("rebase.nothing_under"))
         });
+        let moved = match step.action.joins() {
+            true => plan.moved_down(index),
+            false => 0,
+        };
+        let moved =
+            counted(moved, "rebase.moved_down.one", "rebase.moved_down.other").map(|text| {
+                div()
+                    .id(("plan-moved", index))
+                    .test_support()
+                    .aria_label(text.clone())
+                    .flex_none()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(text)
+            });
         let message = roots.contains(&index).then(|| {
             let editor = open
                 .editors
@@ -868,6 +904,7 @@ pub(super) fn render(
                     .when(dropped, |text| text.line_through().text_color(muted))
                     .child(step.summary.clone()),
             )
+            .children(moved)
             .children(stop)
             .children(alone)
             .child(div().flex_none().text_xs().text_color(muted).child(author))

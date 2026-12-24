@@ -12,7 +12,7 @@ use super::actions::{
     ZoomIn, ZoomOut, ZoomReset,
 };
 use super::file_commands::FileAction;
-use super::operation_banner::can_skip;
+use super::operation_banner::{can_continue, can_skip};
 use super::picking::{Pick, PickEntry};
 use super::ref_commands::{BranchChoice, RefAction};
 use super::repo_view::RepoView;
@@ -263,10 +263,11 @@ impl RepoView {
         if conflicts > 0 {
             ids.push(RepoCommand::Resolve);
         }
-        ids.push(match empty {
-            true => RepoCommand::KeepEmpty,
-            false => RepoCommand::Continue,
-        });
+        if empty {
+            ids.push(RepoCommand::KeepEmpty);
+        } else if can_continue(&operation) {
+            ids.push(RepoCommand::Continue);
+        }
         if can_skip(&operation, conflicts) {
             ids.push(RepoCommand::Skip);
         }
@@ -327,8 +328,12 @@ impl RepoView {
         commands
     }
 
-    /// The entries of the menu of the selected commit.
+    /// The entries of the menu of the selected commit, or of the selected commits.
     fn selected_commit_commands(&self) -> Vec<Command> {
+        if self.has_several() {
+            let entries = self.selection_entries().into_iter();
+            return entries.map(|entry| self.pick_command(entry)).collect();
+        }
         let Some(commit) = self.selected_commit_id() else {
             return Vec::new();
         };
@@ -352,7 +357,10 @@ impl RepoView {
         let (_, other_name) = names(|language| pick_name(&entry.pick, &head, language));
         let rebases = matches!(
             entry.pick,
-            Pick::Rebase(_) | Pick::RebaseWith { .. } | Pick::RebaseOnto { .. }
+            Pick::Rebase(_)
+                | Pick::RebaseAll { .. }
+                | Pick::RebaseWith { .. }
+                | Pick::RebaseOnto { .. }
         );
         let plan = rebases.then(|| self.plan_reason()).flatten();
         Command {
@@ -580,6 +588,22 @@ fn pick_name(pick: &Pick, head: &str, language: &str) -> String {
     match pick {
         Pick::CherryPick(_) => t!("pick.cherry_pick", locale = language, name = head),
         Pick::Revert(_) => t!("pick.revert", locale = language),
+        Pick::CherryPickAll(commits) => t!(
+            "selection.cherry_pick",
+            locale = language,
+            count = commits.len(),
+            name = head
+        ),
+        Pick::RevertAll(commits) => {
+            t!("selection.revert", locale = language, count = commits.len())
+        }
+        Pick::RebaseAll {
+            commits, action, ..
+        } => match action {
+            RebaseAction::Squash => t!("selection.squash", locale = language),
+            RebaseAction::Fixup => t!("selection.fixup", locale = language),
+            _ => t!("selection.drop", locale = language, count = commits.len()),
+        },
         Pick::Merge {
             name: Some(name), ..
         } => t!("merge.menu", locale = language, name = name, head = head),

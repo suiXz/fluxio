@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::notifications::{Failure, done_message};
+use super::notifications::Failure;
 use super::remote_actions::{RemotePrompt, remote_card};
 use super::repo_view::{RepoEvent, RepoView};
 use super::submodule_actions::{SubmodulePrompt, submodule_card};
@@ -155,6 +155,7 @@ fn leaves_operation(action: &GitAction) -> bool {
         GitAction::Pull { .. }
             | GitAction::Continue(_)
             | GitAction::SkipCommit(_)
+            | GitAction::KeepEmpty
             | GitAction::CherryPick { .. }
             | GitAction::Revert { .. }
             | GitAction::Merge { .. }
@@ -726,7 +727,9 @@ impl RepoView {
                         }
                         if let Some((title, text)) = view.undone_message() {
                             view.announce(title, text, cx);
-                        } else if let Some((title, text)) = sent.or_else(|| done_message(&asked)) {
+                        } else if let Some((title, text)) =
+                            sent.or_else(|| view.done_message(&asked))
+                        {
                             match view.ends_undoable(&asked) {
                                 true => view.announce_undoable(title, text, cx),
                                 false => view.announce(title, text, cx),

@@ -1,5 +1,5 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use fluxio_core::{
     Commit, CommitId, GitRef, GraphBuilder, GraphRow, Head, Operation, ReadError, RefKind, Remote,
@@ -57,6 +57,8 @@ pub struct RepoSnapshot {
     all: Option<Arc<Vec<Commit>>>,
     /// Local branches compared with the remote ones, by name.
     branches: Arc<HashMap<String, BranchState>>,
+    /// Commits of HEAD's history, found the first time they are asked for.
+    in_head: OnceLock<HashSet<CommitId>>,
     /// Row of the uncommitted changes, above the first commit; `rows` does not count it.
     working: Option<GraphRow>,
 }
@@ -280,6 +282,7 @@ impl RepoSnapshot {
             branches,
             hidden,
             all,
+            in_head: OnceLock::new(),
             working,
         }
     }
@@ -392,6 +395,28 @@ impl RepoSnapshot {
         self.all
             .as_deref()
             .map_or(&self.commits, |all| all.as_slice())
+    }
+
+    /// Whether HEAD has the commit in its history.
+    pub fn is_in_head(&self, id: &CommitId) -> bool {
+        self.in_head
+            .get_or_init(|| self.head_history())
+            .contains(id)
+    }
+
+    fn head_history(&self) -> HashSet<CommitId> {
+        let commits = self.all_commits().iter();
+        let parents: HashMap<&CommitId, &[CommitId]> =
+            commits.map(|c| (&c.id, c.parents.as_slice())).collect();
+        let mut stack: Vec<&CommitId> = self.head.target().into_iter().collect();
+        let mut seen = HashSet::new();
+        while let Some(id) = stack.pop() {
+            if !seen.contains(id) {
+                seen.insert(id.clone());
+                stack.extend(parents.get(id).copied().unwrap_or_default());
+            }
+        }
+        seen
     }
 
     pub fn knows(&self, id: &CommitId) -> bool {

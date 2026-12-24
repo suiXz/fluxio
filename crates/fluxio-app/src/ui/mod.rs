@@ -34,6 +34,7 @@ pub mod refs_panel;
 pub mod remote_actions;
 pub mod repo_view;
 pub mod search_bar;
+pub mod selection_panel;
 pub mod settings_window;
 pub mod setup;
 pub mod submodule_actions;

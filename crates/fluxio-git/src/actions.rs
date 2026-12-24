@@ -171,10 +171,10 @@ pub enum GitAction {
     SkipCommit(OperationKind),
     /// Commits a cherry-pick that has become empty, as it is.
     KeepEmpty,
-    /// Applies the changes of a commit on the current branch, as a new commit. A merge commit
-    /// needs the number of the parent its changes are taken against.
+    /// Applies the changes of commits on the current branch, in this order, each as a new commit.
+    /// A merge commit goes alone, with the number of the parent its changes are taken against.
     CherryPick {
-        commit: CommitId,
+        commits: Vec<CommitId>,
         mainline: Option<u8>,
     },
     /// Joins a commit to the current branch; `message` is the one of the merge commit, if any.
@@ -203,10 +203,10 @@ pub enum GitAction {
         from: CommitId,
         to: CommitId,
     },
-    /// Undoes the changes of a commit with a new commit; a merge commit is undone against
-    /// the parent given.
+    /// Undoes the changes of commits, in this order, each with a new commit; a merge commit goes
+    /// alone, against the parent given.
     Revert {
-        commit: CommitId,
+        commits: Vec<CommitId>,
         mainline: Option<u8>,
     },
     /// Replays the current branch on `onto` as the plan says; `branches` are moved along with
@@ -474,12 +474,11 @@ impl GitAction {
         }
     }
 
-    /// Commit the action applies, given by its id.
-    fn commit(&self) -> Option<&CommitId> {
+    /// Commits the action applies, given by their ids.
+    fn commits(&self) -> &[CommitId] {
         match self {
-            GitAction::CherryPick { commit, .. }
-            | GitAction::Revert { commit, .. }
-            | GitAction::Merge { commit, .. }
+            GitAction::CherryPick { commits, .. } | GitAction::Revert { commits, .. } => commits,
+            GitAction::Merge { commit, .. }
             | GitAction::UndoTo { to: commit, .. }
             | GitAction::ResetBranch { to: commit, .. }
             | GitAction::MoveBranch { to: commit, .. }
@@ -494,8 +493,8 @@ impl GitAction {
                 target:
                     WorktreeTarget::NewBranch { at: commit, .. } | WorktreeTarget::Detached(commit),
                 ..
-            } => Some(commit),
-            _ => None,
+            } => std::slice::from_ref(commit),
+            _ => &[],
         }
     }
 
@@ -517,6 +516,7 @@ impl GitAction {
             | GitAction::StashPop { .. }
             | GitAction::Continue(_)
             | GitAction::SkipCommit(_)
+            | GitAction::KeepEmpty
             | GitAction::CherryPick { .. }
             | GitAction::Revert { .. }
             | GitAction::Merge { .. }
@@ -585,7 +585,7 @@ impl GitAction {
                 message,
                 commit.as_str(),
             ],
-            GitAction::Revert { commit, mainline } => {
+            GitAction::Revert { commits, mainline } => {
                 let mut args = vec!["revert", "--no-edit"];
                 args.extend(
                     parent_number(*mainline)
@@ -593,10 +593,10 @@ impl GitAction {
                         .into_iter()
                         .flatten(),
                 );
-                args.push(commit.as_str());
+                args.extend(commits.iter().map(CommitId::as_str));
                 args
             }
-            GitAction::CherryPick { commit, mainline } => {
+            GitAction::CherryPick { commits, mainline } => {
                 let mut args = vec!["cherry-pick"];
                 args.extend(
                     parent_number(*mainline)
@@ -604,7 +604,7 @@ impl GitAction {
                         .into_iter()
                         .flatten(),
                 );
-                args.push(commit.as_str());
+                args.extend(commits.iter().map(CommitId::as_str));
                 args
             }
             // Whatever the user's settings: the plan says it all.
@@ -797,6 +797,12 @@ pub enum GitProblem {
     CannotFastForward,
     /// Files are staged: they would end up in the result.
     StagedChanges,
+    /// Changed files that commits of a series change too: git would stop halfway.
+    ChangedFilesInSeries(Vec<String>),
+    /// A merge commit is among several to pick or revert: which side to keep must be asked.
+    MergeInSeries,
+    /// Going on with the series would pass over the commit it is blocked on.
+    SeriesBlocked,
     /// The plan of a rebase cannot run: a squash with nothing under it, or nothing kept.
     InvalidPlan,
     /// The program, and why it does not run.
@@ -907,6 +913,7 @@ impl Git {
 
     fn perform(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
         check_names(action)?;
+        self.check_series(action)?;
         if let GitAction::RebaseInteractive { plan, branches, .. } = action {
             let ids = plan.steps.iter().map(|step| &step.commit);
             let ids = ids.chain(branches.iter().map(|(_, id)| id));
@@ -1056,7 +1063,12 @@ impl Git {
         }
         command.args(tag_args(action));
         let conflicts_before = action.may_conflict() && !self.conflicts().is_empty();
-        let result = self.launch(&mut command, action.input(), cancelled);
+        let starts_series = action.commits().len() > 1 && !self.in_series();
+        let mut result = self.launch(&mut command, action.input(), cancelled);
+        if result.is_ok() && *action == GitAction::KeepEmpty && self.in_series() {
+            let rest = GitAction::Continue(OperationKind::CherryPick);
+            result = self.launch(self.command().args(rest.args()), None, cancelled);
+        }
         if let GitAction::Abort(OperationKind::Rebase)
         | GitAction::Continue(OperationKind::Rebase)
         | GitAction::SkipCommit(OperationKind::Rebase) = action
@@ -1066,6 +1078,15 @@ impl Git {
         let Err(mut failure) = result else {
             return Ok(());
         };
+        if starts_series && self.is_blocked() {
+            // All of it or nothing: git would pass over the commit if it went on.
+            let kind = match action {
+                GitAction::Revert { .. } => OperationKind::Revert,
+                _ => OperationKind::CherryPick,
+            };
+            let abort = GitAction::Abort(kind);
+            self.launch(self.command().args(abort.args()), None, cancelled)?;
+        }
         if is_rejected(&failure.message) {
             match action {
                 GitAction::Push { .. } => return Err(GitProblem::PushRejected.into()),
@@ -1287,7 +1308,7 @@ impl Git {
     }
 
     /// Runs a command; gives what it wrote when `keep` is set: its errors, then its normal output.
-    fn launch_output(
+    pub(crate) fn launch_output(
         &self,
         command: &mut Command,
         input: Option<Vec<u8>>,
@@ -1455,13 +1476,13 @@ impl Git {
     }
 
     /// What a command that changes nothing prints.
-    fn read(&self, args: &[&str]) -> Option<String> {
+    pub(crate) fn read(&self, args: &[&str]) -> Option<String> {
         let output = self.command().args(args).output().ok()?;
         let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
         output.status.success().then_some(text)
     }
 
-    fn command(&self) -> Command {
+    pub(crate) fn command(&self) -> Command {
         process::git(&self.program, &self.env, &self.root)
     }
 }
@@ -1481,9 +1502,7 @@ fn check_names(action: &GitAction) -> Result<(), GitFailure> {
     if let Some(name) = action.names().iter().find(|name| !is_branch_name(name)) {
         return Err(GitProblem::InvalidName(name.to_string()).into());
     }
-    if let Some(commit) = action.commit()
-        && !is_commit_id(commit)
-    {
+    if let Some(commit) = action.commits().iter().find(|id| !is_commit_id(id)) {
         return Err(GitProblem::InvalidName(commit.to_string()).into());
     }
     Ok(())

@@ -5,15 +5,19 @@ use std::path::Path;
 use fluxio_core::{CommitId, Operation, OperationKind, Stop};
 use gix::state::InProgress;
 
+use crate::series::Sequence;
+
 pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
-    let kind = match repo.state()? {
-        InProgress::Merge => OperationKind::Merge,
-        InProgress::Rebase | InProgress::RebaseInteractive | InProgress::ApplyMailboxRebase => {
-            OperationKind::Rebase
-        }
-        InProgress::CherryPick | InProgress::CherryPickSequence => OperationKind::CherryPick,
-        InProgress::Revert | InProgress::RevertSequence => OperationKind::Revert,
-        _ => return None,
+    let sequence = Sequence::read(repo);
+    let kind = match repo.state() {
+        Some(InProgress::Merge) => OperationKind::Merge,
+        Some(
+            InProgress::Rebase | InProgress::RebaseInteractive | InProgress::ApplyMailboxRebase,
+        ) => OperationKind::Rebase,
+        Some(InProgress::CherryPick | InProgress::CherryPickSequence) => OperationKind::CherryPick,
+        Some(InProgress::Revert | InProgress::RevertSequence) => OperationKind::Revert,
+        // Between two commits of a series, only its list of commits is left.
+        _ => sequence.as_ref()?.kind,
     };
     let git_dir = repo.git_dir();
     let step = match kind {
@@ -25,14 +29,17 @@ pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
         OperationKind::Revert => head_file(git_dir, "REVERT_HEAD"),
         _ => None,
     };
+    let sequence = sequence.filter(|sequence| sequence.kind == kind);
     let stopped = match kind {
         OperationKind::Rebase => edit_stop(repo),
+        _ if commit.is_none() => sequence.as_ref().and_then(|sequence| sequence.stop(repo)),
         _ => None,
     };
     Some(Operation {
         kind,
         step,
         commit,
+        series: sequence.map(|sequence| sequence.series(repo)),
         stopped,
     })
 }

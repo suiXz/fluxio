@@ -16,6 +16,9 @@ use super::repo_view::RepoView;
 pub enum Pick {
     CherryPick(CommitId),
     Revert(CommitId),
+    /// Several commits, in the order git applies them.
+    CherryPickAll(Vec<CommitId>),
+    RevertAll(Vec<CommitId>),
     /// A commit, shown by the name of a branch on it or by its own.
     Merge {
         commit: CommitId,
@@ -28,6 +31,12 @@ pub enum Pick {
         onto: CommitId,
         name: String,
         interactive: bool,
+    },
+    /// The same plan, from `base`, with several commits already given an action.
+    RebaseAll {
+        base: CommitId,
+        commits: Vec<CommitId>,
+        action: fluxio_core::RebaseAction,
     },
     /// The same plan, from `base`, with `commit` already given an action.
     RebaseWith {
@@ -55,7 +64,7 @@ impl RepoView {
     }
 
     /// Why nothing can be applied on HEAD now.
-    fn busy_reason(&self) -> Option<String> {
+    pub(super) fn busy_reason(&self) -> Option<String> {
         let snapshot = self.snapshot()?;
         if snapshot.operation.is_some() {
             return Some(t!("pick.busy").into_owned());
@@ -162,6 +171,11 @@ impl RepoView {
                 commit,
                 action,
             } => return self.open_plan_with(base, &commit, action, window, cx),
+            Pick::RebaseAll {
+                base,
+                commits,
+                action,
+            } => return self.open_plan_gathered(base, &commits, action, window, cx),
             Pick::RebaseOnto {
                 onto,
                 name,
@@ -175,8 +189,25 @@ impl RepoView {
         match pick {
             Pick::CherryPick(id) => self.cherry_pick(id, window, cx),
             Pick::Revert(id) => self.revert(id, window, cx),
+            Pick::CherryPickAll(commits) => self.run_action(
+                GitAction::CherryPick {
+                    commits,
+                    mainline: None,
+                },
+                cx,
+            ),
+            Pick::RevertAll(commits) => self.run_action(
+                GitAction::Revert {
+                    commits,
+                    mainline: None,
+                },
+                cx,
+            ),
             Pick::Merge { commit, name } => self.merge(commit, name, window, cx),
-            Pick::Rebase(_) | Pick::RebaseWith { .. } | Pick::RebaseOnto { .. } => {}
+            Pick::Rebase(_)
+            | Pick::RebaseWith { .. }
+            | Pick::RebaseAll { .. }
+            | Pick::RebaseOnto { .. } => {}
         }
     }
 
@@ -186,10 +217,13 @@ impl RepoView {
             return false;
         }
         let title = match pick {
-            Pick::CherryPick(_) => t!("pick.cherry_pick_failed"),
-            Pick::Revert(_) => t!("pick.revert_failed"),
+            Pick::CherryPick(_) | Pick::CherryPickAll(_) => t!("pick.cherry_pick_failed"),
+            Pick::Revert(_) | Pick::RevertAll(_) => t!("pick.revert_failed"),
             Pick::Merge { .. } => t!("merge.failed"),
-            Pick::Rebase(_) | Pick::RebaseWith { .. } | Pick::RebaseOnto { .. } => {
+            Pick::Rebase(_)
+            | Pick::RebaseWith { .. }
+            | Pick::RebaseAll { .. }
+            | Pick::RebaseOnto { .. } => {
                 t!("rebase.failed")
             }
         };
@@ -209,7 +243,7 @@ impl RepoView {
         let parents = commit.parents.clone();
         if parents.len() < 2 {
             let action = GitAction::CherryPick {
-                commit: id,
+                commits: vec![id],
                 mainline: None,
             };
             self.run_action(action, cx);
@@ -218,7 +252,7 @@ impl RepoView {
         // A merge brings the changes of one side to the other: which ones to copy is asked.
         let name = |parent: &CommitId| self.commit_name(parent);
         let pick = |mainline: u8| GitAction::CherryPick {
-            commit: id.clone(),
+            commits: vec![id.clone()],
             mainline: Some(mainline),
         };
         let confirm = Confirm {
@@ -245,7 +279,7 @@ impl RepoView {
         let parents = commit.parents.clone();
         if parents.len() < 2 {
             let action = GitAction::Revert {
-                commit: id,
+                commits: vec![id],
                 mainline: None,
             };
             self.run_action(action, cx);
@@ -265,7 +299,7 @@ impl RepoView {
             button: t!("pick.revert_merge.confirm").into_owned(),
             lines: Vec::new(),
             actions: vec![GitAction::Revert {
-                commit: id,
+                commits: vec![id],
                 mainline: Some(1),
             }],
             other: None,

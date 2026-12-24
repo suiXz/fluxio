@@ -8,6 +8,8 @@ actions!(
     [
         SelectNext,
         SelectPrevious,
+        ExtendDown,
+        ExtendUp,
         OpenRepo,
         CloneRepo,
         NewRepo,
@@ -79,6 +81,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("j", SelectNext, Some(COMMIT_LIST)),
         KeyBinding::new("up", SelectPrevious, Some(COMMIT_LIST)),
         KeyBinding::new("k", SelectPrevious, Some(COMMIT_LIST)),
+        KeyBinding::new("shift-down", ExtendDown, Some(COMMIT_LIST)),
+        KeyBinding::new("shift-up", ExtendUp, Some(COMMIT_LIST)),
         KeyBinding::new("cmd-o", OpenRepo, None),
         KeyBinding::new("cmd-shift-o", CloneRepo, None),
         KeyBinding::new("cmd-n", NewRepo, None),

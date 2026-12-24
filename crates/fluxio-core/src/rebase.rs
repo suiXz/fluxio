@@ -135,6 +135,42 @@ impl RebasePlan {
         true
     }
 
+    /// Gives `action` to several commits. To join them, they first go down right above the oldest,
+    /// which stays as it is; a drop leaves every commit in its place.
+    pub fn gather(&mut self, commits: &[CommitId], action: RebaseAction) {
+        let is_chosen = |step: &RebaseStep| commits.contains(&step.commit);
+        let Some(oldest) = self.steps.iter().rposition(is_chosen) else {
+            return;
+        };
+        if !action.joins() {
+            for step in self.steps.iter_mut().filter(|step| is_chosen(step)) {
+                step.action = action;
+            }
+            return;
+        }
+        let older = self.steps.split_off(oldest);
+        let newer = std::mem::take(&mut self.steps);
+        let (mut joined, others): (Vec<_>, Vec<_>) = newer.into_iter().partition(is_chosen);
+        for step in &mut joined {
+            step.action = action;
+        }
+        self.steps = others;
+        self.steps.extend(joined);
+        self.steps.extend(older);
+    }
+
+    /// How many older commits a row went under.
+    pub fn moved_down(&self, index: usize) -> usize {
+        let place = |id: &CommitId| self.original.iter().position(|other| other == id);
+        let Some(before) = self.steps.get(index).and_then(|step| place(&step.commit)) else {
+            return 0;
+        };
+        let above = self.steps[..index].iter();
+        above
+            .filter(|step| place(&step.commit) > Some(before))
+            .count()
+    }
+
     /// The kept commit a row is joined to, itself when it starts a group.
     pub fn group_root(&self, index: usize) -> Option<usize> {
         let step = self.steps.get(index)?;

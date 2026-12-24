@@ -173,3 +173,49 @@ fn branches_follow_their_commit_once_its_group_is_done() {
          exec git commit --amend --only --allow-empty -F 'msg 2'\nupdate-ref refs/heads/ui\npick a\n"
     );
 }
+
+fn ids(names: &[&str]) -> Vec<CommitId> {
+    names.iter().map(|name| CommitId::new(*name)).collect()
+}
+
+fn names(plan: &RebasePlan) -> String {
+    let names = plan.steps.iter().map(|step| step.commit.as_str());
+    names.collect()
+}
+
+#[test]
+fn commits_far_apart_are_joined_to_the_oldest() {
+    let mut plan = plan();
+    plan.gather(&ids(&["a", "e", "c"]), RebaseAction::Squash);
+    assert_eq!(names(&plan), "bdacef");
+    let actions: Vec<RebaseAction> = plan.steps.iter().map(|step| step.action).collect();
+    use RebaseAction::{Pick, Squash};
+    assert_eq!(actions, [Pick, Pick, Squash, Squash, Pick, Pick]);
+    assert_eq!(plan.group_message(4), "e\n\nc\n\na");
+    let moved: Vec<usize> = (0..6).map(|row| plan.moved_down(row)).collect();
+    assert_eq!(moved, [0, 0, 2, 1, 0, 0]);
+    assert!(plan.problems().is_empty());
+}
+
+#[test]
+fn neighbours_are_joined_without_moving() {
+    let mut plan = plan();
+    plan.gather(&ids(&["b", "c"]), RebaseAction::Fixup);
+    assert_eq!(names(&plan), "abcdef");
+    assert_eq!(plan.steps[1].action, RebaseAction::Fixup);
+    assert_eq!(plan.steps[2].action, RebaseAction::Pick);
+    assert_eq!(plan.group_message(2), "c");
+    assert_eq!(plan.moved_down(1), 0);
+}
+
+#[test]
+fn dropped_commits_stay_in_place() {
+    let mut plan = plan();
+    plan.gather(&ids(&["f", "b"]), RebaseAction::Drop);
+    assert_eq!(names(&plan), "abcdef");
+    assert_eq!(plan.summary().dropped, 2);
+    plan.gather(&ids(&["a", "b", "c", "d", "e", "f"]), RebaseAction::Drop);
+    assert_eq!(plan.problems(), [PlanProblem::Empty]);
+    plan.gather(&ids(&["unknown"]), RebaseAction::Squash);
+    assert_eq!(names(&plan), "abcdef");
+}
