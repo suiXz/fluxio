@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 
 use fluxio_git::actions::{MergeMode, PullMode};
 
+use crate::model::column_widths::ColumnWidths;
+
 const FILE: &str = "settings.json";
 const MAX_RECENT: usize = 15;
 const ZOOM_STEP: f32 = 0.1;
@@ -18,6 +20,7 @@ pub struct Settings {
     pub recent: Vec<PathBuf>,
     pub zoom: f32,
     pub columns: Columns,
+    pub column_widths: ColumnWidths,
     #[serde(deserialize_with = "lenient_language")]
     pub language: Language,
     #[serde(deserialize_with = "lenient_appearance")]
@@ -73,6 +76,7 @@ impl Default for Settings {
             recent: Vec::new(),
             zoom: 1.0,
             columns: Columns::default(),
+            column_widths: ColumnWidths::default(),
             language: Language::default(),
             appearance: Appearance::default(),
             diff_layout: DiffLayout::default(),

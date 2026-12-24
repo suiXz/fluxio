@@ -28,6 +28,7 @@ use super::actions::{
 };
 use super::blame_view::OpenBlame;
 use super::branch_actions::{self, Prompt};
+use super::column_resize::Resizing;
 use super::commit_form::CommitForm;
 use super::conflict_editor::{self, OpenConflict};
 use super::diff_view::{self, DiffDocument, SearchedText};
@@ -45,6 +46,7 @@ use super::{
     shell, toolbar, zoomed,
 };
 use crate::i18n::{explain_read_error, sync_placeholder};
+use crate::model::column_widths::{ColumnWidths, SizedColumn};
 use crate::model::ref_tree::{
     PanelRow, SectionKind, add_bare_remotes, folder_key, panel_rows, ref_tree, submodule_section,
     worktree_section,
@@ -93,6 +95,9 @@ pub struct RepoView {
     /// Refs hidden from the graph, found again at the next opening.
     hidden_keys: BTreeSet<String>,
     columns: Columns,
+    column_widths: ColumnWidths,
+    /// The edge of a column being dragged.
+    pub(super) resizing: Option<Resizing>,
     state: LoadState,
     /// Last refresh error while an older snapshot stays on screen.
     refresh_error: Option<String>,
@@ -277,6 +282,8 @@ impl RepoView {
             path,
             settings_dir: settings_dir.to_path_buf(),
             columns: settings.columns,
+            column_widths: settings.column_widths,
+            resizing: None,
             diff_layout: settings.diff_layout,
             state: LoadState::Loading,
             refresh_error: None,
@@ -423,8 +430,10 @@ impl RepoView {
 
     /// Takes the keyboard when its tab is shown, with the choices made in other tabs meanwhile.
     pub fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.columns = Settings::load(&self.settings_dir).columns;
-        self.set_diff_layout(Settings::load(&self.settings_dir).diff_layout, cx);
+        let settings = Settings::load(&self.settings_dir);
+        self.columns = settings.columns;
+        self.column_widths = settings.column_widths;
+        self.set_diff_layout(settings.diff_layout, cx);
         if let Some(Prompt::Name(prompt)) = &self.prompt {
             prompt.focus(window, cx);
         } else if let Some(Prompt::Tag(prompt)) = &self.prompt {
@@ -450,6 +459,37 @@ impl RepoView {
         settings.columns.toggle(column);
         let _ = settings.save(&self.settings_dir);
         self.columns = settings.columns;
+        cx.notify();
+    }
+
+    pub fn column_widths(&self) -> ColumnWidths {
+        self.column_widths
+    }
+
+    /// Changes the width of a column; `save_column_widths` remembers it.
+    pub(super) fn set_column_width(
+        &mut self,
+        column: SizedColumn,
+        width: Option<f32>,
+        cx: &mut Context<Self>,
+    ) {
+        self.column_widths.set(column, width);
+        cx.notify();
+    }
+
+    /// Remembers the widths of the columns; other settings are reloaded first.
+    pub(super) fn save_column_widths(&self) {
+        let mut settings = Settings::load(&self.settings_dir);
+        if settings.column_widths != self.column_widths {
+            settings.column_widths = self.column_widths;
+            let _ = settings.save(&self.settings_dir);
+        }
+    }
+
+    /// Gives every column its first width back.
+    pub(super) fn reset_column_widths(&mut self, cx: &mut Context<Self>) {
+        self.column_widths = ColumnWidths::default();
+        self.save_column_widths();
         cx.notify();
     }
 
