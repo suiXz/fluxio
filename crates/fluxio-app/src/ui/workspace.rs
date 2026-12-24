@@ -20,8 +20,9 @@ use super::clone_view::CloneView;
 use super::command_palette::OpenPalette;
 use super::commands::CommandId;
 use super::repo_view::{RepoEvent, RepoView};
+use super::setup::SetupView;
 use super::tab_bar::{self, RepoTab};
-use super::{setup, shell, welcome};
+use super::{shell, welcome};
 use crate::i18n::{explain_open_error, sync_placeholder};
 use crate::settings::{Session, Settings, WheelZoom, settings_dir};
 
@@ -39,7 +40,7 @@ pub fn open_workspace_window(
                 Some(path) => workspace.open_recent(path, window, cx),
                 None => workspace.restore(window, cx),
             }
-            workspace.start_setup(cx);
+            workspace.start_setup(window, cx);
             workspace
         })
     })?;
@@ -110,8 +111,9 @@ pub struct Workspace {
     pub(super) active: usize,
     /// The welcome screen is shown, over the tabs if there are any.
     welcome: bool,
-    /// The first launch screen is shown, instead of everything else.
-    pub(super) setup: bool,
+    /// The steps of the first launch, shown instead of everything else.
+    pub(super) setup: Option<(Entity<SetupView>, Subscription)>,
+    pub(super) window: AnyWindowHandle,
     /// The tabs of this window are found again at the next launch.
     keeps_session: bool,
     _subscriptions: Vec<Subscription>,
@@ -150,7 +152,8 @@ impl Workspace {
             recent_commands: HashMap::new(),
             active: 0,
             welcome: true,
-            setup: false,
+            setup: None,
+            window: window.window_handle(),
             keeps_session: false,
             _subscriptions: vec![
                 filter_changes,
@@ -576,13 +579,13 @@ impl Render for Workspace {
         )
         .absolute()
         .size_full();
-        let content: AnyElement = match (self.active_repo(), self.active_clone()) {
-            _ if self.setup => setup::render(cx),
-            (Some(view), _) => view.clone().into_any_element(),
-            (None, Some(clone)) => clone.clone().into_any_element(),
-            (None, None) => welcome::render(self, window, cx),
+        let content: AnyElement = match (&self.setup, self.active_repo(), self.active_clone()) {
+            (Some((setup, _)), ..) => setup.clone().into_any_element(),
+            (_, Some(view), _) => view.clone().into_any_element(),
+            (_, None, Some(clone)) => clone.clone().into_any_element(),
+            (_, None, None) => welcome::render(self, window, cx),
         };
-        let tab_bar = match self.tabs.is_empty() || self.setup {
+        let tab_bar = match self.tabs.is_empty() || self.setup.is_some() {
             true => shell::bare_strip(window, cx),
             false => Some(shell::top_strip(tab_bar::render(self, cx), window, cx)),
         };

@@ -1,5 +1,6 @@
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -8,6 +9,7 @@ use fluxio_app::git_choice::{GitSearch, current_git};
 use fluxio_app::i18n::{apply_language, current_language};
 use fluxio_app::settings::{Appearance, Language, Settings, SettingsDir};
 use fluxio_app::ui::settings_window::open_settings;
+use fluxio_app::ui::shell::NativeFrame;
 use fluxio_app::ui::workspace::open_workspace_window;
 use fluxio_app::ui::{actions, theme};
 use fluxio_git::programs::{GitProgram, GitPrograms};
@@ -48,6 +50,7 @@ fn launch(
     let gits = installed.clone();
     let handle = cx.update(|cx| {
         gpui_kit::init(cx);
+        cx.set_global(NativeFrame(true));
         cx.set_global(SettingsDir(settings_dir.clone()));
         cx.set_global(GitSearch {
             find: Arc::new(move |picked| {
@@ -86,13 +89,72 @@ impl Drop for Fixture {
 }
 
 impl Fixture {
+    fn step(&self, cx: &mut TestAppContext) -> String {
+        self.label(cx, "setup-step").expect("the steps are shown")
+    }
+
+    fn go_to_git(&self, cx: &mut TestAppContext) {
+        self.click(cx, "setup-next");
+        self.click(cx, "setup-next");
+        assert_eq!(self.step(cx), "Step 3 of 4");
+    }
+
+    /// Leaves without choosing anything.
+    fn skip(&self, cx: &mut TestAppContext) {
+        self.click(cx, "setup-skip");
+        self.click(cx, "setup-later");
+    }
+
+    /// The settings window, on one of its pages.
+    fn settings_window(&self, cx: &mut TestAppContext, page: usize) -> Shown {
+        cx.update(open_settings);
+        cx.run_until_parked();
+        let windows = cx.update(|cx| cx.windows());
+        let window = windows.into_iter().find(|window| *window != self.handle);
+        let window = Shown(window.expect("settings window"));
+        window.click(cx, ("settings-page", page));
+        window
+    }
+
+    fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        Shown(self.handle).click(cx, id);
+    }
+
+    fn label(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> Option<String> {
+        Shown(self.handle).label(cx, id)
+    }
+
     fn settings(&self) -> Settings {
         Settings::load(&self.dir.path().join("settings"))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Shown(AnyWindowHandle);
+
+impl Shown {
+    fn type_in(&self, cx: &mut TestAppContext, id: &'static str, text: &str) {
+        self.click(cx, id);
+        cx.update_window(self.0, |_, window, cx| {
+            window.press("secondary-a", cx);
+            window.input(text, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn press(&self, cx: &mut TestAppContext, key: &str) {
+        cx.update_window(self.0, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
     }
 
     fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
         let id = id.into();
-        cx.update_window(self.handle, |_, window, cx| {
+        cx.update_window(self.0, |_, window, cx| {
             window.render_frame(cx);
             window.click(id, cx);
         })
@@ -102,7 +164,7 @@ impl Fixture {
 
     fn label(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> Option<String> {
         let id = id.into();
-        cx.update_window(self.handle, |_, window, cx| {
+        cx.update_window(self.0, |_, window, cx| {
             window.render_frame(cx);
             let element = window.try_find(id)?;
             Some(element.label().unwrap_or_default().to_owned())
@@ -114,53 +176,223 @@ impl Fixture {
 const BREW: &str = "/opt/homebrew/bin/git";
 const APPLE: &str = "/usr/bin/git";
 
-#[gpui_kit::test]
-fn the_first_launch_asks_for_language_appearance_and_git(cx: &mut TestAppContext) {
-    let fixture = launch(cx, &[BREW, APPLE], |_, _| {});
-    assert!(fixture.label(cx, "setup").is_some());
-    assert_eq!(fixture.label(cx, "welcome"), None);
-    // The git of the terminal is chosen beforehand.
-    assert!(
-        fixture
-            .label(cx, ("setup-git", 0usize))
-            .unwrap()
-            .ends_with('✓')
+/// A git whose user settings are a file of their own, never those of this computer.
+fn git_with(config: &str) -> (tempfile::TempDir, &'static str) {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, program) = (dir.path().join("config"), dir.path().join("git"));
+    std::fs::write(&file, config).unwrap();
+    let script = format!(
+        "#!/bin/sh\nunset GIT_CONFIG_COUNT\nGIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL='{}' exec git \"$@\"\n",
+        file.display()
     );
-    assert!(
-        !fixture
-            .label(cx, ("setup-git", 1usize))
-            .unwrap()
-            .ends_with('✓')
-    );
-    assert!(fixture.label(cx, "setup-terminal-git").is_some());
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (dir, program.display().to_string().leak())
+}
 
+fn config(git: &(tempfile::TempDir, &'static str)) -> String {
+    std::fs::read_to_string(git.0.path().join("config")).unwrap()
+}
+
+const SIGNED: &str = "[user]\n\tname = Alice Martin\n\temail = alice@example.com\n";
+
+#[gpui_kit::test]
+fn the_first_launch_goes_through_four_steps(cx: &mut TestAppContext) {
+    let git = git_with(SIGNED);
+    let fixture = launch(cx, &[git.1, APPLE], |_, _| {});
+    assert_eq!(fixture.step(cx), "Step 1 of 4");
+    assert_eq!(fixture.label(cx, "welcome"), None);
+    assert_eq!(fixture.label(cx, "setup-back"), None);
     fixture.click(cx, ("setup-language", Language::Fr as usize));
     assert_eq!(current_language(), Language::Fr);
-    fixture.click(cx, ("setup-appearance", Appearance::Light as usize));
+
+    fixture.click(cx, "setup-next");
+    assert_eq!(fixture.step(cx), "Étape 2 sur 4");
+    assert!(fixture.label(cx, "settings-transparency").is_some());
+    fixture.click(cx, ("settings-appearance", Appearance::Light as usize));
+    assert_eq!(fixture.settings().appearance, Appearance::Light);
+
+    fixture.click(cx, "setup-next");
+    // The git of the terminal is chosen beforehand.
+    let chosen = |fixture: &Fixture, cx: &mut TestAppContext, i: usize| {
+        fixture.label(cx, ("setup-git", i)).unwrap().ends_with('✓')
+    };
+    assert!(chosen(&fixture, cx, 0) && !chosen(&fixture, cx, 1));
+    assert!(fixture.label(cx, "setup-terminal-git").is_some());
+    // Git already knows who signs.
+    assert_eq!(fixture.label(cx, "setup-identity"), None);
     fixture.click(cx, ("setup-git", 1usize));
-    assert!(
-        fixture
-            .label(cx, ("setup-git", 1usize))
-            .unwrap()
-            .ends_with('✓')
-    );
-    assert!(!fixture.settings().welcomed, "the screen was not left yet");
-    fixture.click(cx, "setup-start");
+    assert!(chosen(&fixture, cx, 1));
+
+    fixture.click(cx, "setup-next");
+    assert_eq!(fixture.step(cx), "Étape 4 sur 4");
+    assert_eq!(fixture.label(cx, "setup-skip"), None);
+    assert!(!fixture.settings().welcomed, "the steps were not left yet");
+    fixture.click(cx, "setup-later");
 
     assert_eq!(fixture.label(cx, "setup"), None);
     assert!(fixture.label(cx, "welcome").is_some());
     let settings = fixture.settings();
     assert!(settings.welcomed);
     assert_eq!(settings.language, Language::Fr);
-    assert_eq!(settings.appearance, Appearance::Light);
     assert_eq!(settings.git, Some(APPLE.into()));
+    assert_eq!(config(&git), SIGNED);
 }
 
 #[gpui_kit::test]
-fn leaving_at_once_keeps_the_git_of_the_terminal(cx: &mut TestAppContext) {
+fn every_step_can_be_seen_again(cx: &mut TestAppContext) {
+    let git = git_with(SIGNED);
+    let fixture = launch(cx, &[git.1], |_, _| {});
+    fixture.click(cx, "setup-skip");
+    for step in ["Step 4 of 4", "Step 3 of 4", "Step 2 of 4", "Step 1 of 4"] {
+        assert_eq!(fixture.step(cx), step);
+        if step != "Step 1 of 4" {
+            fixture.click(cx, "setup-back");
+        }
+    }
+    // Return goes on, and leaves the last step alone.
+    for step in ["Step 2 of 4", "Step 3 of 4", "Step 4 of 4", "Step 4 of 4"] {
+        Shown(fixture.handle).press(cx, "enter");
+        assert_eq!(fixture.step(cx), step);
+    }
+}
+
+#[gpui_kit::test]
+fn skipping_keeps_the_suggested_choices(cx: &mut TestAppContext) {
     let fixture = launch(cx, &[BREW, APPLE], |_, _| {});
-    fixture.click(cx, "setup-start");
-    assert_eq!(fixture.settings().git, Some(BREW.into()));
+    fixture.skip(cx);
+    let settings = fixture.settings();
+    assert_eq!(settings.git, Some(BREW.into()));
+    assert_eq!(settings.appearance, Appearance::default());
+    assert_eq!(settings.transparency, None);
+    assert!(settings.welcomed);
+}
+
+#[gpui_kit::test]
+fn a_git_that_signs_nothing_is_given_a_name(cx: &mut TestAppContext) {
+    let git = git_with("");
+    let fixture = launch(cx, &[git.1], |_, _| {});
+    let window = Shown(fixture.handle);
+    fixture.go_to_git(cx);
+    assert!(fixture.label(cx, "setup-identity").is_some());
+    window.type_in(cx, "identity-name", "Alice Martin");
+    window.type_in(cx, "identity-email", "alice@example.com");
+    // Nothing is written before the step is over.
+    fixture.click(cx, "setup-back");
+    assert_eq!(config(&git), "");
+    fixture.click(cx, "setup-next");
+    fixture.click(cx, "setup-next");
+    assert_eq!(fixture.step(cx), "Step 4 of 4");
+    assert_eq!(config(&git), SIGNED);
+    fixture.click(cx, "setup-back");
+    assert_eq!(fixture.label(cx, "setup-identity"), None);
+}
+
+#[gpui_kit::test]
+fn the_name_can_be_left_for_later(cx: &mut TestAppContext) {
+    let git = git_with("");
+    let fixture = launch(cx, &[git.1], |_, _| {});
+    fixture.go_to_git(cx);
+    fixture.click(cx, "setup-next");
+    assert_eq!(fixture.step(cx), "Step 4 of 4");
+    fixture.click(cx, "setup-back");
+    Shown(fixture.handle).type_in(cx, "identity-name", "Alice Martin");
+    fixture.click(cx, "setup-skip");
+    fixture.click(cx, "setup-later");
+    assert_eq!(config(&git), "");
+}
+
+#[gpui_kit::test]
+fn a_name_git_cannot_save_keeps_the_step(cx: &mut TestAppContext) {
+    let git = git_with("");
+    let fixture = launch(cx, &[git.1], |_, _| {});
+    fixture.go_to_git(cx);
+    let file = git.0.path().join("config");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    Shown(fixture.handle).type_in(cx, "identity-name", "Alice Martin");
+    Shown(fixture.handle).press(cx, "enter");
+    assert_eq!(fixture.step(cx), "Step 3 of 4");
+    let failure = fixture.label(cx, "identity-failure").unwrap();
+    assert!(failure.starts_with("Git could not save them:"), "{failure}");
+}
+
+#[gpui_kit::test]
+fn the_last_step_starts_a_first_repository(cx: &mut TestAppContext) {
+    for (button, form) in [
+        ("setup-clone", Some("clone-submodules")),
+        ("setup-create", Some("init-folder")),
+        ("setup-open", None),
+    ] {
+        let fixture = launch(cx, &[BREW], |_, _| {});
+        fixture.click(cx, "setup-skip");
+        fixture.click(cx, button);
+        assert_eq!(fixture.label(cx, "setup"), None);
+        assert!(fixture.settings().welcomed);
+        match form {
+            Some(form) => assert!(fixture.label(cx, form).is_some(), "{form}"),
+            None => {
+                let demo = make_demo(fixture.dir.path());
+                cx.simulate_path_prompt_response(|_| Some(vec![demo]));
+                cx.run_until_parked();
+                assert!(fixture.label(cx, "commit-list").is_some());
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_steps_shown_again_keep_the_tabs(cx: &mut TestAppContext) {
+    let git = git_with(SIGNED);
+    let fixture = launch(cx, &[git.1], |settings, dir| {
+        settings.welcomed = true;
+        settings.appearance = Appearance::Dark;
+        settings.session.tabs = vec![make_demo(dir).canonicalize().unwrap()];
+    });
+    assert!(fixture.label(cx, "commit-list").is_some());
+    let settings = fixture.settings_window(cx, 0);
+    settings.click(cx, "settings-setup");
+    // Asking twice changes nothing.
+    settings.click(cx, "settings-setup");
+    assert_eq!(fixture.step(cx), "Step 1 of 4");
+    assert_eq!(fixture.label(cx, "commit-list"), None);
+    fixture.skip(cx);
+    assert!(fixture.label(cx, "commit-list").is_some());
+    assert_eq!(fixture.settings().session.tabs.len(), 1);
+    assert_eq!(fixture.settings().appearance, Appearance::Dark);
+}
+
+#[gpui_kit::test]
+fn the_steps_open_a_window_when_there_is_none(cx: &mut TestAppContext) {
+    let fixture = launch(cx, &[BREW], |settings, _| settings.welcomed = true);
+    let settings = fixture.settings_window(cx, 0);
+    cx.update_window(fixture.handle, |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    settings.click(cx, "settings-setup");
+    let windows = cx.update(|cx| cx.windows());
+    let opened = windows.into_iter().find(|window| *window != settings.0);
+    let opened = Shown(opened.expect("a new window"));
+    assert_eq!(opened.label(cx, "setup-step").unwrap(), "Step 1 of 4");
+}
+
+#[gpui_kit::test]
+fn the_name_on_commits_is_changed_in_settings(cx: &mut TestAppContext) {
+    let git = git_with(SIGNED);
+    let fixture = launch(cx, &[git.1], |settings, _| settings.welcomed = true);
+    let settings = fixture.settings_window(cx, 2);
+    let shown = |cx: &mut TestAppContext| settings.label(cx, "settings-identity");
+    assert_eq!(shown(cx).unwrap(), "Alice Martin <alice@example.com>");
+    settings.click(cx, "identity-edit");
+    settings.type_in(cx, "identity-name", "Bob");
+    settings.click(cx, "identity-cancel");
+    assert_eq!(config(&git), SIGNED);
+    // What was dropped does not come back.
+    settings.click(cx, "identity-edit");
+    settings.type_in(cx, "identity-email", "alice@example.org");
+    settings.click(cx, "identity-save");
+    assert_eq!(shown(cx).unwrap(), "Alice Martin <alice@example.org>");
+    assert_eq!(config(&git), SIGNED.replace(".com", ".org"));
 }
 
 #[gpui_kit::test]
@@ -177,10 +409,11 @@ fn after_an_update_the_tabs_come_back_once_the_screen_is_left(cx: &mut TestAppCo
         settings.appearance = Appearance::Dark;
         settings.session.tabs = vec![demo];
     });
-    let dark = ("setup-appearance", Appearance::Dark as usize);
+    fixture.click(cx, "setup-next");
+    let dark = ("settings-appearance", Appearance::Dark as usize);
     assert!(fixture.label(cx, dark).unwrap().ends_with('✓'));
     assert_eq!(fixture.label(cx, "commit-list"), None);
-    fixture.click(cx, "setup-start");
+    fixture.skip(cx);
     assert!(fixture.label(cx, "commit-list").is_some());
     assert_eq!(fixture.settings().session.tabs.len(), 1);
     // The keyboard goes to the repository.
@@ -192,6 +425,7 @@ fn after_an_update_the_tabs_come_back_once_the_screen_is_left(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn without_git_the_screen_helps_and_searches_again(cx: &mut TestAppContext) {
     let fixture = launch(cx, &[], |_, _| {});
+    fixture.go_to_git(cx);
     assert!(fixture.label(cx, "setup-no-git").is_some());
     fixture.installed.lock().unwrap().push(APPLE);
     fixture.click(cx, "setup-search-again");
@@ -202,7 +436,7 @@ fn without_git_the_screen_helps_and_searches_again(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_screen_can_be_left_without_git(cx: &mut TestAppContext) {
     let fixture = launch(cx, &[], |_, _| {});
-    fixture.click(cx, "setup-start");
+    fixture.skip(cx);
     assert_eq!(fixture.label(cx, "setup"), None);
     assert_eq!(fixture.settings().git, None);
 }
@@ -210,6 +444,7 @@ fn the_screen_can_be_left_without_git(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn another_git_can_be_picked_and_other_files_are_refused(cx: &mut TestAppContext) {
     let fixture = launch(cx, &[BREW], |_, _| {});
+    fixture.go_to_git(cx);
     fixture.click(cx, "setup-other-git");
     cx.simulate_path_prompt_response(|_| Some(vec!["/tmp/photo.jpg".into()]));
     cx.run_until_parked();
@@ -248,23 +483,11 @@ fn a_git_that_is_gone_gives_way_to_the_terminal_one(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn git_is_changed_in_settings(cx: &mut TestAppContext) {
     let fixture = launch(cx, &[BREW, APPLE], |settings, _| settings.welcomed = true);
-    cx.update(open_settings);
-    cx.run_until_parked();
-    let settings = cx
-        .update(|cx| cx.windows())
-        .into_iter()
-        .find(|window| *window != fixture.handle)
-        .expect("settings window");
-    cx.update_window(settings, |_, window, cx| {
-        window.render_frame(cx);
-        window.click(("settings-page", 2usize), cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
+    let settings = fixture.settings_window(cx, 2);
     let version = program(Path::new(APPLE)).version;
     choose_in_menu(
         cx,
-        settings,
+        settings.0,
         "settings-git",
         &format!("{version} — {APPLE}"),
     );

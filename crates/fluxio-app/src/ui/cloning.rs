@@ -27,7 +27,7 @@ impl Workspace {
 
     /// Asks what to clone, in the folder of the last clone.
     pub fn ask_clone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.setup || self.dialog.is_some() {
+        if self.setup.is_some() || self.dialog.is_some() {
             return;
         }
         self.settings = Settings::load(&self.settings_dir);
@@ -73,7 +73,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.setup || self.dialog.is_some() {
+        if self.setup.is_some() || self.dialog.is_some() {
             return;
         }
         let form = cx.new(|cx| InitForm::new(folder, window, cx));

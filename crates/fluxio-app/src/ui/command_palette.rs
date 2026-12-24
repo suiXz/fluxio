@@ -864,7 +864,7 @@ impl Workspace {
         let asks = repo
             .as_ref()
             .is_some_and(|repo| repo.read(cx).prompt().is_some());
-        if self.setup || self.dialog.is_some() || asks {
+        if self.setup.is_some() || self.dialog.is_some() || asks {
             return;
         }
         let focus = window.focused(cx);
