@@ -52,6 +52,11 @@ pub fn full_date(time: Timestamp) -> String {
     calendar_text("date.full", time)
 }
 
+/// Month and year in the commit's own time zone, e.g. "Mar 2019".
+pub fn month_of(time: Timestamp) -> String {
+    calendar_text("date.month_year", time)
+}
+
 /// Fills `key` with every calendar variable; each language picks the ones it needs.
 fn calendar_text(key: &str, time: Timestamp) -> String {
     let (year, month, day, hour, minute) = civil(time);

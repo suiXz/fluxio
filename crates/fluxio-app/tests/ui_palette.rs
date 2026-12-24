@@ -299,7 +299,7 @@ fn a_command_that_cannot_be_used_says_why_and_is_skipped(cx: &mut TestAppContext
     cx.update(|cx| {
         let repo = repo.read(cx);
         assert!(repo.prompt().is_none());
-        assert_eq!(repo.search().unwrap().query, "stash");
+        assert_eq!(repo.search().unwrap().query.text, "stash");
     });
 }
 
@@ -387,7 +387,7 @@ fn the_text_goes_to_the_search_of_commits(cx: &mut TestAppContext) {
     let repo = f.repo(cx);
     cx.update(|cx| {
         let search = repo.read(cx).search().unwrap();
-        assert_eq!(search.query, title);
+        assert_eq!(search.query.text, title);
         assert!(!search.matches.is_empty());
     });
 }

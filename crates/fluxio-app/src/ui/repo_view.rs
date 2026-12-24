@@ -23,15 +23,16 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 
 use super::actions::{
-    CloseOverlay, FocusRefsFilter, REPO_VIEW, Search, SelectNext, SelectPrevious,
-    ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn,
+    CloseOverlay, FocusRefsFilter, REPO_VIEW, SelectNext, SelectPrevious, ToggleAuthorColumn,
+    ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn,
 };
 use super::blame_view::OpenBlame;
 use super::branch_actions::{self, Prompt};
 use super::commit_form::CommitForm;
 use super::conflict_editor::{self, OpenConflict};
-use super::diff_view::{self, DiffDocument};
+use super::diff_view::{self, DiffDocument, SearchedText};
 use super::file_history::FileHistory;
+use super::history_search::{self, LastSearch, SearchUi};
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
 use super::rebase_plan::{self, OpenPlan};
@@ -47,7 +48,7 @@ use crate::model::ref_tree::{
     PanelRow, SectionKind, add_bare_remotes, folder_key, panel_rows, ref_tree, submodule_section,
     worktree_section,
 };
-use crate::model::search::SearchState;
+use crate::model::search::found_first;
 use crate::model::selection::Selection;
 use crate::model::snapshot::RepoSnapshot;
 use crate::settings::{Column, Columns, DiffLayout, Draft, Settings};
@@ -59,6 +60,9 @@ const RAIL_WIDTH: f32 = 40.0;
 
 /// Height of a commit row, in pixels.
 pub const ROW_HEIGHT: f32 = 30.0;
+
+/// Lines kept in view above a place where the searched text is.
+const LINES_ABOVE_FIND: usize = 3;
 
 /// Pause after which commits passed with a held arrow have settled on one; longer than a key repeat.
 const SETTLE_DELAY: Duration = Duration::from_millis(150);
@@ -94,7 +98,7 @@ pub struct RepoView {
     state: LoadState,
     /// Last refresh error while an older snapshot stays on screen.
     refresh_error: Option<String>,
-    snapshot: Option<Arc<RepoSnapshot>>,
+    pub(super) snapshot: Option<Arc<RepoSnapshot>>,
     pub(super) selected: Option<usize>,
     /// The commits chosen with the selected one.
     pub(super) selection: Selection,
@@ -173,7 +177,9 @@ pub struct RepoView {
     pub(super) reflog_scroll: VirtualListScrollHandle,
     pub(super) diff_focus: FocusHandle,
     pub(super) refocus_list: bool,
-    search: Option<SearchUi>,
+    pub(super) search: Option<SearchUi>,
+    /// What was last searched here, offered again by the next search.
+    pub(super) last_search: LastSearch,
     timing_reported: bool,
     _load: Option<Task<()>>,
     _detail_load: Option<Task<()>>,
@@ -195,13 +201,6 @@ pub struct RepoView {
     _changes: Option<Task<()>>,
     _watcher: Option<RepositoryWatcher>,
     _subscriptions: Vec<Subscription>,
-}
-
-/// The open search bar: its input and current results.
-struct SearchUi {
-    input: Entity<InputState>,
-    state: SearchState,
-    _changes: Subscription,
 }
 
 /// Two commits compared: the changes from `base` to `target`.
@@ -231,6 +230,9 @@ struct OpenDiff {
     source: DiffSource,
     document: Option<DiffDocument>,
     current_hunk: usize,
+    /// The text searched in the history, shown in the lines.
+    searched: Option<SearchedText>,
+    current_find: usize,
 }
 
 fn row_sizes(count: usize, zoom: f32) -> Rc<Vec<Size<Pixels>>> {
@@ -335,6 +337,7 @@ impl RepoView {
             diff_focus: cx.focus_handle(),
             refocus_list: false,
             search: None,
+            last_search: LastSearch::default(),
             timing_reported: false,
             _load: None,
             _detail_load: None,
@@ -489,11 +492,6 @@ impl RepoView {
         self.detail.as_ref()
     }
 
-    /// Current search results, when the search bar is open.
-    pub fn search(&self) -> Option<&SearchState> {
-        self.search.as_ref().map(|s| &s.state)
-    }
-
     /// Placeholder of the refs filter, as shown.
     pub fn refs_filter_placeholder(&self, cx: &App) -> SharedString {
         self.refs_filter
@@ -501,16 +499,6 @@ impl RepoView {
             .presentation()
             .placeholder()
             .clone()
-    }
-
-    /// Placeholder of the search input, when the search bar is open.
-    pub fn search_placeholder(&self, cx: &App) -> Option<SharedString> {
-        let search = self.search.as_ref()?;
-        Some(search.input.read(cx).presentation().placeholder().clone())
-    }
-
-    pub(super) fn search_ui(&self) -> Option<(&Entity<InputState>, &SearchState)> {
-        self.search.as_ref().map(|s| (&s.input, &s.state))
     }
 
     /// Reads again what each message of `changes` reports; `watcher` is kept alive with the view.
@@ -534,66 +522,6 @@ impl RepoView {
         }));
     }
 
-    /// Moves to the previous (-1) or next (+1) search result.
-    pub fn step_search(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let Some(search) = &mut self.search else {
-            return;
-        };
-        if delta < 0 {
-            search.state.previous();
-        } else {
-            search.state.next();
-        }
-        if let Some(row) = search.state.current_row() {
-            self.pass_row(row, cx);
-        }
-        cx.notify();
-    }
-
-    pub fn close_search(&mut self, cx: &mut Context<Self>) {
-        if self.search.take().is_some() {
-            self.refocus_list = true;
-            cx.notify();
-        }
-    }
-
-    fn rerun_search(&mut self, cx: &mut Context<Self>) {
-        let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) else {
-            return;
-        };
-        let query = search.input.read(cx).value().to_string();
-        search.state = SearchState::new(&snapshot.commits, &query);
-        if let Some(row) = search.state.current_row() {
-            self.select_row(row, cx);
-        }
-        cx.notify();
-    }
-
-    fn on_search(&mut self, _: &Search, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_diff(cx);
-        if let Some(search) = &self.search {
-            search.input.update(cx, |input, cx| input.focus(window, cx));
-            return;
-        }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("search.placeholder")));
-        input.update(cx, |input, cx| input.focus(window, cx));
-        let changes = cx.subscribe(&input, |view, _, event: &InputEvent, cx| match event {
-            InputEvent::Change => view.rerun_search(cx),
-            InputEvent::PressEnter { .. } => view.step_search(1, cx),
-            _ => {}
-        });
-        self.search = Some(SearchUi {
-            input,
-            state: SearchState {
-                query: String::new(),
-                matches: Vec::new(),
-                current: None,
-            },
-            _changes: changes,
-        });
-        cx.notify();
-    }
-
     /// Closes what hides the graph; `false` while a conflict not saved keeps its place.
     pub(super) fn free_graph(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.may_leave_conflict(cx) {
@@ -603,22 +531,6 @@ impl RepoView {
         self.blame = None;
         self.close_diff(cx);
         true
-    }
-
-    /// Searches the commits for `text`, in the graph; a conflict not saved keeps its place.
-    pub fn search_for(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.free_graph(cx) {
-            return;
-        }
-        self.on_search(&Search, window, cx);
-        if let Some(search) = &self.search {
-            let text = text.to_owned();
-            let set = |input: &mut InputState, cx: &mut Context<InputState>| {
-                input.set_value(text, window, cx)
-            };
-            search.input.update(cx, set);
-        }
-        self.rerun_search(cx);
     }
 
     /// Path of the file whose diff is open.
@@ -640,8 +552,9 @@ impl RepoView {
             return;
         };
         let (path, diff, submodule) = (open.path.clone(), doc.diff.clone(), doc.submodule.clone());
+        let searched = open.searched.clone();
         let task = cx.background_spawn(async move {
-            let mut document = DiffDocument::new(diff, dark);
+            let mut document = DiffDocument::new(diff, dark).with_finds(searched.as_ref());
             document.submodule = submodule;
             document
         });
@@ -685,11 +598,14 @@ impl RepoView {
         }
         self.blame = None;
         self.conflict = None;
+        let searched = self.searched_text(&path, &source);
         self.diff = Some(OpenDiff {
             path,
             source,
             document: None,
             current_hunk: 0,
+            searched,
+            current_find: 0,
         });
         self.line_selection.clear();
         self.diff_scroll = VirtualListScrollHandle::new();
@@ -704,6 +620,7 @@ impl RepoView {
             return;
         };
         let (path, source) = (open.path.clone(), open.source.clone());
+        let searched = open.searched.clone();
         let reader = self.reader.clone();
         let wanted = (path.clone(), source.clone());
         let dark = cx.theme().is_dark();
@@ -713,7 +630,10 @@ impl RepoView {
                 DiffSource::Between(base, target) => reader.compare_file_diff(base, target, &path),
                 DiffSource::Working(area) => reader.working_file_diff(*area, &path),
             };
-            diff.map(|diff| DiffDocument::new(diff, dark).with_submodule_log(reader.as_ref()))
+            diff.map(|diff| {
+                let document = DiffDocument::new(diff, dark).with_finds(searched.as_ref());
+                document.with_submodule_log(reader.as_ref())
+            })
         });
         self._diff_load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -731,7 +651,11 @@ impl RepoView {
                         }
                         let last = document.diff.hunks.len().saturating_sub(1);
                         open.current_hunk = open.current_hunk.min(last);
+                        let first_time = open.document.is_none();
                         open.document = Some(document);
+                        if first_time {
+                            view.show_find(0, cx);
+                        }
                     }
                     Err(_) if view.blame.is_some() => view.diff = None,
                     Err(_) => view.close_diff(cx),
@@ -782,7 +706,33 @@ impl RepoView {
         Some(hunk.new_start.saturating_sub(1) as usize)
     }
 
-    /// Scrolls to the previous (-1) or next (+1) hunk.
+    /// Place of the searched text shown, among those of the open diff.
+    pub fn diff_find(&self) -> Option<(usize, usize)> {
+        let open = self.diff.as_ref()?;
+        let count = open.document.as_ref()?.finds.len();
+        (count > 0).then_some((open.current_find, count))
+    }
+
+    /// Scrolls to a place where the searched text is, the last one at most.
+    fn show_find(&mut self, find: usize, cx: &mut Context<Self>) {
+        let layout = self.diff_layout;
+        let Some(open) = &mut self.diff else {
+            return;
+        };
+        let Some(document) = open.document.as_ref().filter(|d| !d.finds.is_empty()) else {
+            return;
+        };
+        open.current_find = find.min(document.finds.len() - 1);
+        let place = &document.finds[open.current_find];
+        open.current_hunk = place.hunk;
+        if let Some(row) = document.line_row(place.hunk, place.line, layout) {
+            let row = row.saturating_sub(LINES_ABOVE_FIND);
+            diff_view::scroll_to_row(&self.diff_scroll, row, self.zoom);
+        }
+        cx.notify();
+    }
+
+    /// Scrolls to the previous (-1) or next (+1) hunk, or place of the searched text.
     pub fn step_hunk(&mut self, delta: isize, cx: &mut Context<Self>) {
         let Some(open) = &mut self.diff else {
             return;
@@ -790,6 +740,10 @@ impl RepoView {
         let Some(document) = &open.document else {
             return;
         };
+        if !document.finds.is_empty() {
+            let find = open.current_find.saturating_add_signed(delta);
+            return self.show_find(find, cx);
+        }
         let rows = document.hunk_rows(self.diff_layout);
         if rows.is_empty() {
             return;
@@ -1029,10 +983,9 @@ impl RepoView {
         let row = self.row_kept(&filtered, previous.as_ref());
         self.selection.retain_shown(&filtered);
         self.keep_hidden_keys(filtered.hidden_keys());
+        let found = self.found_commit();
         self.set_snapshot(filtered);
-        if let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) {
-            search.state = SearchState::new(&snapshot.commits, &search.state.query);
-        }
+        self.place_search(found);
         if self.on_working() {
             cx.notify();
             return;
@@ -1094,11 +1047,11 @@ impl RepoView {
                 if self.snapshot.is_none() {
                     self.expand_head_folder(&snapshot.head);
                 }
+                let found = self.found_commit();
                 self.set_snapshot(snapshot);
                 self.recheck_conflict(cx);
-                if let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) {
-                    search.state = SearchState::new(&snapshot.commits, &search.state.query);
-                }
+                self.place_search(found);
+                self.search_new_commits(head_moved, cx);
                 self.state = LoadState::Ready;
                 self.refresh_error = None;
                 self.load_reflog(cx);
@@ -1178,7 +1131,7 @@ impl RepoView {
             if self.may_leave_conflict(cx) {
                 self.close_conflict(cx);
             }
-        } else if self.search.is_some() {
+        } else if self.search.is_some() && self.diff.is_none() && self.blame.is_none() {
             self.close_search(cx);
         } else if self.blame.is_some() {
             self.close_blame(cx);
@@ -1209,6 +1162,12 @@ impl RepoView {
             Some(comparison) => comparison.changes.as_deref(),
             None => self.detail.as_ref().map(|d| d.changes.as_slice()),
         }
+    }
+
+    /// Order of the listed files: those the search found come first.
+    pub(super) fn file_order(&self) -> Vec<usize> {
+        let changes = self.listed_changes().unwrap_or_default();
+        found_first(changes, self.found_files())
     }
 
     /// A row's first branch or tag, else its short SHA.
@@ -1416,9 +1375,8 @@ impl Render for RepoView {
         sync_placeholder(&self.refs_filter, "refs.filter_placeholder", window, cx);
         self.recolor_diff(cx.theme().is_dark(), cx);
         self.recolor_blame(cx.theme().is_dark(), cx);
-        if let Some(search) = &self.search {
-            sync_placeholder(&search.input, "search.placeholder", window, cx);
-        }
+        history_search::sync_placeholders(self, window, cx);
+        self.follow_bar();
         let mut notifications = notifications::render(self, cx);
         let muted = cx.theme().muted_foreground;
         let message = |id: &'static str, text: String| {
@@ -1488,10 +1446,11 @@ impl Render for RepoView {
                     diff_view::render(self, window, cx)
                 } else {
                     div()
-                        .relative()
                         .size_full()
-                        .child(list)
-                        .child(search_bar::render(self, window, cx))
+                        .flex()
+                        .flex_col()
+                        .children(search_bar::render(self, window, cx))
+                        .child(div().flex_1().min_h_0().child(list))
                         .into_any_element()
                 };
                 // Each layout keeps its own panel sizes, for each zoom level.

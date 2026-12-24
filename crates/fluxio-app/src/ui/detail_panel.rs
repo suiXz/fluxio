@@ -21,6 +21,7 @@ use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
 use super::{PANEL_PADDING, scrolling, selection_panel, working, zoomed};
 use crate::model::format::{display_summary, full_date, initials, short_tag_message, tagged_by};
+use crate::model::search::is_found;
 use crate::open_with::{AppKind, containing_folder, current_app, working_file};
 
 /// Summary of the changes in the current language, e.g. "1 added, 2 modified".
@@ -267,9 +268,17 @@ fn tag_block(i: usize, tag: &TagInfo, cx: &App) -> AnyElement {
 
 fn file_list(view: &RepoView, count: usize, cx: &mut Context<RepoView>) -> impl IntoElement {
     let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW * view.zoom())); count]);
-    let list = v_virtual_list(cx.entity(), "detail-files", sizes, |view, range, _, cx| {
-        range.map(|i| file_row(view, i, cx)).collect()
-    });
+    let order = view.file_order();
+    let list = v_virtual_list(
+        cx.entity(),
+        "detail-files",
+        sizes,
+        move |view, range, _, cx| {
+            range
+                .map(|i| file_row(view, i, order.get(i).copied().unwrap_or(i), cx))
+                .collect()
+        },
+    );
     scrolling(
         "files-scroll",
         list,
@@ -357,15 +366,30 @@ fn render_comparison(
         .into_any_element()
 }
 
-fn file_row(view: &RepoView, i: usize, cx: &mut Context<RepoView>) -> AnyElement {
-    let Some(change) = view.listed_changes().and_then(|changes| changes.get(i)) else {
+/// The `i`th row, for the change at `index`.
+fn file_row(view: &RepoView, i: usize, index: usize, cx: &mut Context<RepoView>) -> AnyElement {
+    let change = view.listed_changes().and_then(|changes| changes.get(index));
+    let Some(change) = change else {
         return div().into_any_element();
     };
+    let found = is_found(change, view.found_files()).then(|| {
+        div()
+            .id(("detail-found", i))
+            .test_support()
+            .aria_label(t!("search.found_file"))
+            .flex_none()
+            .px_1()
+            .rounded_sm()
+            .text_xs()
+            .bg(cx.theme().warning.opacity(0.25))
+            .child(t!("search.found_file"))
+            .into_any_element()
+    });
     let path = change.path.clone();
     let row = FileRow {
         id: ("detail-file", i).into(),
         has_history: true,
-        button: None,
+        button: found,
         can_discard: false,
     };
     change_row(view, row, change, cx, move |view, window, cx| {
@@ -377,7 +401,7 @@ pub(super) struct FileRow {
     pub id: ElementId,
     /// The file was committed at least once: its history and its blame can be read.
     pub has_history: bool,
-    /// Button at the end of the row.
+    /// Button or mark at the end of the row.
     pub button: Option<AnyElement>,
     /// The menu can lose the changes of the file.
     pub can_discard: bool,

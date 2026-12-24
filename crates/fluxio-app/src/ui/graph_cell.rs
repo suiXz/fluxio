@@ -5,6 +5,7 @@ use gpui_kit::{
     prelude::*, px,
 };
 
+use super::commit_list::DIMMED;
 use super::icons;
 use super::theme::rgb_hex;
 use crate::model::geometry::{Dotted, Metrics, Pt, Stroke, corner, lane_x, row_strokes};
@@ -55,6 +56,8 @@ pub struct CellContent {
     pub dotted: Dotted,
     /// The row has a ref label, linked to the node by a thin line.
     pub labelled: bool,
+    /// A search did not find the commit: its node steps back, not its lanes.
+    pub dimmed: bool,
 }
 
 pub fn lane_hsla(lane: usize, dark: bool) -> Hsla {
@@ -74,6 +77,7 @@ pub fn graph_cell(
         node,
         dotted,
         labelled,
+        dimmed,
     } = content;
     let strokes = row_strokes(row, &metrics, &dotted);
     let node_x = lane_x(row.lane, &metrics);
@@ -173,7 +177,13 @@ pub fn graph_cell(
                 .absolute()
                 .left(px(node_x - node_size / 2.0))
                 .top(px(mid - node_size / 2.0))
-                .child(node_element),
+                // Hides the lane that would show through.
+                .when(dimmed, |node| node.rounded_full().bg(background))
+                .child(
+                    div()
+                        .when(dimmed, |node| node.opacity(DIMMED))
+                        .child(node_element),
+                ),
         )
 }
 

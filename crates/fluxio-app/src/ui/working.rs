@@ -245,6 +245,7 @@ pub(super) fn render_row(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElem
         node: NodeStyle::Working,
         dotted: snapshot.working_dotted(),
         labelled: false,
+        dimmed: false,
     };
     let muted = cx.theme().muted_foreground;
     row_frame(view, graph_row, content, title.clone(), cx)

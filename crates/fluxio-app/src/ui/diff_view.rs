@@ -17,6 +17,7 @@ use super::repo_view::RepoView;
 use super::theme::rgb_hex;
 use super::{scrolling, zoomed};
 use crate::model::diff_rows::{changed_words, pair_lines};
+use crate::model::search::find_ranges;
 use crate::settings::DiffLayout;
 
 /// Diffs longer than this are cut, to keep the window responsive.
@@ -51,6 +52,21 @@ pub struct SubmoduleDiff {
     pub log: Option<SubmoduleLog>,
 }
 
+/// A text searched in the history.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchedText {
+    pub text: String,
+    pub ignore_case: bool,
+}
+
+/// A place where a changed line has the searched text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Find {
+    pub hunk: usize,
+    pub line: usize,
+    pub range: Range<usize>,
+}
+
 /// A file diff prepared for display: flat rows, highlights and hunk positions.
 pub struct DiffDocument {
     /// Set when the file is a submodule: shown as commits, not lines.
@@ -61,6 +77,10 @@ pub struct DiffDocument {
     pub highlights: Vec<Vec<LineHighlights>>,
     /// Byte ranges of the words changed on each line, against the line facing it.
     pub words: Vec<Vec<Vec<Range<usize>>>>,
+    /// Places of the searched text in the changed lines.
+    pub finds: Vec<Find>,
+    /// Byte ranges of the searched text on each line; empty when nothing is searched.
+    marks: Vec<Vec<Vec<Range<usize>>>>,
     pub hunk_rows: Vec<usize>,
     pub split_hunk_rows: Vec<usize>,
     pub truncated: bool,
@@ -135,6 +155,8 @@ impl DiffDocument {
             split_items,
             highlights,
             words,
+            finds: Vec::new(),
+            marks: Vec::new(),
             hunk_rows,
             split_hunk_rows,
             truncated,
@@ -142,7 +164,46 @@ impl DiffDocument {
         }
     }
 
-    /// Row of each hunk header in the given layout.
+    /// Looks for the searched text: marked on every line, stepped through on the changed ones.
+    pub fn with_finds(mut self, searched: Option<&SearchedText>) -> Self {
+        let Some(searched) = searched else {
+            return self;
+        };
+        let ranges =
+            |line: &DiffLine| find_ranges(&line.content, &searched.text, searched.ignore_case);
+        let hunks = self.diff.hunks.iter();
+        self.marks = hunks
+            .map(|h| h.lines.iter().map(ranges).collect())
+            .collect();
+        for item in &self.items {
+            let DiffItem::Line(hunk, line) = *item else {
+                continue;
+            };
+            if self.diff.hunks[hunk].lines[line].kind != LineKind::Context {
+                let ranges = self.marks[hunk][line].iter().cloned();
+                self.finds
+                    .extend(ranges.map(|range| Find { hunk, line, range }));
+            }
+        }
+        self
+    }
+
+    /// Row of a line in the given layout; none when the diff was cut before it.
+    pub fn line_row(&self, hunk: usize, line: usize, layout: DiffLayout) -> Option<usize> {
+        match layout {
+            DiffLayout::Unified => {
+                let wanted = DiffItem::Line(hunk, line);
+                self.items.iter().position(|item| *item == wanted)
+            }
+            DiffLayout::Split => self.split_items.iter().position(|item| match *item {
+                SplitItem::Pair(h, old, new) => {
+                    h == hunk && (old == Some(line) || new == Some(line))
+                }
+                SplitItem::Header(_) => false,
+            }),
+        }
+    }
+
     /// Reads the commits between the two commits of a submodule, when the file is one.
     pub fn with_submodule_log(mut self, reader: &dyn RepositoryReader) -> Self {
         let Some((from, to)) = self.diff.submodule_commits() else {
@@ -159,6 +220,7 @@ impl DiffDocument {
         self
     }
 
+    /// Row of each hunk header in the given layout.
     pub fn hunk_rows(&self, layout: DiffLayout) -> &[usize] {
         match layout {
             DiffLayout::Unified => &self.hunk_rows,
@@ -239,6 +301,17 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
             ))
         })
         .child(layout_switch(view.diff_layout(), cx))
+        .children(view.diff_find().map(|(current, count)| {
+            let text = t!("search.find", current = current + 1, count = count).into_owned();
+            div()
+                .id("diff-find")
+                .test_support()
+                .aria_label(text.clone())
+                .flex_none()
+                .text_xs()
+                .text_color(muted)
+                .child(text)
+        }))
         .child(button("diff-prev-hunk", "↑", cx, |view, _, cx| {
             view.step_hunk(-1, cx)
         }))
@@ -474,7 +547,13 @@ fn render_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> Any
                 .when_some(line_background(line.kind, selected), |row, bg| row.bg(bg))
                 .child(number(line.old_line))
                 .child(number(line.new_line))
-                .children(line_body(doc, h, l, ("", index), theme.muted_foreground))
+                .children(line_body(
+                    view,
+                    doc,
+                    (h, l),
+                    ("", index),
+                    (theme.muted_foreground, theme.warning),
+                ))
                 .children(margin_button(view, (h, l), line.kind, group, cx))
                 .into_any_element()
         }
@@ -567,11 +646,11 @@ pub(super) fn line_number(n: Option<u32>, color: Hsla) -> impl IntoElement {
 /// Mark, text with syntax colors and changed words, then the line-ending notes.
 /// `marker` suffixes the ids of the notes, so both sides of a row keep distinct ids.
 fn line_body(
+    view: &RepoView,
     doc: &DiffDocument,
-    h: usize,
-    l: usize,
+    (h, l): LinePosition,
     marker: (&'static str, usize),
-    muted: Hsla,
+    (muted, found): (Hsla, Hsla),
 ) -> Vec<AnyElement> {
     let line = &doc.diff.hunks[h].lines[l];
     let mark = match line.kind {
@@ -591,6 +670,20 @@ fn line_body(
         .collect(),
         None => doc.highlights[h][l].clone(),
     };
+    let current = view
+        .diff_find()
+        .and_then(|(current, _)| doc.finds.get(current));
+    let marks = doc.marks.get(h).and_then(|hunk| hunk.get(l));
+    let marks = marks.into_iter().flatten().map(|range| {
+        let is_current = current.is_some_and(|c| (c.hunk, c.line) == (h, l) && c.range == *range);
+        let style = HighlightStyle {
+            background_color: Some(found.opacity(if is_current { 1.0 } else { 0.55 })),
+            color: Some(gpui_kit::black()),
+            ..Default::default()
+        };
+        (range.clone(), style)
+    });
+    let highlights: Vec<_> = combine_highlights(highlights, marks).collect();
     let text: SharedString = line.content.clone().into();
     let note_id =
         |name: &str| ElementId::NamedInteger(format!("{name}{}", marker.0).into(), marker.1 as u64);
@@ -690,11 +783,11 @@ fn render_split_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) 
                             )
                             .child(line_number(number, theme.muted_foreground))
                             .children(line_body(
+                                view,
                                 doc,
-                                h,
-                                l,
+                                (h, l),
                                 (marker, index),
-                                theme.muted_foreground,
+                                (theme.muted_foreground, theme.warning),
                             ))
                             .children(margin_button(view, (h, l), line.kind, group, cx))
                     }

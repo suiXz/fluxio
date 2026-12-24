@@ -94,7 +94,7 @@ fn switching_language_updates_open_windows(cx: &mut TestAppContext) {
         assert_eq!(view.refs_filter_placeholder(cx), "Filtrer les refs…");
         assert_eq!(
             view.search_placeholder(cx).as_deref(),
-            Some("Rechercher un commit…")
+            Some("Titre, description, auteur ou SHA")
         );
         assert!(menu_items(cx, "Fluxio").contains(&"Quitter Fluxio".to_string()));
     });
