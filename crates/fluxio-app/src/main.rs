@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use fluxio_app::command_line::CommandLine;
 use fluxio_app::i18n;
 use fluxio_app::settings::{Settings, SettingsDir, config_dir};
 use fluxio_app::ui::repo_view::LAUNCHED_AT;
@@ -22,6 +23,9 @@ fn main() {
             i18n::apply_saved_language(&config_dir());
             actions::bind_keys(cx);
             actions::register_app_actions(cx);
+            if let Some(command) = CommandLine::find() {
+                cx.set_global(command);
+            }
             actions::install_menus(cx);
             open_workspace_window(config_dir(), repo_path.clone(), cx)
                 .expect("open the main window");
