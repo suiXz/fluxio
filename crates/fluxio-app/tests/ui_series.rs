@@ -238,6 +238,9 @@ fn a_series_blocked_in_the_terminal_can_only_be_aborted(cx: &mut TestAppContext)
     ] {
         assert_eq!(f.label(cx, button), None, "{button}");
     }
+    let offered = cx.update(|cx| f.view.read(cx).operation_commands());
+    let offered: Vec<_> = offered.into_iter().map(|command| command.label).collect();
+    assert_eq!(offered, ["Abort"]);
     f.click(cx, "operation-abort");
     assert_eq!(f.label(cx, "operation"), None);
     assert_eq!(f.log(1), ["Main readme"]);

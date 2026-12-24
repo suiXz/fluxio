@@ -1,6 +1,8 @@
 //! GPUI views; they only display the model and wire user input.
 
+pub mod about_window;
 pub mod actions;
+pub mod app_window;
 pub mod blame_view;
 pub mod branch_actions;
 pub mod clone_form;

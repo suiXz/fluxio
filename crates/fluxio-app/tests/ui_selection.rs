@@ -5,6 +5,7 @@ mod common;
 use std::path::PathBuf;
 
 use common::{git, open_demo, with_git};
+use fluxio_app::ui::commands::CommandId;
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_core::RebaseAction;
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
@@ -384,6 +385,30 @@ fn an_action_that_cannot_run_says_why(cx: &mut TestAppContext) {
     f.take(cx, &["One", "Merge topics a, b and c"]);
     assert_eq!(reason(cx, 0).as_deref(), Some("a merge is selected"));
     assert_eq!(reason(cx, 1).as_deref(), Some("a merge is selected"));
+}
+
+#[gpui_kit::test]
+fn the_palette_acts_on_all_the_selected_commits(cx: &mut TestAppContext) {
+    let f = open_side(cx);
+    f.take(cx, &["One", "Two"]);
+    let commands = cx.update(|cx| f.view.read(cx).commands());
+    let find = |label: &str| commands.iter().find(|c| c.label == label);
+    let pick = find("Cherry-pick 2 Commits onto main").unwrap();
+    assert_eq!(pick.reason, None);
+    assert!(pick.other_name.contains('2'), "{}", pick.other_name);
+    let squash = find("Squash into One…").unwrap();
+    assert_eq!(squash.reason.as_deref(), Some("2 commits are not in main"));
+    assert!(find("Revert This Commit").is_none());
+    let CommandId::Repo(id) = pick.id.clone() else {
+        panic!("not a command of the repository");
+    };
+    cx.update_window(f.handle, |_, window, cx| {
+        f.view
+            .update(cx, |view, cx| view.run_command(&id, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(f.log(2), ["Two", "One"]);
 }
 
 #[gpui_kit::test]
