@@ -38,7 +38,8 @@ const DATE_WIDTH: f32 = 84.0;
 const SHA_WIDTH: f32 = 60.0;
 /// Narrowest column, except the graph.
 const MIN_COLUMN_WIDTH: f32 = 40.0;
-/// Graph column too narrow for its title: an icon takes its place.
+/// Columns too narrow for their title: an icon takes its place.
+const REFS_TITLE_WIDTH: f32 = 64.0;
 const GRAPH_TITLE_WIDTH: f32 = 52.0;
 /// Narrowest commit message: the optional columns are cut first.
 const MIN_MESSAGE_WIDTH: f32 = 160.0;
@@ -51,6 +52,12 @@ const LABEL_TEXT: f32 = 12.0;
 /// Space above and below the band of a row.
 const BAND_INSET: f32 = 3.0;
 const LABEL_DOT: f32 = 6.0;
+const LABEL_PADDING: f32 = 9.0;
+/// An icon of a label, and the gap beside it.
+const LABEL_ICON: f32 = 16.0;
+/// Least room for a name to say something; under it, the label is a single icon.
+const LABEL_NAME: f32 = 24.0;
+const SMALL_LABEL: f32 = 28.0;
 /// Space before each optional column and at the end of a row.
 const COLUMN_GAP: f32 = 8.0;
 
@@ -215,8 +222,10 @@ fn header(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
     };
     let title = |id: &'static str, key: &str| {
         let text: SharedString = t!(key).into_owned().into();
-        cell(id, &text).child(text)
+        cell(id, &text).child(div().min_w_0().truncate().child(text))
     };
+    let refs_title: SharedString = t!("columns.refs").into_owned().into();
+    let refs_width = column_width(view, SizedColumn::Refs, cx);
     let graph_title: SharedString = t!("columns.graph").into_owned().into();
     let button_menu = menu.clone();
     div()
@@ -232,10 +241,17 @@ fn header(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
         .text_xs()
         .text_color(muted)
         .child(
-            title("header-refs", "columns.refs")
-                .w(zoomed(column_width(view, SizedColumn::Refs, cx)))
+            cell("header-refs", &refs_title)
+                .w(zoomed(refs_width))
                 .flex_none()
-                .pl_2(),
+                .map(|cell| match refs_width < REFS_TITLE_WIDTH {
+                    true => cell
+                        .pl_1()
+                        .child(small_label().child(Icon::new(icons::TAG).xsmall())),
+                    false => cell
+                        .pl_2()
+                        .child(div().min_w_0().truncate().child(refs_title.clone())),
+                }),
         )
         .child(
             cell("header-graph", &graph_title)
@@ -324,6 +340,11 @@ impl ColumnMenu {
                     }),
             )
     }
+}
+
+/// Box as wide as a label that is a single icon, for a title above them.
+fn small_label() -> Div {
+    div().w(zoomed(SMALL_LABEL)).flex().justify_center()
 }
 
 /// What the commit menu can copy for one row.
@@ -756,10 +777,20 @@ fn refs_cell(
             .flex_none()
             .child(Icon::new(icon).xsmall())
     };
-    let places = places(&first.kind).into_iter().map(icon);
+    let current = is_head.then_some(("label-current", icons::CURRENT));
+    let places = places(&first.kind);
+    let shown = places.len() + usize::from(is_head) + usize::from(busy.is_some());
+    let name_room = width - 16. - 2. * LABEL_PADDING - shown as f32 * LABEL_ICON;
+    let outlined = skin(cx).labels == LabelStyle::Outlined;
+    let dot_room = if outlined { LABEL_DOT + 4. } else { 0. };
+    let small = name_room - dot_room < LABEL_NAME;
+    let tip = tag.as_ref().map(|tag| tag.tip.clone()).or(busy.clone());
+    let tip = tip.map(|tip| match small {
+        true => format!("{text}\n{tip}"),
+        false => tip,
+    });
     let color = lane_hsla(lane, cx);
     let theme = cx.theme();
-    let outlined = skin(cx).labels == LabelStyle::Outlined;
     let on_lane = skin(cx).lane_ink.map(rgb_hex);
     let (fill, ink) = match (is_head, on_lane) {
         // Where every label is colored, the current branch is the one that is not.
@@ -782,7 +813,7 @@ fn refs_cell(
                 .aria_label(text.clone())
                 .max_w(zoomed(width - 16.))
                 .h(zoomed(LABEL_HEIGHT))
-                .px(zoomed(9.))
+                .px(zoomed(LABEL_PADDING))
                 .flex()
                 .items_center()
                 .gap_1()
@@ -793,41 +824,43 @@ fn refs_cell(
                 .text_color(ink)
                 .text_size(zoomed(LABEL_TEXT))
                 .when(is_head, |label| label.font_weight(FontWeight::MEDIUM))
-                .when_some(
-                    tag.as_ref()
-                        .map(|tag| tag.tip.clone())
-                        .or(busy.clone())
-                        .or_else(|| branch_tip(&first)),
-                    |label, tip| {
-                        label.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    },
-                )
+                .when_some(tip.or_else(|| branch_tip(&first)), |label, tip| {
+                    label.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                })
                 .on_click(move |event: &ClickEvent, _, cx| {
                     if event.click_count() == 2 {
                         let _ = view.update(cx, |view, cx| view.switch_to_label(&first, cx));
                     }
                 })
-                .when(busy.is_some(), |label| {
-                    label.child(
-                        div()
-                            .id(("busy-label", row))
-                            .test_support()
-                            .flex_none()
-                            .child(Icon::new(icons::WORKTREE).xsmall()),
-                    )
+                .map(|label| match small {
+                    // One whole icon: the bubble has the rest.
+                    true => {
+                        let icons = current.into_iter().chain(places);
+                        label
+                            // Without its dot, the icon has the color of the lane.
+                            .when(outlined && !is_head, |label| label.text_color(color))
+                            .px_0()
+                            .w(zoomed(SMALL_LABEL))
+                            .justify_center()
+                            .children(icons.take(1).map(icon))
+                    }
+                    false => label
+                        .when(busy.is_some(), |label| {
+                            label.child(icon(("busy-label", icons::WORKTREE)))
+                        })
+                        .children(outlined.then(|| {
+                            div()
+                                .id(("label-dot", row))
+                                .test_support()
+                                .flex_none()
+                                .size(zoomed(LABEL_DOT))
+                                .rounded_full()
+                                .bg(color)
+                        }))
+                        .children(current.map(icon))
+                        .child(div().min_w_0().truncate().child(text))
+                        .children(places.into_iter().map(icon)),
                 })
-                .children(outlined.then(|| {
-                    div()
-                        .id(("label-dot", row))
-                        .test_support()
-                        .flex_none()
-                        .size(zoomed(LABEL_DOT))
-                        .rounded_full()
-                        .bg(color)
-                }))
-                .children(is_head.then(|| icon(("label-current", icons::CURRENT))))
-                .child(div().min_w_0().truncate().child(text))
-                .children(places)
                 .map(|label| match tag {
                     Some(tag) => label
                         .context_menu(move |menu, _, cx| {

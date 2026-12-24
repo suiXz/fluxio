@@ -236,3 +236,36 @@ fn the_graph_gives_way_in_a_small_window_and_comes_back(cx: &mut TestAppContext)
     let widths = cx.update(|cx| view.read(cx).column_widths());
     assert_eq!(widths, ColumnWidths::default());
 }
+
+#[gpui_kit::test]
+fn labels_become_a_whole_icon_in_a_narrow_column(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    let labelled: Vec<usize> = cx.update(|cx| {
+        let labels = &view.read(cx).snapshot().unwrap().labels;
+        (0..12).filter(|&row| !labels[row].is_empty()).collect()
+    });
+    assert!(labelled.len() > 1);
+    drag(cx, handle, "resize-refs", -1000.);
+    let title = bounds(cx, handle, "header-refs");
+    assert_eq!(title.size.width, px(40.));
+    let ids = ["label-current", "label-local", "label-remote", "label-tag"];
+    for row in labelled {
+        let label = bounds(cx, handle, ("ref-label", row));
+        let icons: Vec<Bounds<Pixels>> = cx
+            .update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                ids.iter()
+                    .filter_map(|&id| window.try_find((id, row)))
+                    .map(|icon| icon.bounds())
+                    .collect()
+            })
+            .unwrap();
+        let [icon] = icons[..] else {
+            panic!("row {row}: {} icons", icons.len());
+        };
+        let off = (icon.center().x - label.center().x).abs();
+        assert!(off <= px(0.6), "row {row}: {icon:?} in {label:?}");
+        assert!(icon.left() > label.left() && icon.right() < label.right());
+        assert!(label.right() <= title.right());
+    }
+}
