@@ -3,6 +3,20 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.23.0] - 2026-12-24
+
+### Added
+
+- *Put … Back Here…* on any commit of the graph: the changes of the commits that leave stay staged,
+  stay unstaged or leave the files, as with `git reset --soft`, `--mixed` or `--keep`.
+- *Erase Everything* in the same window, as with `git reset --hard`: it lists the files it erases
+  first. *Undo* brings them back, except your own files that git replaces for good, shown apart.
+- *Erase the Uncommitted Changes…* on the current commit, with the same list and the same *Undo*.
+- *Undo This Commit* on the last commit of the graph: its files stay staged and its message comes back.
+  Fluxio asks first when the commit was already pushed, and offers a revert.
+- *Undo* also takes back a commit, an amend, a dropped stash and a deleted branch.
+- Deleting a branch lists the commits that only it keeps; *Delete Anyway* goes on.
+
 ## [0.22.0] - 2026-12-24
 
 ### Added
@@ -458,6 +472,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.23.0]: https://github.com/suiXz/fluxio/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/suiXz/fluxio/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/suiXz/fluxio/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/suiXz/fluxio/compare/v0.19.0...v0.20.0
