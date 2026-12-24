@@ -405,3 +405,54 @@ fn a_file_only_taken_out_of_the_index_comes_back_as_it_was() {
     let left = std::fs::read_to_string(fixture.root.join("b.txt")).unwrap();
     assert_eq!(left, "mine\n");
 }
+
+#[test]
+fn a_deleted_branch_comes_back_with_what_it_followed() {
+    let fixture = fixture();
+    let root = &fixture.root;
+    git(root, &["branch", "side"]);
+    git(root, &["config", "branch.side.remote", "origin"]);
+    git(root, &["config", "branch.side.merge", "refs/heads/gone"]);
+    let at = fixture.id("side");
+    let never = AtomicBool::new(false);
+    let delete = GitAction::Delete {
+        branch: "side".into(),
+        at: at.clone(),
+    };
+    let kept = fixture.user.run_keeping(&delete, &never).unwrap();
+    assert_eq!(git(root, &["branch", "--list", "side"]), "");
+    let restore = GitAction::RestoreBranch {
+        branch: "side".into(),
+        at: at.clone(),
+        upstream: kept.upstream,
+    };
+    fixture.user.run(&restore).unwrap();
+    assert_eq!(fixture.id("side"), at);
+    assert_eq!(git(root, &["config", "branch.side.remote"]), "origin");
+    let merge = git(root, &["config", "branch.side.merge"]);
+    assert_eq!(merge, "refs/heads/gone");
+    assert!(fixture.user.run(&restore).is_err(), "it is there again");
+}
+
+#[test]
+fn a_dropped_stash_comes_back_first_with_its_name_and_new_files() {
+    let fixture = fixture();
+    let root = &fixture.root;
+    fixture.write("new.txt", "new\n");
+    git(root, &["stash", "push", "-q", "-u", "-m", "Older work"]);
+    fixture.write("a.txt", "changed\n");
+    git(root, &["stash", "push", "-q", "-m", "Newer work"]);
+    let stash = fixture.id("stash@{1}");
+    let drop = GitAction::StashDrop {
+        stash: stash.clone(),
+    };
+    let kept = fixture.user.run_keeping(&drop, &AtomicBool::new(false));
+    let message = kept.unwrap().message.unwrap();
+    assert_eq!(message, "On main: Older work");
+    let restore = GitAction::RestoreStash { stash, message };
+    fixture.user.run(&restore).unwrap();
+    let list = git(root, &["stash", "list", "--format=%gs"]);
+    assert_eq!(list, "On main: Older work\nOn main: Newer work");
+    git(root, &["stash", "pop", "-q"]);
+    assert_eq!(fixture.status(), ["?? new.txt"]);
+}

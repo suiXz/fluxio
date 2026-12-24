@@ -78,8 +78,14 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 - Reflog: where HEAD or a branch has been, with the commits no branch holds any more. Create a
   branch on a lost commit, check it out, cherry-pick it, or put the current branch back on an entry
   (with *Undo*).
-- Undo the last cherry-pick, revert, merge or rebase, from its message or the *Repository* menu: the
-  branch goes back where it was, or a revert is made if it was already pushed.
+- Put the current branch back on any commit (right click): its changes stay staged, stay unstaged or
+  leave the files, as with `git reset --soft`, `--mixed` or `--keep`. `--hard` is there too: it lists
+  the files it erases, names apart the ones git would replace for good, and *Undo* brings the rest back.
+- Undo the last commit from the graph: its files stay staged and its message comes back.
+- Undo the last action, from its message or the *Repository* menu: a commit, an amend, a cherry-pick,
+  a revert, a merge, a rebase, a branch put back, a branch deleted or a stash dropped. When a
+  cherry-pick, a revert or a merge was already pushed, a revert is made instead.
+- Delete a branch git thinks is not merged, after seeing the commits that only it keeps.
 - Merges, rebases, cherry-picks and reverts stopped by conflicts: a banner to continue, skip a
   commit or abort, and a conflict editor on three columns, your work, the result and what comes in,
   with an arrow to take each side, keyboard shortcuts and columns that scroll together; or open the

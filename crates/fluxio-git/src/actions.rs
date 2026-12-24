@@ -9,7 +9,7 @@ use fluxio_core::{CommitId, OperationKind, PushTarget, RebasePlan, without_secre
 use crate::process::{self, Stop};
 use crate::programs::TerminalEnv;
 use crate::rebase::shell_quote;
-use crate::reset::{Kept, ResetMode};
+use crate::reset::{Followed, Kept, ResetMode};
 
 /// Folder of the git directory where an interactive rebase keeps its plan and messages.
 const REBASE_FILES: &str = "fluxio-rebase";
@@ -125,9 +125,16 @@ pub enum GitAction {
         from: String,
         to: String,
     },
-    /// Git refuses when the branch is not merged.
+    /// Deletes a branch still on `at`, merged or not.
     Delete {
         branch: String,
+        at: CommitId,
+    },
+    /// Creates again a branch deleted on `at`, with what it followed.
+    RestoreBranch {
+        branch: String,
+        at: CommitId,
+        upstream: Option<Followed>,
     },
     /// Reads every remote again; the local branches and the files do not change.
     /// Adds a remote, without fetching from it.
@@ -303,6 +310,11 @@ pub enum GitAction {
     StashDrop {
         stash: CommitId,
     },
+    /// Lists a dropped stash again, first.
+    RestoreStash {
+        stash: CommitId,
+        message: String,
+    },
     /// Puts a tag on a commit: annotated with `message`, lightweight without.
     CreateTag {
         name: String,
@@ -386,7 +398,8 @@ impl GitAction {
         match self {
             GitAction::Switch { branch }
             | GitAction::Create { branch, .. }
-            | GitAction::Delete { branch } => vec![branch],
+            | GitAction::Delete { branch, .. }
+            | GitAction::RestoreBranch { branch, .. } => vec![branch],
             GitAction::Track { branch, remote_ref } => vec![branch, remote_ref],
             GitAction::Rename { from, to } => vec![from, to],
             GitAction::UndoTo { branch, .. }
@@ -504,6 +517,8 @@ impl GitAction {
             | GitAction::ResetBranch { to: commit, .. }
             | GitAction::UndoReset { to: commit, .. }
             | GitAction::MoveBranch { to: commit, .. }
+            | GitAction::RestoreBranch { at: commit, .. }
+            | GitAction::RestoreStash { stash: commit, .. }
             | GitAction::Rebase { onto: commit, .. }
             | GitAction::RebaseInteractive { onto: commit, .. }
             | GitAction::CreateTag { at: commit, .. }
@@ -563,7 +578,12 @@ impl GitAction {
                 vec!["branch", "--no-track", branch, at.as_str()]
             }
             GitAction::Rename { from, to } => vec!["branch", "--move", from, to],
-            GitAction::Delete { branch } => vec!["branch", "--delete", branch],
+            // What it loses was shown: git only knows about HEAD and the followed branch.
+            GitAction::Delete { branch, .. } => vec!["branch", "--delete", "--force", branch],
+            // Followed by the branch it followed.
+            GitAction::RestoreBranch { branch, at, .. } => {
+                vec!["branch", "--no-track", branch, at.as_str()]
+            }
             GitAction::AddRemote { name, address } => vec!["remote", "add", "--", name, address],
             GitAction::RenameRemote { from, to } => vec!["remote", "rename", "--", from, to],
             GitAction::SetRemoteAddress {
@@ -738,6 +758,9 @@ impl GitAction {
             GitAction::StashApply { .. } => vec!["stash", "apply"],
             GitAction::StashPop { .. } => vec!["stash", "pop"],
             GitAction::StashDrop { .. } => vec!["stash", "drop"],
+            GitAction::RestoreStash { stash, message } => {
+                vec!["stash", "store", "--message", message, stash.as_str()]
+            }
             GitAction::CreateTag {
                 name,
                 at,
@@ -993,7 +1016,9 @@ impl Git {
             self.launch(self.command().args(action.args()), None, cancelled)?;
             return self.bring(branch, upstream, *mode, *stash);
         }
-        if let GitAction::MoveBranch { branch, from, .. } = action {
+        if let GitAction::MoveBranch { branch, from, .. } | GitAction::Delete { branch, at: from } =
+            action
+        {
             let tip = self.read(&[
                 "rev-parse",
                 "--verify",
@@ -1019,6 +1044,13 @@ impl Git {
             if !self.is_on(branch) || head.as_deref() != Some(from.as_str()) {
                 return Err(GitProblem::HeadMoved.into());
             }
+        }
+        if let GitAction::RestoreBranch {
+            branch, upstream, ..
+        } = action
+        {
+            self.launch(self.command().args(action.args()), None, cancelled)?;
+            return self.follow_again(branch, upstream.as_ref(), cancelled);
         }
         if let GitAction::UndoReset {
             from,

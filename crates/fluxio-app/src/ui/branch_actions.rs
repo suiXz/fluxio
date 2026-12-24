@@ -109,7 +109,7 @@ fn failure_title(action: &GitAction) -> String {
         }
         GitAction::Create { branch, .. } => t!("branch.failed.create", name = branch),
         GitAction::Rename { from, .. } => t!("branch.failed.rename", name = from),
-        GitAction::Delete { branch } => t!("branch.failed.delete", name = branch),
+        GitAction::Delete { branch, .. } => t!("branch.failed.delete", name = branch),
         GitAction::AddRemote { name, .. } => t!("remote.failed.add", name = name),
         GitAction::RenameRemote { from: name, .. } | GitAction::SetRemoteAddress { name, .. } => {
             t!("remote.failed.edit", name = name)
@@ -147,7 +147,9 @@ fn failure_title(action: &GitAction) -> String {
             t!("undo.failed")
         }
         GitAction::ResetBranch { .. } => t!("reflog.reset_failed"),
-        GitAction::UndoReset { .. } => t!("undo.failed"),
+        GitAction::UndoReset { .. }
+        | GitAction::RestoreBranch { .. }
+        | GitAction::RestoreStash { .. } => t!("undo.failed"),
         GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => t!("rebase.failed"),
         GitAction::AddWorktree { .. } => t!("worktree.failed.add"),
         GitAction::RemoveWorktree { .. } => t!("worktree.failed.remove"),
@@ -337,15 +339,44 @@ impl RepoView {
     }
 
     pub fn ask_delete(&mut self, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(snapshot) = self.snapshot() else {
+            return;
+        };
+        let mut refs = snapshot.refs.iter();
+        let Some(at) = refs
+            .find(|r| r.kind == RefKind::LocalBranch && r.name == branch)
+            .map(|r| r.target.clone())
+        else {
+            return;
+        };
+        let lost = snapshot.only_on(branch);
+        let mut lines: Vec<String> = lost
+            .iter()
+            .take(MAX_LISTED)
+            .map(|c| format!("{} {}", c.id.short(), c.summary))
+            .collect();
+        if lost.len() > MAX_LISTED {
+            lines.push(format!("+{}", lost.len() - MAX_LISTED));
+        }
+        let warning = match lost.len() {
+            0 => None,
+            1 => Some(t!("branch.delete.lost.one", count = 1).into_owned()),
+            count => Some(t!("branch.delete.lost.other", count = count).into_owned()),
+        };
+        let button = match lost.is_empty() {
+            true => t!("branch.delete.confirm"),
+            false => t!("branch.delete.anyway"),
+        };
         let confirm = Confirm {
-            warning: None,
+            warning,
             other: None,
-            lines: Vec::new(),
+            lines,
             title: t!("branch.delete.title", name = branch).into_owned(),
             text: t!("branch.delete.text").into_owned(),
-            button: t!("branch.delete.confirm").into_owned(),
+            button: button.into_owned(),
             actions: vec![GitAction::Delete {
                 branch: branch.to_owned(),
+                at,
             }],
         };
         self.ask(confirm, window, cx);
@@ -732,7 +763,7 @@ impl RepoView {
                             Outcome::Done(_) => None,
                         });
                         if let Outcome::Done(kept) = outcome {
-                            view.keep_for_undo(kept);
+                            view.keep_for_undo(&asked, kept);
                         }
                         if let GitAction::Commit { message } | GitAction::Amend { message, .. } =
                             &asked

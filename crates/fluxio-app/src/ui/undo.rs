@@ -2,7 +2,7 @@
 
 use fluxio_core::{CommitId, Head, OperationKind, RefKind};
 use fluxio_git::actions::GitAction;
-use fluxio_git::reset::{Kept, ResetMode};
+use fluxio_git::reset::{Followed, Kept, ResetMode};
 use gpui_kit::{Context, Window};
 use rust_i18n::t;
 
@@ -30,6 +30,17 @@ pub enum LastAction {
     Tag(DeletedTag),
     /// A submodule removed, until it is committed.
     Submodule(String),
+    /// A branch deleted: its commit, and what it followed.
+    Branch {
+        name: String,
+        at: CommitId,
+        upstream: Option<Followed>,
+    },
+    /// A stash dropped, and its name.
+    Stash {
+        stash: CommitId,
+        message: String,
+    },
 }
 
 /// What was just undone, announced once it is back.
@@ -38,6 +49,8 @@ pub enum Undone {
     /// The branch, and the commit it is on again if it has one.
     Moved(UndoKind, String, Option<CommitId>),
     Tag(DeletedTag),
+    Branch(String),
+    Stash(String),
 }
 
 /// The message of a commit taken back or put again, and what the form does with it.
@@ -190,7 +203,25 @@ impl RepoView {
     }
 
     /// Takes what git gave for the undo of the action that has just ended.
-    pub(super) fn keep_for_undo(&mut self, kept: Kept) {
+    pub(super) fn keep_for_undo(&mut self, action: &GitAction, kept: Kept) {
+        match action {
+            GitAction::Delete { branch, at } => {
+                self.last_action = Some(LastAction::Branch {
+                    name: branch.clone(),
+                    at: at.clone(),
+                    upstream: kept.upstream,
+                });
+                return;
+            }
+            GitAction::StashDrop { stash } => {
+                self.last_action = Some(LastAction::Stash {
+                    stash: stash.clone(),
+                    message: kept.message.unwrap_or_default(),
+                });
+                return;
+            }
+            _ => {}
+        }
         if let Some(LastAction::Moved(undoable)) = &mut self.last_action
             && let UndoKind::Reset(mode) = undoable.kind
             && undoable.after.is_none()
@@ -218,6 +249,8 @@ impl RepoView {
             (GitAction::DeleteTag { .. } | GitAction::DeleteRemoteTag { .. }, last) => {
                 matches!(last, LastAction::Tag(_))
             }
+            (GitAction::Delete { .. }, last) => matches!(last, LastAction::Branch { .. }),
+            (GitAction::StashDrop { .. }, last) => matches!(last, LastAction::Stash { .. }),
             (GitAction::RemoveSubmodule { .. }, last) => matches!(last, LastAction::Submodule(_)),
             (_, LastAction::Moved(undoable)) => match action {
                 GitAction::Continue(
@@ -382,6 +415,18 @@ impl RepoView {
                 action
             }
             Some(LastAction::Submodule(path)) => GitAction::RestoreSubmodule { path },
+            Some(LastAction::Branch { name, at, upstream }) => {
+                self.undone = Some(Undone::Branch(name.clone()));
+                GitAction::RestoreBranch {
+                    branch: name,
+                    at,
+                    upstream,
+                }
+            }
+            Some(LastAction::Stash { stash, message }) => {
+                self.undone = Some(Undone::Stash(message.clone()));
+                GitAction::RestoreStash { stash, message }
+            }
             Some(LastAction::Moved(undoable)) => {
                 let Some(action) = action else {
                     return;
@@ -412,6 +457,8 @@ impl RepoView {
                 };
                 (t!("tag.done.restore"), text)
             }
+            Undone::Branch(name) => (t!("undo.branch"), name.into()),
+            Undone::Stash(message) => (t!("undo.stash"), message.into()),
             Undone::Moved(kind, branch, tip) => {
                 let title = match kind {
                     UndoKind::CherryPick => t!("undo.cherry_pick"),

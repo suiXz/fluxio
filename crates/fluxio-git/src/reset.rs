@@ -51,6 +51,17 @@ pub struct Kept {
     pub index_after: Option<String>,
     /// Commit of the uncommitted changes a hard reset erased, made like a stash.
     pub changes: Option<String>,
+    /// What a deleted branch followed.
+    pub upstream: Option<Followed>,
+    /// How a dropped stash was named.
+    pub message: Option<String>,
+}
+
+/// A remote and its branch, as the settings of git write them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Followed {
+    pub remote: String,
+    pub merge: String,
 }
 
 impl Kept {
@@ -82,11 +93,51 @@ impl Git {
             self.check_hard(to, replaced)?;
             kept.changes = self.put_changes_away(cancelled)?;
         }
+        match action {
+            GitAction::Delete { branch, .. } => kept.upstream = self.followed_by(branch),
+            GitAction::StashDrop { stash } => kept.message = self.stash_message(stash),
+            _ => {}
+        }
         self.run_until(action, cancelled)?;
         if resets {
             kept.index_after = self.index_tree();
         }
         Ok(kept)
+    }
+
+    fn followed_by(&self, branch: &str) -> Option<Followed> {
+        let setting = |name: &str| {
+            let key = format!("branch.{branch}.{name}");
+            self.read(&["config", "--get", &key])
+        };
+        Some(Followed {
+            remote: setting("remote")?,
+            merge: setting("merge")?,
+        })
+    }
+
+    fn stash_message(&self, stash: &CommitId) -> Option<String> {
+        let list = self.read(&["stash", "list", "--format=%H %gs"])?;
+        let mut names = list.lines().filter_map(|line| line.split_once(' '));
+        let (_, message) = names.find(|(id, _)| *id == stash.as_str())?;
+        Some(message.to_owned())
+    }
+
+    /// Makes a branch follow the remote one it followed, even one that is gone.
+    pub(crate) fn follow_again(
+        &self,
+        branch: &str,
+        followed: Option<&Followed>,
+        cancelled: &AtomicBool,
+    ) -> Result<(), GitFailure> {
+        let Some(Followed { remote, merge }) = followed else {
+            return Ok(());
+        };
+        for (name, value) in [("remote", remote), ("merge", merge)] {
+            let key = format!("branch.{branch}.{name}");
+            self.step(&["config", &key, value], cancelled)?;
+        }
+        Ok(())
     }
 
     /// Writes the index as a tree, which changes neither the index nor the files.

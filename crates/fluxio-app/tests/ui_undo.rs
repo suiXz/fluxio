@@ -626,3 +626,85 @@ fn an_undo_refused_can_be_asked_again(cx: &mut TestAppContext) {
     fixture.undo(cx);
     assert_eq!(fixture.status(), status);
 }
+
+impl Fixture {
+    fn ask(
+        &self,
+        cx: &mut TestAppContext,
+        ask: impl FnOnce(&mut RepoView, &mut gpui_kit::Window, &mut gpui_kit::Context<RepoView>),
+    ) {
+        cx.update_window(self.handle, |_, window, cx| {
+            self.view.update(cx, |view, cx| ask(view, window, cx))
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn a_branch_deleted_with_its_commits_is_brought_back(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        clean(demo);
+        git(demo, &["switch", "-q", "-c", "side"]);
+        git(demo, &["commit", "-q", "--allow-empty", "-m", "Only here"]);
+        git(demo, &["switch", "-q", "main"]);
+        git(demo, &["config", "branch.side.remote", "."]);
+        git(demo, &["config", "branch.side.merge", "refs/heads/main"]);
+    });
+    let at = fixture.at("side");
+    fixture.ask(cx, |view, window, cx| view.ask_delete("side", window, cx));
+    let list = fixture.label(cx, "prompt-list");
+    assert_eq!(list, Some(format!("{} Only here", &at[..7])));
+    let warning = fixture.label(cx, "prompt-warning");
+    assert_eq!(warning.as_deref(), Some("1 commit is on this branch only."));
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(git(&fixture.demo, &["branch", "--list", "side"]), "");
+    fixture.click(cx, ("notification-undo", 0usize));
+    assert_eq!(fixture.at("side"), at);
+    let merge = git(&fixture.demo, &["config", "branch.side.merge"]);
+    assert_eq!(merge, "refs/heads/main");
+    assert_eq!(fixture.said(cx).as_deref(), Some("Branch put back"));
+}
+
+#[gpui_kit::test]
+fn commits_kept_elsewhere_are_not_counted_as_lost(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        clean(demo);
+        for (branch, keeper) in [
+            ("on-a-remote", "refs/remotes/origin/kept"),
+            ("on-a-tag", "refs/tags/kept"),
+            ("on-a-branch", "refs/heads/kept"),
+        ] {
+            git(demo, &["switch", "-q", "-c", branch, "main"]);
+            git(demo, &["commit", "-q", "--allow-empty", "-m", branch]);
+            git(demo, &["update-ref", keeper, "HEAD"]);
+        }
+        git(demo, &["switch", "-q", "main"]);
+    });
+    for branch in ["on-a-remote", "on-a-tag", "on-a-branch"] {
+        fixture.ask(cx, |view, window, cx| view.ask_delete(branch, window, cx));
+        assert_eq!(fixture.label(cx, "prompt-warning"), None, "{branch}");
+        fixture.click(cx, "prompt-confirm");
+        assert_eq!(git(&fixture.demo, &["branch", "--list", branch]), "");
+    }
+}
+
+#[gpui_kit::test]
+fn a_dropped_stash_is_brought_back(cx: &mut TestAppContext) {
+    let fixture = open(cx, clean);
+    let stash = cx.update(|cx| {
+        let refs = &fixture.view.read(cx).snapshot().unwrap().refs;
+        refs.iter().find(|r| r.name == "stash@{0}").cloned()
+    });
+    let stash = stash.unwrap();
+    let before = git(&fixture.demo, &["stash", "list"]);
+    fixture.ask(cx, |view, window, cx| view.ask_drop(&stash, window, cx));
+    fixture.click(cx, "prompt-confirm");
+    assert_ne!(git(&fixture.demo, &["stash", "list"]), before);
+    fixture.undo(cx);
+    assert_eq!(git(&fixture.demo, &["stash", "list"]), before);
+    assert_eq!(
+        fixture.said(cx).as_deref(),
+        Some("Stash put back, first in the list")
+    );
+}
