@@ -34,7 +34,9 @@ fn manifest(root: &Path, name: &str) -> std::path::PathBuf {
 }
 
 fn check(root: &Path) -> Output {
-    Command::new(root.join("scripts/check-release.sh"))
+    // Read by bash, not executed: a script just copied may still be busy in the fork of another test.
+    Command::new("bash")
+        .arg(root.join("scripts/check-release.sh"))
         .arg(root.join("notes.md"))
         .output()
         .unwrap()
