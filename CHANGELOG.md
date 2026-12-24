@@ -3,6 +3,31 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.22.0] - 2026-12-24
+
+### Added
+
+- Select several commits in the graph: ⌘ click adds or takes out one, ⇧ click goes on to a commit and
+  follows the branch, ⇧↑ and ⇧↓ take one more or less, Escape ends. The panel on the right lists them.
+- Cherry-pick or revert the selected commits in one go, one new commit each. A conflict on the way
+  says how far the series is; *Undo* and *Abort* take the whole series back.
+- *Squash into One…*, *Fixup into the Oldest…* and *Drop These Commits…* open the interactive rebase
+  with the plan already set. Nothing runs before you start it.
+- Copy the SHAs or the summaries of the selected commits, or compare two of them.
+- The command palette offers what can be done with the selected commits.
+
+### Changed
+
+- A series that a changed file or a merge would stop halfway is refused before anything runs. It names
+  the files, and offers to stash them.
+- A revert that is part of a series can skip a commit, as a cherry-pick does.
+
+### Fixed
+
+- A series of cherry-picks or reverts started in a terminal and stopped between two commits now shows
+  its banner. When going on would leave a commit out without a word, only *Abort* is offered.
+- Keeping an empty commit during a series now goes on with the rest of the series.
+
 ## [0.21.0] - 2026-12-24
 
 ### Added
@@ -433,6 +458,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.22.0]: https://github.com/suiXz/fluxio/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/suiXz/fluxio/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/suiXz/fluxio/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/suiXz/fluxio/compare/v0.18.0...v0.19.0
