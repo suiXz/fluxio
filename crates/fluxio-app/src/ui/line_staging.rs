@@ -11,6 +11,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::repo_view::{DiffSource, RepoView};
+use super::theme::skin;
 use super::working::small_button;
 use super::zoomed;
 use crate::i18n::explain_read_error;
@@ -207,7 +208,7 @@ pub(super) fn margin_button(
             .left(zoomed(2.))
             .top(zoomed(2.))
             .size(zoomed(16.))
-            .rounded_full()
+            .rounded(zoomed(skin(cx).button_radius))
             .flex()
             .items_center()
             .justify_center()
@@ -245,7 +246,9 @@ pub(super) fn hunk_button(
     );
     let theme = cx.theme();
     // Stands out on the gray of the header.
-    let frame = div().rounded_full().bg(theme.background);
+    let frame = div()
+        .rounded(zoomed(skin(cx).button_radius))
+        .bg(theme.background);
     Some(
         frame
             .text_color(theme.foreground)

@@ -876,7 +876,7 @@ pub(super) fn render_prompt(
         .flex()
         .flex_col()
         .gap_3()
-        .rounded(zoomed(skin(cx).pane_radius))
+        .rounded(zoomed(skin(cx).card_radius))
         .border_1()
         .border_color(theme.border)
         .bg(theme.popover)
@@ -1018,7 +1018,7 @@ pub(super) fn dialog(content: impl IntoElement, cx: &App) -> gpui_kit::Stateful<
                 .w(zoomed(CARD_WIDTH))
                 .max_h_full()
                 .p_4()
-                .rounded(zoomed(skin(cx).pane_radius))
+                .rounded(zoomed(skin(cx).card_radius))
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.popover)
@@ -1067,7 +1067,7 @@ pub(super) fn button<V: 'static>(
         .aria_label(text.clone())
         .px_3()
         .py_1()
-        .rounded_full()
+        .rounded(zoomed(skin(cx).button_radius))
         .map(|button| match look {
             Look::Plain => button
                 .cursor_pointer()

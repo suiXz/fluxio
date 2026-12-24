@@ -164,7 +164,7 @@ fn entry(
         .test_support()
         .px_4()
         .py_2()
-        .rounded_full()
+        .rounded(zoomed(skin(cx).button_radius))
         .border_1()
         .border_color(theme.border)
         .bg(theme.group_box)

@@ -7,7 +7,7 @@ use gpui_kit::{
 
 use super::commit_list::DIMMED;
 use super::icons;
-use super::theme::{lane_hsla, skin};
+use super::theme::{lane_hsla, rgb_hex, skin};
 use crate::model::geometry::{Dotted, Metrics, Pt, Stroke, corner, lane_x, row_strokes};
 use crate::model::graph_column::{GraphColumn, Pile};
 use crate::model::skin::Skin;
@@ -68,7 +68,7 @@ fn dashes(row_height: f32) -> [f32; 2] {
     [DASH, step - DASH]
 }
 
-/// Graph cell of one row: lane lines, the colored band and the node.
+/// Graph cell of one row: lane lines and the node.
 pub fn graph_cell(
     row_ix: usize,
     row: &GraphRow,
@@ -93,6 +93,7 @@ pub fn graph_cell(
     let skin = skin(cx);
     let color = lane_hsla(row.lane, cx);
     let background = cx.theme().background;
+    let ink = skin.lane_ink.map(rgb_hex);
 
     // Nodes keep a fixed size and do not shrink with narrow lanes.
     let zoom = metrics.zoom;
@@ -102,8 +103,11 @@ pub fn graph_cell(
             .size(px(node_size))
             .rounded_full()
             .border_2()
-            .border_color(color)
-            .bg(background)
+            .map(|node| match ink {
+                // The border cuts the lanes around the node.
+                Some(ink) => node.border_color(background).bg(color).text_color(ink),
+                None => node.border_color(color).bg(background),
+            })
             .flex()
             .items_center()
             .justify_center()
@@ -145,17 +149,6 @@ pub fn graph_cell(
         .w(px(width))
         .h(px(metrics.row_height))
         .flex_none()
-        .when(skin.band_opacity > 0.0, |cell| {
-            cell.child(
-                div()
-                    .absolute()
-                    .left(px(node_x))
-                    .top(px(mid - (skin.node / 2.0 - 2.0) * zoom))
-                    .h(px((skin.node - 4.0) * zoom))
-                    .right_0()
-                    .bg(color.opacity(skin.band_opacity)),
-            )
-        })
         .when(labelled && skin.link_opacity > 0.0, |cell| {
             cell.child(
                 div()

@@ -9,7 +9,7 @@ use gpui_kit::{
     WindowBackgroundAppearance, WindowOptions, div, point, prelude::*, px, transparent_black,
 };
 
-use super::theme::{frame_opacity, skin};
+use super::theme::{frame_opacity, rgb_hex, skin};
 use super::zoomed;
 use crate::model::skin::quiet_text_boost;
 
@@ -86,6 +86,40 @@ pub fn quiet_text(cx: &App) -> Hsla {
     theme
         .muted_foreground
         .blend(theme.foreground.opacity(boost))
+}
+
+/// Colors of what is laid on the top of the main window: the tabs and the actions.
+pub struct Header {
+    /// Behind it; without any, the frame shows.
+    pub fill: Option<Hsla>,
+    pub ink: Hsla,
+    pub quiet: Hsla,
+    pub hover: Hsla,
+    /// Behind the current tab.
+    pub active: Hsla,
+}
+
+pub fn header(cx: &App) -> Header {
+    let theme = cx.theme();
+    match skin(cx).vivid {
+        Some(vivid) => {
+            let ink = rgb_hex(vivid.ink);
+            Header {
+                fill: Some(rgb_hex(vivid.fill)),
+                ink,
+                quiet: ink.opacity(0.85),
+                hover: ink.opacity(0.09),
+                active: ink.opacity(0.13),
+            }
+        }
+        None => Header {
+            fill: None,
+            ink: theme.foreground,
+            quiet: quiet_text(cx),
+            hover: theme.list_hover,
+            active: theme.accent,
+        },
+    }
 }
 
 /// The strip at the top of a window, that moves it on macOS. The content that takes clicks calls

@@ -20,10 +20,12 @@ use super::theme::skin;
 use super::{icons, zoomed};
 use crate::i18n::current_language;
 use crate::model::branch_state::BranchState;
+use crate::model::skin::ActionStyle;
 
-/// Text of the branch, the title of the window.
-const BRANCH_TEXT: f32 = 15.0;
 const GROUP_HEIGHT: f32 = 34.0;
+const BLOCK_HEIGHT: f32 = 40.0;
+/// Space at the right of the actions, where the panels touch the edge of the window.
+const MIN_MARGIN: f32 = 8.0;
 
 impl RepoView {
     /// Fetches from every remote.
@@ -190,13 +192,16 @@ pub(super) fn counts_of(text: impl std::fmt::Display, sign: &str, count: usize) 
 }
 
 pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement {
+    let header = shell::header(cx);
     div()
         .id("toolbar")
         .test_support()
         .flex_none()
         .h(zoomed(skin(cx).toolbar_height))
         .pl(zoomed(18.))
-        .pr(zoomed(skin(cx).gutter))
+        .pr(zoomed(skin(cx).gutter.max(MIN_MARGIN)))
+        .when_some(header.fill, |bar, fill| bar.bg(fill))
+        .text_color(header.ink)
         .flex()
         .items_center()
         .gap_3()
@@ -220,7 +225,7 @@ fn place(view: &RepoView, cx: &Context<RepoView>) -> impl IntoElement {
             Some(upstream) => t!("toolbar.gone", name = upstream.name),
             None => t!("toolbar.no_upstream"),
         });
-    let muted = shell::quiet_text(cx);
+    let muted = shell::header(cx).quiet;
     div()
         .flex_1()
         .min_w_0()
@@ -234,7 +239,7 @@ fn place(view: &RepoView, cx: &Context<RepoView>) -> impl IntoElement {
                 .aria_label(name.clone())
                 .min_w_0()
                 .truncate()
-                .text_size(zoomed(BRANCH_TEXT))
+                .text_size(zoomed(skin(cx).place_text))
                 .font_weight(FontWeight::BOLD)
                 .child(name)
         }))
@@ -264,7 +269,7 @@ fn running(view: &RepoView, cx: &Context<RepoView>) -> Option<impl IntoElement> 
             .items_center()
             .gap_2()
             .text_xs()
-            .text_color(shell::quiet_text(cx))
+            .text_color(shell::header(cx).quiet)
             .child(t!("branch.running"))
             .when(view.is_on_network(), |status| {
                 status.child(
@@ -272,7 +277,7 @@ fn running(view: &RepoView, cx: &Context<RepoView>) -> Option<impl IntoElement> 
                         .id("git-stop")
                         .test_support()
                         .px_2()
-                        .rounded_full()
+                        .rounded(zoomed(skin(cx).button_radius))
                         .border_1()
                         .border_color(theme.border)
                         .cursor_pointer()
@@ -287,8 +292,9 @@ fn running(view: &RepoView, cx: &Context<RepoView>) -> Option<impl IntoElement> 
 fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
     let entity = cx.entity().downgrade();
     let current = view.pull_mode;
+    let ink = shell::header(cx).ink;
     let menu = Button::new("pull-menu-button")
-        .icon(icons::MORE)
+        .icon(Icon::new(icons::MORE).text_color(ink))
         .ghost()
         .xsmall()
         .dropdown_menu(move |menu, _, cx| {
@@ -308,7 +314,7 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
         });
     let entity = cx.entity().downgrade();
     let push_menu = Button::new("push-menu-button")
-        .icon(icons::MORE)
+        .icon(Icon::new(icons::MORE).text_color(ink))
         .ghost()
         .xsmall()
         .dropdown_menu(move |menu, _, cx| {
@@ -335,15 +341,17 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
         .child(local)
 }
 
-/// Buttons that go together, in one capsule.
+/// Buttons that go together, in one capsule where the theme has some.
 fn group(cx: &Context<RepoView>) -> Div {
     let theme = cx.theme();
-    div()
+    let group = div().flex().items_center();
+    if skin(cx).actions != ActionStyle::Capsules {
+        return group.gap_1();
+    }
+    group
         .h(zoomed(GROUP_HEIGHT))
         .px_1()
-        .flex()
-        .items_center()
-        .rounded_full()
+        .rounded(zoomed(skin(cx).button_radius))
         .border_1()
         .border_color(theme.border)
         .bg(theme.group_box)
@@ -358,9 +366,9 @@ fn mode_tag(mode: PullMode, cx: &Context<RepoView>) -> Option<impl IntoElement> 
             .aria_label(mode.code())
             .px_1()
             .rounded_sm()
-            .bg(cx.theme().muted)
+            .bg(shell::header(cx).active)
             .text_xs()
-            .text_color(shell::quiet_text(cx))
+            .text_color(shell::header(cx).quiet)
             .child(mode.code())
     })
 }
@@ -374,7 +382,15 @@ fn button(
     cx: &Context<RepoView>,
 ) -> AnyElement {
     let theme = cx.theme();
-    let hover = theme.list_hover;
+    let header = shell::header(cx);
+    let actions = skin(cx).actions;
+    let blocks = actions == ActionStyle::Blocks;
+    let (primary, on_primary) = match blocks {
+        true => (header.ink, gpui_kit::white()),
+        false => (theme.primary, theme.primary_foreground),
+    };
+    let (hover, pressed) = (header.hover, header.active);
+    let stands_out = actions != ActionStyle::Capsules && matches!(command, RepoCommand::Push);
     // Not `Command::reason`: a short action must not make the toolbar blink.
     let ready = view.snapshot().is_some() && view.command_reason(&command).is_none();
     let usable = ready && !view.acting_slowly;
@@ -397,15 +413,28 @@ fn button(
         .flex()
         .items_center()
         .gap_2()
-        .rounded_full()
+        .rounded(zoomed(skin(cx).button_radius))
+        .when(blocks, |button| {
+            button
+                .h(zoomed(BLOCK_HEIGHT))
+                .px_4()
+                .bg(hover)
+                .font_weight(FontWeight::MEDIUM)
+        })
         .map(|button| match usable {
             true => button
                 .cursor_pointer()
-                .hover(move |d| d.bg(hover))
+                .map(|button| match stands_out {
+                    true => button
+                        .bg(primary)
+                        .text_color(on_primary)
+                        .font_weight(FontWeight::MEDIUM),
+                    false => button.hover(move |d| d.bg(if blocks { pressed } else { hover })),
+                })
                 .on_click(
                     cx.listener(move |view, _, window, cx| view.run_command(&command, window, cx)),
                 ),
-            false => button.text_color(shell::quiet_text(cx).opacity(0.6)),
+            false => button.text_color(header.quiet.opacity(0.6)),
         })
         .child(Icon::new(icon).small())
         .child(text)

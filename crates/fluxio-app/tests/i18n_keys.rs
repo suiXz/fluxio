@@ -201,8 +201,9 @@ fn no_french_text_left_in_views() {
         for line in text.lines() {
             for literal in literals(line) {
                 let french = literal.chars().any(|c| "éèêàùçÉÀ…".contains(c));
-                // Shortcuts name the keys of an AZERTY keyboard.
-                if french && literal != "…" && !literal.starts_with("cmd-") {
+                // Shortcuts name the keys of an AZERTY keyboard; a theme keeps its French name.
+                let kept = literal == "…" || literal == "Récif" || literal.starts_with("cmd-");
+                if french && !kept {
                     left.push(format!("{}: {literal}", path.display()));
                 }
             }

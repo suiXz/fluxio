@@ -171,8 +171,11 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
         let name = t!("tabs.new").into_owned();
         tabs.push(tab("tab-blank".into(), name, true, None, close, cx).into_any_element());
     }
-    let theme = cx.theme();
-    let (hover, muted) = (theme.list_hover, shell::quiet_text(cx));
+    let shell::Header {
+        hover,
+        quiet: muted,
+        ..
+    } = shell::header(cx);
     let radius = skin(cx).row_radius;
     div()
         .id("tab-bar")
@@ -262,8 +265,12 @@ fn tab(
     close: AnyElement,
     cx: &Context<Workspace>,
 ) -> impl StatefulInteractiveElement + IntoElement + use<> {
-    let theme = cx.theme();
-    let (active, hover, muted) = (theme.accent, theme.list_hover, shell::quiet_text(cx));
+    let shell::Header {
+        active,
+        hover,
+        quiet: muted,
+        ..
+    } = shell::header(cx);
     div()
         .id(id)
         .test_support()
@@ -292,8 +299,11 @@ fn close_button(
     id: ElementId,
     cx: &Context<Workspace>,
 ) -> impl StatefulInteractiveElement + IntoElement + use<> {
-    let theme = cx.theme();
-    let (hover, muted) = (theme.accent, shell::quiet_text(cx));
+    let shell::Header {
+        active: hover,
+        quiet: muted,
+        ..
+    } = shell::header(cx);
     div()
         .id(id)
         .test_support()

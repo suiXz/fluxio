@@ -20,12 +20,13 @@ use super::refs_panel::stash_entries;
 use super::repo_view::RepoView;
 use super::selection_panel::selection_menu;
 use super::tag_actions::tag_entries;
-use super::theme::{lane_hsla, muted_on, selection, skin};
+use super::theme::{lane_hsla, muted_on, rgb_hex, selection, skin};
 use super::worktree_actions::WorktreeSource;
 use super::{scrolling, working, zoomed};
 use crate::model::column_widths::{ColumnWidths, SizedColumn};
 use crate::model::format::{display_summary, initials, now_seconds, relative_date, tag_summary};
 use crate::model::graph_column::GraphColumn;
+use crate::model::skin::LabelStyle;
 use crate::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
 use crate::settings::{Column, Columns};
 
@@ -48,6 +49,9 @@ const MESSAGE_INSET: f32 = 10.0;
 const LIST_INSET: f32 = 6.0;
 const LABEL_HEIGHT: f32 = 20.0;
 const LABEL_TEXT: f32 = 12.0;
+/// Space above and below the band of a row.
+const BAND_INSET: f32 = 3.0;
+const LABEL_DOT: f32 = 6.0;
 const LABEL_PADDING: f32 = 9.0;
 /// An icon of a label, and the gap beside it.
 const LABEL_ICON: f32 = 16.0;
@@ -442,6 +446,7 @@ pub(super) fn row_frame(
     row: &GraphRow,
     content: CellContent,
     text: SharedString,
+    selected: bool,
     cx: &App,
 ) -> Div {
     let refs_width = column_width(view, SizedColumn::Refs, cx);
@@ -453,6 +458,11 @@ pub(super) fn row_frame(
         .pr(zoomed(COLUMN_GAP))
         .rounded(zoomed(skin(cx).row_radius))
         .text_size(zoomed(skin(cx).text))
+        .relative()
+        .when(selected && !skin(cx).has_bands(), |row| {
+            row.bg(selection(cx))
+        })
+        .children(lane_band(view, usize::MAX, row.lane, selected, cx))
         .child(div().w(zoomed(refs_width)).h_full().flex_none())
         .child(graph_cell(
             usize::MAX,
@@ -464,6 +474,36 @@ pub(super) fn row_frame(
         .child(message_cell(row.lane, text, cx))
 }
 
+/// The color of its lane behind a row, from its node to its end, where the theme draws one.
+fn lane_band(
+    view: &RepoView,
+    row: usize,
+    lane: usize,
+    selected: bool,
+    cx: &App,
+) -> Option<AnyElement> {
+    let look = skin(cx);
+    let opacity = match selected {
+        true => look.selected_band_opacity,
+        false => look.band_opacity,
+    };
+    look.has_bands().then(|| {
+        let refs_width = column_width(view, SizedColumn::Refs, cx);
+        let node_x = graph_column(view, cx).node_x(lane);
+        div()
+            .id(("lane-band", row))
+            .test_support()
+            .absolute()
+            .left(zoomed(refs_width + node_x))
+            .right_0()
+            .top(zoomed(BAND_INSET))
+            .bottom(zoomed(BAND_INSET))
+            .rounded_full()
+            .bg(lane_hsla(lane, cx).opacity(opacity))
+            .into_any_element()
+    })
+}
+
 /// Lane bar, then the text on one line.
 fn message_cell(lane: usize, text: SharedString, cx: &App) -> Div {
     div()
@@ -473,6 +513,9 @@ fn message_cell(lane: usize, text: SharedString, cx: &App) -> Div {
         .flex()
         .items_center()
         .gap(zoomed(MESSAGE_INSET - 2.))
+        .when(skin(cx).strong_messages, |cell| {
+            cell.font_weight(FontWeight::SEMIBOLD)
+        })
         .child(
             div()
                 .w(zoomed(2.))
@@ -540,10 +583,13 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         .pr(zoomed(COLUMN_GAP))
         .rounded(zoomed(skin(cx).row_radius))
         .text_size(zoomed(skin(cx).text))
+        .relative()
         .map(|row| match selected {
+            true if skin(cx).has_bands() => row,
             true => row.bg(selection(cx)),
             false => row.hover(move |row| row.bg(hover)),
         })
+        .children(lane_band(view, row, lane, selected, cx))
         .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
             view.list_focus.focus(window, cx);
             view.click_row(row, event.modifiers(), cx);
@@ -735,16 +781,27 @@ fn refs_cell(
     let places = places(&first.kind);
     let shown = places.len() + usize::from(is_head) + usize::from(busy.is_some());
     let name_room = width - 16. - 2. * LABEL_PADDING - shown as f32 * LABEL_ICON;
-    let small = name_room < LABEL_NAME;
+    let outlined = skin(cx).labels == LabelStyle::Outlined;
+    let dot_room = if outlined { LABEL_DOT + 4. } else { 0. };
+    let small = name_room - dot_room < LABEL_NAME;
     let tip = tag.as_ref().map(|tag| tag.tip.clone()).or(busy.clone());
     let tip = tip.map(|tip| match small {
         true => format!("{text}\n{tip}"),
         false => tip,
     });
     let color = lane_hsla(lane, cx);
-    let (fill, ink) = match is_head {
-        true => (color, cx.theme().background),
-        false => (color.opacity(skin(cx).label_opacity), cx.theme().foreground),
+    let theme = cx.theme();
+    let on_lane = skin(cx).lane_ink.map(rgb_hex);
+    let (fill, ink) = match (is_head, on_lane) {
+        // Where every label is colored, the current branch is the one that is not.
+        (true, _) if outlined || on_lane.is_some() => (theme.foreground, theme.background),
+        (true, _) => (color, theme.background),
+        (false, Some(ink)) => (color, ink),
+        (false, None) => (color.opacity(skin(cx).label_opacity), theme.foreground),
+    };
+    let line = match is_head {
+        true => theme.foreground,
+        false => theme.input,
     };
     let view = cx.entity().downgrade();
     let view_for_menu = view.clone();
@@ -761,8 +818,9 @@ fn refs_cell(
                 .items_center()
                 .gap_1()
                 .overflow_hidden()
-                .rounded_full()
+                .rounded(zoomed(skin(cx).label_radius))
                 .bg(fill)
+                .when(outlined, |label| label.border_1().border_color(line))
                 .text_color(ink)
                 .text_size(zoomed(LABEL_TEXT))
                 .when(is_head, |label| label.font_weight(FontWeight::MEDIUM))
@@ -779,6 +837,8 @@ fn refs_cell(
                     true => {
                         let icons = current.into_iter().chain(places);
                         label
+                            // Without its dot, the icon has the color of the lane.
+                            .when(outlined && !is_head, |label| label.text_color(color))
                             .px_0()
                             .w(zoomed(SMALL_LABEL))
                             .justify_center()
@@ -788,6 +848,15 @@ fn refs_cell(
                         .when(busy.is_some(), |label| {
                             label.child(icon(("busy-label", icons::WORKTREE)))
                         })
+                        .children(outlined.then(|| {
+                            div()
+                                .id(("label-dot", row))
+                                .test_support()
+                                .flex_none()
+                                .size(zoomed(LABEL_DOT))
+                                .rounded_full()
+                                .bg(color)
+                        }))
                         .children(current.map(icon))
                         .child(div().min_w_0().truncate().child(text))
                         .children(places.into_iter().map(icon)),

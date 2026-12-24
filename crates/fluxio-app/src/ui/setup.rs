@@ -15,6 +15,7 @@ use super::logo::logo;
 use super::settings_window::{appearance_row, transparency_row, transparency_slider};
 use super::shell;
 use super::theme::skin;
+use super::theme_picker::themes;
 use super::workspace::{Workspace, open_workspace_window};
 use super::{icons, zoomed};
 use crate::git_choice::{
@@ -216,7 +217,13 @@ impl SetupView {
             Step::Style => {
                 let mut rows = vec![appearance_row(cx)];
                 rows.extend(shell::shows_desktop(cx).then(|| transparency_row(&self.slider, cx)));
-                form::rows(rows, cx).into_any_element()
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(themes(cx))
+                    .child(form::rows(rows, cx))
+                    .into_any_element()
             }
             Step::Git => {
                 let signs = self.identity.read(cx).is_needed();
@@ -415,7 +422,7 @@ fn button(
         .test_support()
         .px_4()
         .py_2()
-        .rounded(zoomed(skin(cx).row_radius))
+        .rounded(zoomed(skin(cx).button_radius))
         .cursor_pointer()
         .font_weight(FontWeight::MEDIUM)
         .bg(background)
