@@ -15,11 +15,10 @@ use rust_i18n::t;
 
 use super::commands::{RepoCommand, item_of, pull_mode_name};
 use super::repo_view::RepoView;
+use super::theme::skin;
 use super::{icons, zoomed};
 use crate::i18n::current_language;
 use crate::model::branch_state::BranchState;
-
-const HEIGHT: f32 = 44.0;
 
 impl RepoView {
     /// Fetches from every remote.
@@ -191,7 +190,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement 
         .id("toolbar")
         .test_support()
         .flex_none()
-        .h(zoomed(HEIGHT))
+        .h(zoomed(skin(cx).toolbar_height))
         .px_3()
         .flex()
         .items_center()

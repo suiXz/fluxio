@@ -37,6 +37,7 @@ use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
 use super::rebase_plan::{self, OpenPlan};
 use super::reflog_panel::ReflogPanel;
+use super::theme::skin;
 use super::undo::{LastAction, MessageMove, Undone};
 use super::working::Working;
 use super::{
@@ -57,9 +58,6 @@ const REFS_PANEL_WIDTH: f32 = 240.0;
 /// Room for both buttons of the unstaged files in every language.
 const DETAIL_PANEL_WIDTH: f32 = 340.0;
 const RAIL_WIDTH: f32 = 40.0;
-
-/// Height of a commit row, in pixels.
-pub const ROW_HEIGHT: f32 = 30.0;
 
 /// Lines kept in view above a place where the searched text is.
 const LINES_ABOVE_FIND: usize = 3;
@@ -150,6 +148,8 @@ pub struct RepoView {
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
     pub(super) row_sizes: Rc<Vec<Size<Pixels>>>,
+    /// Height of a commit row in the theme, followed at each render like the zoom.
+    commit_row: f32,
     /// Zoom of the window, followed at each render.
     pub(super) zoom: f32,
     pub(super) refs_filter: Entity<InputState>,
@@ -235,8 +235,8 @@ struct OpenDiff {
     current_find: usize,
 }
 
-fn row_sizes(count: usize, zoom: f32) -> Rc<Vec<Size<Pixels>>> {
-    Rc::new(vec![size(px(1.), px(ROW_HEIGHT * zoom)); count])
+fn row_sizes(count: usize, height: f32) -> Rc<Vec<Size<Pixels>>> {
+    Rc::new(vec![size(px(1.), px(height)); count])
 }
 
 impl RepoView {
@@ -313,6 +313,7 @@ impl RepoView {
             list_focus,
             scroll: VirtualListScrollHandle::new(),
             row_sizes: Rc::new(Vec::new()),
+            commit_row: skin(cx).commit_row,
             zoom: 1.0,
             refs_filter,
             refs_visible: true,
@@ -374,6 +375,23 @@ impl RepoView {
         self.zoom
     }
 
+    /// Height of a commit row on screen.
+    pub(super) fn row_height(&self) -> f32 {
+        self.commit_row * self.zoom
+    }
+
+    /// Adopts the row height of the theme; the graph stays on the commits it was showing.
+    fn follow_skin(&mut self, cx: &App) {
+        let before = std::mem::replace(&mut self.commit_row, skin(cx).commit_row);
+        if before == self.commit_row {
+            return;
+        }
+        self.row_sizes = row_sizes(self.row_sizes.len(), self.row_height());
+        let base = self.scroll.base_handle();
+        let offset = base.offset();
+        base.set_offset(point(offset.x, offset.y * (self.commit_row / before)));
+    }
+
     /// Adopts the zoom of the window; every list stays on the rows it was showing.
     fn follow_zoom(&mut self, window: &Window) {
         let zoom = f32::from(window.rem_size()) / BASE_REM;
@@ -382,7 +400,7 @@ impl RepoView {
         }
         let ratio = zoom / self.zoom;
         self.zoom = zoom;
-        self.row_sizes = row_sizes(self.row_sizes.len(), zoom);
+        self.row_sizes = row_sizes(self.row_sizes.len(), self.row_height());
         for handle in [
             &self.scroll,
             &self.diff_scroll,
@@ -920,7 +938,7 @@ impl RepoView {
 
     pub(super) fn set_snapshot(&mut self, snapshot: RepoSnapshot) {
         let rows = snapshot.commits.len() + usize::from(snapshot.has_working());
-        self.row_sizes = row_sizes(rows, self.zoom);
+        self.row_sizes = row_sizes(rows, self.row_height());
         self.snapshot = Some(Arc::new(snapshot));
         self.settle_undoable();
     }
@@ -1370,6 +1388,7 @@ impl RepoView {
 impl Render for RepoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_zoom(window);
+        self.follow_skin(cx);
         self.read_files(cx);
         self.sync_form(window, cx);
         sync_placeholder(&self.refs_filter, "refs.filter_placeholder", window, cx);

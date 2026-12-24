@@ -21,6 +21,7 @@ use super::notifications::home_path;
 use super::ref_commands::ref_menu;
 use super::remote_actions::change_entries;
 use super::repo_view::RepoView;
+use super::theme::skin;
 use super::{scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::format::{remote_summary, tag_summary};
@@ -29,11 +30,13 @@ use crate::model::ref_tree::{
 };
 
 const INDENT: f32 = 12.0;
-const ROW: f32 = 24.0;
 
 pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> AnyElement {
     let rows = view.refs_rows(cx);
-    let sizes = Rc::new(vec![size(px(1.), px(ROW * view.zoom())); rows.len()]);
+    let sizes = Rc::new(vec![
+        size(px(1.), px(skin(cx).ref_row * view.zoom()));
+        rows.len()
+    ]);
     let list = v_virtual_list(
         cx.entity(),
         "refs-rows",
@@ -137,7 +140,7 @@ fn render_row(
                 ))
                 .test_support()
                 .aria_label(format!("{label} {count}"))
-                .h(zoomed(ROW))
+                .h(zoomed(skin(cx).ref_row))
                 .w_full()
                 .px_2()
                 .flex()
@@ -207,6 +210,7 @@ fn render_row(
             line(
                 ElementId::Name(format!("ref:{}", git_ref.name).into()),
                 *depth,
+                cx,
             )
             .test_support()
             .aria_label(git_ref.name.clone())
@@ -254,7 +258,7 @@ fn render_row(
         PanelRow::Worktree { worktree, current } => worktree_row(worktree, *current, cx),
         PanelRow::Submodule(sub) => submodule_row(sub, cx),
         // The settings no longer name it.
-        PanelRow::Remote(name) => line("remote-gone".into(), 1)
+        PanelRow::Remote(name) => line("remote-gone".into(), 1, cx)
             .child(name.clone())
             .into_any_element(),
     }
@@ -268,7 +272,7 @@ fn folder_line(
     cx: &mut Context<RepoView>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let toggled = key.to_owned();
-    line(ElementId::Name(format!("folder:{key}").into()), depth)
+    line(ElementId::Name(format!("folder:{key}").into()), depth, cx)
         .on_click(cx.listener(move |view, _, _, cx| view.toggle_folder(&toggled, cx)))
         .child(format!("{} {name}", if expanded { "▾" } else { "▸" }))
 }
@@ -283,20 +287,24 @@ fn remote_row(remote: &Remote, row: &PanelRow, cx: &mut Context<RepoView>) -> An
             depth,
             expanded,
         } => folder_line(key, name, *depth, *expanded, cx),
-        _ => line(ElementId::Name(format!("remote:{}", remote.name).into()), 1)
-            .w_full()
-            .overflow_hidden()
-            .gap_2()
-            .child(div().flex_none().child(remote.name.clone()))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t!("remote.not_fetched").into_owned()),
-            ),
+        _ => line(
+            ElementId::Name(format!("remote:{}", remote.name).into()),
+            1,
+            cx,
+        )
+        .w_full()
+        .overflow_hidden()
+        .gap_2()
+        .child(div().flex_none().child(remote.name.clone()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .text_color(muted)
+                .child(t!("remote.not_fetched").into_owned()),
+        ),
     };
     let tip = remote_summary(remote);
     let entity = cx.entity().downgrade();
@@ -421,7 +429,7 @@ fn submodule_row(sub: &Submodule, cx: &mut Context<RepoView>) -> AnyElement {
     };
     let needs_update = state != SubmoduleState::UpToDate;
     let badge = submodule_badge(sub);
-    line(ElementId::Name(format!("submodule:{path}").into()), 1)
+    line(ElementId::Name(format!("submodule:{path}").into()), 1, cx)
         .test_support()
         .aria_label(path.clone())
         .w_full()
@@ -543,6 +551,7 @@ fn worktree_row(worktree: &Worktree, current: bool, cx: &mut Context<RepoView>) 
     line(
         ElementId::Name(format!("worktree:{}", path.display()).into()),
         1,
+        cx,
     )
     .test_support()
     .aria_label(path.display().to_string())
@@ -710,10 +719,10 @@ pub(super) fn stash_entries(
     }))
 }
 
-fn line(id: ElementId, depth: usize) -> gpui_kit::Stateful<gpui_kit::Div> {
+fn line(id: ElementId, depth: usize, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
     div()
         .id(id)
-        .h(zoomed(ROW))
+        .h(zoomed(skin(cx).ref_row))
         .pl(zoomed(8.0 + INDENT * depth as f32))
         .pr_2()
         .flex()

@@ -11,7 +11,6 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-pub(super) const FILE_ROW: f32 = 24.0;
 /// A longer message scrolls, to leave room for the files.
 const MAX_MESSAGE_HEIGHT: f32 = 240.0;
 
@@ -19,6 +18,7 @@ use super::file_history;
 use super::icons;
 use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
+use super::theme::skin;
 use super::{PANEL_PADDING, scrolling, selection_panel, working, zoomed};
 use crate::model::format::{display_summary, full_date, initials, short_tag_message, tagged_by};
 use crate::model::search::is_found;
@@ -267,7 +267,10 @@ fn tag_block(i: usize, tag: &TagInfo, cx: &App) -> AnyElement {
 }
 
 fn file_list(view: &RepoView, count: usize, cx: &mut Context<RepoView>) -> impl IntoElement {
-    let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW * view.zoom())); count]);
+    let sizes = Rc::new(vec![
+        size(px(1.), px(skin(cx).file_row * view.zoom()));
+        count
+    ]);
     let order = view.file_order();
     let list = v_virtual_list(
         cx.entity(),
@@ -433,7 +436,7 @@ pub(super) fn change_row(
         .id(row.id)
         .test_support()
         .aria_label(label)
-        .h(zoomed(FILE_ROW))
+        .h(zoomed(skin(cx).file_row))
         .w_full()
         .cursor_pointer()
         .on_click(cx.listener(move |view, _, window, cx| open(view, window, cx)))

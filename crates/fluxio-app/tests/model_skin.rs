@@ -1,4 +1,4 @@
-use fluxio_app::model::palette::{LANE_COLORS, LIGHT_LANE_COLORS, lane_color};
+use fluxio_app::model::skin::LAGON;
 
 /// WCAG relative luminance of a `0xRRGGBB` color.
 fn luminance(color: u32) -> f64 {
@@ -20,19 +20,20 @@ fn contrast(a: u32, b: u32) -> f64 {
 
 #[test]
 fn lane_colors_stand_out_on_their_background() {
-    for color in LANE_COLORS {
+    for color in LAGON.lanes.on_dark {
         assert!(contrast(color, 0x0A0A0A) >= 3.0, "{color:06X} on dark");
     }
-    for color in LIGHT_LANE_COLORS {
+    for color in LAGON.lanes.on_light {
         assert!(contrast(color, 0xFFFFFF) >= 3.0, "{color:06X} on light");
     }
 }
 
 #[test]
-fn each_mode_has_its_own_palette() {
-    assert_eq!(LIGHT_LANE_COLORS.len(), LANE_COLORS.len());
-    for lane in 0..LANE_COLORS.len() {
-        assert_eq!(lane_color(lane, true), LANE_COLORS[lane]);
-        assert_eq!(lane_color(lane, false), LIGHT_LANE_COLORS[lane]);
+fn each_mode_has_its_own_lane_colors_and_they_cycle() {
+    let lanes = &LAGON.lanes;
+    for lane in 0..10 {
+        assert_eq!(lanes.color(lane, true), lanes.on_dark[lane]);
+        assert_eq!(lanes.color(lane, false), lanes.on_light[lane]);
+        assert_eq!(lanes.color(lane + 10, true), lanes.on_dark[lane]);
     }
 }

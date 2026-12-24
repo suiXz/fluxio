@@ -13,10 +13,10 @@ use rust_i18n::t;
 use super::clone_view::CloneView;
 use super::icons;
 use super::repo_view::RepoView;
+use super::theme::skin;
 use super::workspace::Workspace;
 use super::zoomed;
 
-const TAB_BAR_HEIGHT: f32 = 32.0;
 const MAX_TAB_WIDTH: f32 = 220.0;
 
 /// A repository open in a window.
@@ -169,7 +169,7 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
         .id("tab-bar")
         .test_support()
         .flex_none()
-        .h(zoomed(TAB_BAR_HEIGHT))
+        .h(zoomed(skin(cx).tab_bar_height))
         .w_full()
         .flex()
         .items_center()
