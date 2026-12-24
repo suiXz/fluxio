@@ -853,3 +853,19 @@ fn scrolling_one_column_scrolls_the_others(cx: &mut TestAppContext) {
     };
     assert!((left - expected).abs() < 0.5, "{left} {right}");
 }
+
+#[gpui_kit::test]
+fn the_text_of_a_read_only_side_is_copied(cx: &mut TestAppContext) {
+    let fixture = open(cx, &["README.md"]);
+    let command = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    fixture.click(cx, ("unstaged-file", 0usize));
+    fixture.click(cx, "conflict-left");
+    fixture.press(cx, &format!("{command}-a"));
+    fixture.press(cx, &format!("{command}-c"));
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied.as_deref(), Some("a\nmine\nc\n"));
+}

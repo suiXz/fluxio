@@ -8,6 +8,7 @@ pub mod branch_actions;
 pub mod clone_form;
 pub mod clone_view;
 pub mod cloning;
+pub mod code_selection;
 pub mod command_palette;
 pub mod command_window;
 pub mod commands;

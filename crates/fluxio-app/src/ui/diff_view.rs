@@ -4,13 +4,15 @@ use std::rc::Rc;
 use fluxio_core::{
     CommitId, DiffLine, FileDiff, LineEnding, LineKind, RepositoryReader, SubmoduleLog,
 };
+use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, v_virtual_list};
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, ElementId, HighlightStyle, Hsla, SharedString, StyledText,
-    TestSupportExt, Window, combine_highlights, div, point, prelude::*, px, size,
+    AnyElement, ClickEvent, Context, ElementId, HighlightStyle, Hsla, SharedString, TestSupportExt,
+    Window, combine_highlights, div, point, prelude::*, px, size,
 };
 use rust_i18n::t;
 
+use super::code_selection::{code_menu, code_text, code_view, starts_selection};
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::line_staging::{LinePosition, hunk_button, margin_button, selection_bar};
 use super::repo_view::RepoView;
@@ -18,6 +20,7 @@ use super::theme::{rgb_hex, skin};
 use super::{scrolling, zoomed};
 use crate::model::diff_rows::{changed_words, pair_lines};
 use crate::model::search::find_ranges;
+use crate::model::text_selection::Pane;
 use crate::settings::DiffLayout;
 
 /// Diffs longer than this are cut, to keep the window responsive.
@@ -269,6 +272,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
     let Some(path) = view.diff_path() else {
         return div().into_any_element();
     };
+    view.code_selection.start_frame();
     let has_history = view.file_origin(path).is_some();
     let header = div()
         .h(zoomed(HEADER_HEIGHT))
@@ -355,7 +359,9 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                         .collect()
                 },
             );
+            let entity = cx.weak_entity();
             div()
+                .id("diff-code")
                 .flex_1()
                 .px(zoomed(skin(cx).gutter))
                 .flex()
@@ -372,12 +378,12 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                     )
                 })
                 .child(scrolling("diff-scroll", list, &view.diff_scroll, px(0.)))
+                .context_menu(move |menu, _, cx| code_menu(menu, &entity, cx))
                 .into_any_element()
         }
     };
 
-    div()
-        .id("diff-view")
+    code_view(div().id("diff-view"), cx)
         .test_support()
         .size_full()
         .flex()
@@ -553,17 +559,12 @@ fn render_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> Any
                 .id(("diff-line", index))
                 .test_support()
                 .aria_label(line.content.clone())
+                .map(|row| starts_selection(row, Pane::Unified, cx))
                 .map(|row| selectable(row, view, (h, l), line.kind, cx))
                 .when_some(line_background(line.kind, selected), |row, bg| row.bg(bg))
                 .child(number(line.old_line))
                 .child(number(line.new_line))
-                .children(line_body(
-                    view,
-                    doc,
-                    (h, l),
-                    ("", index),
-                    (theme.muted_foreground, theme.warning),
-                ))
+                .children(line_body(view, doc, (h, l), (Pane::Unified, index), cx))
                 .children(margin_button(view, (h, l), line.kind, group, cx))
                 .into_any_element()
         }
@@ -638,10 +639,9 @@ fn selectable<E: StatefulInteractiveElement + Styled>(
     if kind == LineKind::Context || view.splittable_area().is_none() {
         return line;
     }
-    line.cursor_pointer()
-        .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
-            view.select_line(position, event.modifiers().shift, cx)
-        }))
+    line.cursor_pointer().on_click(
+        cx.listener(move |view, event: &ClickEvent, _, cx| view.click_line(position, event, cx)),
+    )
 }
 
 fn kind_background(kind: LineKind, opacity: f32) -> Option<Hsla> {
@@ -663,14 +663,14 @@ pub(super) fn line_number(n: Option<u32>, color: Hsla) -> impl IntoElement {
 }
 
 /// Mark, text with syntax colors and changed words, then the line-ending notes.
-/// `marker` suffixes the ids of the notes, so both sides of a row keep distinct ids.
 fn line_body(
     view: &RepoView,
     doc: &DiffDocument,
     (h, l): LinePosition,
-    marker: (&'static str, usize),
-    (muted, found): (Hsla, Hsla),
+    (pane, row): (Pane, usize),
+    cx: &Context<RepoView>,
 ) -> Vec<AnyElement> {
+    let (muted, found) = (cx.theme().muted_foreground, cx.theme().warning);
     let line = &doc.diff.hunks[h].lines[l];
     let mark = match line.kind {
         LineKind::Added => "+",
@@ -704,21 +704,20 @@ fn line_body(
     });
     let highlights: Vec<_> = combine_highlights(highlights, marks).collect();
     let text: SharedString = line.content.clone().into();
-    let note_id =
-        |name: &str| ElementId::NamedInteger(format!("{name}{}", marker.0).into(), marker.1 as u64);
+    // Both sides of a row keep distinct ids.
+    let side = match pane {
+        Pane::Old => "-old",
+        Pane::New => "-new",
+        Pane::Unified | Pane::Blame => "",
+    };
+    let note_id = |name: &str| ElementId::NamedInteger(format!("{name}{side}").into(), row as u64);
     let mut body = vec![
         div()
             .w(zoomed(14.))
             .flex_none()
             .child(mark)
             .into_any_element(),
-        div()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .child(StyledText::new(text).with_highlights(highlights))
-            .into_any_element(),
+        code_text(view, (pane, row), text, highlights, cx),
     ];
     match line.ending {
         LineEnding::None => body.push(
@@ -794,21 +793,16 @@ fn render_split_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) 
                         } else {
                             line.old_line
                         };
-                        let marker = if new_side { "-new" } else { "-old" };
+                        let pane = if new_side { Pane::New } else { Pane::Old };
                         cell.aria_label(line.content.clone())
+                            .map(|cell| starts_selection(cell, pane, cx))
                             .map(|cell| selectable(cell, view, (h, l), line.kind, cx))
                             .when_some(
                                 line_background(line.kind, view.is_line_selected((h, l))),
                                 |c, bg| c.bg(bg),
                             )
                             .child(line_number(number, theme.muted_foreground))
-                            .children(line_body(
-                                view,
-                                doc,
-                                (h, l),
-                                (marker, index),
-                                (theme.muted_foreground, theme.warning),
-                            ))
+                            .children(line_body(view, doc, (h, l), (pane, index), cx))
                             .children(margin_button(view, (h, l), line.kind, group, cx))
                     }
                 }

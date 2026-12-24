@@ -46,6 +46,8 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 - Stashes drawn as dashed boxes, linked to the commit they were made on.
 - Uncommitted changes in a row above the commits: unstaged and staged files, with their diffs,
   updated as you save.
+- Select text with the mouse in a diff or a blame and copy it (⌘C, ⌘A or right click), without the line
+  numbers and the + and − signs; side by side, only the side you started on is taken.
 - Stage, unstage or discard files; stage hunks or single lines from the diff; commit and amend.
 - Stash, pop, apply and drop.
 - Side panel with local branches grouped in folders, remotes, stashes and tags, plus a filter.
