@@ -52,6 +52,32 @@ fn ref_column_shows_first_label_and_count(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_label_says_where_its_branch_is_and_which_one_is_current(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    let expected = [
+        (
+            "Local work not pushed",
+            vec!["label-current", "label-local"],
+        ),
+        ("Merge topics a, b and c", vec!["label-remote"]),
+        ("Publish docs", vec!["label-local"]),
+        ("Rename config", vec!["label-tag"]),
+    ];
+    for (summary, icons) in expected {
+        let row = row_of(cx, &view, summary);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let shown = ["label-current", "label-local", "label-remote", "label-tag"]
+                .into_iter()
+                .filter(|id| window.try_find((*id, row)).is_some())
+                .collect::<Vec<_>>();
+            assert_eq!(shown, icons, "{summary}");
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 fn node_style_follows_the_commit_kind(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, view) = open_demo(cx);
     let merge = row_of(cx, &view, "Merge topics a, b and c");

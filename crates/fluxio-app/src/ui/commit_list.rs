@@ -1,4 +1,5 @@
 use fluxio_core::{CommitId, GitRef, GraphRow, RefKind};
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
@@ -28,7 +29,7 @@ use crate::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
 use crate::settings::{Column, Columns};
 
 pub const HEADER_HEIGHT: f32 = 24.0;
-const REFS_WIDTH: f32 = 140.0;
+const REFS_WIDTH: f32 = 176.0;
 const MIN_LANE_WIDTH: f32 = 12.0;
 const MAX_GRAPH_WIDTH: f32 = 330.0;
 /// Narrowest graph column: room for its header in every language.
@@ -567,6 +568,41 @@ fn busy_label(view: &RepoView, labels: &[RefLabel]) -> Option<String> {
     Some(t!("worktree.used_by", path = home_path(&worktree.path)).into_owned())
 }
 
+/// Where a ref is, as icons after its name: on this computer, on a remote, or both.
+fn places(kind: &LabelKind) -> Vec<(&'static str, IconName)> {
+    match kind {
+        LabelKind::Tag => vec![("label-tag", icons::TAG)],
+        LabelKind::Branch { local, remote, .. } => {
+            let here = local.then_some(("label-local", icons::LOCAL));
+            let there = remote.is_some().then_some(("label-remote", icons::REMOTE));
+            here.into_iter().chain(there).collect()
+        }
+    }
+}
+
+/// The same in words, with the full name that the label may cut.
+fn branch_tip(label: &RefLabel) -> Option<String> {
+    let LabelKind::Branch {
+        local,
+        remote,
+        head,
+    } = &label.kind
+    else {
+        return None;
+    };
+    let current = head.then(|| t!("label.current").into_owned());
+    let here = local.then(|| t!("label.local").into_owned());
+    let there = remote
+        .as_ref()
+        .map(|remote| t!("label.remote", remote = remote).into_owned());
+    let places = [current, here, there].into_iter().flatten();
+    Some(format!(
+        "{}\n{}",
+        label.text,
+        places.collect::<Vec<_>>().join(", ")
+    ))
+}
+
 fn refs_cell(
     row: usize,
     labels: &[RefLabel],
@@ -589,14 +625,15 @@ fn refs_cell(
         1 => first.text.clone(),
         n => format!("{} +{}", first.text, n - 1),
     };
-    // Before the name, what it is when it is not a branch from here; after it, "also on a remote".
-    let (before, after) = match &first.kind {
-        LabelKind::Tag => (Some(icons::TAG), None),
-        LabelKind::Branch { local: false, .. } => (Some(icons::REMOTE), None),
-        LabelKind::Branch { remote, .. } => (None, remote.as_ref().map(|_| icons::REMOTE)),
-    };
     let is_head = matches!(first.kind, LabelKind::Branch { head: true, .. });
-    let icon = |icon| div().flex_none().child(Icon::new(icon).xsmall());
+    let icon = |(id, icon): (&'static str, IconName)| {
+        div()
+            .id((id, row))
+            .test_support()
+            .flex_none()
+            .child(Icon::new(icon).xsmall())
+    };
+    let places = places(&first.kind).into_iter().map(icon);
     let color = lane_hsla(lane, cx);
     let (fill, ink) = match is_head {
         true => (color, cx.theme().background),
@@ -622,7 +659,10 @@ fn refs_cell(
                 .text_size(zoomed(LABEL_TEXT))
                 .when(is_head, |label| label.font_weight(FontWeight::MEDIUM))
                 .when_some(
-                    tag.as_ref().map(|tag| tag.tip.clone()).or(busy.clone()),
+                    tag.as_ref()
+                        .map(|tag| tag.tip.clone())
+                        .or(busy.clone())
+                        .or_else(|| branch_tip(&first)),
                     |label, tip| {
                         label.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     },
@@ -643,9 +683,9 @@ fn refs_cell(
                             .child(Icon::new(icons::WORKTREE).xsmall()),
                     )
                 })
-                .children(before.map(icon))
+                .children(is_head.then(|| icon(("label-current", icons::CURRENT))))
                 .child(div().min_w_0().truncate().child(text))
-                .children(after.map(icon))
+                .children(places)
                 .map(|label| match (tag, view_for_menu) {
                     (Some(tag), Some(view)) => label
                         .context_menu(move |menu, _, cx| {

@@ -267,6 +267,7 @@ fn render_row(
             let icon = match git_ref.kind {
                 RefKind::Tag => icons::TAG,
                 RefKind::Stash => icons::STASH,
+                _ if *is_head => icons::CURRENT,
                 _ => icons::BRANCH,
             };
             let current = cx.theme().accent;
