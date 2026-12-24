@@ -16,6 +16,8 @@ use super::repo_view::RepoView;
 pub enum Pick {
     CherryPick(CommitId),
     Revert(CommitId),
+    /// Takes back the commit of HEAD, whose changes stay staged.
+    Uncommit(CommitId),
     /// Several commits, in the order git applies them.
     CherryPickAll(Vec<CommitId>),
     RevertAll(Vec<CommitId>),
@@ -114,6 +116,7 @@ impl RepoView {
                 pick: Pick::Revert(id.clone()),
             },
         ];
+        entries.extend(self.uncommit_entry(id));
         entries.extend(merges);
         entries.push(self.rebase_entry(id));
         entries.extend(self.rebase_shortcuts(id));
@@ -166,6 +169,7 @@ impl RepoView {
         // Nothing runs yet: the plan opens, and git says itself what stops it.
         match pick {
             Pick::Rebase(base) => return self.open_plan(base, window, cx),
+            Pick::Uncommit(id) => return self.uncommit(id, window, cx),
             Pick::RebaseWith {
                 base,
                 commit,
@@ -204,7 +208,8 @@ impl RepoView {
                 cx,
             ),
             Pick::Merge { commit, name } => self.merge(commit, name, window, cx),
-            Pick::Rebase(_)
+            Pick::Uncommit(_)
+            | Pick::Rebase(_)
             | Pick::RebaseWith { .. }
             | Pick::RebaseAll { .. }
             | Pick::RebaseOnto { .. } => {}
@@ -220,7 +225,8 @@ impl RepoView {
             Pick::CherryPick(_) | Pick::CherryPickAll(_) => t!("pick.cherry_pick_failed"),
             Pick::Revert(_) | Pick::RevertAll(_) => t!("pick.revert_failed"),
             Pick::Merge { .. } => t!("merge.failed"),
-            Pick::Rebase(_)
+            Pick::Uncommit(_)
+            | Pick::Rebase(_)
             | Pick::RebaseWith { .. }
             | Pick::RebaseAll { .. }
             | Pick::RebaseOnto { .. } => {
@@ -342,7 +348,7 @@ impl RepoView {
         self.ask_merge(commit, shown, count, message, window, cx);
     }
 
-    fn commit_of(&self, id: &CommitId) -> Option<&fluxio_core::Commit> {
+    pub(super) fn commit_of(&self, id: &CommitId) -> Option<&fluxio_core::Commit> {
         let snapshot = self.snapshot()?;
         snapshot.commits.iter().find(|c| &c.id == id)
     }

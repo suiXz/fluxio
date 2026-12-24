@@ -42,6 +42,7 @@ pub mod tab_bar;
 pub mod tag_actions;
 pub mod theme;
 pub mod toolbar;
+pub mod uncommit;
 pub mod undo;
 pub mod welcome;
 pub mod working;

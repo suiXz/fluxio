@@ -397,6 +397,10 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
             false => (t!("remote.done.address"), name.clone()),
         },
         GitAction::RemoveRemote { name } => (t!("remote.done.remove"), name.clone()),
+        GitAction::MoveHead { from, .. } => {
+            let sha = from.as_ref().map(|from| from.short().to_owned());
+            (t!("uncommit.done"), sha.unwrap_or_default())
+        }
         GitAction::ResetBranch { branch, to, .. } => {
             (t!("reflog.back.done"), format!("{branch} → {}", to.short()))
         }
@@ -409,7 +413,6 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         | GitAction::PushTags { .. }
         | GitAction::DeleteRemoteTag { .. }
         | GitAction::UndoTo { .. }
-        | GitAction::MoveHead { .. }
         | GitAction::MoveBranch { .. }
         | GitAction::Rebase { .. }
         | GitAction::RebaseInteractive { .. } => return None,

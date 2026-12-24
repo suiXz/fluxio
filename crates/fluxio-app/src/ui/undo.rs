@@ -18,6 +18,8 @@ pub enum UndoKind {
     Reset,
     Commit,
     Amend,
+    /// The last commit taken back.
+    Uncommit,
 }
 
 /// The last action started here, with what undoes it: a new one takes its place.
@@ -35,6 +37,13 @@ pub enum Undone {
     /// The branch, and the commit it is on again if it has one.
     Moved(UndoKind, String, Option<CommitId>),
     Tag(DeletedTag),
+}
+
+/// The message of a commit taken back or put again, and what the form does with it.
+#[derive(Clone, Debug)]
+pub enum MessageMove {
+    ComesBack(String),
+    Leaves(String),
 }
 
 /// A tag deleted here: its object, and the remote it was deleted on too.
@@ -73,6 +82,7 @@ impl UndoKind {
             GitAction::ResetBranch { .. } => Some(UndoKind::Reset),
             GitAction::Commit { .. } => Some(UndoKind::Commit),
             GitAction::Amend { .. } => Some(UndoKind::Amend),
+            GitAction::MoveHead { .. } => Some(UndoKind::Uncommit),
             _ => None,
         }
     }
@@ -90,6 +100,10 @@ fn place(head: &Head) -> Option<(String, Tip)> {
 impl RepoView {
     /// Remembers where the branch is before an action that can be undone.
     pub(super) fn before_undoable(&mut self, action: &GitAction) {
+        // An undo is not undone in turn.
+        if self.undone.is_some() {
+            return;
+        }
         // Only the last action is undone: a tag deleted before anything else is kept.
         match action {
             GitAction::DeleteTag { name, object } => {
@@ -155,6 +169,10 @@ impl RepoView {
         };
         let message = match action {
             GitAction::Commit { message } => Some(message.clone()),
+            GitAction::MoveHead { .. } => match &self.message_moves {
+                Some(MessageMove::ComesBack(message)) => Some(message.clone()),
+                _ => None,
+            },
             _ => None,
         };
         Some(Undoable {
@@ -274,8 +292,9 @@ impl RepoView {
         let pushed = after
             .as_ref()
             .is_some_and(|after| snapshot.is_pushed(after));
-        if matches!(undoable.kind, UndoKind::Commit | UndoKind::Amend) {
-            return (!pushed).then(|| GitAction::MoveHead {
+        let puts_again = undoable.kind == UndoKind::Uncommit;
+        if puts_again || matches!(undoable.kind, UndoKind::Commit | UndoKind::Amend) {
+            return (puts_again || !pushed).then(|| GitAction::MoveHead {
                 branch: undoable.branch.clone(),
                 from: after.clone(),
                 to: undoable.before.clone(),
@@ -339,8 +358,11 @@ impl RepoView {
                 };
                 if let GitAction::UndoTo { .. } | GitAction::MoveHead { .. } = &action {
                     let back = (undoable.kind, undoable.branch, undoable.before);
+                    self.message_moves = undoable.message.map(|message| match back.0 {
+                        UndoKind::Uncommit => MessageMove::Leaves(message),
+                        _ => MessageMove::ComesBack(message),
+                    });
                     self.undone = Some(Undone::Moved(back.0, back.1, back.2));
-                    self.uncommitted = undoable.after.flatten().zip(undoable.message);
                     self.queue.extend(others);
                 }
                 action
@@ -369,6 +391,7 @@ impl RepoView {
                     UndoKind::Reset => t!("undo.reset"),
                     UndoKind::Commit => t!("undo.commit"),
                     UndoKind::Amend => t!("undo.amend"),
+                    UndoKind::Uncommit => t!("undo.uncommit"),
                 };
                 let text = match tip {
                     Some(tip) => t!("undo.back", name = branch, sha = tip.short()),

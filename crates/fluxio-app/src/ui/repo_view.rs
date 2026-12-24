@@ -36,7 +36,7 @@ use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
 use super::rebase_plan::{self, OpenPlan};
 use super::reflog_panel::ReflogPanel;
-use super::undo::{LastAction, Undone};
+use super::undo::{LastAction, MessageMove, Undone};
 use super::working::Working;
 use super::{
     BASE_REM, blame_view, commit_list, detail_panel, operation_banner, refs_panel, search_bar,
@@ -138,8 +138,8 @@ pub struct RepoView {
     pub(super) last_action: Option<LastAction>,
     /// What is being undone, announced once it is back.
     pub(super) undone: Option<Undone>,
-    /// The commit being taken back, and its message for the form.
-    pub(super) uncommitted: Option<(CommitId, String)>,
+    /// The message of the commit being taken back or put again.
+    pub(super) message_moves: Option<MessageMove>,
     pub(super) notifications: Notifications,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
@@ -187,6 +187,8 @@ pub struct RepoView {
     pub(super) reflog: Option<ReflogPanel>,
     pub(super) _reflog_load: Option<Task<()>>,
     pub(super) _reflog_commit_load: Option<Task<()>>,
+    /// Reads what a branch put back would change.
+    pub(super) _reset_load: Option<Task<()>>,
     _diff_load: Option<Task<()>>,
     _changes: Option<Task<()>>,
     _watcher: Option<RepositoryWatcher>,
@@ -301,7 +303,7 @@ impl RepoView {
             offer_force_push: false,
             last_action: None,
             undone: None,
-            uncommitted: None,
+            message_moves: None,
             notifications: Notifications::default(),
             list_focus,
             scroll: VirtualListScrollHandle::new(),
@@ -343,6 +345,7 @@ impl RepoView {
             reflog: None,
             _reflog_load: None,
             _reflog_commit_load: None,
+            _reset_load: None,
             _diff_load: None,
             _changes: None,
             _watcher: None,

@@ -19,12 +19,14 @@ use super::remote_actions::{RemotePrompt, remote_card};
 use super::repo_view::{RepoEvent, RepoView};
 use super::submodule_actions::{SubmodulePrompt, submodule_card};
 use super::tag_actions::{TagPrompt, is_tag_push, tag_card, tag_push_message};
+use super::undo::MessageMove;
 use super::working::files_label;
 use super::worktree_actions::{WorktreePrompt, worktree_card};
 use super::zoomed;
 use crate::git_choice::ready_git;
 use crate::i18n::{edit_menu, explain_git_problem};
 use crate::model::snapshot::{LabelKind, RefLabel};
+use crate::settings::Draft;
 
 const CARD_WIDTH: f32 = 440.0;
 const NAMES_AT_ONCE: usize = 500;
@@ -722,8 +724,14 @@ impl RepoView {
                         {
                             view.committed(message, cx);
                         }
-                        if let Some((_, message)) = view.uncommitted.take() {
-                            view.give_message_back(&message, cx);
+                        let moved = matches!(asked, GitAction::MoveHead { .. });
+                        match view.message_moves.take().filter(|_| moved) {
+                            Some(MessageMove::ComesBack(text)) => view.give_message_back(&text, cx),
+                            Some(MessageMove::Leaves(text)) => {
+                                let typed = Draft::from_message(&text).message();
+                                view.committed(&typed, cx)
+                            }
+                            None => {}
                         }
                         let ended = view.rebase_ended(&asked);
                         let force = ended && std::mem::take(&mut view.offer_force_push);
@@ -762,7 +770,7 @@ impl RepoView {
                         }
                         view.queue.clear();
                         view.undone = None;
-                        view.uncommitted = None;
+                        view.message_moves = None;
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
                         if !(done && leaves_operation(&asked)) {
                             view.offer_force_push = false;
@@ -904,6 +912,7 @@ pub(super) fn render_prompt(
                         Some(
                             GitAction::Push { .. }
                             | GitAction::Detach { .. }
+                            | GitAction::MoveHead { .. }
                             | GitAction::CherryPick { .. }
                             | GitAction::Revert { .. },
                         ) => Look::Main,

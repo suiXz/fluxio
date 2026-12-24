@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use common::{git, open_demo, with_git};
 use fluxio_app::settings::Draft;
 use fluxio_app::ui::repo_view::RepoView;
+use fluxio_core::CommitId;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
 
@@ -40,6 +41,29 @@ fn open(cx: &mut TestAppContext, prepare: impl FnOnce(&Path)) -> Fixture {
 }
 
 impl Fixture {
+    /// Runs the entry of the commit menu of HEAD, or gives why it is greyed.
+    fn pick(&self, cx: &mut TestAppContext, label: &str) -> Option<String> {
+        let id = CommitId::new(self.at("HEAD"));
+        self.pick_on(cx, id, label)
+    }
+
+    fn pick_on(&self, cx: &mut TestAppContext, id: CommitId, label: &str) -> Option<String> {
+        let entries = cx.update(|cx| self.view.read(cx).pick_entries(&id));
+        let entry = entries.into_iter().find(|entry| entry.label == label);
+        let entry = entry.unwrap_or_else(|| panic!("no entry {label}"));
+        if entry.reason.is_some() {
+            return entry.reason;
+        }
+        cx.update_window(self.handle, |_, window, cx| {
+            self.view
+                .update(cx, |view, cx| view.start_pick(entry.pick, window, cx))
+        })
+        .unwrap();
+        cx.run_until_parked();
+        self.reload(cx);
+        None
+    }
+
     fn update(
         &self,
         cx: &mut TestAppContext,
@@ -221,7 +245,7 @@ fn only_the_last_action_is_undone(cx: &mut TestAppContext) {
         staged_change(demo);
         git(demo, &["tag", "v9"]);
     });
-    let object = fluxio_core::CommitId::new(fixture.at("v9"));
+    let object = CommitId::new(fixture.at("v9"));
     fixture.update(cx, |view, cx| {
         let name = "v9".to_owned();
         view.run_action(
@@ -236,4 +260,113 @@ fn only_the_last_action_is_undone(cx: &mut TestAppContext) {
     assert_eq!(git(&fixture.demo, &["tag", "--list", "v9"]), "");
     fixture.undo(cx);
     assert_eq!(fixture.said(cx).as_deref(), Some("Nothing to undo"));
+}
+
+const UNCOMMIT: &str = "Undo This Commit";
+
+fn clean(demo: &Path) {
+    git(demo, &["stash", "-q", "--include-untracked"]);
+    std::fs::write(demo.join("README.md"), "mine\n").unwrap();
+    git(demo, &["add", "README.md"]);
+    git(demo, &["commit", "-q", "-m", "Mine\n\nBecause.\nReally."]);
+}
+
+#[gpui_kit::test]
+fn the_last_commit_is_taken_back_and_put_again(cx: &mut TestAppContext) {
+    let fixture = open(cx, clean);
+    let (made, before) = (fixture.at("HEAD"), fixture.at("HEAD~1"));
+    assert_eq!(fixture.pick(cx, UNCOMMIT), None);
+    assert_eq!(fixture.at("main"), before);
+    assert_eq!(fixture.status(), ["M  README.md"]);
+    let draft = fixture.draft(cx);
+    assert_eq!(
+        (draft.title.as_str(), draft.body.as_str()),
+        ("Mine", "Because.\nReally.")
+    );
+    assert_eq!(
+        fixture.said(cx).as_deref(),
+        Some("Commit undone, its files are staged")
+    );
+    fixture.click(cx, ("notification-undo", 0usize));
+    assert_eq!(fixture.at("main"), made);
+    assert_eq!(fixture.said(cx).as_deref(), Some("Commit put back"));
+    assert_eq!(fixture.draft(cx), Draft::default());
+}
+
+#[gpui_kit::test]
+fn a_message_being_typed_stays_when_a_commit_is_taken_back(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        clean(demo);
+        std::fs::write(demo.join("new.txt"), "new\n").unwrap();
+    });
+    fixture.type_title(cx, "Next work");
+    fixture.pick(cx, UNCOMMIT);
+    assert_eq!(fixture.draft(cx).title, "Next work");
+    // An amend shows the message of the commit: what was typed before it comes first.
+    git(&fixture.demo, &["commit", "-q", "-m", "Again"]);
+    fixture.reload(cx);
+    fixture.click(cx, "commit-amend");
+    assert_eq!(fixture.draft(cx).title, "Again");
+    fixture.pick(cx, UNCOMMIT);
+    assert_eq!(fixture.draft(cx).title, "Next work");
+    assert_eq!(fixture.status(), ["M  README.md", "?? new.txt"]);
+}
+
+#[gpui_kit::test]
+fn only_a_plain_commit_at_the_end_of_a_branch_is_taken_back(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        clean(demo);
+        git(demo, &["switch", "-q", "-c", "side", "HEAD~1"]);
+        git(demo, &["commit", "-q", "--allow-empty", "-m", "Side"]);
+        git(demo, &["switch", "-q", "main"]);
+        git(demo, &["merge", "-q", "--no-edit", "side"]);
+    });
+    let reason = fixture.pick(cx, UNCOMMIT);
+    assert_eq!(reason.as_deref(), Some("it is a merge"));
+    let older = CommitId::new(fixture.at("HEAD~1"));
+    let entries = cx.update(|cx| fixture.view.read(cx).pick_entries(&older));
+    assert!(entries.iter().all(|entry| entry.label != UNCOMMIT));
+    git(&fixture.demo, &["switch", "-q", "--detach", "HEAD~1"]);
+    fixture.reload(cx);
+    let reason = fixture.pick(cx, UNCOMMIT);
+    assert_eq!(reason.as_deref(), Some("HEAD is not on a branch"));
+}
+
+#[gpui_kit::test]
+fn taking_back_a_pushed_commit_is_asked_and_a_revert_offered(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        clean(demo);
+        let made = git(demo, &["rev-parse", "HEAD"]);
+        git(demo, &["update-ref", "refs/remotes/origin/main", &made]);
+    });
+    let (made, before) = (fixture.at("HEAD"), fixture.at("HEAD~1"));
+    fixture.pick(cx, UNCOMMIT);
+    assert_eq!(fixture.at("main"), made);
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title, Some(format!("Undo {}, already pushed?", &made[..7])));
+    fixture.click(cx, "prompt-other");
+    assert_eq!(fixture.at("main~1"), made, "a new commit reverts it");
+    assert_eq!(fixture.draft(cx), Draft::default());
+    git(&fixture.demo, &["reset", "-q", "--hard", &made]);
+    fixture.reload(cx);
+    fixture.pick(cx, UNCOMMIT);
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.at("main"), before);
+    assert_eq!(fixture.draft(cx).title, "Mine");
+}
+
+#[gpui_kit::test]
+fn the_first_commit_is_taken_back_and_put_again(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(demo, &["switch", "-q", "--orphan", "fresh"]);
+        std::fs::write(demo.join("one.txt"), "one\n").unwrap();
+        git(demo, &["add", "one.txt"]);
+        git(demo, &["commit", "-q", "-m", "Start"]);
+    });
+    let made = fixture.at("HEAD");
+    fixture.pick(cx, UNCOMMIT);
+    assert_eq!(git(&fixture.demo, &["branch", "--list", "fresh"]), "");
+    assert_eq!(fixture.draft(cx).title, "Start");
+    fixture.undo(cx);
+    assert_eq!(fixture.at("fresh"), made);
 }
