@@ -189,7 +189,7 @@ Run `make install` again after pulling new changes.
 | ⇧↑ / ⇧↓ | Select one commit more or less |
 | ⌘ click, ⇧ click | Add or take out a commit, select up to a commit |
 | ⌘P | Command palette: actions, branches and files (⌘↵: checkout or editor, Tab: more actions) |
-| ⌘F | Search the history (Enter: search, then next match; ↓ / ↑: next, previous) |
+| ⌘F | Search the history (Enter: search now, then next match; ↓ / ↑: next, previous) |
 | ⌘⌥F | Filter branches and tags |
 | ⌘J | Show or hide the branch panel |
 | ⌘O | Open a repository in a tab |

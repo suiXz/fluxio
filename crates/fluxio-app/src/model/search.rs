@@ -102,7 +102,7 @@ impl SearchQuery {
         !text && self.filter_count() == 0
     }
 
-    /// Whether git has to read the changes: such a search waits for the enter key.
+    /// Whether git has to read the changes: such a search waits for a pause, or ↵.
     pub fn reads_changes(&self) -> bool {
         self.content().is_some() || self.path().is_some()
     }

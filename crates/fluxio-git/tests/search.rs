@@ -129,12 +129,21 @@ fn a_name_is_found_in_every_folder() {
         "/src/login",
         "*.rs",
         "login/form.rs",
+        // A part of a name is enough.
+        "form",
+        "ORM.r",
+        "log",
+        "src/log",
+        "gin/fo",
     ] {
         assert_eq!(fixture.summaries(&path(name)), all, "{name}");
     }
-    assert!(fixture.search(&path("form")).is_empty());
-    // Only a folder ends with a slash.
+    // Only a folder ends with a slash, and its name is whole.
     assert!(fixture.search(&path("form.rs/")).is_empty());
+    assert!(fixture.search(&path("log/")).is_empty());
+    // With a star, the name is taken as it is written.
+    assert!(fixture.search(&path("for*")).len() == all.len());
+    assert!(fixture.search(&path("*orm")).is_empty());
 }
 
 #[test]
