@@ -3,6 +3,18 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.24.0] - 2026-12-24
+
+### Added
+
+- Search the whole history from the band that ⌘F opens above the graph. *Message* reads titles,
+  descriptions, authors and hashes; *Content* finds the commits that add or remove a text; *File*
+  finds the commits that change a file or a folder.
+- Filters that add up, with or without a text: author, dates, file or folder, current branch.
+- Results arrive while the search runs, with its progress and a *Stop* button. The graph stays whole:
+  the other commits are dimmed, and results in hidden branches are counted.
+- The files that match come first in the details, and their diff opens at the first match, highlighted.
+
 ## [0.23.0] - 2026-12-24
 
 ### Added
@@ -472,6 +484,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.24.0]: https://github.com/suiXz/fluxio/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/suiXz/fluxio/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/suiXz/fluxio/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/suiXz/fluxio/compare/v0.20.0...v0.21.0
