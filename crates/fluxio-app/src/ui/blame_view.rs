@@ -3,14 +3,15 @@
 use std::rc::Rc;
 
 use fluxio_core::{CommitId, FileBlame};
+use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, v_virtual_list};
 use gpui_kit::{
-    AnyElement, Context, SharedString, StyledText, TestSupportExt, Window, div, prelude::*, px,
-    size,
+    AnyElement, Context, SharedString, TestSupportExt, Window, div, prelude::*, px, size,
 };
 use rust_i18n::t;
 
+use super::code_selection::{code_menu, code_text, code_view, starts_selection};
 use super::diff_view::{
     HEADER_HEIGHT, LINE_HEIGHT, MAX_HIGHLIGHTED_LINES, button, line_number, scroll_to_row,
 };
@@ -19,6 +20,7 @@ use super::repo_view::RepoView;
 use super::{scrolling, zoomed};
 use crate::i18n::explain_read_error;
 use crate::model::format::{now_seconds, relative_date};
+use crate::model::text_selection::Pane;
 
 const MARGIN_WIDTH: f32 = 290.0;
 const SHA_WIDTH: f32 = 64.0;
@@ -76,6 +78,15 @@ impl RepoView {
         self.blame.as_ref()?.document.as_ref()?.as_ref().ok()
     }
 
+    pub(super) fn blame_line(&self, row: usize) -> Option<&str> {
+        let line = self.blame_document()?.blame.lines.get(row)?;
+        Some(&line.content)
+    }
+
+    pub(super) fn blame_line_count(&self) -> usize {
+        self.blame_document().map_or(0, |doc| doc.blame.lines.len())
+    }
+
     /// Shows who last changed each line of a file, as of the commit it is listed for.
     pub fn open_blame(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some((commit, committed)) = self.file_origin(path) else {
@@ -100,6 +111,7 @@ impl RepoView {
             line,
             document: None,
         });
+        self.code_selection.clear();
         self.blame_scroll = VirtualListScrollHandle::new();
         self.diff_focus.focus(window, cx);
         let reader = self.reader.clone();
@@ -129,6 +141,7 @@ impl RepoView {
 
     pub fn close_blame(&mut self, cx: &mut Context<Self>) {
         if self.blame.take().is_some() {
+            self.code_selection.clear();
             self.refocus_list = self.diff_path().is_none();
             cx.notify();
         }
@@ -169,6 +182,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
     let Some(open) = &view.blame else {
         return div().into_any_element();
     };
+    view.code_selection.start_frame();
     let muted = cx.theme().muted_foreground;
     let header = div()
         .h(zoomed(HEADER_HEIGHT))
@@ -215,11 +229,19 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
             let list = v_virtual_list(cx.entity(), "blame-lines", sizes, |view, range, _, cx| {
                 range.map(|i| blame_row(view, i, cx)).collect()
             });
-            scrolling("blame-scroll", list, &view.blame_scroll, px(0.)).into_any_element()
+            let entity = cx.weak_entity();
+            div()
+                .id("blame-code")
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(scrolling("blame-scroll", list, &view.blame_scroll, px(0.)))
+                .context_menu(move |menu, _, cx| code_menu(menu, &entity, cx))
+                .into_any_element()
         }
     };
-    div()
-        .id("blame-view")
+    code_view(div().id("blame-view"), cx)
         .test_support()
         .size_full()
         .flex()
@@ -302,14 +324,21 @@ fn blame_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> AnyEl
         })
         .when(selected, |row| row.bg(active))
         .child(margin)
-        .child(line_number(Some(index as u32 + 1), muted))
         .child(
-            div()
+            starts_selection(div(), Pane::Blame, cx)
+                .h_full()
                 .flex_1()
                 .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .child(StyledText::new(text).with_highlights(doc.highlights[index].clone())),
+                .flex()
+                .items_center()
+                .child(line_number(Some(index as u32 + 1), muted))
+                .child(code_text(
+                    view,
+                    (Pane::Blame, index),
+                    text,
+                    doc.highlights[index].clone(),
+                    cx,
+                )),
         )
         .into_any_element()
 }
