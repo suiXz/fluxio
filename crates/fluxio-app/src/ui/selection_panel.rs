@@ -13,9 +13,9 @@ use rust_i18n::t;
 
 use super::actions::{ExtendDown, ExtendUp};
 use super::branch_actions::{Look, button};
-use super::detail_panel::FILE_ROW;
 use super::picking::{Pick, PickEntry, pick_menu};
 use super::repo_view::RepoView;
+use super::theme::skin;
 use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::model::selection::Selection;
 use crate::model::snapshot::RepoSnapshot;
@@ -237,7 +237,10 @@ pub(super) fn render(
     let rows = Rc::new(view.chosen_rows());
     let title: SharedString = t!("selection.title", count = rows.len()).into();
     let muted = cx.theme().muted_foreground;
-    let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW * view.zoom())); rows.len()]);
+    let sizes = Rc::new(vec![
+        size(px(1.), px(skin(cx).file_row * view.zoom()));
+        rows.len()
+    ]);
     let list = v_virtual_list(
         cx.entity(),
         "selection-commits",
@@ -325,7 +328,7 @@ fn commit_row(view: &RepoView, i: usize, row: usize, cx: &mut Context<RepoView>)
         .id(("selected-commit", i))
         .test_support()
         .aria_label(summary.clone())
-        .h(zoomed(FILE_ROW))
+        .h(zoomed(skin(cx).file_row))
         .w_full()
         .flex()
         .gap_2()

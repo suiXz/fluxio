@@ -7,19 +7,16 @@ use gpui_kit::{
 
 use super::commit_list::DIMMED;
 use super::icons;
-use super::theme::rgb_hex;
+use super::theme::{lane_hsla, skin};
 use crate::model::geometry::{Dotted, Metrics, Pt, Stroke, corner, lane_x, row_strokes};
-use crate::model::palette::lane_color;
+use crate::model::skin::Skin;
 
-const LINE_WIDTH: f32 = 2.0;
-/// Widest node.
-pub(super) const AVATAR: f32 = 22.0;
 const MERGE_DOT: f32 = 10.0;
 const STASH_BOX: f32 = 18.0;
 const STASH_ICON: f32 = 12.0;
-/// Dash then gap of a stash link; 30 px rows hold a whole number of them.
-const DOTS: [f32; 2] = [2.0, 3.0];
-const BAND_OPACITY: f32 = 0.15;
+/// Dash of a stash link, and about how far the next one starts.
+const DASH: f32 = 2.0;
+const DASH_STEP: f32 = 5.0;
 const LABEL_LINK_OPACITY: f32 = 0.6;
 
 /// How the commit's node is drawn.
@@ -41,9 +38,9 @@ impl NodeStyle {
         }
     }
 
-    fn size(&self) -> f32 {
+    fn size(&self, skin: &Skin) -> f32 {
         match self {
-            NodeStyle::Initials(_) | NodeStyle::Working => AVATAR,
+            NodeStyle::Initials(_) | NodeStyle::Working => skin.node,
             NodeStyle::MergeDot => MERGE_DOT,
             NodeStyle::Stash => STASH_BOX,
         }
@@ -60,8 +57,10 @@ pub struct CellContent {
     pub dimmed: bool,
 }
 
-pub fn lane_hsla(lane: usize, dark: bool) -> Hsla {
-    rgb_hex(lane_color(lane, dark))
+/// Dash then gap of a stash link: every row holds a whole number of them, so rows join up.
+fn dashes(row_height: f32) -> [f32; 2] {
+    let step = row_height / (row_height / DASH_STEP).round();
+    [DASH, step - DASH]
 }
 
 /// Graph cell of one row: lane lines, the colored band and the node.
@@ -82,13 +81,13 @@ pub fn graph_cell(
     let strokes = row_strokes(row, &metrics, &dotted);
     let node_x = lane_x(row.lane, &metrics);
     let mid = metrics.row_height / 2.0;
-    let dark = cx.theme().is_dark();
-    let color = lane_hsla(row.lane, dark);
+    let skin = skin(cx);
+    let color = lane_hsla(row.lane, cx);
     let background = cx.theme().background;
 
     // Nodes keep a fixed size and do not shrink with narrow lanes.
     let zoom = metrics.zoom;
-    let node_size = node.size() * zoom;
+    let node_size = node.size(skin) * zoom;
     let node_element = match &node {
         NodeStyle::Initials(initials) => div()
             .size(px(node_size))
@@ -139,10 +138,10 @@ pub fn graph_cell(
             div()
                 .absolute()
                 .left(px(node_x))
-                .top(px(mid - (AVATAR / 2.0 - 2.0) * zoom))
-                .h(px((AVATAR - 4.0) * zoom))
+                .top(px(mid - (skin.node / 2.0 - 2.0) * zoom))
+                .h(px((skin.node - 4.0) * zoom))
                 .right_0()
-                .bg(color.opacity(BAND_OPACITY)),
+                .bg(color.opacity(skin.band_opacity)),
         )
         .when(labelled, |cell| {
             cell.child(
@@ -160,9 +159,10 @@ pub fn graph_cell(
         .child(
             canvas(
                 |_, _, _| {},
-                move |bounds, _, window, _| {
+                move |bounds, _, window, cx| {
                     for stroke in &strokes {
-                        paint_stroke(window, bounds, stroke, &metrics, dark);
+                        let color = lane_hsla(stroke.lane, cx);
+                        paint_stroke(window, bounds, stroke, &metrics, skin, color);
                     }
                 },
             )
@@ -192,13 +192,14 @@ fn paint_stroke(
     bounds: Bounds<Pixels>,
     stroke: &Stroke,
     metrics: &Metrics,
-    dark: bool,
+    skin: &Skin,
+    color: Hsla,
 ) {
     let at =
         |p: Pt| -> Point<Pixels> { point(bounds.origin.x + px(p.x), bounds.origin.y + px(p.y)) };
-    let mut path = PathBuilder::stroke(px(LINE_WIDTH * metrics.zoom));
+    let mut path = PathBuilder::stroke(px(skin.line_width * metrics.zoom));
     if stroke.dotted {
-        path = path.dash_array(&DOTS.map(|length| px(length * metrics.zoom)));
+        path = path.dash_array(&dashes(skin.commit_row).map(|length| px(length * metrics.zoom)));
     }
     match stroke.points.as_slice() {
         [from, bend, to] if stroke.rounded => {
@@ -217,6 +218,6 @@ fn paint_stroke(
         [] => return,
     }
     if let Ok(path) = path.build() {
-        window.paint_path(path, lane_hsla(stroke.lane, dark));
+        window.paint_path(path, color);
     }
 }

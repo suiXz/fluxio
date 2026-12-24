@@ -3,7 +3,6 @@ mod common;
 use std::collections::HashSet;
 
 use common::{git, make_demo};
-use fluxio_app::model::palette::lane_color;
 use fluxio_app::model::search::{
     Filters, SearchMode, SearchQuery, SearchState, authors, find_ranges, found_first, parse_day,
 };
@@ -295,10 +294,4 @@ fn the_text_is_found_in_a_line_whatever_its_case() {
         std::iter::once(0..2).collect::<Vec<_>>()
     );
     assert!(find_ranges("abc", "", true).is_empty());
-}
-
-#[test]
-fn lane_colors_cycle() {
-    assert_eq!(lane_color(0, true), 0x5AA9E6);
-    assert_eq!(lane_color(12, true), 0x7BC47F);
 }

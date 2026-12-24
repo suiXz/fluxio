@@ -1,6 +1,7 @@
-use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::component::{ActiveTheme, Theme, ThemeMode};
 use gpui_kit::{App, Global, Hsla, WindowAppearance};
 
+use crate::model::skin::{LAGON, Skin};
 use crate::settings::{Appearance, Settings, settings_dir};
 
 /// The appearance chosen in Settings, kept so that windows know whether to follow macOS.
@@ -52,6 +53,27 @@ pub fn follow_system(cx: &mut App) {
     {
         Theme::sync_system_appearance(None, cx);
     }
+}
+
+struct CurrentSkin(&'static Skin);
+
+impl Global for CurrentSkin {}
+
+/// Sizes and lane colors of the current theme.
+pub fn skin(cx: &App) -> &'static Skin {
+    cx.try_global::<CurrentSkin>()
+        .map_or(&LAGON, |current| current.0)
+}
+
+/// Shows `skin` in every window.
+pub fn apply_skin(skin: &'static Skin, cx: &mut App) {
+    cx.set_global(CurrentSkin(skin));
+    cx.refresh_windows();
+}
+
+/// Color of a lane of the graph, on the background in use.
+pub fn lane_hsla(lane: usize, cx: &App) -> Hsla {
+    rgb_hex(skin(cx).lanes.color(lane, cx.theme().is_dark()))
 }
 
 /// Converts a `0xRRGGBB` palette color.

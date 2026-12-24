@@ -10,24 +10,25 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
-use super::graph_cell::{AVATAR, CellContent, NodeStyle, graph_cell, lane_hsla};
+use super::graph_cell::{CellContent, NodeStyle, graph_cell};
 use super::icons;
 use super::notifications::home_path;
 use super::picking::{PickEntry, pick_menu};
 use super::refs_panel::stash_entries;
-use super::repo_view::{ROW_HEIGHT, RepoView};
+use super::repo_view::RepoView;
 use super::selection_panel::selection_menu;
 use super::tag_actions::tag_entries;
+use super::theme::{lane_hsla, skin};
 use super::worktree_actions::WorktreeSource;
 use super::{scrolling, working, zoomed};
 use crate::model::format::{display_summary, initials, now_seconds, relative_date, tag_summary};
 use crate::model::geometry::Metrics;
+use crate::model::skin::Skin;
 use crate::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
 use crate::settings::{Column, Columns};
 
 pub const HEADER_HEIGHT: f32 = 24.0;
 const REFS_WIDTH: f32 = 140.0;
-const LANE_WIDTH: f32 = 22.0;
 const MIN_LANE_WIDTH: f32 = 12.0;
 const MAX_GRAPH_WIDTH: f32 = 330.0;
 /// Narrowest graph column: room for its header in every language.
@@ -76,11 +77,12 @@ const OPTIONAL_COLUMNS: [OptionalColumn; 3] = [
 pub(super) const DIMMED: f32 = 0.62;
 
 /// Lane metrics and graph column width: lanes narrow down so every lane fits the column.
-pub fn graph_metrics(lanes: usize) -> (Metrics, f32) {
+pub fn graph_metrics(lanes: usize, skin: &Skin) -> (Metrics, f32) {
     let lanes = lanes.max(1) as f32;
-    let lane_width = (MAX_GRAPH_WIDTH / lanes).clamp(MIN_LANE_WIDTH, LANE_WIDTH);
-    let margin = ((AVATAR - lane_width) / 2.0).max(0.0);
+    let lane_width = (MAX_GRAPH_WIDTH / lanes).clamp(MIN_LANE_WIDTH, skin.lane_width);
+    let margin = ((skin.node - lane_width) / 2.0).max(0.0);
     let metrics = Metrics {
+        row_height: skin.commit_row,
         lane_width,
         margin,
         ..Metrics::default()
@@ -92,7 +94,7 @@ pub fn graph_metrics(lanes: usize) -> (Metrics, f32) {
 /// Column headers, then the virtualized commit rows.
 pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> impl IntoElement {
     let lanes = view.snapshot().map_or(0, |s| s.max_lanes);
-    let (_, graph_width) = graph_metrics(lanes);
+    let (_, graph_width) = graph_metrics(lanes, skin(cx));
     div()
         .size_full()
         .flex()
@@ -332,17 +334,16 @@ pub(super) fn row_frame(
     text: SharedString,
     cx: &App,
 ) -> Div {
-    let dark = cx.theme().is_dark();
     let lanes = view.snapshot().map_or(0, |s| s.max_lanes);
-    let (metrics, width) = graph_metrics(lanes);
+    let (metrics, width) = graph_metrics(lanes, skin(cx));
     div()
-        .h(zoomed(ROW_HEIGHT))
+        .h(zoomed(skin(cx).commit_row))
         .w_full()
         .flex()
         .items_center()
         .pr(zoomed(COLUMN_GAP))
         .text_sm()
-        .child(refs_cell(usize::MAX, &[], row.lane, dark, None, None, None))
+        .child(refs_cell(usize::MAX, &[], row.lane, cx, None, None, None))
         .child(graph_cell(
             usize::MAX,
             row,
@@ -351,11 +352,11 @@ pub(super) fn row_frame(
             width * view.zoom(),
             cx,
         ))
-        .child(message_cell(row.lane, text, dark))
+        .child(message_cell(row.lane, text, cx))
 }
 
 /// Lane bar, then the text on one line.
-fn message_cell(lane: usize, text: SharedString, dark: bool) -> Div {
+fn message_cell(lane: usize, text: SharedString, cx: &App) -> Div {
     div()
         .flex_1()
         .min_w(zoomed(MIN_MESSAGE_WIDTH))
@@ -366,8 +367,8 @@ fn message_cell(lane: usize, text: SharedString, dark: bool) -> Div {
         .child(
             div()
                 .w(zoomed(2.))
-                .h(zoomed(ROW_HEIGHT - 8.))
-                .bg(lane_hsla(lane, dark)),
+                .h(zoomed(skin(cx).commit_row - 8.))
+                .bg(lane_hsla(lane, cx)),
         )
         .child(div().flex_1().min_w_0().truncate().child(text))
 }
@@ -410,7 +411,6 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
     let columns = view.columns();
     let entity = cx.entity().downgrade();
     let theme = cx.theme();
-    let dark = theme.is_dark();
     let muted = theme.muted_foreground;
     let now = now_seconds();
     let optional_text = |column: Column| match column {
@@ -423,7 +423,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         .id(("commit-row", row))
         .test_support()
         .aria_label(summary.clone())
-        .h(zoomed(ROW_HEIGHT))
+        .h(zoomed(skin(cx).commit_row))
         .w_full()
         .flex()
         .items_center()
@@ -443,14 +443,14 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                     row,
                     &snapshot.labels[row],
                     lane,
-                    dark,
+                    cx,
                     Some(entity.clone()),
                     tag_label(snapshot, &snapshot.labels[row]),
                     busy_label(view, &snapshot.labels[row]),
                 )),
         )
         .child({
-            let (metrics, width) = graph_metrics(snapshot.max_lanes);
+            let (metrics, width) = graph_metrics(snapshot.max_lanes, skin(cx));
             let content = CellContent {
                 node,
                 dotted: snapshot.dotted(row),
@@ -467,7 +467,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             )
         })
         .child(
-            message_cell(lane, summary, dark)
+            message_cell(lane, summary, cx)
                 .id(("commit-message", row))
                 .test_support()
                 .when(dimmed, |cell| cell.opacity(DIMMED)),
@@ -562,7 +562,7 @@ fn refs_cell(
     row: usize,
     labels: &[RefLabel],
     lane: usize,
-    dark: bool,
+    cx: &App,
     view: Option<WeakEntity<RepoView>>,
     tag: Option<TagLabel>,
     busy: Option<String>,
@@ -594,7 +594,7 @@ fn refs_cell(
         LabelKind::Branch { .. } => ("", ""),
         LabelKind::Tag => ("⚑ ", ""),
     };
-    let color = lane_hsla(lane, dark);
+    let color = lane_hsla(lane, cx);
     let view_for_menu = view.clone();
     cell.pl_1()
         .child(
@@ -606,7 +606,7 @@ fn refs_cell(
                 .truncate()
                 .px_1()
                 .rounded_sm()
-                .bg(color.opacity(0.35))
+                .bg(color.opacity(skin(cx).label_opacity))
                 .when_some(
                     tag.as_ref().map(|tag| tag.tip.clone()).or(busy.clone()),
                     |label, tip| {

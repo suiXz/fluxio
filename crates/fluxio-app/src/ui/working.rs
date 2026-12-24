@@ -16,9 +16,10 @@ use rust_i18n::t;
 
 use super::commit_form;
 use super::commit_list::row_frame;
-use super::detail_panel::{FILE_ROW, FileRow, change_row};
+use super::detail_panel::{FileRow, change_row};
 use super::graph_cell::{CellContent, NodeStyle};
-use super::repo_view::{DiffSource, ROW_HEIGHT, RepoView};
+use super::repo_view::{DiffSource, RepoView};
+use super::theme::skin;
 use super::{scrolling, zoomed};
 use crate::i18n::explain_read_error;
 
@@ -177,7 +178,7 @@ impl RepoView {
         let base = self.scroll.base_handle();
         let offset = base.offset();
         if offset.y < px(0.) {
-            let row = px(ROW_HEIGHT * self.zoom);
+            let row = px(self.row_height());
             let y = if shown {
                 offset.y - row
             } else {
@@ -407,7 +408,10 @@ fn group(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyEl
     };
     let [header, all, files, scrolled] = ids;
     let count = view.working.files(area).len();
-    let sizes = Rc::new(vec![size(px(1.), px(FILE_ROW * view.zoom())); count]);
+    let sizes = Rc::new(vec![
+        size(px(1.), px(skin(cx).file_row * view.zoom()));
+        count
+    ]);
     let list = v_virtual_list(cx.entity(), files, sizes, move |view, range, _, cx| {
         range.map(|i| file_row(view, area, i, cx)).collect()
     });
@@ -448,7 +452,7 @@ fn group(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyEl
                 .id(header)
                 .test_support()
                 .aria_label(format!("{title}, {count}"))
-                .min_h(zoomed(FILE_ROW))
+                .min_h(zoomed(skin(cx).file_row))
                 .flex_none()
                 .flex()
                 // In a narrow panel the buttons go below: the name is never cut.
