@@ -15,6 +15,7 @@ mod rebase;
 mod reflog;
 mod refs;
 pub mod reset;
+pub mod search;
 mod series;
 mod submodule;
 pub mod three_way;
@@ -26,6 +27,7 @@ mod working;
 mod worktree;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 pub use submodule::is_submodule_folder;
 pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
@@ -152,6 +154,15 @@ impl RepositoryReader for GixRepository {
 
     fn commits(&self) -> Result<Vec<Commit>, ReadError> {
         walk::commits(&self.local())
+    }
+
+    fn find_in_messages(
+        &self,
+        ids: &[CommitId],
+        lowercase: &str,
+        cancelled: &AtomicBool,
+    ) -> Result<Vec<CommitId>, ReadError> {
+        search::find_in_messages(&self.local(), ids, lowercase, cancelled)
     }
 
     fn commit_details(&self, id: &CommitId) -> Result<CommitDetails, ReadError> {
