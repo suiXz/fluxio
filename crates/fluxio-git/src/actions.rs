@@ -9,6 +9,7 @@ use fluxio_core::{CommitId, OperationKind, PushTarget, RebasePlan, without_secre
 use crate::process::{self, Stop};
 use crate::programs::TerminalEnv;
 use crate::rebase::shell_quote;
+use crate::reset::{Followed, Kept, ResetMode};
 
 /// Folder of the git directory where an interactive rebase keeps its plan and messages.
 const REBASE_FILES: &str = "fluxio-rebase";
@@ -124,9 +125,16 @@ pub enum GitAction {
         from: String,
         to: String,
     },
-    /// Git refuses when the branch is not merged.
+    /// Deletes a branch still on `at`, merged or not.
     Delete {
         branch: String,
+        at: CommitId,
+    },
+    /// Creates again a branch deleted on `at`, with what it followed.
+    RestoreBranch {
+        branch: String,
+        at: CommitId,
+        upstream: Option<Followed>,
     },
     /// Reads every remote again; the local branches and the files do not change.
     /// Adds a remote, without fetching from it.
@@ -190,12 +198,29 @@ pub enum GitAction {
         from: CommitId,
         to: CommitId,
     },
-    /// Moves the current `branch` from `from` to a commit chosen in the reflog, keeping the
-    /// uncommitted changes; refused like `UndoTo`.
+    /// Moves the current `branch` without touching the index or the files, to take a commit back
+    /// or put it again; `None` is a branch without any commit. Refused like `UndoTo`.
+    MoveHead {
+        branch: String,
+        from: Option<CommitId>,
+        to: Option<CommitId>,
+    },
+    /// Moves the current `branch` from `from` to another commit; refused like `UndoTo`. A hard
+    /// one must know the files it replaces for good, and goes through `run_keeping`.
     ResetBranch {
         branch: String,
         from: CommitId,
         to: CommitId,
+        mode: ResetMode,
+        replaced: Vec<String>,
+    },
+    /// Undoes a `ResetBranch` of this mode, with what was kept before it; refused like `UndoTo`.
+    UndoReset {
+        branch: String,
+        from: CommitId,
+        to: CommitId,
+        mode: ResetMode,
+        kept: Kept,
     },
     /// Puts back `branch`, not the current one, from `from` to `to`; refused once it has moved.
     MoveBranch {
@@ -285,6 +310,11 @@ pub enum GitAction {
     StashDrop {
         stash: CommitId,
     },
+    /// Lists a dropped stash again, first.
+    RestoreStash {
+        stash: CommitId,
+        message: String,
+    },
     /// Puts a tag on a commit: annotated with `message`, lightweight without.
     CreateTag {
         name: String,
@@ -368,11 +398,14 @@ impl GitAction {
         match self {
             GitAction::Switch { branch }
             | GitAction::Create { branch, .. }
-            | GitAction::Delete { branch } => vec![branch],
+            | GitAction::Delete { branch, .. }
+            | GitAction::RestoreBranch { branch, .. } => vec![branch],
             GitAction::Track { branch, remote_ref } => vec![branch, remote_ref],
             GitAction::Rename { from, to } => vec![from, to],
             GitAction::UndoTo { branch, .. }
+            | GitAction::MoveHead { branch, .. }
             | GitAction::ResetBranch { branch, .. }
+            | GitAction::UndoReset { branch, .. }
             | GitAction::MoveBranch { branch, .. } => {
                 vec![branch]
             }
@@ -478,10 +511,14 @@ impl GitAction {
     fn commits(&self) -> &[CommitId] {
         match self {
             GitAction::CherryPick { commits, .. } | GitAction::Revert { commits, .. } => commits,
+            GitAction::MoveHead { to, .. } => to.as_slice(),
             GitAction::Merge { commit, .. }
             | GitAction::UndoTo { to: commit, .. }
             | GitAction::ResetBranch { to: commit, .. }
+            | GitAction::UndoReset { to: commit, .. }
             | GitAction::MoveBranch { to: commit, .. }
+            | GitAction::RestoreBranch { at: commit, .. }
+            | GitAction::RestoreStash { stash: commit, .. }
             | GitAction::Rebase { onto: commit, .. }
             | GitAction::RebaseInteractive { onto: commit, .. }
             | GitAction::CreateTag { at: commit, .. }
@@ -541,7 +578,12 @@ impl GitAction {
                 vec!["branch", "--no-track", branch, at.as_str()]
             }
             GitAction::Rename { from, to } => vec!["branch", "--move", from, to],
-            GitAction::Delete { branch } => vec!["branch", "--delete", branch],
+            // What it loses was shown: git only knows about HEAD and the followed branch.
+            GitAction::Delete { branch, .. } => vec!["branch", "--delete", "--force", branch],
+            // Followed by the branch it followed.
+            GitAction::RestoreBranch { branch, at, .. } => {
+                vec!["branch", "--no-track", branch, at.as_str()]
+            }
             GitAction::AddRemote { name, address } => vec!["remote", "add", "--", name, address],
             GitAction::RenameRemote { from, to } => vec!["remote", "rename", "--", from, to],
             GitAction::SetRemoteAddress {
@@ -566,8 +608,24 @@ impl GitAction {
             GitAction::SkipCommit(kind) => vec![command_of(*kind), "--skip"],
             GitAction::KeepEmpty => vec!["commit", "--allow-empty", "--no-edit"],
             // Never --hard: a file changed since is kept, or the reset is refused.
-            GitAction::UndoTo { to, .. } | GitAction::ResetBranch { to, .. } => {
-                vec!["reset", "--keep", to.as_str()]
+            GitAction::UndoTo { to, .. } => vec!["reset", "--keep", to.as_str()],
+            // Whatever the settings: work inside a submodule is never erased.
+            GitAction::ResetBranch { to, mode, .. } => {
+                vec!["reset", "--no-recurse-submodules", mode.flag(), to.as_str()]
+            }
+            // Done step by step.
+            GitAction::UndoReset { .. } => Vec::new(),
+            GitAction::MoveHead {
+                from: Some(_),
+                to: Some(to),
+                ..
+            } => vec!["reset", "--soft", to.as_str()],
+            // The empty value refuses a branch that has a commit.
+            GitAction::MoveHead { to: Some(to), .. } => vec!["update-ref", "HEAD", to.as_str(), ""],
+            GitAction::MoveHead { from, to: None, .. } => {
+                let mut args = vec!["update-ref", "-d", "HEAD"];
+                args.extend(from.as_ref().map(CommitId::as_str));
+                args
             }
             GitAction::MoveBranch { branch, to, .. } => {
                 vec!["branch", "--force", branch, to.as_str()]
@@ -700,6 +758,9 @@ impl GitAction {
             GitAction::StashApply { .. } => vec!["stash", "apply"],
             GitAction::StashPop { .. } => vec!["stash", "pop"],
             GitAction::StashDrop { .. } => vec!["stash", "drop"],
+            GitAction::RestoreStash { stash, message } => {
+                vec!["stash", "store", "--message", message, stash.as_str()]
+            }
             GitAction::CreateTag {
                 name,
                 at,
@@ -780,6 +841,14 @@ pub enum GitProblem {
     InvalidName(String),
     /// The commit to amend is not the last one any more.
     HeadMoved,
+    /// Files were staged since the reset to undo: its undo would lose them.
+    IndexChanged,
+    /// Files changed again since they were erased: bringing them back would lose that.
+    ChangedSince(Vec<String>),
+    /// New files, not shown before, that a hard reset would replace for good.
+    FilesInTheWay(Vec<String>),
+    /// Files added without their content: git cannot put them aside.
+    IntentToAdd(Vec<String>),
     StashGone,
     /// The branch to pull is not the current one any more.
     OtherBranch,
@@ -947,7 +1016,9 @@ impl Git {
             self.launch(self.command().args(action.args()), None, cancelled)?;
             return self.bring(branch, upstream, *mode, *stash);
         }
-        if let GitAction::MoveBranch { branch, from, .. } = action {
+        if let GitAction::MoveBranch { branch, from, .. } | GitAction::Delete { branch, at: from } =
+            action
+        {
             let tip = self.read(&[
                 "rev-parse",
                 "--verify",
@@ -958,13 +1029,38 @@ impl Git {
                 return Err(GitProblem::HeadMoved.into());
             }
         }
+        if let GitAction::MoveHead { branch, from, .. } = action
+            && (!self.is_on(branch)
+                || self.read(&["rev-parse", "HEAD"]).as_deref()
+                    != from.as_ref().map(CommitId::as_str))
+        {
+            return Err(GitProblem::HeadMoved.into());
+        }
         if let GitAction::UndoTo { branch, from, .. }
-        | GitAction::ResetBranch { branch, from, .. } = action
+        | GitAction::ResetBranch { branch, from, .. }
+        | GitAction::UndoReset { branch, from, .. } = action
         {
             let head = self.read(&["rev-parse", "HEAD"]);
             if !self.is_on(branch) || head.as_deref() != Some(from.as_str()) {
                 return Err(GitProblem::HeadMoved.into());
             }
+        }
+        if let GitAction::RestoreBranch {
+            branch, upstream, ..
+        } = action
+        {
+            self.launch(self.command().args(action.args()), None, cancelled)?;
+            return self.follow_again(branch, upstream.as_ref(), cancelled);
+        }
+        if let GitAction::UndoReset {
+            from,
+            to,
+            mode,
+            kept,
+            ..
+        } = action
+        {
+            return self.undo_reset([from, to], *mode, kept, cancelled);
         }
         if let GitAction::Merge {
             commit,

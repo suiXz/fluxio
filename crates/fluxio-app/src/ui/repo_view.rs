@@ -36,7 +36,7 @@ use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
 use super::rebase_plan::{self, OpenPlan};
 use super::reflog_panel::ReflogPanel;
-use super::undo::{DeletedTag, UndoKind, Undoable};
+use super::undo::{LastAction, MessageMove, Undone};
 use super::working::Working;
 use super::{
     BASE_REM, blame_view, commit_list, detail_panel, operation_banner, refs_panel, search_bar,
@@ -134,16 +134,14 @@ pub struct RepoView {
     pub(super) last_rebase: Option<GitAction>,
     /// Set while a rebase rewrites commits already pushed, to offer a force push at its end.
     pub(super) offer_force_push: bool,
-    /// The last cherry-pick, revert or merge started here, while it can be undone.
-    pub(super) undoable: Option<Undoable>,
-    /// What was just undone, announced once the repository is read again.
-    pub(super) undone: Option<(UndoKind, String, String)>,
-    /// The tag just deleted here, while it can be put back.
-    pub(super) deleted_tag: Option<DeletedTag>,
-    /// The tag just put back, announced once it is there.
-    pub(super) restored_tag: Option<DeletedTag>,
-    /// A submodule removed by the last action, until it is committed.
-    pub(super) removed_submodule: Option<String>,
+    /// The last action started here, while it can be undone.
+    pub(super) last_action: Option<LastAction>,
+    /// The action being undone, taken again if its undo fails.
+    pub(super) undoing: Option<LastAction>,
+    /// What is being undone, announced once it is back.
+    pub(super) undone: Option<Undone>,
+    /// The message of the commit being taken back or put again.
+    pub(super) message_moves: Option<MessageMove>,
     pub(super) notifications: Notifications,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
@@ -191,6 +189,8 @@ pub struct RepoView {
     pub(super) reflog: Option<ReflogPanel>,
     pub(super) _reflog_load: Option<Task<()>>,
     pub(super) _reflog_commit_load: Option<Task<()>>,
+    /// Reads what a branch put back would change.
+    pub(super) _reset_load: Option<Task<()>>,
     _diff_load: Option<Task<()>>,
     _changes: Option<Task<()>>,
     _watcher: Option<RepositoryWatcher>,
@@ -303,11 +303,10 @@ impl RepoView {
             last_merge: None,
             last_rebase: None,
             offer_force_push: false,
-            undoable: None,
+            last_action: None,
+            undoing: None,
             undone: None,
-            deleted_tag: None,
-            restored_tag: None,
-            removed_submodule: None,
+            message_moves: None,
             notifications: Notifications::default(),
             list_focus,
             scroll: VirtualListScrollHandle::new(),
@@ -349,6 +348,7 @@ impl RepoView {
             reflog: None,
             _reflog_load: None,
             _reflog_commit_load: None,
+            _reset_load: None,
             _diff_load: None,
             _changes: None,
             _watcher: None,

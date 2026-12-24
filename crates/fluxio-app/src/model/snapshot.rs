@@ -327,17 +327,39 @@ impl RepoSnapshot {
         from.map_or(0, |from| History::new(commits).divergence(from, &kept).0)
     }
 
+    /// Commits that only this local branch keeps, newest first: a stash does not count.
+    pub fn only_on(&self, branch: &str) -> Vec<&Commit> {
+        let is_it = |r: &&GitRef| r.kind == RefKind::LocalBranch && r.name == branch;
+        let Some(tip) = self.refs.iter().find(is_it).map(|r| &r.target) else {
+            return Vec::new();
+        };
+        let others = self.refs.iter().filter(|r| !is_it(r));
+        let others = others.filter(|r| r.kind != RefKind::Stash);
+        let mut kept: Vec<&CommitId> = others.map(|r| &r.target).collect();
+        if let Head::Detached { target } = &self.head {
+            kept.push(target);
+        }
+        self.only_reached(tip, &kept)
+    }
+
     /// Commits `theirs` has and `ours` does not, newest first.
     pub fn only_in(&self, theirs: &CommitId, ours: &CommitId) -> Vec<&Commit> {
+        self.only_reached(theirs, &[ours])
+    }
+
+    fn only_reached(&self, theirs: &CommitId, ours: &[&CommitId]) -> Vec<&Commit> {
         let commits = self.all.as_deref().unwrap_or(&self.commits);
         let index: HashMap<&CommitId, usize> = commits
             .iter()
             .enumerate()
             .map(|(i, c)| (&c.id, i))
             .collect();
-        let reach = |from: &CommitId| {
+        let reach = |from: &[&CommitId]| {
             let mut seen = HashSet::new();
-            let mut stack: Vec<usize> = index.get(from).copied().into_iter().collect();
+            let mut stack: Vec<usize> = from
+                .iter()
+                .filter_map(|id| index.get(id).copied())
+                .collect();
             while let Some(row) = stack.pop() {
                 if seen.insert(row) {
                     let parents = commits[row].parents.iter();
@@ -347,7 +369,7 @@ impl RepoSnapshot {
             seen
         };
         let kept = reach(ours);
-        let mut rows: Vec<usize> = reach(theirs).difference(&kept).copied().collect();
+        let mut rows: Vec<usize> = reach(&[theirs]).difference(&kept).copied().collect();
         rows.sort_unstable();
         rows.into_iter().map(|row| &commits[row]).collect()
     }

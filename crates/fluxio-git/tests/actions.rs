@@ -4,7 +4,7 @@ use std::path::Path;
 
 use common::{git, make_demo};
 use fluxio_core::CommitId;
-use fluxio_git::actions::{Git, GitAction, GitFailure, is_branch_name};
+use fluxio_git::actions::{Git, GitAction, GitFailure, GitProblem, is_branch_name};
 use fluxio_git::programs::TerminalEnv;
 
 fn git_in(root: &Path) -> Git {
@@ -135,16 +135,20 @@ fn renaming_never_replaces_a_branch() {
 }
 
 #[test]
-fn only_a_merged_branch_is_deleted() {
+fn a_branch_is_deleted_only_where_it_was_seen() {
     let (_dir, demo, user) = demo();
     let delete = |branch: &str| {
         user.run(&GitAction::Delete {
             branch: branch.into(),
+            at: CommitId::new(git(&demo, &["rev-parse", branch])),
         })
     };
     delete("feature/login").unwrap();
-    let error = delete("feature/report").unwrap_err();
-    assert!(error.message.contains("feature/report"), "{error:?}");
+    let error = user.run(&GitAction::Delete {
+        branch: "feature/report".into(),
+        at: CommitId::new(git(&demo, &["rev-parse", "main"])),
+    });
+    assert_eq!(error.unwrap_err().problem, Some(GitProblem::HeadMoved));
     let left = git(&demo, &["branch", "--format=%(refname:short)"]);
     assert!(!left.contains("feature/login") && left.contains("feature/report"));
 }

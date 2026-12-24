@@ -7,6 +7,7 @@ use fluxio_core::{CommitId, ReflogAction, ReflogEntry, RepositoryReader};
 use fluxio_git::GixRepository;
 use fluxio_git::actions::{Git, GitAction, GitProblem};
 use fluxio_git::programs::TerminalEnv;
+use fluxio_git::reset::ResetMode;
 
 struct Fixture {
     dir: tempfile::TempDir,
@@ -210,6 +211,8 @@ fn reset(fixture: &Fixture, from: &str, to: &str) -> GitAction {
         branch: "main".into(),
         from: fixture.id(from),
         to: fixture.id(to),
+        mode: ResetMode::Keep,
+        replaced: Vec::new(),
     }
 }
 
@@ -223,6 +226,8 @@ fn resetting_moves_the_branch_and_keeps_the_changes() {
         branch: "main".into(),
         from: fixture.id("main"),
         to: target.clone(),
+        mode: ResetMode::Keep,
+        replaced: Vec::new(),
     };
     fixture.user.run(&action).unwrap();
     assert_eq!(fixture.id("main"), target);
@@ -254,6 +259,8 @@ fn resetting_is_refused_by_git_when_a_change_would_be_lost() {
         branch: "main".into(),
         from: fixture.id("main"),
         to: target,
+        mode: ResetMode::Keep,
+        replaced: Vec::new(),
     };
     let failure = fixture.user.run(&action).unwrap_err();
     assert_eq!(failure.problem, None);

@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use fluxio_core::{ChangeArea, ChangeStatus, CommitId, FileChange, GitRef, OperationKind, RefKind};
-use fluxio_git::actions::{Git, GitAction, MergeMode, is_branch_name};
+use fluxio_git::actions::{Git, GitAction, MergeMode, PushReport, is_branch_name};
+use fluxio_git::reset::Kept;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -17,14 +18,17 @@ use rust_i18n::t;
 use super::notifications::Failure;
 use super::remote_actions::{RemotePrompt, remote_card};
 use super::repo_view::{RepoEvent, RepoView};
+use super::reset_prompt::{ResetPrompt, reset_card};
 use super::submodule_actions::{SubmodulePrompt, submodule_card};
 use super::tag_actions::{TagPrompt, is_tag_push, tag_card, tag_push_message};
+use super::undo::MessageMove;
 use super::working::files_label;
 use super::worktree_actions::{WorktreePrompt, worktree_card};
 use super::zoomed;
 use crate::git_choice::ready_git;
 use crate::i18n::{edit_menu, explain_git_problem};
 use crate::model::snapshot::{LabelKind, RefLabel};
+use crate::settings::Draft;
 
 const CARD_WIDTH: f32 = 440.0;
 const NAMES_AT_ONCE: usize = 500;
@@ -41,6 +45,7 @@ pub enum Prompt {
     Worktree(WorktreePrompt),
     Submodule(SubmodulePrompt),
     Remote(RemotePrompt),
+    Reset(ResetPrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -90,6 +95,12 @@ enum Purpose {
     },
 }
 
+/// What git gave when an action went well.
+enum Outcome {
+    Pushed(PushReport),
+    Done(Kept),
+}
+
 /// Title of the message shown when git refuses an action.
 fn failure_title(action: &GitAction) -> String {
     match action {
@@ -98,7 +109,7 @@ fn failure_title(action: &GitAction) -> String {
         }
         GitAction::Create { branch, .. } => t!("branch.failed.create", name = branch),
         GitAction::Rename { from, .. } => t!("branch.failed.rename", name = from),
-        GitAction::Delete { branch } => t!("branch.failed.delete", name = branch),
+        GitAction::Delete { branch, .. } => t!("branch.failed.delete", name = branch),
         GitAction::AddRemote { name, .. } => t!("remote.failed.add", name = name),
         GitAction::RenameRemote { from: name, .. } | GitAction::SetRemoteAddress { name, .. } => {
             t!("remote.failed.edit", name = name)
@@ -132,8 +143,13 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::CherryPick { .. } => t!("pick.cherry_pick_failed"),
         GitAction::Revert { .. } => t!("pick.revert_failed"),
         GitAction::Merge { .. } => t!("merge.failed"),
-        GitAction::UndoTo { .. } | GitAction::MoveBranch { .. } => t!("undo.failed"),
+        GitAction::UndoTo { .. } | GitAction::MoveHead { .. } | GitAction::MoveBranch { .. } => {
+            t!("undo.failed")
+        }
         GitAction::ResetBranch { .. } => t!("reflog.reset_failed"),
+        GitAction::UndoReset { .. }
+        | GitAction::RestoreBranch { .. }
+        | GitAction::RestoreStash { .. } => t!("undo.failed"),
         GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => t!("rebase.failed"),
         GitAction::AddWorktree { .. } => t!("worktree.failed.add"),
         GitAction::RemoveWorktree { .. } => t!("worktree.failed.remove"),
@@ -323,15 +339,44 @@ impl RepoView {
     }
 
     pub fn ask_delete(&mut self, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(snapshot) = self.snapshot() else {
+            return;
+        };
+        let mut refs = snapshot.refs.iter();
+        let Some(at) = refs
+            .find(|r| r.kind == RefKind::LocalBranch && r.name == branch)
+            .map(|r| r.target.clone())
+        else {
+            return;
+        };
+        let lost = snapshot.only_on(branch);
+        let mut lines: Vec<String> = lost
+            .iter()
+            .take(MAX_LISTED)
+            .map(|c| format!("{} {}", c.id.short(), c.summary))
+            .collect();
+        if lost.len() > MAX_LISTED {
+            lines.push(format!("+{}", lost.len() - MAX_LISTED));
+        }
+        let warning = match lost.len() {
+            0 => None,
+            1 => Some(t!("branch.delete.lost.one", count = 1).into_owned()),
+            count => Some(t!("branch.delete.lost.other", count = count).into_owned()),
+        };
+        let button = match lost.is_empty() {
+            true => t!("branch.delete.confirm"),
+            false => t!("branch.delete.anyway"),
+        };
         let confirm = Confirm {
-            warning: None,
+            warning,
             other: None,
-            lines: Vec::new(),
+            lines,
             title: t!("branch.delete.title", name = branch).into_owned(),
             text: t!("branch.delete.text").into_owned(),
-            button: t!("branch.delete.confirm").into_owned(),
+            button: button.into_owned(),
             actions: vec![GitAction::Delete {
                 branch: branch.to_owned(),
+                at,
             }],
         };
         self.ask(confirm, window, cx);
@@ -508,6 +553,7 @@ impl RepoView {
     fn prompted_action(&self, cx: &App) -> Option<GitAction> {
         match self.prompt.as_ref()? {
             Prompt::Confirm(confirm) => confirm.actions.first().cloned(),
+            Prompt::Reset(prompt) => Some(prompt.action()),
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
             Prompt::Worktree(prompt) => self.prompted_worktree(prompt, cx),
             Prompt::Submodule(prompt) => self.prompted_submodule(prompt, cx),
@@ -690,8 +736,8 @@ impl RepoView {
                     };
                     let run = cx.background_spawn(async move {
                         match is_tag_push(&action) {
-                            true => git.push_report(&action, &stop).map(Some),
-                            false => git.run_until(&action, &stop).map(|()| None),
+                            true => git.push_report(&action, &stop).map(Outcome::Pushed),
+                            false => git.run_keeping(&action, &stop).map(Outcome::Done),
                         }
                     });
                     run.await.map_err(Some)
@@ -711,14 +757,27 @@ impl RepoView {
                     view.reload(cx);
                 }
                 match result {
-                    Ok(report) => {
-                        let sent = sent.or_else(|| {
-                            report.and_then(|report| tag_push_message(&asked, &report))
+                    Ok(outcome) => {
+                        let sent = sent.or_else(|| match &outcome {
+                            Outcome::Pushed(report) => tag_push_message(&asked, report),
+                            Outcome::Done(_) => None,
                         });
+                        if let Outcome::Done(kept) = outcome {
+                            view.keep_for_undo(&asked, kept);
+                        }
                         if let GitAction::Commit { message } | GitAction::Amend { message, .. } =
                             &asked
                         {
                             view.committed(message, cx);
+                        }
+                        let moved = matches!(asked, GitAction::MoveHead { .. });
+                        match view.message_moves.take().filter(|_| moved) {
+                            Some(MessageMove::ComesBack(text)) => view.give_message_back(&text, cx),
+                            Some(MessageMove::Leaves(text)) => {
+                                let typed = Draft::from_message(&text).message();
+                                view.committed(&typed, cx)
+                            }
+                            None => {}
                         }
                         let ended = view.rebase_ended(&asked);
                         let force = ended && std::mem::take(&mut view.offer_force_push);
@@ -756,8 +815,11 @@ impl RepoView {
                             failure.message = explain_git_problem(problem);
                         }
                         view.queue.clear();
-                        view.undone = None;
-                        view.restored_tag = None;
+                        if view.undone.take().is_some() {
+                            // What was to be undone still can be, once the way is clear.
+                            view.last_action = view.undoing.take();
+                        }
+                        view.message_moves = None;
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
                         if !(done && leaves_operation(&asked)) {
                             view.offer_force_push = false;
@@ -797,7 +859,9 @@ pub(super) fn render_prompt(
 ) -> Option<AnyElement> {
     let prompt = view.prompt.as_ref()?;
     // A confirmation takes the keyboard when it is first shown.
-    if matches!(prompt, Prompt::Confirm(_)) && !view.prompt_focus.is_focused(window) {
+    if matches!(prompt, Prompt::Confirm(_) | Prompt::Reset(_))
+        && !view.prompt_focus.is_focused(window)
+    {
         view.prompt_focus.focus(window, cx);
     }
     let theme = cx.theme();
@@ -828,7 +892,8 @@ pub(super) fn render_prompt(
                             | Prompt::Remote(_)
                     )
                 );
-                if event.keystroke.key == "enter" && !typed {
+                let erases = matches!(&view.prompt, Some(Prompt::Reset(prompt)) if prompt.erases());
+                if event.keystroke.key == "enter" && !typed && !erases {
                     view.confirm_prompt(window, cx);
                 }
             }),
@@ -839,6 +904,7 @@ pub(super) fn render_prompt(
         Prompt::Worktree(prompt) => worktree_card(view, prompt, card, cx).into_any_element(),
         Prompt::Submodule(prompt) => submodule_card(view, prompt, card, cx).into_any_element(),
         Prompt::Remote(prompt) => remote_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Reset(prompt) => reset_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
             .child(title(confirm.title.clone()))
             .child(
@@ -899,6 +965,7 @@ pub(super) fn render_prompt(
                         Some(
                             GitAction::Push { .. }
                             | GitAction::Detach { .. }
+                            | GitAction::MoveHead { .. }
                             | GitAction::CherryPick { .. }
                             | GitAction::Revert { .. },
                         ) => Look::Main,

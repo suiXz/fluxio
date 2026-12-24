@@ -341,7 +341,7 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         }
         GitAction::Create { branch, .. } => (t!("branch.done.create"), branch.clone()),
         GitAction::Rename { from, to } => (t!("branch.done.rename"), format!("{from} → {to}")),
-        GitAction::Delete { branch } => (t!("branch.done.delete"), branch.clone()),
+        GitAction::Delete { branch, .. } => (t!("branch.done.delete"), branch.clone()),
         GitAction::Commit { message } => (t!("commit.done"), first_line(message)),
         GitAction::Amend { message, .. } => (t!("commit.amend.done"), first_line(message)),
         GitAction::StashPush { message } => (t!("stash.push.done"), first_line(message)),
@@ -397,6 +397,13 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
             false => (t!("remote.done.address"), name.clone()),
         },
         GitAction::RemoveRemote { name } => (t!("remote.done.remove"), name.clone()),
+        GitAction::MoveHead { from, .. } => {
+            let sha = from.as_ref().map(|from| from.short().to_owned());
+            (t!("uncommit.done"), sha.unwrap_or_default())
+        }
+        GitAction::ResetBranch { from, to, .. } if from == to => {
+            (t!("reset.erased_done"), String::new())
+        }
         GitAction::ResetBranch { branch, to, .. } => {
             (t!("reflog.back.done"), format!("{branch} → {}", to.short()))
         }
@@ -409,6 +416,9 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         | GitAction::PushTags { .. }
         | GitAction::DeleteRemoteTag { .. }
         | GitAction::UndoTo { .. }
+        | GitAction::UndoReset { .. }
+        | GitAction::RestoreBranch { .. }
+        | GitAction::RestoreStash { .. }
         | GitAction::MoveBranch { .. }
         | GitAction::Rebase { .. }
         | GitAction::RebaseInteractive { .. } => return None,
@@ -647,7 +657,11 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
     let said = || failure.message.lines().map(str::to_owned).collect();
     if let Some(problem) = &failure.problem {
         let mut body = vec![plain_text(id, failure.message.clone().into(), cx)];
-        if let GitProblem::ChangedFilesInSeries(files) = problem {
+        if let GitProblem::ChangedFilesInSeries(files)
+        | GitProblem::ChangedSince(files)
+        | GitProblem::FilesInTheWay(files)
+        | GitProblem::IntentToAdd(files) = problem
+        {
             body.push(code(("notification-files", id), first_files(files), cx));
         }
         type Act = fn(&mut RepoView, &mut Window, &mut Context<RepoView>);

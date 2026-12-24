@@ -189,6 +189,23 @@ impl RepoView {
         cx.notify();
     }
 
+    /// Puts the message of a commit taken back in the form, unless something is typed there.
+    pub(super) fn give_message_back(&mut self, message: &str, cx: &mut Context<Self>) {
+        let draft = match self.form.amend.take() {
+            Some(amend) => amend.draft,
+            None => self.form.typed(cx),
+        };
+        self.form._amend_load = None;
+        let next = match draft.message().is_empty() {
+            true => Draft::from_message(message),
+            false => draft,
+        };
+        self.form._save = None;
+        self.save_draft(next.clone());
+        self.fill_form = Some(next);
+        self.open_working_panel(cx);
+    }
+
     /// Starts rewriting the last commit with its own message, or gives it up.
     pub fn toggle_amend(&mut self, cx: &mut Context<Self>) {
         if self.form.is_amending() {

@@ -230,7 +230,7 @@ fn a_branch_is_renamed(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_deletion_is_confirmed_and_refused_when_not_merged(cx: &mut TestAppContext) {
+fn a_deletion_is_confirmed_and_says_what_only_the_branch_has(cx: &mut TestAppContext) {
     let fixture = open(cx, true);
     git(&fixture.demo, &["branch", "merged", "main~1"]);
     cx.update(|cx| fixture.view.update(cx, |view, cx| view.reload(cx)));
@@ -239,14 +239,22 @@ fn a_deletion_is_confirmed_and_refused_when_not_merged(cx: &mut TestAppContext) 
     fixture.click(cx, "prompt-cancel");
     assert!(branches(&fixture.demo).contains(&"merged".into()));
     fixture.choose(cx, "ref:merged", "Delete…");
+    assert_eq!(fixture.label(cx, "prompt-warning"), None);
+    assert_eq!(
+        fixture.label(cx, "prompt-confirm").as_deref(),
+        Some("Delete")
+    );
     fixture.click(cx, "prompt-confirm");
     assert!(!branches(&fixture.demo).contains(&"merged".into()));
 
     fixture.choose(cx, "ref:gh-pages", "Delete…");
+    let list = fixture.label(cx, "prompt-list").unwrap();
+    let count = git(&fixture.demo, &["rev-list", "--count", "gh-pages"]);
+    assert_eq!(list.lines().count().to_string(), count);
+    let button = fixture.label(cx, "prompt-confirm");
+    assert_eq!(button.as_deref(), Some("Delete Anyway"));
     fixture.press(cx, "enter");
-    let title = fixture.label(cx, ("notification-title", 1usize));
-    assert_eq!(title.as_deref(), Some("Cannot delete gh-pages"));
-    assert!(branches(&fixture.demo).contains(&"gh-pages".into()));
+    assert!(!branches(&fixture.demo).contains(&"gh-pages".into()));
 }
 
 #[gpui_kit::test]
