@@ -14,7 +14,7 @@ use rust_i18n::t;
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::line_staging::{LinePosition, hunk_button, margin_button, selection_bar};
 use super::repo_view::RepoView;
-use super::theme::rgb_hex;
+use super::theme::{rgb_hex, skin};
 use super::{scrolling, zoomed};
 use crate::model::diff_rows::{changed_words, pair_lines};
 use crate::model::search::find_ranges;
@@ -25,6 +25,10 @@ pub const MAX_DIFF_LINES: usize = 20_000;
 /// Longer diffs are shown without syntax colors, to appear at once.
 pub const MAX_HIGHLIGHTED_LINES: usize = 5_000;
 pub(super) const LINE_HEIGHT: f32 = 20.0;
+/// Bar above a diff or a blame: the file, then the buttons.
+pub(super) const HEADER_HEIGHT: f32 = 48.0;
+const BUTTON_HEIGHT: f32 = 26.0;
+const BUTTON_TEXT: f32 = 12.0;
 const NUMBER_WIDTH: f32 = 44.0;
 const ADDED: u32 = 0x2EA043;
 const REMOVED: u32 = 0xF85149;
@@ -258,22 +262,20 @@ fn highlight_hunk(language: &str, lines: &[DiffLine], dark: bool) -> Vec<LineHig
 }
 
 pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> AnyElement {
-    let (border, muted, warning) = {
+    let (muted, warning) = {
         let theme = cx.theme();
-        (theme.border, theme.muted_foreground, theme.warning)
+        (theme.muted_foreground, theme.warning)
     };
     let Some(path) = view.diff_path() else {
         return div().into_any_element();
     };
     let has_history = view.file_origin(path).is_some();
     let header = div()
-        .h(zoomed(32.))
-        .px_2()
+        .h(zoomed(HEADER_HEIGHT))
+        .px(zoomed(12.))
         .flex()
         .items_center()
         .gap_2()
-        .border_b_1()
-        .border_color(border)
         .child(
             div()
                 .flex_1()
@@ -355,6 +357,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
             );
             div()
                 .flex_1()
+                .px(zoomed(skin(cx).gutter))
                 .flex()
                 .flex_col()
                 .when(doc.truncated, |d| {
@@ -497,12 +500,18 @@ pub(super) fn button(
     cx: &mut Context<RepoView>,
     action: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
 ) -> impl IntoElement {
-    let hover = cx.theme().list_hover;
+    let (idle, hover) = (cx.theme().muted, cx.theme().accent);
     div()
         .id(id)
         .test_support()
-        .px_2()
-        .rounded_sm()
+        .flex_none()
+        .h(zoomed(BUTTON_HEIGHT))
+        .px(zoomed(10.))
+        .flex()
+        .items_center()
+        .rounded_full()
+        .bg(idle)
+        .text_size(zoomed(BUTTON_TEXT))
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .on_click(cx.listener(move |view, _, window, cx| action(view, window, cx)))
@@ -525,8 +534,9 @@ fn render_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> Any
             row.id(("diff-hunk", h))
                 .test_support()
                 .aria_label(text.clone())
-                .px_2()
+                .px(zoomed(12.))
                 .justify_between()
+                .rounded(zoomed(skin(cx).row_radius))
                 .bg(theme.muted)
                 .text_color(theme.muted_foreground)
                 .child(text)
@@ -568,29 +578,38 @@ pub(super) fn scroll_to_row(handle: &VirtualListScrollHandle, row: usize, zoom: 
 }
 
 fn layout_switch(current: DiffLayout, cx: &mut Context<RepoView>) -> impl IntoElement {
-    let (border, active, hover) = {
+    let (idle, active, on_active, hover) = {
         let theme = cx.theme();
-        (theme.border, theme.list_active, theme.list_hover)
+        (
+            theme.muted,
+            theme.primary,
+            theme.primary_foreground,
+            theme.accent,
+        )
     };
     let option = |id: &'static str, layout: DiffLayout, label: SharedString| {
         div()
             .id(id)
             .test_support()
             .aria_label(label.clone())
-            .px_2()
-            .text_xs()
+            .h_full()
+            .px(zoomed(10.))
+            .flex()
+            .items_center()
+            .rounded_full()
             .cursor_pointer()
-            .when(layout == current, |d| d.bg(active))
+            .when(layout == current, |d| d.bg(active).text_color(on_active))
             .when(layout != current, |d| d.hover(move |d| d.bg(hover)))
             .on_click(cx.listener(move |view, _, _, cx| view.set_diff_layout(layout, cx)))
             .child(label)
     };
     div()
+        .flex_none()
+        .h(zoomed(BUTTON_HEIGHT))
         .flex()
-        .border_1()
-        .border_color(border)
-        .rounded_sm()
-        .overflow_hidden()
+        .rounded_full()
+        .bg(idle)
+        .text_size(zoomed(BUTTON_TEXT))
         .child(option(
             "diff-layout-unified",
             DiffLayout::Unified,
@@ -743,8 +762,9 @@ fn render_split_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) 
             row.id(("diff-hunk", h))
                 .test_support()
                 .aria_label(text.clone())
-                .px_2()
+                .px(zoomed(12.))
                 .justify_between()
+                .rounded(zoomed(skin(cx).row_radius))
                 .bg(theme.muted)
                 .text_color(theme.muted_foreground)
                 .child(text)

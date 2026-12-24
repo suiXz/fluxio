@@ -7,7 +7,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::logo::logo;
-use super::theme::{change_appearance, current_appearance};
+use super::theme::{change_appearance, current_appearance, skin};
 use super::workspace::Workspace;
 use super::zoomed;
 use crate::git_choice::{
@@ -106,7 +106,7 @@ pub(super) fn render(cx: &mut Context<Workspace>) -> AnyElement {
                             .test_support()
                             .px_4()
                             .py_2()
-                            .rounded_md()
+                            .rounded(zoomed(skin(cx).row_radius))
                             .cursor_pointer()
                             .bg(primary)
                             .text_color(on_primary)
@@ -137,7 +137,7 @@ fn frame(
         .aria_label(format!("{label}{state}"))
         .px_3()
         .py_2()
-        .rounded_md()
+        .rounded(zoomed(skin(cx).row_radius))
         .border_1()
         .cursor_pointer()
         .map(|frame| match selected {
@@ -257,7 +257,7 @@ fn no_git(cx: &App) -> impl IntoElement {
             text.child(
                 div()
                     .p_2()
-                    .rounded_md()
+                    .rounded(zoomed(skin(cx).row_radius))
                     .border(px(0.))
                     .bg(muted)
                     .font_family("Monaco")

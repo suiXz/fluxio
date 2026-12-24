@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeSet};
 use gpui_kit::{App, Global, Hsla, WindowAppearance};
 
@@ -88,7 +89,15 @@ fn load_palette(skin: &Skin, cx: &mut App) {
         }
     };
     let theme = Theme::global_mut(cx);
-    for config in set.themes {
+    for mut config in set.themes {
+        // The theme decides the frame of an editor; the colors of the code stay those of the kit.
+        let code = match config.mode {
+            ThemeMode::Light => HighlightTheme::default_light(),
+            ThemeMode::Dark => HighlightTheme::default_dark(),
+        };
+        let style = config.highlight.get_or_insert_with(|| code.style.clone());
+        style.syntax = code.style.syntax.clone();
+        style.status = code.style.status.clone();
         match config.mode {
             ThemeMode::Light => theme.light_theme = Rc::new(config),
             ThemeMode::Dark => theme.dark_theme = Rc::new(config),

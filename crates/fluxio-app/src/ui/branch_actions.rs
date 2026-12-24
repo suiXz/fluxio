@@ -21,6 +21,7 @@ use super::repo_view::{RepoEvent, RepoView};
 use super::reset_prompt::{ResetPrompt, reset_card};
 use super::submodule_actions::{SubmodulePrompt, submodule_card};
 use super::tag_actions::{TagPrompt, is_tag_push, tag_card, tag_push_message};
+use super::theme::skin;
 use super::undo::MessageMove;
 use super::working::files_label;
 use super::worktree_actions::{WorktreePrompt, worktree_card};
@@ -875,7 +876,7 @@ pub(super) fn render_prompt(
         .flex()
         .flex_col()
         .gap_3()
-        .rounded_lg()
+        .rounded(zoomed(skin(cx).pane_radius))
         .border_1()
         .border_color(theme.border)
         .bg(theme.popover)
@@ -933,7 +934,7 @@ pub(super) fn render_prompt(
                         .max_h(zoomed(180.))
                         .overflow_y_scroll()
                         .p_2()
-                        .rounded_md()
+                        .rounded(zoomed(skin(cx).row_radius))
                         .bg(cx.theme().muted)
                         .font_family("Monaco")
                         .text_xs()
@@ -1017,7 +1018,7 @@ pub(super) fn dialog(content: impl IntoElement, cx: &App) -> gpui_kit::Stateful<
                 .w(zoomed(CARD_WIDTH))
                 .max_h_full()
                 .p_4()
-                .rounded_lg()
+                .rounded(zoomed(skin(cx).pane_radius))
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.popover)
@@ -1058,7 +1059,7 @@ pub(super) fn button<V: 'static>(
     action: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
 ) -> AnyElement {
     let theme = cx.theme();
-    let hover = theme.list_hover;
+    let hover = theme.accent;
     let text = text.into();
     div()
         .id(id)
@@ -1066,11 +1067,12 @@ pub(super) fn button<V: 'static>(
         .aria_label(text.clone())
         .px_3()
         .py_1()
-        .rounded_md()
-        .border_1()
-        .border_color(theme.border)
+        .rounded_full()
         .map(|button| match look {
-            Look::Plain => button.cursor_pointer().hover(move |d| d.bg(hover)),
+            Look::Plain => button
+                .cursor_pointer()
+                .bg(theme.muted)
+                .hover(move |d| d.bg(hover)),
             Look::Main => button
                 .cursor_pointer()
                 .bg(theme.primary)
@@ -1080,7 +1082,7 @@ pub(super) fn button<V: 'static>(
                 .bg(theme.danger)
                 // The theme gives danger buttons a text of nearly the same red.
                 .text_color(theme.background),
-            Look::Off => button.text_color(theme.muted_foreground),
+            Look::Off => button.bg(theme.muted).text_color(theme.muted_foreground),
         })
         .when(look != Look::Off, |button| {
             // The second click of a double click is not a second press.
@@ -1184,7 +1186,7 @@ fn merge_choice(prompt: &NamePrompt, cx: &mut Context<RepoView>) -> Option<impl 
             .gap_2()
             .px_2()
             .py_1()
-            .rounded_md()
+            .rounded(zoomed(skin(cx).row_radius))
             .cursor_pointer()
             .hover(move |d| d.bg(hover))
             .on_click(cx.listener(move |view, _, _, cx| {

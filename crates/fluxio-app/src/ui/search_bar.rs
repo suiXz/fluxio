@@ -9,6 +9,7 @@ use rust_i18n::t;
 
 use super::history_search::{SearchProgress, SearchUi, typed_day};
 use super::repo_view::RepoView;
+use super::theme::skin;
 use super::zoomed;
 use crate::i18n::edit_menu;
 use crate::model::format::month_of;
@@ -164,7 +165,7 @@ fn modes(current: SearchMode, cx: &mut Context<RepoView>) -> impl IntoElement {
             .aria_selected(mode == current)
             .px_2()
             .py_0p5()
-            .rounded_sm()
+            .rounded(zoomed(skin(cx).row_radius))
             .cursor_pointer()
             .when(mode == current, |d| d.bg(active))
             .when(mode != current, |d| d.hover(move |d| d.bg(hover)))
@@ -179,7 +180,7 @@ fn modes(current: SearchMode, cx: &mut Context<RepoView>) -> impl IntoElement {
         .flex()
         .gap_0p5()
         .p_0p5()
-        .rounded_md()
+        .rounded(zoomed(skin(cx).row_radius))
         .bg(muted)
         .text_xs()
         .child(option(
@@ -220,7 +221,7 @@ fn filters(search: &SearchUi, _: &mut Window, cx: &mut Context<RepoView>) -> imp
             .when(wrong, |field| {
                 field
                     .aria_label(t!("search.filter.wrong_day"))
-                    .rounded_md()
+                    .rounded(zoomed(skin(cx).row_radius))
                     .border_1()
                     .border_color(danger)
                     .tooltip(tip(t!("search.filter.wrong_day").into()))
@@ -411,7 +412,7 @@ fn icon_button(
         .aria_label(label.clone())
         .flex_none()
         .px_1p5()
-        .rounded_sm()
+        .rounded(zoomed(skin(cx).row_radius))
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .tooltip(tip(label))
@@ -450,7 +451,7 @@ fn toggle(
         .px_2()
         .flex()
         .items_center()
-        .rounded_md()
+        .rounded(zoomed(skin(cx).row_radius))
         .border_1()
         .border_color(border)
         .text_xs()
@@ -475,7 +476,7 @@ fn note_button(
         .aria_label(text.clone())
         .flex_none()
         .px_2()
-        .rounded_sm()
+        .rounded(zoomed(skin(cx).row_radius))
         .border_1()
         .border_color(theme.border)
         .text_color(theme.foreground)

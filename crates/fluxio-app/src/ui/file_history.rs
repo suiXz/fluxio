@@ -9,6 +9,7 @@ use rust_i18n::t;
 
 use super::detail_panel::status_mark;
 use super::repo_view::{DiffSource, RepoView};
+use super::theme::{muted_on, selection, skin};
 use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::model::format::{display_summary, now_seconds, relative_date};
 
@@ -181,7 +182,7 @@ pub fn render(
                         .test_support()
                         .aria_label(history.path.clone())
                         .p_2()
-                        .rounded_md()
+                        .rounded(zoomed(skin(cx).row_radius))
                         .bg(background)
                         .truncate()
                         .text_ellipsis_start()
@@ -194,7 +195,7 @@ pub fn render(
                 .test_support()
                 .aria_label(t!("history.close"))
                 .px_2()
-                .rounded_sm()
+                .rounded(zoomed(skin(cx).row_radius))
                 .cursor_pointer()
                 .hover(move |d| d.bg(hover))
                 .on_click(cx.listener(|view, _, _, cx| view.close_history(cx)))
@@ -247,10 +248,10 @@ fn revision_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> An
     }) else {
         return div().into_any_element();
     };
+    let current = history.current == revision.commit.id;
     let theme = cx.theme();
-    let (active, hover, muted) = (theme.list_active, theme.list_hover, theme.muted_foreground);
+    let (active, hover, muted) = (selection(cx), theme.list_hover, muted_on(current, cx));
     let commit = &revision.commit;
-    let current = history.current == commit.id;
     let is_stash = view
         .snapshot()
         .is_some_and(|s| s.row_of(&commit.id).is_some_and(|row| s.is_stash(row)));
@@ -268,7 +269,7 @@ fn revision_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> An
         .h(zoomed(REVISION_ROW))
         .w_full()
         .px_1()
-        .rounded_sm()
+        .rounded(zoomed(skin(cx).row_radius))
         .cursor_pointer()
         .when(current, |row| row.bg(active))
         .when(!current, |row| row.hover(move |d| d.bg(hover)))

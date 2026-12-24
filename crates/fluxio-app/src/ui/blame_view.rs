@@ -11,7 +11,9 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::diff_view::{LINE_HEIGHT, MAX_HIGHLIGHTED_LINES, button, line_number, scroll_to_row};
+use super::diff_view::{
+    HEADER_HEIGHT, LINE_HEIGHT, MAX_HIGHLIGHTED_LINES, button, line_number, scroll_to_row,
+};
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::repo_view::RepoView;
 use super::{scrolling, zoomed};
@@ -167,18 +169,13 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
     let Some(open) = &view.blame else {
         return div().into_any_element();
     };
-    let (border, muted) = {
-        let theme = cx.theme();
-        (theme.border, theme.muted_foreground)
-    };
+    let muted = cx.theme().muted_foreground;
     let header = div()
-        .h(zoomed(32.))
-        .px_2()
+        .h(zoomed(HEADER_HEIGHT))
+        .px(zoomed(12.))
         .flex()
         .items_center()
         .gap_2()
-        .border_b_1()
-        .border_color(border)
         .child(
             div()
                 .min_w_0()

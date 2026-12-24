@@ -241,7 +241,7 @@ fn hunk_navigation_works_side_by_side(cx: &mut TestAppContext) {
     }
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        let list_top = window.find("diff-view").bounds().top() + px(32.);
+        let list_top = window.find("diff-view").bounds().top() + px(48.);
         let header = window.find(("diff-hunk", 5usize)).bounds().top();
         assert!(
             (header - list_top).abs() <= px(0.5),

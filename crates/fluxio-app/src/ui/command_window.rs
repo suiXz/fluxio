@@ -10,6 +10,8 @@ use rust_i18n::t;
 
 use super::actions::{CloseTab, CloseWindow, install_menus};
 use super::app_window;
+use super::theme::skin;
+use super::zoomed;
 use crate::command_line::{CommandLine, Installed, command_line};
 use crate::git_choice::{find_gits, terminal_finds};
 
@@ -107,7 +109,7 @@ impl Render for CommandView {
                 .test_support()
                 .px_3()
                 .py_1()
-                .rounded_md()
+                .rounded(zoomed(skin(cx).row_radius))
                 .border_1()
                 .border_color(if main { primary } else { border })
                 .when(main, |button| button.bg(primary).text_color(on_primary))
@@ -121,7 +123,7 @@ impl Render for CommandView {
             div()
                 .px_3()
                 .py_2()
-                .rounded_md()
+                .rounded(zoomed(skin(cx).row_radius))
                 .bg(code)
                 .font_family(cx.theme().mono_font_family.clone())
                 .child(text)

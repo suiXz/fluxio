@@ -181,7 +181,7 @@ pub(super) fn margin_button(
             .left(zoomed(2.))
             .top(zoomed(2.))
             .size(zoomed(16.))
-            .rounded_sm()
+            .rounded_full()
             .flex()
             .items_center()
             .justify_center()
@@ -219,7 +219,7 @@ pub(super) fn hunk_button(
     );
     let theme = cx.theme();
     // Stands out on the gray of the header.
-    let frame = div().rounded_sm().bg(theme.background);
+    let frame = div().rounded_full().bg(theme.background);
     Some(
         frame
             .text_color(theme.foreground)

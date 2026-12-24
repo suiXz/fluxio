@@ -49,6 +49,14 @@
         "drop_target.background": "#0a6fe033",
         "progress_bar.background": "#0a6fe0",
         "slider.bar.background": "#0a6fe0"
+      },
+      "highlight": {
+        "editor.background": "#f4f4f6",
+        "editor.foreground": "#1d1d1f",
+        "editor.active_line.background": "#e9e9ed",
+        "editor.line_number": "#65656b",
+        "editor.active_line_number": "#1d1d1f",
+        "syntax": {}
       }
     },
     {
@@ -99,6 +107,14 @@
         "drop_target.background": "#4d9bff33",
         "progress_bar.background": "#4d9bff",
         "slider.bar.background": "#4d9bff"
+      },
+      "highlight": {
+        "editor.background": "#28282b",
+        "editor.foreground": "#f3f3f5",
+        "editor.active_line.background": "#323236",
+        "editor.line_number": "#a8a8af",
+        "editor.active_line_number": "#f3f3f5",
+        "syntax": {}
       }
     }
   ]

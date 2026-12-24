@@ -1,9 +1,10 @@
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::Input;
-use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*};
+use gpui_kit::{AnyElement, App, Context, TestSupportExt, Window, div, prelude::*};
 use rust_i18n::t;
 
 use super::logo::logo;
+use super::theme::skin;
 use super::workspace::Workspace;
 use super::zoomed;
 use crate::i18n::edit_menu;
@@ -11,12 +12,7 @@ use crate::i18n::edit_menu;
 pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let filter = workspace.welcome_filter.read(cx).value().to_lowercase();
     let theme = cx.theme();
-    let (muted, border, danger, hover) = (
-        theme.muted_foreground,
-        theme.border,
-        theme.danger,
-        theme.list_hover,
-    );
+    let (muted, danger, hover) = (theme.muted_foreground, theme.danger, theme.list_hover);
 
     let mut recent = Vec::new();
     for (i, path) in workspace.settings.recent.iter().enumerate() {
@@ -43,7 +39,7 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
                         .text_ellipsis_start()
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(zoomed(skin(cx).row_radius))
                         .when(exists, |row| {
                             row.cursor_pointer()
                                 .hover(move |row| row.bg(hover))
@@ -103,18 +99,14 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
             div()
                 .flex()
                 .gap_2()
+                .child(entry("open-repo", t!("welcome.open_repo"), cx).on_click(
+                    cx.listener(|workspace, _, window, cx| workspace.prompt_open(window, cx)),
+                ))
+                .child(entry("clone-repo", t!("welcome.clone_repo"), cx).on_click(
+                    cx.listener(|workspace, _, window, cx| workspace.ask_clone(window, cx)),
+                ))
                 .child(
-                    entry("open-repo", t!("welcome.open_repo"), border).on_click(
-                        cx.listener(|workspace, _, window, cx| workspace.prompt_open(window, cx)),
-                    ),
-                )
-                .child(
-                    entry("clone-repo", t!("welcome.clone_repo"), border).on_click(
-                        cx.listener(|workspace, _, window, cx| workspace.ask_clone(window, cx)),
-                    ),
-                )
-                .child(
-                    entry("new-repo", t!("welcome.new_repo"), border).on_click(cx.listener(
+                    entry("new-repo", t!("welcome.new_repo"), cx).on_click(cx.listener(
                         |workspace, _, window, cx| workspace.ask_new_repo(None, window, cx),
                     )),
                 ),
@@ -129,7 +121,7 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
                     .child(error.text.clone()),
             )
             .children(error.plain_folder.clone().map(|folder| {
-                entry("create-here", t!("welcome.create_here"), border).on_click(cx.listener(
+                entry("create-here", t!("welcome.create_here"), cx).on_click(cx.listener(
                     move |workspace, _, window, cx| {
                         workspace.ask_new_repo(Some(&folder), window, cx)
                     },
@@ -162,16 +154,20 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
 fn entry(
     id: &'static str,
     text: std::borrow::Cow<'static, str>,
-    border: gpui_kit::Hsla,
+    cx: &App,
 ) -> impl StatefulInteractiveElement + IntoElement + use<> {
+    let theme = cx.theme();
+    let hover = theme.accent;
     div()
         .id(id)
         .test_support()
         .px_4()
         .py_2()
-        .rounded_md()
+        .rounded_full()
         .border_1()
-        .border_color(border)
+        .border_color(theme.border)
+        .bg(theme.group_box)
+        .hover(move |entry| entry.bg(hover))
         .cursor_pointer()
         .child(text.into_owned())
 }

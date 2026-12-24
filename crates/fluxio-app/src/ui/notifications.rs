@@ -16,6 +16,7 @@ use rust_i18n::t;
 
 use super::branch_actions::{Look, button};
 use super::repo_view::RepoView;
+use super::theme::skin;
 use super::zoomed;
 use crate::model::snapshot::RepoSnapshot;
 
@@ -527,7 +528,7 @@ fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
                 .aria_label(t!("branch.close"))
                 .flex_none()
                 .px_1()
-                .rounded_sm()
+                .rounded(zoomed(skin(cx).row_radius))
                 .cursor_pointer()
                 .hover(move |d| d.bg(hover))
                 .on_click(cx.listener(move |view, _, _, cx| view.close_notification(id, cx)))
@@ -547,7 +548,7 @@ fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
         .flex()
         .flex_col()
         .gap_2()
-        .rounded_lg()
+        .rounded(zoomed(skin(cx).pane_radius))
         .border_1()
         .border_color(theme.border)
         .bg(theme.popover)
@@ -777,7 +778,7 @@ fn code(id: impl Into<ElementId>, lines: Vec<String>, cx: &Context<RepoView>) ->
         .max_h(zoomed(140.))
         .overflow_y_scroll()
         .p_2()
-        .rounded_md()
+        .rounded(zoomed(skin(cx).row_radius))
         .bg(cx.theme().muted)
         .font_family("Monaco")
         .text_xs()

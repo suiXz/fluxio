@@ -11,6 +11,8 @@ use rust_i18n::t;
 use super::actions::{CloseTab, CloseWindow};
 use super::app_window;
 use super::logo::logo;
+use super::theme::skin;
+use super::zoomed;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -74,7 +76,7 @@ impl Render for AboutView {
                 .test_support()
                 .px_3()
                 .py_1()
-                .rounded_md()
+                .rounded(zoomed(skin(cx).row_radius))
                 .border_1()
                 .border_color(border)
                 .cursor_pointer()

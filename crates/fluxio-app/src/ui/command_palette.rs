@@ -24,6 +24,7 @@ use super::file_commands::{FileAction, FileApps, FileList};
 use super::operation_banner::operation_title;
 use super::ref_commands::{BranchChoice, RefAction};
 use super::repo_view::RepoView;
+use super::theme::skin;
 use super::workspace::Workspace;
 use super::{icons, zoomed};
 use crate::model::palette_search::{Target, arrange, search, shown};
@@ -721,7 +722,7 @@ impl Render for CommandPalette {
                     .w_full()
                     .max_w(zoomed(WIDTH))
                     .overflow_hidden()
-                    .rounded_lg()
+                    .rounded(zoomed(skin(cx).pane_radius))
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.popover)

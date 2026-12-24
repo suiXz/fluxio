@@ -128,6 +128,12 @@ fn the_colors_of_the_theme_reach_both_modes(cx: &mut TestAppContext) {
         cx.update(|cx| {
             apply_appearance(mode, cx);
             assert_eq!(cx.theme().background, rgb_hex(background));
+            // The editor of the conflicts has its own colors.
+            assert_eq!(
+                cx.theme().highlight_theme.appearance.is_dark(),
+                mode == Appearance::Dark
+            );
+            assert!(cx.theme().highlight_theme.style("keyword").is_some());
         });
     }
 }
