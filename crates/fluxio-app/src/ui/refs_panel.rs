@@ -5,13 +5,14 @@ use fluxio_core::{
     GitRef, RefKind, Remote, Submodule, SubmoduleState, Worktree, safe_to_copy, without_secrets,
 };
 use fluxio_git::actions::GitAction;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, v_virtual_list};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ClipboardItem, Context, ElementId, FontWeight, TestSupportExt,
-    WeakEntity, Window, div, prelude::*, px, size,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, ElementId, FontWeight, Hsla,
+    TestSupportExt, WeakEntity, Window, div, prelude::*, px, size,
 };
 use rust_i18n::t;
 
@@ -21,15 +22,18 @@ use super::notifications::home_path;
 use super::ref_commands::ref_menu;
 use super::remote_actions::change_entries;
 use super::repo_view::RepoView;
-use super::theme::skin;
+use super::theme::{lane_hsla, skin};
 use super::{scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::format::{remote_summary, tag_summary};
 use crate::model::ref_tree::{
-    PanelRow, SectionKind, remote_of_folder, section_label, section_title, worktree_label,
+    PanelRow, SectionKind, folder_key, remote_of_folder, section_label, section_title,
+    worktree_label,
 };
 
-const INDENT: f32 = 12.0;
+const INDENT: f32 = 14.0;
+/// Space on both sides of the rows.
+const ROW_INSET: f32 = 10.0;
 
 pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> AnyElement {
     let rows = view.refs_rows(cx);
@@ -52,30 +56,80 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
             let remotes = view.snapshot().map(|s| s.remotes.clone());
             let remotes = remotes.unwrap_or_default();
             range
-                .map(|i| match remote_of(&remotes, &rows[i]) {
-                    Some(remote) => remote_row(remote, &rows[i], cx),
-                    None => render_row(&rows[i], counts(&rows[i]), tip(&rows[i]), &hidden, cx),
+                .map(|i| {
+                    let (row, tint) = (&rows[i], tint(view, &rows[i], cx));
+                    let shown = match remote_of(&remotes, row) {
+                        Some(remote) => remote_row(remote, row, tint, cx),
+                        None => render_row(row, tint, counts(row), tip(row), &hidden, cx),
+                    };
+                    match row {
+                        PanelRow::Section { .. } => shown,
+                        _ => div()
+                            .w_full()
+                            .px(zoomed(ROW_INSET))
+                            .child(shown)
+                            .into_any_element(),
+                    }
                 })
                 .collect()
         },
     );
 
+    let (field, muted) = (cx.theme().muted, cx.theme().muted_foreground);
     div()
         .id("refs-panel")
         .test_support()
         .size_full()
         .flex()
         .flex_col()
-        .bg(cx.theme().sidebar)
         .child(
-            div().p_2().child(
+            div().px(zoomed(ROW_INSET)).pb_2().child(
                 Input::new(&view.refs_filter)
                     .id("refs-filter")
+                    .prefix(Icon::new(icons::SEARCH).small().text_color(muted))
+                    .bordered(false)
+                    .rounded_full()
+                    .bg(field)
                     .context_menu(edit_menu),
             ),
         )
         .child(scrolling("refs-scroll", list, &view.refs_scroll, px(0.)))
         .into_any_element()
+}
+
+/// Color of the icon of a row: the lane of its branch in the graph, or of the first branch of its
+/// folder.
+fn tint(view: &RepoView, row: &PanelRow, cx: &App) -> Hsla {
+    let muted = cx.theme().muted_foreground;
+    let Some(snapshot) = view.snapshot() else {
+        return muted;
+    };
+    let target = match row {
+        PanelRow::Leaf { git_ref, .. } => Some(&git_ref.target),
+        PanelRow::Folder { key, .. } => {
+            let holds = |r: &&GitRef| {
+                let kind = match r.kind {
+                    RefKind::LocalBranch => SectionKind::Local,
+                    RefKind::RemoteBranch { .. } => SectionKind::Remote,
+                    RefKind::Tag => SectionKind::Tags,
+                    _ => return false,
+                };
+                folder_key(kind, &r.name)
+                    .strip_prefix(key.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+            };
+            snapshot.refs.iter().find(holds).map(|r| &r.target)
+        }
+        _ => None,
+    };
+    let row = target.and_then(|id| snapshot.row_of(id));
+    row.map_or(muted, |row| lane_hsla(snapshot.rows[row].lane, cx))
+}
+
+fn row_icon(icon: IconName, tint: Hsla) -> impl IntoElement {
+    div()
+        .flex_none()
+        .child(Icon::new(icon).small().text_color(tint))
 }
 
 /// The remote a row stands for.
@@ -120,6 +174,7 @@ fn tag_tip(view: &RepoView, row: &PanelRow) -> Option<String> {
 
 fn render_row(
     row: &PanelRow,
+    tint: Hsla,
     counts: Option<String>,
     tip: Option<String>,
     hidden: &HashSet<String>,
@@ -142,18 +197,24 @@ fn render_row(
                 .aria_label(format!("{label} {count}"))
                 .h(zoomed(skin(cx).ref_row))
                 .w_full()
-                .px_2()
+                .px(zoomed(ROW_INSET + 10.))
                 .flex()
                 .items_center()
                 .justify_between()
                 .text_xs()
                 .text_color(muted)
                 .on_click(cx.listener(move |view, _, _, cx| view.toggle_section(kind, cx)))
-                .child(format!(
-                    "{} {}",
-                    if *collapsed { "▸" } else { "▾" },
-                    label.to_uppercase()
-                ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(label)
+                        .when(*collapsed, |title| {
+                            title.child(Icon::new(icons::FOLDED).xsmall())
+                        }),
+                )
                 .child(count.to_string());
             match kind {
                 SectionKind::Remote => {
@@ -188,7 +249,7 @@ fn render_row(
             name,
             depth,
             expanded,
-        } => folder_line(key, name, *depth, *expanded, cx)
+        } => folder_line(key, name, *depth, *expanded, tint, cx)
             .test_support()
             .into_any_element(),
         PanelRow::Leaf {
@@ -202,11 +263,12 @@ fn render_row(
             let is_hidden = hidden.contains(&git_ref.name);
             let busy = git_ref.kind == RefKind::LocalBranch && tip.is_some();
             let entity = cx.entity().downgrade();
-            let label = if *is_head {
-                format!("✓ {name}")
-            } else {
-                name.clone()
+            let icon = match git_ref.kind {
+                RefKind::Tag => icons::TAG,
+                RefKind::Stash => icons::STASH,
+                _ => icons::BRANCH,
             };
+            let current = cx.theme().accent;
             line(
                 ElementId::Name(format!("ref:{}", git_ref.name).into()),
                 *depth,
@@ -214,7 +276,9 @@ fn render_row(
             )
             .test_support()
             .aria_label(git_ref.name.clone())
-            .when(*is_head, |row| row.font_weight(FontWeight::BOLD))
+            .when(*is_head, |row| {
+                row.bg(current).font_weight(FontWeight::SEMIBOLD)
+            })
             .when(is_hidden, |row| row.text_color(muted).line_through())
             .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
                 if event.click_count() == 2 {
@@ -226,7 +290,8 @@ fn render_row(
             .when_some(tip, |row, tip| {
                 row.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             })
-            .child(div().flex_1().min_w_0().truncate().child(label))
+            .child(row_icon(icon, tint))
+            .child(div().flex_1().min_w_0().truncate().child(name.clone()))
             .when(busy, |row| {
                 row.child(
                     div()
@@ -269,16 +334,36 @@ fn folder_line(
     name: &str,
     depth: usize,
     expanded: bool,
+    tint: Hsla,
     cx: &mut Context<RepoView>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let toggled = key.to_owned();
+    // The first folders of the remote section are the remotes.
+    let is_remote = depth == 1 && key.starts_with(section_title(SectionKind::Remote));
+    let icon = match is_remote {
+        true => icons::REMOTE,
+        false => icons::FOLDER,
+    };
     line(ElementId::Name(format!("folder:{key}").into()), depth, cx)
         .on_click(cx.listener(move |view, _, _, cx| view.toggle_folder(&toggled, cx)))
-        .child(format!("{} {name}", if expanded { "▾" } else { "▸" }))
+        .child(row_icon(icon, tint))
+        .child(div().min_w_0().truncate().child(name.to_owned()))
+        .when(!expanded, |row| {
+            row.child(
+                Icon::new(icons::FOLDED)
+                    .xsmall()
+                    .text_color(cx.theme().muted_foreground),
+            )
+        })
 }
 
 /// A remote: the folder of its branches, or its name alone before the first fetch.
-fn remote_row(remote: &Remote, row: &PanelRow, cx: &mut Context<RepoView>) -> AnyElement {
+fn remote_row(
+    remote: &Remote,
+    row: &PanelRow,
+    tint: Hsla,
+    cx: &mut Context<RepoView>,
+) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let line = match row {
         PanelRow::Folder {
@@ -286,7 +371,7 @@ fn remote_row(remote: &Remote, row: &PanelRow, cx: &mut Context<RepoView>) -> An
             name,
             depth,
             expanded,
-        } => folder_line(key, name, *depth, *expanded, cx),
+        } => folder_line(key, name, *depth, *expanded, tint, cx),
         _ => line(
             ElementId::Name(format!("remote:{}", remote.name).into()),
             1,
@@ -294,7 +379,7 @@ fn remote_row(remote: &Remote, row: &PanelRow, cx: &mut Context<RepoView>) -> An
         )
         .w_full()
         .overflow_hidden()
-        .gap_2()
+        .child(row_icon(icons::REMOTE, tint))
         .child(div().flex_none().child(remote.name.clone()))
         .child(
             div()
@@ -720,13 +805,18 @@ pub(super) fn stash_entries(
 }
 
 fn line(id: ElementId, depth: usize, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let hover = cx.theme().list_hover;
     div()
         .id(id)
         .h(zoomed(skin(cx).ref_row))
-        .pl(zoomed(8.0 + INDENT * depth as f32))
-        .pr_2()
+        .w_full()
+        .pl(zoomed(10.0 + INDENT * depth.saturating_sub(1) as f32))
+        .pr(zoomed(10.))
+        .rounded(zoomed(skin(cx).row_radius))
         .flex()
         .items_center()
-        .text_sm()
+        .gap_2()
+        .text_size(zoomed(skin(cx).text))
+        .hover(move |row| row.bg(hover))
         .truncate()
 }

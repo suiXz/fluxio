@@ -47,10 +47,10 @@ pub fn changes_summary(changes: &[FileChange]) -> String {
 
 pub(super) fn status_mark(status: ChangeStatus) -> &'static str {
     match status {
-        ChangeStatus::Added => "+",
-        ChangeStatus::Modified => "~",
-        ChangeStatus::Deleted => "−",
-        ChangeStatus::Renamed => "→",
+        ChangeStatus::Added => "A",
+        ChangeStatus::Modified => "M",
+        ChangeStatus::Deleted => "D",
+        ChangeStatus::Renamed => "R",
         ChangeStatus::Conflicted => "!",
     }
 }
@@ -75,8 +75,9 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .flex_col()
         .gap_2()
         .p(zoomed(PANEL_PADDING))
+        .rounded(zoomed(skin(cx).panel_radius))
         .bg(theme.sidebar)
-        .text_sm();
+        .text_size(zoomed(skin(cx).text));
     if let Some(history) = view.file_history() {
         return file_history::render(view, history, panel, cx);
     }
@@ -195,7 +196,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .test_support()
                 .aria_label(message.clone())
                 .flex_none()
-                .rounded_md()
+                .rounded(zoomed(skin(cx).row_radius))
                 .bg(theme.background)
                 .child(
                     // One scroll position per commit.
@@ -239,11 +240,7 @@ fn tag_block(i: usize, tag: &TagInfo, cx: &App) -> AnyElement {
             div()
                 .flex()
                 .justify_between()
-                .child(
-                    div()
-                        .font_weight(FontWeight::BOLD)
-                        .child(format!("⚑ {}", tag.name)),
-                )
+                .child(div().font_weight(FontWeight::BOLD).child(tag.name.clone()))
                 .when(signed, |row| {
                     row.child(div().text_xs().text_color(muted).child(t!("tag.signed")))
                 }),
@@ -258,7 +255,7 @@ fn tag_block(i: usize, tag: &TagInfo, cx: &App) -> AnyElement {
                 .id(("detail-tag-message", i))
                 .test_support()
                 .aria_label(short_tag_message(&a.message))
-                .rounded_md()
+                .rounded(zoomed(skin(cx).row_radius))
                 .bg(theme.background)
                 .p_2()
                 .child(short_tag_message(&a.message))
@@ -330,7 +327,7 @@ fn render_comparison(
                         .test_support()
                         .aria_label(title.clone())
                         .p_2()
-                        .rounded_md()
+                        .rounded(zoomed(skin(cx).row_radius))
                         .bg(background)
                         .truncate()
                         .child(title),
@@ -419,6 +416,7 @@ pub(super) fn change_row(
     open: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
 ) -> AnyElement {
     let (muted, danger) = (cx.theme().muted_foreground, cx.theme().danger);
+    let hover = cx.theme().list_hover;
     let conflict = change.status == ChangeStatus::Conflicted;
     let label = match conflict {
         true => format!("{}, {}", change.path, t!("working.conflict")),
@@ -438,7 +436,10 @@ pub(super) fn change_row(
         .aria_label(label)
         .h(zoomed(skin(cx).file_row))
         .w_full()
+        .px(zoomed(8.))
+        .rounded(zoomed(skin(cx).row_radius))
         .cursor_pointer()
+        .hover(move |row| row.bg(hover))
         .on_click(cx.listener(move |view, _, window, cx| open(view, window, cx)))
         .flex()
         .gap_2()
@@ -447,6 +448,7 @@ pub(super) fn change_row(
             div()
                 .w(zoomed(12.))
                 .flex_none()
+                .font_weight(FontWeight::BOLD)
                 .text_color(status_color(change.status, cx))
                 .child(status_mark(change.status)),
         )

@@ -9,7 +9,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
-    AnyElement, Context, FontWeight, SharedString, TestSupportExt, Window, div, prelude::*,
+    AnyElement, Context, Div, FontWeight, SharedString, TestSupportExt, Window, div, prelude::*,
 };
 use rust_i18n::t;
 
@@ -19,6 +19,10 @@ use super::theme::skin;
 use super::{icons, zoomed};
 use crate::i18n::current_language;
 use crate::model::branch_state::BranchState;
+
+/// Text of the branch, the title of the window.
+const BRANCH_TEXT: f32 = 15.0;
+const GROUP_HEIGHT: f32 = 34.0;
 
 impl RepoView {
     /// Fetches from every remote.
@@ -185,18 +189,17 @@ pub(super) fn counts_of(text: impl std::fmt::Display, sign: &str, count: usize) 
 }
 
 pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement {
-    let theme = cx.theme();
     div()
         .id("toolbar")
         .test_support()
         .flex_none()
         .h(zoomed(skin(cx).toolbar_height))
-        .px_3()
+        .pl(zoomed(18.))
+        .pr(zoomed(skin(cx).gutter))
         .flex()
         .items_center()
         .gap_3()
-        .border_b_1()
-        .border_color(theme.border)
+        .text_size(zoomed(skin(cx).text))
         .child(place(view, cx))
         .children(running(view, cx))
         .child(buttons(view, cx))
@@ -220,14 +223,18 @@ fn place(view: &RepoView, cx: &Context<RepoView>) -> impl IntoElement {
     div()
         .flex_1()
         .min_w_0()
+        .flex()
+        .items_baseline()
+        .gap_2()
         .children(name.map(|name| {
             div()
                 .id("toolbar-branch")
                 .test_support()
                 .aria_label(name.clone())
+                .min_w_0()
                 .truncate()
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
+                .text_size(zoomed(BRANCH_TEXT))
+                .font_weight(FontWeight::BOLD)
                 .child(name)
         }))
         .children(follows.map(|text| {
@@ -236,8 +243,8 @@ fn place(view: &RepoView, cx: &Context<RepoView>) -> impl IntoElement {
                 .id("toolbar-upstream")
                 .test_support()
                 .aria_label(text.clone())
+                .min_w_0()
                 .truncate()
-                .text_xs()
                 .text_color(muted)
                 .child(text)
         }))
@@ -264,7 +271,7 @@ fn running(view: &RepoView, cx: &Context<RepoView>) -> Option<impl IntoElement> 
                         .id("git-stop")
                         .test_support()
                         .px_2()
-                        .rounded_md()
+                        .rounded_full()
                         .border_1()
                         .border_color(theme.border)
                         .cursor_pointer()
@@ -308,19 +315,37 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
             menu.when_some(force, |menu, item| menu.item(item))
         });
     let item = |id, icon, command| button(view, id, icon, command, cx);
-    div()
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap_1()
+    let sync = group(cx)
         .child(item("pull", icons::PULL, RepoCommand::Pull))
         .children(mode_tag(current, cx))
         .child(div().id("pull-menu").test_support().child(menu))
         .child(item("push", icons::PUSH, RepoCommand::Push))
-        .child(div().id("push-menu").test_support().child(push_menu))
+        .child(div().id("push-menu").test_support().child(push_menu));
+    let local = group(cx)
         .child(item("new-branch", icons::BRANCH, RepoCommand::NewBranch))
         .child(item("stash-push", icons::STASH_PUSH, RepoCommand::Stash))
-        .child(item("stash-pop", icons::STASH_POP, RepoCommand::Pop))
+        .child(item("stash-pop", icons::STASH_POP, RepoCommand::Pop));
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(sync)
+        .child(local)
+}
+
+/// Buttons that go together, in one capsule.
+fn group(cx: &Context<RepoView>) -> Div {
+    let theme = cx.theme();
+    div()
+        .h(zoomed(GROUP_HEIGHT))
+        .px_1()
+        .flex()
+        .items_center()
+        .rounded_full()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.group_box)
 }
 
 /// What the Pull button does, when it is not the default; git's own words in every language.
@@ -371,8 +396,7 @@ fn button(
         .flex()
         .items_center()
         .gap_2()
-        .rounded_md()
-        .text_sm()
+        .rounded_full()
         .map(|button| match usable {
             true => button
                 .cursor_pointer()

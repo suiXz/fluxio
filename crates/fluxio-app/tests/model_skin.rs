@@ -21,7 +21,7 @@ fn contrast(a: u32, b: u32) -> f64 {
 #[test]
 fn lane_colors_stand_out_on_their_background() {
     for color in LAGON.lanes.on_dark {
-        assert!(contrast(color, 0x0A0A0A) >= 3.0, "{color:06X} on dark");
+        assert!(contrast(color, 0x1D1D1F) >= 3.0, "{color:06X} on dark");
     }
     for color in LAGON.lanes.on_light {
         assert!(contrast(color, 0xFFFFFF) >= 3.0, "{color:06X} on light");
@@ -35,5 +35,83 @@ fn each_mode_has_its_own_lane_colors_and_they_cycle() {
         assert_eq!(lanes.color(lane, true), lanes.on_dark[lane]);
         assert_eq!(lanes.color(lane, false), lanes.on_light[lane]);
         assert_eq!(lanes.color(lane + 10, true), lanes.on_dark[lane]);
+    }
+}
+
+/// One color of the palette as red, green, blue and opacity, from 0 to 1.
+fn token(mode: &str, name: &str) -> [f64; 4] {
+    let palette: serde_json::Value = serde_json::from_str(LAGON.palette).unwrap();
+    let themes = palette["themes"].as_array().unwrap();
+    let theme = themes.iter().find(|theme| theme["mode"] == mode).unwrap();
+    let text = theme["colors"][name]
+        .as_str()
+        .unwrap_or_else(|| panic!("no {name}"));
+    let digits = format!("{:f<8}", &text[1..]);
+    let color = u32::from_str_radix(&digits, 16).unwrap();
+    [24, 16, 8, 0].map(|shift| f64::from((color >> shift) & 0xFF) / 255.0)
+}
+
+/// `top` laid on an opaque color.
+fn over(top: [f64; 4], bottom: u32) -> u32 {
+    let mixed = [(0, 16), (1, 8), (2, 0)].map(|(i, shift)| {
+        let under = f64::from((bottom >> shift) & 0xFF);
+        let color = top[i] * 255.0 * top[3] + under * (1.0 - top[3]);
+        (color.round() as u32) << shift
+    });
+    mixed.iter().sum()
+}
+
+#[test]
+fn texts_are_readable_on_every_surface_of_both_modes() {
+    let selections = [
+        ("dark", LAGON.selection.on_dark),
+        ("light", LAGON.selection.on_light),
+    ];
+    for (mode, selection) in selections {
+        let opaque = |name: &str| over(token(mode, name), 0);
+        let page = opaque("background");
+        let surfaces = [
+            ("background", page),
+            ("sidebar", opaque("sidebar.background")),
+            ("frame", opaque("title_bar.background")),
+            ("popover", opaque("popover.background")),
+        ];
+        let inks = [
+            "foreground",
+            "muted.foreground",
+            "link",
+            "success.background",
+            "warning.background",
+            "danger.background",
+        ];
+        for (surface, under) in surfaces {
+            for ink in inks {
+                let ratio = contrast(over(token(mode, ink), under), under);
+                assert!(ratio >= 4.5, "{ink} on {surface}, {mode}: {ratio:.2}");
+            }
+        }
+        let field = over(
+            token(mode, "muted.background"),
+            opaque("title_bar.background"),
+        );
+        let ratio = contrast(opaque("muted.foreground"), field);
+        assert!(ratio >= 4.5, "placeholder of a field, {mode}: {ratio:.2}");
+        // The quieter text of a selected row is the normal one at 80 %.
+        let mut quiet = token(mode, "foreground");
+        quiet[3] = 0.8;
+        let ratio = contrast(over(quiet, selection), selection);
+        assert!(ratio >= 4.5, "selected row, {mode}: {ratio:.2}");
+        let button = contrast(opaque("primary.foreground"), opaque("primary.background"));
+        assert!(button >= 4.5, "main button, {mode}: {button:.2}");
+    }
+}
+
+#[test]
+fn the_label_of_the_current_branch_is_readable_on_its_lane() {
+    for color in LAGON.lanes.on_dark {
+        assert!(contrast(0x1D1D1F, color) >= 4.5, "{color:06X}");
+    }
+    for color in LAGON.lanes.on_light {
+        assert!(contrast(0xFFFFFF, color) >= 4.5, "{color:06X}");
     }
 }

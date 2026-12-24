@@ -1,8 +1,8 @@
 use fluxio_core::GraphRow;
 use gpui_kit::component::{ActiveTheme, Icon};
 use gpui_kit::{
-    App, Bounds, Hsla, PathBuilder, Pixels, Point, TestSupportExt, Window, canvas, div, point,
-    prelude::*, px,
+    App, Bounds, FontWeight, Hsla, PathBuilder, Pixels, Point, TestSupportExt, Window, canvas, div,
+    point, prelude::*, px,
 };
 
 use super::commit_list::DIMMED;
@@ -13,11 +13,11 @@ use crate::model::skin::Skin;
 
 const MERGE_DOT: f32 = 10.0;
 const STASH_BOX: f32 = 18.0;
+const STASH_RADIUS: f32 = 6.0;
 const STASH_ICON: f32 = 12.0;
 /// Dash of a stash link, and about how far the next one starts.
 const DASH: f32 = 2.0;
 const DASH_STEP: f32 = 5.0;
-const LABEL_LINK_OPACITY: f32 = 0.6;
 
 /// How the commit's node is drawn.
 pub enum NodeStyle {
@@ -99,6 +99,7 @@ pub fn graph_cell(
             .items_center()
             .justify_center()
             .text_size(px(9. * zoom))
+            .font_weight(FontWeight::SEMIBOLD)
             .child(initials.clone()),
         NodeStyle::MergeDot => div().size(px(node_size)).rounded_full().bg(color),
         NodeStyle::Working => div()
@@ -110,6 +111,7 @@ pub fn graph_cell(
             .bg(background),
         NodeStyle::Stash => div()
             .size(px(node_size))
+            .rounded(px(STASH_RADIUS * zoom))
             .border_1()
             .border_dashed()
             .border_color(color)
@@ -134,16 +136,18 @@ pub fn graph_cell(
         .w(px(width))
         .h(px(metrics.row_height))
         .flex_none()
-        .child(
-            div()
-                .absolute()
-                .left(px(node_x))
-                .top(px(mid - (skin.node / 2.0 - 2.0) * zoom))
-                .h(px((skin.node - 4.0) * zoom))
-                .right_0()
-                .bg(color.opacity(skin.band_opacity)),
-        )
-        .when(labelled, |cell| {
+        .when(skin.band_opacity > 0.0, |cell| {
+            cell.child(
+                div()
+                    .absolute()
+                    .left(px(node_x))
+                    .top(px(mid - (skin.node / 2.0 - 2.0) * zoom))
+                    .h(px((skin.node - 4.0) * zoom))
+                    .right_0()
+                    .bg(color.opacity(skin.band_opacity)),
+            )
+        })
+        .when(labelled && skin.link_opacity > 0.0, |cell| {
             cell.child(
                 div()
                     .id(("label-link", row_ix))
@@ -153,7 +157,7 @@ pub fn graph_cell(
                     .top(px(mid - 0.5))
                     .w(px(node_x))
                     .h(px(1.))
-                    .bg(color.opacity(LABEL_LINK_OPACITY)),
+                    .bg(color.opacity(skin.link_opacity)),
             )
         })
         .child(

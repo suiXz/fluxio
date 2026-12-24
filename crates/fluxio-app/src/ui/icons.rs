@@ -16,7 +16,10 @@ icon_assets!(
         Boxes,
         Play,
         Tag,
-        File
+        File,
+        Cloud,
+        Plus,
+        X
     ]
 );
 
@@ -54,9 +57,14 @@ pub const WORKTREE: IconName = IconName::FolderGit2;
 pub const SUBMODULE: IconName = IconName::Boxes;
 pub const COMMAND: IconName = IconName::Play;
 pub const SEARCH: IconName = IconName::Search;
+pub const REMOTE: IconName = IconName::Cloud;
+pub const FOLDER: IconName = IconName::Folder;
+pub const FOLDED: IconName = IconName::ChevronRight;
+pub const NEW_TAB: IconName = IconName::Plus;
+pub const CLOSE: IconName = IconName::X;
 
 /// Every icon the app draws; each must be in `AppAssets`.
-pub const ALL: [IconName; 16] = [
+pub const ALL: [IconName; 21] = [
     STASH,
     COLUMNS_MENU,
     OPEN_REPO,
@@ -73,4 +81,9 @@ pub const ALL: [IconName; 16] = [
     SUBMODULE,
     COMMAND,
     SEARCH,
+    REMOTE,
+    FOLDER,
+    FOLDED,
+    NEW_TAB,
+    CLOSE,
 ];

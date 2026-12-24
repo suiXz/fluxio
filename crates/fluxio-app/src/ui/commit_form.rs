@@ -7,12 +7,14 @@ use fluxio_git::actions::GitAction;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::{
-    AnyElement, App, Context, Entity, Subscription, Task, TestSupportExt, Window, div, prelude::*,
+    AnyElement, App, Context, Entity, FontWeight, Subscription, Task, TestSupportExt, Window, div,
+    prelude::*,
 };
 use rust_i18n::t;
 
 use super::repo_view::RepoView;
 use super::working::files_label;
+use super::zoomed;
 use crate::i18n::{edit_menu, sync_placeholder};
 use crate::settings::{Draft, Settings};
 
@@ -289,9 +291,12 @@ impl RepoView {
     }
 }
 
+/// Height of the Commit button.
+const BUTTON_HEIGHT: f32 = 34.0;
+
 pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement {
     let theme = cx.theme();
-    let (border, warning, muted) = (theme.border, theme.warning, theme.muted_foreground);
+    let (idle, warning, muted) = (theme.muted, theme.warning, theme.muted_foreground);
     let (primary, on_primary) = (theme.primary, theme.primary_foreground);
     let has_commit = view.snapshot().is_some_and(|s| s.head.target().is_some());
     let amending = view.form.is_amending();
@@ -308,12 +313,10 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement 
         .id("commit-form")
         .test_support()
         .flex_none()
-        .pt_3()
+        .pt_1()
         .flex()
         .flex_col()
         .gap_2()
-        .border_t_1()
-        .border_color(border)
         .child(
             Input::new(&view.form.title)
                 .id("commit-title")
@@ -354,19 +357,19 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement 
                 .id("commit-button")
                 .test_support()
                 .aria_label(label.clone())
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(border)
+                .h(zoomed(BUTTON_HEIGHT))
+                .rounded_full()
                 .flex()
+                .items_center()
                 .justify_center()
+                .font_weight(FontWeight::SEMIBOLD)
                 .map(|button| match ready {
                     true => button
                         .cursor_pointer()
                         .bg(primary)
                         .text_color(on_primary)
                         .on_click(cx.listener(|view, _, _, cx| view.commit(cx))),
-                    false => button.text_color(muted),
+                    false => button.bg(idle).text_color(muted),
                 })
                 .child(label),
         )

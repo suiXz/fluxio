@@ -7,8 +7,7 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, Context, DispatchPhase, Entity, Global,
-    PathPromptOptions, ScrollEvent, Subscription, TitlebarOptions, Window, WindowOptions, canvas,
-    div, prelude::*, px,
+    PathPromptOptions, ScrollEvent, Subscription, Window, canvas, div, prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -22,7 +21,7 @@ use super::command_palette::OpenPalette;
 use super::commands::CommandId;
 use super::repo_view::{RepoEvent, RepoView};
 use super::tab_bar::{self, RepoTab};
-use super::{setup, welcome};
+use super::{setup, shell, welcome};
 use crate::i18n::{explain_open_error, sync_placeholder};
 use crate::settings::{Session, Settings, WheelZoom, settings_dir};
 
@@ -32,13 +31,7 @@ pub fn open_workspace_window(
     repo: Option<PathBuf>,
     cx: &mut App,
 ) -> gpui_kit::Result<AnyWindowHandle> {
-    let options = WindowOptions {
-        titlebar: Some(TitlebarOptions {
-            title: Some("Fluxio".into()),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
+    let options = shell::window_options("Fluxio", cx);
     let (handle, _) = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
             let mut workspace = Workspace::new(settings_dir, window, cx);
@@ -50,6 +43,7 @@ pub fn open_workspace_window(
             workspace
         })
     })?;
+    handle.update(cx, |_, window, cx| shell::clear_background(window, cx))?;
     Ok(handle)
 }
 
@@ -588,10 +582,13 @@ impl Render for Workspace {
             (None, Some(clone)) => clone.clone().into_any_element(),
             (None, None) => welcome::render(self, window, cx),
         };
-        let tab_bar = (!self.tabs.is_empty() && !self.setup).then(|| tab_bar::render(self, cx));
+        let tab_bar = match self.tabs.is_empty() || self.setup {
+            true => shell::bare_strip(window, cx),
+            false => Some(shell::top_strip(tab_bar::render(self, cx), window, cx)),
+        };
         div()
             .size_full()
-            .bg(cx.theme().background)
+            .bg(shell::color(cx))
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(Self::on_open_repo))
             .on_action(cx.listener(Self::on_clone_repo))

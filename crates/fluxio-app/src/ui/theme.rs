@@ -1,4 +1,6 @@
-use gpui_kit::component::{ActiveTheme, Theme, ThemeMode};
+use std::rc::Rc;
+
+use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeSet};
 use gpui_kit::{App, Global, Hsla, WindowAppearance};
 
 use crate::model::skin::{LAGON, Skin};
@@ -17,6 +19,7 @@ pub fn current_appearance(cx: &App) -> Appearance {
 /// Applies an appearance to every window; System reads the current macOS appearance.
 pub fn apply_appearance(appearance: Appearance, cx: &mut App) {
     cx.set_global(CurrentAppearance(appearance));
+    load_palette(skin(cx), cx);
     // The native title bar follows the chosen theme too, not only the window content.
     cx.set_window_appearance(match appearance {
         Appearance::System => None,
@@ -68,7 +71,46 @@ pub fn skin(cx: &App) -> &'static Skin {
 /// Shows `skin` in every window.
 pub fn apply_skin(skin: &'static Skin, cx: &mut App) {
     cx.set_global(CurrentSkin(skin));
+    load_palette(skin, cx);
+    let mode = cx.theme().mode;
+    Theme::change(mode, None, cx);
     cx.refresh_windows();
+}
+
+/// Hands both color sets of `skin` to GPUI Kit, which shows one at the next change of mode.
+fn load_palette(skin: &Skin, cx: &mut App) {
+    let set: ThemeSet = match serde_json::from_str(skin.palette) {
+        Ok(set) => set,
+        Err(err) => {
+            // Shipped with the app and read by a test: only the look would be lost.
+            eprintln!("unreadable theme: {err}");
+            return;
+        }
+    };
+    let theme = Theme::global_mut(cx);
+    for config in set.themes {
+        match config.mode {
+            ThemeMode::Light => theme.light_theme = Rc::new(config),
+            ThemeMode::Dark => theme.dark_theme = Rc::new(config),
+        }
+    }
+}
+
+/// Background of a selected row. GPUI Kit has a token for it, but keeps it almost transparent.
+pub fn selection(cx: &App) -> Hsla {
+    let shades = &skin(cx).selection;
+    rgb_hex(match cx.theme().is_dark() {
+        true => shades.on_dark,
+        false => shades.on_light,
+    })
+}
+
+/// Color of the less important text of a row: darker or lighter on a selected one.
+pub fn muted_on(selected: bool, cx: &App) -> Hsla {
+    match selected {
+        true => cx.theme().foreground.opacity(0.8),
+        false => cx.theme().muted_foreground,
+    }
 }
 
 /// Color of a lane of the graph, on the background in use.

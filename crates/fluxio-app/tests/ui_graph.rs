@@ -93,25 +93,6 @@ fn nodes_have_fixed_sizes(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn ref_label_is_linked_to_its_node(cx: &mut TestAppContext) {
-    let (_dir, _demo, handle, view) = open_demo(cx);
-    let report = row_of(cx, &view, "Report polish");
-    let plain = row_of(cx, &view, "Fix date format");
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        let link = window.find(("label-link", report)).bounds();
-        let node = window.find(("graph-node", report)).bounds();
-        let gap = (link.right() - node.center().x).abs();
-        assert!(
-            gap <= gpui_kit::px(1.),
-            "link ends {gap:?} away from the node"
-        );
-        assert!(window.try_find(("label-link", plain)).is_none());
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
 fn nodes_are_centered_on_their_line_however_many_lanes(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path().join("wide");

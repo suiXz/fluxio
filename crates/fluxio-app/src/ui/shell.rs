@@ -1,0 +1,112 @@
+//! The frame of a window: what is behind its panels, and its top strip.
+
+use std::rc::Rc;
+
+use gpui_kit::base::{ResizeHandleRenderer, Root};
+use gpui_kit::component::{ActiveTheme, TitleBar};
+use gpui_kit::{
+    AnyElement, App, Hsla, IntoElement, Styled, TitlebarOptions, Window,
+    WindowBackgroundAppearance, WindowOptions, div, point, prelude::*, px, transparent_black,
+};
+
+use super::theme::skin;
+use super::zoomed;
+
+/// macOS blurs what is behind the window, and draws its three buttons over our content.
+const NATIVE_FRAME: bool = cfg!(target_os = "macos");
+const WINDOW_BUTTONS_LEFT: f32 = 18.0;
+const WINDOW_BUTTONS_HEIGHT: f32 = 14.0;
+/// Room of the three buttons of macOS, which do not follow the zoom.
+const WINDOW_BUTTONS_WIDTH: f32 = 84.0;
+const GRIP: f32 = 4.0;
+
+/// Options of a window that draws its own top strip.
+pub fn window_options(title: &'static str, cx: &App) -> WindowOptions {
+    if !NATIVE_FRAME {
+        return WindowOptions {
+            titlebar: Some(TitlebarOptions {
+                title: Some(title.into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+    }
+    let top = (skin(cx).tab_bar_height - WINDOW_BUTTONS_HEIGHT) / 2.0;
+    WindowOptions {
+        titlebar: Some(TitlebarOptions {
+            title: Some(title.into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(WINDOW_BUTTONS_LEFT), px(top))),
+        }),
+        window_background: WindowBackgroundAppearance::Blurred,
+        ..TitleBar::window_options()
+    }
+}
+
+/// Lets what is behind the window show through: the root paints an opaque background otherwise.
+pub fn clear_background(window: &mut Window, cx: &mut App) {
+    Root::update(window, cx, |root, _, _| {
+        root.style().background = Some(transparent_black().into());
+    });
+}
+
+/// Color of the frame, around the panels.
+pub fn color(cx: &App) -> Hsla {
+    let color = cx.theme().title_bar;
+    match NATIVE_FRAME {
+        true => color.opacity(skin(cx).frame_opacity),
+        false => color,
+    }
+}
+
+/// The strip at the top of a window, that moves it on macOS. The content that takes clicks calls
+/// `prevent_default` when the mouse is pressed.
+pub fn top_strip(content: impl IntoElement, window: &Window, cx: &App) -> AnyElement {
+    let height = skin(cx).tab_bar_height;
+    if !NATIVE_FRAME {
+        return div()
+            .flex_none()
+            .h(zoomed(height))
+            .w_full()
+            .child(content)
+            .into_any_element();
+    }
+    let left = match window.is_fullscreen() {
+        true => 0.0,
+        false => WINDOW_BUTTONS_WIDTH,
+    };
+    TitleBar::new()
+        .h(zoomed(height))
+        .min_h(px(height))
+        .pl(px(left))
+        .border_b_0()
+        .bg(transparent_black())
+        .child(content)
+        .into_any_element()
+}
+
+/// On macOS, room for the buttons of a window that shows no tab.
+pub fn bare_strip(window: &Window, cx: &App) -> Option<AnyElement> {
+    NATIVE_FRAME.then(|| top_strip(div(), window, cx))
+}
+
+/// Between two panels: nothing, then a small grip under the pointer.
+pub fn quiet_handle() -> ResizeHandleRenderer {
+    Rc::new(|handle, _, cx| {
+        use gpui_kit::base::ResizeHandleState::{Dragging, Hovered, Idle, Pressed};
+        let (length, opacity) = match handle.state() {
+            Idle => (0.0, 0.0),
+            Hovered => (28.0, 0.4),
+            Pressed | Dragging => (44.0, 0.8),
+        };
+        let grip = div()
+            .flex_none()
+            .w(px(GRIP))
+            .h(px(length))
+            .ml(px((1.0 - GRIP) / 2.0))
+            .rounded_full()
+            .bg(cx.theme().muted_foreground.opacity(opacity));
+        let line = div().flex_none().w(px(1.)).h_full().flex().items_center();
+        Some(line.child(grip).into_any_element())
+    })
+}
