@@ -3,6 +3,32 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.25.0] - 2026-12-24
+
+### Added
+
+- A new look, in three themes, each in light and dark: *Lagon*, the default, see-through like a native
+  Mac app; *Galet*, quiet and outlined; *Récif*, with bold blocks of color. Choose one in Settings, at
+  the first launch or from the command palette; it applies at once.
+- A new logo.
+- The transparency of the window can be set, or turned off, in Settings.
+- Settings sorted by category, in a side menu.
+- Four short steps at the first launch: language, style, git, first repository. They also ask for the
+  name and email put on commits when git does not have them, and can be shown again from Settings.
+- Columns of the graph resize by dragging their edge; a double click gives the first width back. In a
+  narrow graph, the last branches pile up at its edge.
+- Select text with the mouse in the diff and the blame, and copy it with ⌘C or a right click.
+
+### Changed
+
+- Labels in the graph say which branch is the current one, and which are on this computer or on a remote.
+- The lanes of the graph have more room.
+
+### Fixed
+
+- Searching by file finds a part of a name, not only the exact name.
+- Searches by content and by file start on their own shortly after the last letter, without Enter.
+
 ## [0.24.0] - 2026-12-24
 
 ### Added
@@ -484,6 +510,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.25.0]: https://github.com/suiXz/fluxio/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/suiXz/fluxio/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/suiXz/fluxio/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/suiXz/fluxio/compare/v0.21.0...v0.22.0
