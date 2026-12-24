@@ -352,6 +352,21 @@ impl RepoSnapshot {
         rows.into_iter().map(|row| &commits[row]).collect()
     }
 
+    /// The commits `id` comes from, with itself; the ones of hidden refs too.
+    pub fn history_of(&self, id: &CommitId) -> HashSet<&CommitId> {
+        let commits = self.all.as_deref().unwrap_or(&self.commits);
+        let index: HashMap<&CommitId, &Commit> = commits.iter().map(|c| (&c.id, c)).collect();
+        let mut seen = HashSet::new();
+        let mut stack: Vec<&Commit> = index.get(id).copied().into_iter().collect();
+        while let Some(commit) = stack.pop() {
+            if seen.insert(&commit.id) {
+                let parents = commit.parents.iter();
+                stack.extend(parents.filter_map(|p| index.get(p).copied()));
+            }
+        }
+        seen
+    }
+
     /// The other worktree that has this branch checked out, if any: `here` is the one on screen.
     pub fn worktree_using(&self, branch: &str, here: &std::path::Path) -> Option<&Worktree> {
         let mut others = self.worktrees.iter().filter(|w| w.path != here);

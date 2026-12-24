@@ -11,12 +11,12 @@ use super::repo_view::RepoView;
 use crate::open_with::{AppKind, current_app, working_file};
 
 impl RepoView {
-    fn operation(&self) -> Option<Operation> {
+    pub(super) fn operation(&self) -> Option<Operation> {
         self.snapshot()?.operation.clone()
     }
 
     /// Files git left for the user to resolve.
-    fn conflicts(&self) -> Vec<String> {
+    pub(super) fn conflicts(&self) -> Vec<String> {
         let files = self.working.files(ChangeArea::Unstaged).iter();
         let files = files.filter(|file| file.status == ChangeStatus::Conflicted);
         files.map(|file| file.path.clone()).collect()
@@ -45,7 +45,7 @@ impl RepoView {
     }
 
     /// A cherry-pick whose changes are already here: nothing is left to commit.
-    fn is_empty_pick(&self, operation: &Operation, conflicts: usize) -> bool {
+    pub(super) fn is_empty_pick(&self, operation: &Operation, conflicts: usize) -> bool {
         let staged = self.working.files(ChangeArea::Staged).is_empty();
         let applying = operation.kind == OperationKind::CherryPick && operation.stopped.is_none();
         applying && conflicts == 0 && staged
@@ -64,10 +64,10 @@ impl RepoView {
     }
 }
 
-/// Where the operation is, then what is left to do.
-fn summary(operation: &Operation, conflicts: usize, empty: bool) -> String {
+/// What git stopped in, and at which commit.
+pub(super) fn operation_title(operation: &Operation) -> String {
     let sha = operation.commit.as_ref().map_or("", |id| id.short());
-    let what = match (operation.kind, operation.step) {
+    match (operation.kind, operation.step) {
         (OperationKind::Merge, _) => t!("operation.merge.title"),
         (OperationKind::Rebase, Some((step, total))) => {
             t!("operation.rebase.step", step = step, total = total)
@@ -75,7 +75,29 @@ fn summary(operation: &Operation, conflicts: usize, empty: bool) -> String {
         (OperationKind::Rebase, None) => t!("operation.rebase.title"),
         (OperationKind::CherryPick, _) => t!("operation.cherry_pick.title", sha = sha),
         (OperationKind::Revert, _) => t!("operation.revert.title", sha = sha),
-    };
+    }
+    .into_owned()
+}
+
+/// Whether the commit can be left out; an edit stop would lose the changes made to it.
+pub(super) fn can_skip(operation: &Operation, conflicts: usize) -> bool {
+    match (&operation.stopped, operation.kind) {
+        (Some(Stop::Edit(_)), _) if conflicts == 0 => false,
+        (Some(Stop::Between | Stop::Blocked(_)), _) => false,
+        (_, OperationKind::Rebase | OperationKind::CherryPick) => true,
+        (_, OperationKind::Revert) => operation.series.is_some(),
+        (_, OperationKind::Merge) => false,
+    }
+}
+
+/// Whether git can go on: not when a commit of the series would be left out.
+pub(super) fn can_continue(operation: &Operation) -> bool {
+    !matches!(operation.stopped, Some(Stop::Blocked(_)))
+}
+
+/// Where the operation is, then what is left to do.
+fn summary(operation: &Operation, conflicts: usize, empty: bool) -> String {
+    let what = operation_title(operation);
     let state = match conflicts {
         _ if empty => t!("operation.empty"),
         0 => t!("operation.resolved"),
@@ -156,7 +178,6 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
     let conflicts = view.conflicts().len();
     let empty = view.is_empty_pick(&operation, conflicts);
     let stop = edit_stop(view, &operation).filter(|_| conflicts == 0);
-    let editing = stop.is_some();
     let stop = stop.or_else(|| series_stop(view, &operation));
     let text = SharedString::from(match &stop {
         Some((text, _)) => text.clone(),
@@ -193,13 +214,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
             |view, window, cx| view.resolve_first(window, cx),
         )
     });
-    // Skipping an edit stop would drop the commit with the changes made to it.
-    let skips = match operation.kind {
-        _ if editing || waiting => false,
-        OperationKind::Rebase | OperationKind::CherryPick => true,
-        OperationKind::Revert => operation.series.is_some(),
-        OperationKind::Merge => false,
-    };
+    let skips = can_skip(&operation, conflicts);
     let keep = empty.then(|| {
         let text = t!("operation.keep_empty");
         button(
@@ -234,8 +249,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
         cx,
         |view, _, cx| view.continue_operation(cx),
     );
-    let blocked = matches!(operation.stopped, Some(Stop::Blocked(_)));
-    let go_on = (!empty && !blocked).then_some(go_on);
+    let go_on = (!empty && can_continue(&operation)).then_some(go_on);
     Some(
         div()
             .id("operation")

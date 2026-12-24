@@ -234,14 +234,6 @@ impl RepoView {
     }
 }
 
-/// Entry that adds a remote.
-pub(super) fn add_entry(view: &WeakEntity<RepoView>) -> PopupMenuItem {
-    let view = view.clone();
-    PopupMenuItem::new(t!("remote.add.menu")).on_click(move |_, window, cx| {
-        let _ = view.update(cx, |view, cx| view.ask_new_remote(window, cx));
-    })
-}
-
 /// Entries that change a remote, or remove it.
 pub(super) fn change_entries(
     menu: PopupMenu,

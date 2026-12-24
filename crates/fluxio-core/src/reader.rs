@@ -68,6 +68,10 @@ pub trait RepositoryReader: Send + Sync {
     fn reflog_names(&self) -> Result<Vec<String>, ReadError> {
         Ok(Vec::new())
     }
+    /// Path of every file git follows, sorted; submodules are left out.
+    fn tracked_files(&self) -> Result<Vec<String>, ReadError> {
+        Ok(Vec::new())
+    }
     /// One entry per local branch.
     fn tracking(&self) -> Result<Vec<Tracking>, ReadError>;
     /// The remotes of the settings, by name.

@@ -594,6 +594,33 @@ impl RepoView {
         cx.notify();
     }
 
+    /// Closes what hides the graph; `false` while a conflict not saved keeps its place.
+    pub(super) fn free_graph(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.may_leave_conflict(cx) {
+            return false;
+        }
+        self.conflict = None;
+        self.blame = None;
+        self.close_diff(cx);
+        true
+    }
+
+    /// Searches the commits for `text`, in the graph; a conflict not saved keeps its place.
+    pub fn search_for(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.free_graph(cx) {
+            return;
+        }
+        self.on_search(&Search, window, cx);
+        if let Some(search) = &self.search {
+            let text = text.to_owned();
+            let set = |input: &mut InputState, cx: &mut Context<InputState>| {
+                input.set_value(text, window, cx)
+            };
+            search.input.update(cx, set);
+        }
+        self.rerun_search(cx);
+    }
+
     /// Path of the file whose diff is open.
     pub fn diff_path(&self) -> Option<&str> {
         self.diff.as_ref().map(|d| d.path.as_str())
@@ -1328,6 +1355,10 @@ impl RepoView {
     }
 
     fn on_toggle_refs(&mut self, _: &ToggleRefsPanel, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_refs_panel(cx);
+    }
+
+    pub(super) fn toggle_refs_panel(&mut self, cx: &mut Context<Self>) {
         self.refs_visible = !self.refs_visible;
         cx.notify();
     }

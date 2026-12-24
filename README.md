@@ -28,12 +28,14 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
   it and runs none of its programs.
 - **Live.** The graph refreshes by itself when the repository changes (a commit from your
   editor, a fetch or a checkout in your terminal).
-- **Private.** No account and no telemetry. Only the fetch, pull or push you ask for uses the
-  network.
+- **Private.** No account and no telemetry. Only the clone, fetch, pull or push you ask for
+  uses the network.
 - **Just Git.** No issue tracker, no hosting service, no AI features: a tool for Git itself.
 
 ## Features
 
+- Clone a repository in its own tab, with its progress and a clean stop; start an empty one, or make
+  one of a plain folder.
 - Commit graph with colored lanes, merges, octopus merges and orphan branches.
 - Branch and tag column, each label linked to its commit; local and remote branches marked.
 - Stashes drawn as dashed boxes, linked to the commit they were made on.
@@ -46,8 +48,11 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
   create, rename or delete one (right click).
 - A toolbar with *Pull*, *Push*, *Branch*, *Stash* and *Pop*; commits to pull and to push show as
   ↓ and ↑, there and next to each local branch.
-- Fetch every remote; pull by merge, fast-forward only or rebase, chosen for each repository; push,
-  or force push with a lease after seeing which commits the server would lose.
+- Remotes: see each one with its address, add, rename, change or remove one. Passwords written in an
+  address stay hidden.
+- Fetch from one remote or from them all; pull by merge, fast-forward only or rebase, chosen for
+  each repository; push, or force push with a lease after seeing which commits the server would
+  lose.
 - Cherry-pick a commit onto the current branch, revert one of its commits, or merge a branch or a
   commit into it (right click). A merge window shows how many commits come in, lets you choose
   fast-forward or a merge commit, and edit its message. An entry that cannot apply stays greyed,
@@ -101,7 +106,7 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 
 ## Status
 
-Early days: **v0.19**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+Early days: **v0.20**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
 macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
 Windows will come later.
 
@@ -148,6 +153,8 @@ Run `make install` again after pulling new changes.
 | ⌘⌥F | Filter branches and tags |
 | ⌘J | Show or hide the branch panel |
 | ⌘O | Open a repository in a tab |
+| ⇧⌘O | Clone a repository |
+| ⌘N | Start an empty repository |
 | ⌘T | New tab, with the recent repositories |
 | ⌘W / ⇧⌘W | Close the tab / the window |
 | ⌃Tab / ⌃⇧Tab | Next / previous tab |

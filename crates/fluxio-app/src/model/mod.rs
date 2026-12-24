@@ -7,6 +7,7 @@ pub mod geometry;
 pub mod line_map;
 pub mod merge_result;
 pub mod palette;
+pub mod palette_search;
 pub mod ref_tree;
 pub mod reflog_list;
 pub mod search;

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Checks that every file gives the same version, then writes its changelog entry: check-release.sh <notes>.
+# Prints the version.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+notes="$1"
+
+version="$(awk '/<key>CFBundleShortVersionString<\/key>/ { getline; gsub(/.*<string>|<\/string>.*/, ""); print }' packaging/Info.plist)"
+if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "packaging/Info.plist: '$version' is not a version" >&2
+    exit 1
+fi
+for manifest in crates/*/Cargo.toml; do
+    if ! grep -qxF "version = \"$version\"" "$manifest"; then
+        echo "$manifest: not on version $version, the one of packaging/Info.plist" >&2
+        exit 1
+    fi
+done
+
+# From the title of the version to the next title, or to the links at the end.
+awk -v title="## [$version] - " '
+    index($0, title) == 1 { inside = 1; next }
+    inside && (/^## \[/ || /^\[[^]]+\]: /) { exit }
+    inside { print }
+' CHANGELOG.md >"$notes"
+if ! grep -q '[^[:space:]]' "$notes"; then
+    echo "CHANGELOG.md: no entry for version $version" >&2
+    exit 1
+fi
+echo "$version"

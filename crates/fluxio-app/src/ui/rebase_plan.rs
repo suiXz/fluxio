@@ -507,8 +507,10 @@ impl RepoView {
             let text = t!("rebase.already_on", head = self.head_name(), name = name);
             return Some(text.into_owned());
         }
-        let base = self.fork_point(tip)?;
-        self.rebase_reason(&base)
+        match self.fork_point(tip) {
+            Some(base) => self.rebase_reason(&base),
+            None => Some(t!("rebase.no_common").into_owned()),
+        }
     }
 
     /// Replays the current branch on `onto`: after a question, or through a plan.
