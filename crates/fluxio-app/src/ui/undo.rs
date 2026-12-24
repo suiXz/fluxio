@@ -1,4 +1,4 @@
-//! Undoes the last cherry-pick, revert, merge, rebase or tag deletion started here, while nothing has moved since.
+//! Undoes the last action started here that can be, while nothing has moved since.
 
 use fluxio_core::{CommitId, Head, OperationKind, RefKind};
 use fluxio_git::actions::GitAction;
@@ -16,6 +16,25 @@ pub enum UndoKind {
     Rebase,
     /// The current branch put back on a reflog entry.
     Reset,
+    Commit,
+    Amend,
+}
+
+/// The last action started here, with what undoes it: a new one takes its place.
+#[derive(Clone, Debug)]
+pub enum LastAction {
+    Moved(Undoable),
+    Tag(DeletedTag),
+    /// A submodule removed, until it is committed.
+    Submodule(String),
+}
+
+/// What was just undone, announced once it is back.
+#[derive(Clone, Debug)]
+pub enum Undone {
+    /// The branch, and the commit it is on again if it has one.
+    Moved(UndoKind, String, Option<CommitId>),
+    Tag(DeletedTag),
 }
 
 /// A tag deleted here: its object, and the remote it was deleted on too.
@@ -26,15 +45,20 @@ pub struct DeletedTag {
     remote: Option<String>,
 }
 
+/// Commit a branch is on; none before its first one.
+type Tip = Option<CommitId>;
+
 /// What the branch was before the action, and after it once known.
 #[derive(Clone, Debug)]
 pub struct Undoable {
     kind: UndoKind,
     branch: String,
-    before: CommitId,
-    after: Option<CommitId>,
+    before: Tip,
+    after: Option<Tip>,
     /// Other branches the action moved, with their commit before it, and after it once known.
     others: Vec<(String, CommitId, Option<CommitId>)>,
+    /// Message of a commit, given back when it is undone.
+    message: Option<String>,
 }
 
 impl UndoKind {
@@ -47,8 +71,19 @@ impl UndoKind {
                 Some(UndoKind::Rebase)
             }
             GitAction::ResetBranch { .. } => Some(UndoKind::Reset),
+            GitAction::Commit { .. } => Some(UndoKind::Commit),
+            GitAction::Amend { .. } => Some(UndoKind::Amend),
             _ => None,
         }
+    }
+}
+
+/// The current branch and its commit; nothing when HEAD is on no branch.
+fn place(head: &Head) -> Option<(String, Tip)> {
+    match head {
+        Head::Branch { name, target } => Some((name.clone(), Some(target.clone()))),
+        Head::Unborn { name } => Some((name.clone(), None)),
+        Head::Detached { .. } => None,
     }
 }
 
@@ -58,128 +93,147 @@ impl RepoView {
         // Only the last action is undone: a tag deleted before anything else is kept.
         match action {
             GitAction::DeleteTag { name, object } => {
-                self.undoable = None;
-                self.deleted_tag = Some(DeletedTag {
+                self.last_action = Some(LastAction::Tag(DeletedTag {
                     name: name.clone(),
                     object: object.clone(),
                     remote: None,
-                });
+                }));
                 return;
             }
             GitAction::DeleteRemoteTag { name, remote } => {
-                match &mut self.deleted_tag {
-                    Some(tag) if tag.name == *name => tag.remote = Some(remote.clone()),
-                    _ => self.deleted_tag = None,
+                match &mut self.last_action {
+                    Some(LastAction::Tag(tag)) if tag.name == *name => {
+                        tag.remote = Some(remote.clone())
+                    }
+                    Some(LastAction::Moved(_)) => {}
+                    _ => self.last_action = None,
                 }
                 return;
             }
             GitAction::RemoveSubmodule { path, .. } => {
-                self.undoable = None;
-                self.deleted_tag = None;
-                self.removed_submodule = Some(path.clone());
+                self.last_action = Some(LastAction::Submodule(path.clone()));
                 return;
             }
-            _ if !action.is_index_only() => {
-                self.deleted_tag = None;
-                self.removed_submodule = None;
-            }
+            // A branch that moved is checked against its commit: anything may come after it.
+            _ if !action.is_index_only() && self.undoable().is_none() => self.last_action = None,
             _ => {}
         }
         match action {
             GitAction::SkipCommit(OperationKind::Rebase) if self.undoes(UndoKind::Rebase) => {}
             // The rest of the series is still undone with the commits before it.
             GitAction::SkipCommit(_) if self.in_series() => {}
-            GitAction::Abort(_) | GitAction::SkipCommit(_) => self.undoable = None,
+            GitAction::Abort(_) | GitAction::SkipCommit(_) => self.last_action = None,
             GitAction::Continue(_) | GitAction::KeepEmpty => {}
             _ => {
-                let Some(kind) = UndoKind::of(action) else {
-                    return;
-                };
-                let others = match action {
-                    GitAction::RebaseInteractive { branches, .. } => branches
-                        .iter()
-                        .map(|(name, before)| (name.clone(), before.clone(), None))
-                        .collect(),
-                    _ => Vec::new(),
-                };
-                let head = self.snapshot().map(|s| s.head.clone());
-                self.undoable = match head {
-                    Some(Head::Branch { name, target }) => Some(Undoable {
-                        kind,
-                        branch: name,
-                        before: target,
-                        after: None,
-                        others,
-                    }),
-                    _ => None,
-                };
+                if let Some(kind) = UndoKind::of(action) {
+                    let undoable = self.new_undoable(kind, action);
+                    self.last_action = undoable.map(LastAction::Moved);
+                }
             }
+        }
+    }
+
+    fn new_undoable(&self, kind: UndoKind, action: &GitAction) -> Option<Undoable> {
+        let snapshot = self.snapshot()?;
+        let (branch, before) = place(&snapshot.head)?;
+        let commits = matches!(kind, UndoKind::Commit | UndoKind::Amend);
+        // A commit that ends a merge has a second parent the index does not keep.
+        if (before.is_none() && !commits) || (commits && snapshot.operation.is_some()) {
+            return None;
+        }
+        if let GitAction::Amend { head, .. } = action
+            && before.as_ref() != Some(head)
+        {
+            return None;
+        }
+        let others = match action {
+            GitAction::RebaseInteractive { branches, .. } => branches
+                .iter()
+                .map(|(name, before)| (name.clone(), before.clone(), None))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let message = match action {
+            GitAction::Commit { message } => Some(message.clone()),
+            _ => None,
+        };
+        Some(Undoable {
+            kind,
+            branch,
+            before,
+            after: None,
+            others,
+            message,
+        })
+    }
+
+    fn undoable(&self) -> Option<&Undoable> {
+        match &self.last_action {
+            Some(LastAction::Moved(undoable)) => Some(undoable),
+            _ => None,
         }
     }
 
     /// Whether a success of `action` can be undone, to offer it in its message.
     pub(super) fn ends_undoable(&self, action: &GitAction) -> bool {
-        if matches!(
-            action,
-            GitAction::DeleteTag { .. } | GitAction::DeleteRemoteTag { .. }
-        ) {
-            return self.deleted_tag.is_some();
-        }
-        if matches!(action, GitAction::RemoveSubmodule { .. }) {
-            return self.removed_submodule.is_some();
-        }
-        let finishes = match action {
-            GitAction::Continue(
-                OperationKind::Merge | OperationKind::CherryPick | OperationKind::Revert,
-            )
-            | GitAction::SkipCommit(OperationKind::CherryPick | OperationKind::Revert)
-            | GitAction::KeepEmpty => true,
-            GitAction::Continue(OperationKind::Rebase)
-            | GitAction::SkipCommit(OperationKind::Rebase) => self.undoes(UndoKind::Rebase),
-            _ => false,
+        let Some(last) = &self.last_action else {
+            return false;
         };
-        self.undoable.is_some() && (finishes || UndoKind::of(action).is_some())
+        match (action, last) {
+            (GitAction::DeleteTag { .. } | GitAction::DeleteRemoteTag { .. }, last) => {
+                matches!(last, LastAction::Tag(_))
+            }
+            (GitAction::RemoveSubmodule { .. }, last) => matches!(last, LastAction::Submodule(_)),
+            (_, LastAction::Moved(undoable)) => match action {
+                GitAction::Continue(
+                    OperationKind::Merge | OperationKind::CherryPick | OperationKind::Revert,
+                )
+                | GitAction::SkipCommit(OperationKind::CherryPick | OperationKind::Revert)
+                | GitAction::KeepEmpty => true,
+                GitAction::Continue(OperationKind::Rebase)
+                | GitAction::SkipCommit(OperationKind::Rebase) => undoable.kind == UndoKind::Rebase,
+                _ => UndoKind::of(action).is_some(),
+            },
+            _ => false,
+        }
     }
 
     /// Takes the new place of the branch once the action has ended; forgets it otherwise.
     pub(super) fn settle_undoable(&mut self) {
-        let Some(undoable) = &self.undoable else {
-            return;
-        };
-        let Some(snapshot) = self.snapshot() else {
+        let (Some(undoable), Some(snapshot)) = (self.undoable(), self.snapshot()) else {
             return;
         };
         if undoable.after.is_some() || self.is_acting() || snapshot.operation.is_some() {
             return;
         }
-        let after = match &snapshot.head {
-            Head::Branch { name, target } if *name == undoable.branch => target.clone(),
-            _ => {
-                self.undoable = None;
-                return;
-            }
-        };
-        if after == undoable.before {
-            self.undoable = None;
+        let after = place(&snapshot.head)
+            .filter(|(branch, after)| *branch == undoable.branch && *after != undoable.before)
+            .map(|(_, after)| after)
+            .filter(|after| undoable.kind != UndoKind::Commit || self.follows(after, undoable));
+        let Some(after) = after else {
+            self.last_action = None;
             return;
-        }
-        let tip = |name: &str| {
-            let local = snapshot
-                .refs
-                .iter()
-                .filter(|r| r.kind == RefKind::LocalBranch);
-            local
-                .filter(|r| r.name == name)
-                .map(|r| r.target.clone())
-                .next()
         };
-        let moved: Vec<Option<CommitId>> = undoable.others.iter().map(|o| tip(&o.0)).collect();
-        if let Some(undoable) = &mut self.undoable {
+        let tip = |name: &str| {
+            let mut refs = snapshot.refs.iter();
+            refs.find(|r| r.kind == RefKind::LocalBranch && r.name == name)
+                .map(|r| r.target.clone())
+        };
+        let moved: Vec<Tip> = undoable.others.iter().map(|o| tip(&o.0)).collect();
+        if let Some(LastAction::Moved(undoable)) = &mut self.last_action {
             undoable.after = Some(after);
             for (other, now) in undoable.others.iter_mut().zip(moved) {
                 other.2 = now;
             }
         }
+    }
+
+    /// Whether the new commit comes right after the one known before: another program may have
+    /// made one in between, which Undo must not take back.
+    fn follows(&self, after: &Tip, undoable: &Undoable) -> bool {
+        let commits = self.snapshot().map_or(&[][..], |s| s.all_commits());
+        let commit = commits.iter().find(|c| Some(&c.id) == after.as_ref());
+        commit.is_some_and(|c| c.parents.first() == undoable.before.as_ref())
     }
 
     fn in_series(&self) -> bool {
@@ -188,12 +242,12 @@ impl RepoView {
     }
 
     fn undoes(&self, kind: UndoKind) -> bool {
-        self.undoable.as_ref().is_some_and(|u| u.kind == kind)
+        self.undoable().is_some_and(|u| u.kind == kind)
     }
 
     /// Puts back the other branches the action moved, after the current one.
     fn others_back(&self) -> Vec<GitAction> {
-        let Some(undoable) = &self.undoable else {
+        let Some(undoable) = self.undoable() else {
             return Vec::new();
         };
         let moved = undoable.others.iter().filter_map(|(name, before, after)| {
@@ -209,22 +263,31 @@ impl RepoView {
 
     /// The action that undoes the last one, if the branch is still where it left it.
     fn undo_action(&self) -> Option<GitAction> {
-        let undoable = self.undoable.as_ref()?;
+        let undoable = self.undoable()?;
         let after = undoable.after.as_ref()?;
         let snapshot = self.snapshot()?;
-        let current = match &snapshot.head {
-            Head::Branch { name, target } => name == &undoable.branch && target == after,
-            _ => false,
-        };
+        let current = place(&snapshot.head)
+            .is_some_and(|(branch, tip)| branch == undoable.branch && tip == *after);
         if !current || snapshot.operation.is_some() {
             return None;
         }
-        // A reset only moved the branch: moving it back is always safe.
-        if undoable.kind == UndoKind::Reset || !snapshot.is_pushed(after) {
-            return Some(GitAction::UndoTo {
+        let pushed = after
+            .as_ref()
+            .is_some_and(|after| snapshot.is_pushed(after));
+        if matches!(undoable.kind, UndoKind::Commit | UndoKind::Amend) {
+            return (!pushed).then(|| GitAction::MoveHead {
                 branch: undoable.branch.clone(),
                 from: after.clone(),
                 to: undoable.before.clone(),
+            });
+        }
+        let (after, before) = (after.as_ref()?, undoable.before.as_ref()?);
+        // A reset only moved the branch: moving it back is always safe.
+        if undoable.kind == UndoKind::Reset || !pushed {
+            return Some(GitAction::UndoTo {
+                branch: undoable.branch.clone(),
+                from: after.clone(),
+                to: before.clone(),
             });
         }
         // Shared already: a new commit undoes it, if the action made a single one.
@@ -232,7 +295,7 @@ impl RepoView {
             return None;
         }
         let commit = snapshot.commits.iter().find(|c| &c.id == after)?;
-        if commit.parents.first() != Some(&undoable.before) {
+        if commit.parents.first() != Some(before) {
             return None;
         }
         let mainline = (commit.parents.len() > 1).then_some(1);
@@ -244,60 +307,76 @@ impl RepoView {
 
     /// Whether Undo has something to do.
     pub(super) fn can_undo(&self) -> bool {
-        self.deleted_tag.is_some()
-            || self.removed_submodule.is_some()
-            || self.undo_action().is_some()
+        match &self.last_action {
+            Some(LastAction::Moved(_)) => self.undo_action().is_some(),
+            last => last.is_some(),
+        }
     }
 
     pub fn undo_last(&mut self, cx: &mut Context<Self>) {
         if self.is_acting() {
             return;
         }
-        if let Some(tag) = self.deleted_tag.take() {
-            let action = GitAction::RestoreTag {
-                name: tag.name.clone(),
-                object: tag.object.clone(),
-            };
-            self.restored_tag = Some(tag);
-            self.run_action(action, cx);
-            return;
-        }
-        if let Some(path) = self.removed_submodule.take() {
-            self.run_action(GitAction::RestoreSubmodule { path }, cx);
-            return;
-        }
-        let Some(action) = self.undo_action() else {
+        if !self.can_undo() {
             let text = t!("undo.nothing_text").into_owned();
             self.announce(t!("undo.nothing").into_owned(), text, cx);
             return;
-        };
-        let others = self.others_back();
-        let undone = self.undoable.take();
-        if let (GitAction::UndoTo { branch, to, .. }, Some(undone)) = (&action, undone) {
-            self.undone = Some((undone.kind, branch.clone(), to.short().to_owned()));
-            self.queue.extend(others);
         }
+        let (action, others) = (self.undo_action(), self.others_back());
+        let action = match self.last_action.take() {
+            Some(LastAction::Tag(tag)) => {
+                let action = GitAction::RestoreTag {
+                    name: tag.name.clone(),
+                    object: tag.object.clone(),
+                };
+                self.undone = Some(Undone::Tag(tag));
+                action
+            }
+            Some(LastAction::Submodule(path)) => GitAction::RestoreSubmodule { path },
+            Some(LastAction::Moved(undoable)) => {
+                let Some(action) = action else {
+                    return;
+                };
+                if let GitAction::UndoTo { .. } | GitAction::MoveHead { .. } = &action {
+                    let back = (undoable.kind, undoable.branch, undoable.before);
+                    self.undone = Some(Undone::Moved(back.0, back.1, back.2));
+                    self.uncommitted = undoable.after.flatten().zip(undoable.message);
+                    self.queue.extend(others);
+                }
+                action
+            }
+            None => return,
+        };
         self.run_action(action, cx);
     }
 
-    /// Title and text once the branch is back.
+    /// Title and text once it is back.
     pub(super) fn undone_message(&mut self) -> Option<(String, String)> {
-        if let Some(tag) = self.restored_tag.take() {
-            let text = match &tag.remote {
-                Some(remote) => t!("tag.restored_here", name = tag.name, remote = remote),
-                None => tag.name.clone().into(),
-            };
-            return Some((t!("tag.done.restore").into_owned(), text.into_owned()));
-        }
-        let (kind, branch, sha) = self.undone.take()?;
-        let title = match kind {
-            UndoKind::CherryPick => t!("undo.cherry_pick"),
-            UndoKind::Revert => t!("undo.revert"),
-            UndoKind::Merge => t!("undo.merge"),
-            UndoKind::Rebase => t!("undo.rebase"),
-            UndoKind::Reset => t!("undo.reset"),
+        let (title, text) = match self.undone.take()? {
+            Undone::Tag(tag) => {
+                let text = match &tag.remote {
+                    Some(remote) => t!("tag.restored_here", name = tag.name, remote = remote),
+                    None => tag.name.clone().into(),
+                };
+                (t!("tag.done.restore"), text)
+            }
+            Undone::Moved(kind, branch, tip) => {
+                let title = match kind {
+                    UndoKind::CherryPick => t!("undo.cherry_pick"),
+                    UndoKind::Revert => t!("undo.revert"),
+                    UndoKind::Merge => t!("undo.merge"),
+                    UndoKind::Rebase => t!("undo.rebase"),
+                    UndoKind::Reset => t!("undo.reset"),
+                    UndoKind::Commit => t!("undo.commit"),
+                    UndoKind::Amend => t!("undo.amend"),
+                };
+                let text = match tip {
+                    Some(tip) => t!("undo.back", name = branch, sha = tip.short()),
+                    None => t!("undo.no_commit", name = branch),
+                };
+                (title, text)
+            }
         };
-        let text = t!("undo.back", name = branch, sha = sha);
         Some((title.into_owned(), text.into_owned()))
     }
 

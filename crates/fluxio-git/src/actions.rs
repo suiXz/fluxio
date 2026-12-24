@@ -190,6 +190,13 @@ pub enum GitAction {
         from: CommitId,
         to: CommitId,
     },
+    /// Moves the current `branch` without touching the index or the files, to take a commit back
+    /// or put it again; `None` is a branch without any commit. Refused like `UndoTo`.
+    MoveHead {
+        branch: String,
+        from: Option<CommitId>,
+        to: Option<CommitId>,
+    },
     /// Moves the current `branch` from `from` to a commit chosen in the reflog, keeping the
     /// uncommitted changes; refused like `UndoTo`.
     ResetBranch {
@@ -372,6 +379,7 @@ impl GitAction {
             GitAction::Track { branch, remote_ref } => vec![branch, remote_ref],
             GitAction::Rename { from, to } => vec![from, to],
             GitAction::UndoTo { branch, .. }
+            | GitAction::MoveHead { branch, .. }
             | GitAction::ResetBranch { branch, .. }
             | GitAction::MoveBranch { branch, .. } => {
                 vec![branch]
@@ -478,6 +486,7 @@ impl GitAction {
     fn commits(&self) -> &[CommitId] {
         match self {
             GitAction::CherryPick { commits, .. } | GitAction::Revert { commits, .. } => commits,
+            GitAction::MoveHead { to, .. } => to.as_slice(),
             GitAction::Merge { commit, .. }
             | GitAction::UndoTo { to: commit, .. }
             | GitAction::ResetBranch { to: commit, .. }
@@ -568,6 +577,18 @@ impl GitAction {
             // Never --hard: a file changed since is kept, or the reset is refused.
             GitAction::UndoTo { to, .. } | GitAction::ResetBranch { to, .. } => {
                 vec!["reset", "--keep", to.as_str()]
+            }
+            GitAction::MoveHead {
+                from: Some(_),
+                to: Some(to),
+                ..
+            } => vec!["reset", "--soft", to.as_str()],
+            // The empty value refuses a branch that has a commit.
+            GitAction::MoveHead { to: Some(to), .. } => vec!["update-ref", "HEAD", to.as_str(), ""],
+            GitAction::MoveHead { from, to: None, .. } => {
+                let mut args = vec!["update-ref", "-d", "HEAD"];
+                args.extend(from.as_ref().map(CommitId::as_str));
+                args
             }
             GitAction::MoveBranch { branch, to, .. } => {
                 vec!["branch", "--force", branch, to.as_str()]
@@ -957,6 +978,13 @@ impl Git {
             if tip.as_deref() != Some(from.as_str()) {
                 return Err(GitProblem::HeadMoved.into());
             }
+        }
+        if let GitAction::MoveHead { branch, from, .. } = action
+            && (!self.is_on(branch)
+                || self.read(&["rev-parse", "HEAD"]).as_deref()
+                    != from.as_ref().map(CommitId::as_str))
+        {
+            return Err(GitProblem::HeadMoved.into());
         }
         if let GitAction::UndoTo { branch, from, .. }
         | GitAction::ResetBranch { branch, from, .. } = action

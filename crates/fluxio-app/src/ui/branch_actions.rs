@@ -132,7 +132,9 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::CherryPick { .. } => t!("pick.cherry_pick_failed"),
         GitAction::Revert { .. } => t!("pick.revert_failed"),
         GitAction::Merge { .. } => t!("merge.failed"),
-        GitAction::UndoTo { .. } | GitAction::MoveBranch { .. } => t!("undo.failed"),
+        GitAction::UndoTo { .. } | GitAction::MoveHead { .. } | GitAction::MoveBranch { .. } => {
+            t!("undo.failed")
+        }
         GitAction::ResetBranch { .. } => t!("reflog.reset_failed"),
         GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => t!("rebase.failed"),
         GitAction::AddWorktree { .. } => t!("worktree.failed.add"),
@@ -720,6 +722,9 @@ impl RepoView {
                         {
                             view.committed(message, cx);
                         }
+                        if let Some((_, message)) = view.uncommitted.take() {
+                            view.give_message_back(&message, cx);
+                        }
                         let ended = view.rebase_ended(&asked);
                         let force = ended && std::mem::take(&mut view.offer_force_push);
                         if matches!(asked, GitAction::Abort(OperationKind::Rebase)) {
@@ -757,7 +762,7 @@ impl RepoView {
                         }
                         view.queue.clear();
                         view.undone = None;
-                        view.restored_tag = None;
+                        view.uncommitted = None;
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
                         if !(done && leaves_operation(&asked)) {
                             view.offer_force_push = false;
