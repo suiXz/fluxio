@@ -21,6 +21,8 @@ pub enum Pick {
     Uncommit(CommitId),
     /// Puts the current branch on this commit.
     ResetHere(CommitId),
+    /// Erases the uncommitted changes, on the commit of HEAD.
+    EraseChanges(CommitId),
     /// Several commits, in the order git applies them.
     CherryPickAll(Vec<CommitId>),
     RevertAll(Vec<CommitId>),
@@ -174,7 +176,7 @@ impl RepoView {
         match pick {
             Pick::Rebase(base) => return self.open_plan(base, window, cx),
             Pick::Uncommit(id) => return self.uncommit(id, window, cx),
-            Pick::ResetHere(id) => {
+            Pick::ResetHere(id) | Pick::EraseChanges(id) => {
                 let shown = id.short().to_owned();
                 return self.ask_reset(id, shown, ResetMode::Soft, window, cx);
             }
@@ -218,6 +220,7 @@ impl RepoView {
             Pick::Merge { commit, name } => self.merge(commit, name, window, cx),
             Pick::Uncommit(_)
             | Pick::ResetHere(_)
+            | Pick::EraseChanges(_)
             | Pick::Rebase(_)
             | Pick::RebaseWith { .. }
             | Pick::RebaseAll { .. }
@@ -236,6 +239,7 @@ impl RepoView {
             Pick::Merge { .. } => t!("merge.failed"),
             Pick::Uncommit(_)
             | Pick::ResetHere(_)
+            | Pick::EraseChanges(_)
             | Pick::Rebase(_)
             | Pick::RebaseWith { .. }
             | Pick::RebaseAll { .. }

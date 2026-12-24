@@ -401,6 +401,9 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
             let sha = from.as_ref().map(|from| from.short().to_owned());
             (t!("uncommit.done"), sha.unwrap_or_default())
         }
+        GitAction::ResetBranch { from, to, .. } if from == to => {
+            (t!("reset.erased_done"), String::new())
+        }
         GitAction::ResetBranch { branch, to, .. } => {
             (t!("reflog.back.done"), format!("{branch} → {}", to.short()))
         }
@@ -652,7 +655,11 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
     let said = || failure.message.lines().map(str::to_owned).collect();
     if let Some(problem) = &failure.problem {
         let mut body = vec![plain_text(id, failure.message.clone().into(), cx)];
-        if let GitProblem::ChangedFilesInSeries(files) = problem {
+        if let GitProblem::ChangedFilesInSeries(files)
+        | GitProblem::ChangedSince(files)
+        | GitProblem::FilesInTheWay(files)
+        | GitProblem::IntentToAdd(files) = problem
+        {
             body.push(code(("notification-files", id), first_files(files), cx));
         }
         type Act = fn(&mut RepoView, &mut Window, &mut Context<RepoView>);

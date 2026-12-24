@@ -1,10 +1,10 @@
 //! Putting the current branch on another commit, from the graph or the reflog: which commits
 //! leave it, and what becomes of their changes.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use fluxio_core::{Commit, CommitId, Head, RepositoryReader};
-use fluxio_git::actions::GitAction;
+use fluxio_core::{ChangeArea, ChangeStatus, Commit, CommitId, Head, RepositoryReader};
+use fluxio_git::actions::{Git, GitAction};
 use fluxio_git::reset::ResetMode;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{AppContext, Context, TestSupportExt, Window, div, prelude::*};
@@ -14,6 +14,7 @@ use super::branch_actions::{Look, Prompt, button, buttons, title};
 use super::picking::{Pick, PickEntry};
 use super::repo_view::RepoView;
 use super::zoomed;
+use crate::git_choice::ready_git;
 
 /// Most commits a lost line of history is followed back, looking for a branch.
 const LOST_WALK: usize = 200;
@@ -38,15 +39,28 @@ pub struct ResetPrompt {
     /// Commits leaving the branch that a remote has, and the others.
     pushed: usize,
     unpushed: usize,
+    /// Files git does not follow that a hard reset would replace for good.
+    replaced: Vec<String>,
     mode: ResetMode,
 }
 
 impl ResetPrompt {
+    /// Whether only the uncommitted changes go.
+    fn stays(&self) -> bool {
+        self.from == self.to
+    }
+
+    /// Never by the Enter key alone.
+    pub(super) fn erases(&self) -> bool {
+        self.mode == ResetMode::Hard
+    }
+
     /// Off the branch, a kept index would show the opposite of what the other side brings.
     fn modes(&self) -> &'static [ResetMode] {
         match self.plan.coming.is_empty() {
+            _ if self.stays() => &[ResetMode::Hard],
             true => &ResetMode::ALL,
-            false => &[ResetMode::Keep],
+            false => &[ResetMode::Keep, ResetMode::Hard],
         }
     }
 
@@ -56,12 +70,17 @@ impl ResetPrompt {
             from: self.from.clone(),
             to: self.to.clone(),
             mode: self.mode,
+            replaced: match self.erases() {
+                true => self.replaced.clone(),
+                false => Vec::new(),
+            },
         }
     }
 
     fn text(&self) -> String {
         let (branch, sha, summary) = (&self.branch, self.to.short(), &self.summary);
         let text = match self.plan.leaving.len() {
+            _ if self.stays() => t!("reset.stays", branch = branch),
             0 => t!(
                 "reflog.back.text_none",
                 branch = branch,
@@ -110,17 +129,31 @@ impl ResetPrompt {
 impl RepoView {
     /// Putting the current branch on `id`.
     pub(super) fn reset_entry(&self, id: &CommitId) -> PickEntry {
-        let snapshot = self.snapshot();
-        let there = snapshot.is_some_and(|s| s.head.target() == Some(id));
+        let there = self.snapshot().and_then(|s| s.head.target()) == Some(id);
+        let busy = self.busy_reason().or_else(|| self.no_branch_reason());
+        // The changes in progress can still be erased there.
+        if there && !self.erased_files().is_empty() {
+            return PickEntry {
+                label: t!("reset.stays_menu").into_owned(),
+                reason: busy,
+                pick: Pick::EraseChanges(id.clone()),
+            };
+        }
         let there = there.then(|| t!("reset.already", branch = self.head_name()).into_owned());
         PickEntry {
             label: t!("reflog.back.menu", branch = self.head_name()).into_owned(),
-            reason: self
-                .busy_reason()
-                .or_else(|| self.no_branch_reason())
-                .or(there),
+            reason: busy.or(there),
             pick: Pick::ResetHere(id.clone()),
         }
+    }
+
+    /// Changes in progress a hard reset erases: every one but the new files.
+    fn erased_files(&self) -> Vec<String> {
+        let staged = self.working.files(ChangeArea::Staged).iter();
+        let unstaged = self.working.files(ChangeArea::Unstaged).iter();
+        let changed = unstaged.filter(|file| file.status != ChangeStatus::Added);
+        let files: BTreeSet<String> = staged.chain(changed).map(|f| f.path.clone()).collect();
+        files.into_iter().collect()
     }
 
     /// Reads which commits a reset to `to` would take off the current branch and bring back,
@@ -142,11 +175,20 @@ impl RepoView {
         let commits = snapshot.all_commits().to_vec();
         let reader = self.reader.clone();
         let (from, wanted) = (target.clone(), to.clone());
-        let task = cx
-            .background_spawn(async move { reset_plan(reader.as_ref(), &commits, &from, &wanted) });
+        let root = self.path().to_path_buf();
+        let git = ready_git(cx);
+        let task = cx.background_spawn(async move {
+            let plan = reset_plan(reader.as_ref(), &commits, &from, &wanted);
+            // Without the list, git runs no hard reset: it is read again just before.
+            let replaced = git.await.and_then(|(program, env)| {
+                let program = program.path;
+                Git { program, env, root }.replaced_by(&wanted).ok()
+            });
+            (plan, replaced.unwrap_or_default())
+        });
         let window_handle = window.window_handle();
         self._reset_load = Some(cx.spawn(async move |this, cx| {
-            let plan = task.await;
+            let (plan, replaced) = task.await;
             let _ = cx.update_window(window_handle, |_, window, cx| {
                 let _ = this.update(cx, |view, cx| {
                     let is_pushed =
@@ -161,6 +203,7 @@ impl RepoView {
                         pushed,
                         unpushed: plan.leaving.len() - pushed,
                         plan,
+                        replaced,
                         mode,
                     };
                     if !prompt.modes().contains(&mode) {
@@ -255,6 +298,7 @@ pub fn reset_plan(
 
 /// The window that asks how to put the branch back.
 pub(super) fn reset_card(
+    view: &RepoView,
     prompt: &ResetPrompt,
     card: impl ParentElement + IntoElement + FluentBuilder,
     cx: &mut Context<RepoView>,
@@ -267,6 +311,7 @@ pub(super) fn reset_card(
             ResetMode::Soft => (t!("reset.soft"), t!("reset.soft_hint")),
             ResetMode::Mixed => (t!("reset.mixed"), t!("reset.mixed_hint")),
             ResetMode::Keep => (t!("reset.keep"), t!("reset.keep_hint")),
+            ResetMode::Hard => (t!("reset.hard"), t!("reset.hard_hint")),
         };
         let mark = if mode == prompt.mode { "◉" } else { "○" };
         div()
@@ -281,6 +326,7 @@ pub(super) fn reset_card(
             .cursor_pointer()
             .hover(move |d| d.bg(hover))
             .on_click(cx.listener(move |view, _, _, cx| view.choose_reset(mode, cx)))
+            .when(mode == ResetMode::Hard, |choice| choice.text_color(danger))
             .child(mark)
             .child(
                 div()
@@ -300,12 +346,22 @@ pub(super) fn reset_card(
     });
     let choices: Vec<_> = choices.collect();
     let (text, lines) = (prompt.text(), prompt.lines());
-    let heading = t!(
-        "reflog.back.title",
-        branch = prompt.branch,
-        selector = prompt.shown
-    );
-    card.child(title(heading))
+    let heading = match prompt.stays() {
+        true => t!("reset.stays_title"),
+        false => t!(
+            "reflog.back.title",
+            branch = prompt.branch,
+            selector = prompt.shown
+        ),
+    };
+    // The buttons stay in sight in a small window.
+    let body = div()
+        .id("reset-body")
+        .min_h_0()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .gap_3()
         .child(
             div()
                 .id("prompt-text")
@@ -317,6 +373,7 @@ pub(super) fn reset_card(
             card.child(
                 div()
                     .id("prompt-list")
+                    .flex_none()
                     .test_support()
                     .aria_label(lines.join("\n"))
                     .max_h(zoomed(120.))
@@ -339,8 +396,37 @@ pub(super) fn reset_card(
                     .child(warning),
             )
         })
-        .child(div().text_color(muted).child(t!("reset.question")))
-        .child(div().flex().flex_col().gap_1().children(choices))
+        .when(!prompt.stays(), |card| {
+            card.child(div().text_color(muted).child(t!("reset.question")))
+        })
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(choices),
+        )
+        .when(prompt.erases(), |body| {
+            let gone = view.erased_files();
+            body.children(file_list(
+                "reset-erased",
+                t!("reset.erased"),
+                gone,
+                muted,
+                cx,
+            ))
+        });
+    // What no undo brings back stays in sight too.
+    let replaced = match prompt.erases() {
+        true => prompt.replaced.clone(),
+        false => Vec::new(),
+    };
+    let label = t!("reset.replaced");
+    let replaced = file_list("reset-replaced", label, replaced, danger, cx);
+    card.child(title(heading))
+        .child(body)
+        .children(replaced)
         .child(buttons([
             button(
                 "prompt-cancel",
@@ -351,10 +437,49 @@ pub(super) fn reset_card(
             ),
             button(
                 "prompt-confirm",
-                t!("reflog.back.confirm", branch = prompt.branch),
-                Look::Main,
+                match prompt.erases() {
+                    true => t!("reset.hard"),
+                    false => t!("reflog.back.confirm", branch = prompt.branch),
+                },
+                match prompt.erases() {
+                    true => Look::Danger,
+                    false => Look::Main,
+                },
                 cx,
                 |view, window, cx| view.confirm_prompt(window, cx),
             ),
         ]))
+}
+
+/// Files under a line that says what happens to them; nothing without any.
+fn file_list(
+    id: &'static str,
+    label: std::borrow::Cow<'static, str>,
+    files: Vec<String>,
+    color: gpui_kit::Hsla,
+    cx: &Context<RepoView>,
+) -> Option<impl IntoElement> {
+    let spoken = format!("{label}\n{}", files.join("\n"));
+    let list = div()
+        .id((id, 0usize))
+        .max_h(zoomed(100.))
+        .overflow_y_scroll()
+        .p_2()
+        .rounded_md()
+        .bg(cx.theme().muted)
+        .font_family("Monaco")
+        .text_xs()
+        .children(files.iter().cloned());
+    (!files.is_empty()).then(|| {
+        div()
+            .id(id)
+            .test_support()
+            .aria_label(spoken)
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(div().text_xs().text_color(color).child(label.into_owned()))
+            .child(list)
+    })
 }

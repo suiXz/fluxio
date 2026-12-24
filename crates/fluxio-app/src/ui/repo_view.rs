@@ -136,6 +136,8 @@ pub struct RepoView {
     pub(super) offer_force_push: bool,
     /// The last action started here, while it can be undone.
     pub(super) last_action: Option<LastAction>,
+    /// The action being undone, taken again if its undo fails.
+    pub(super) undoing: Option<LastAction>,
     /// What is being undone, announced once it is back.
     pub(super) undone: Option<Undone>,
     /// The message of the commit being taken back or put again.
@@ -302,6 +304,7 @@ impl RepoView {
             last_rebase: None,
             offer_force_push: false,
             last_action: None,
+            undoing: None,
             undone: None,
             message_moves: None,
             notifications: Notifications::default(),

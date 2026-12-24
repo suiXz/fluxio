@@ -198,12 +198,14 @@ pub enum GitAction {
         from: Option<CommitId>,
         to: Option<CommitId>,
     },
-    /// Moves the current `branch` from `from` to another commit; refused like `UndoTo`.
+    /// Moves the current `branch` from `from` to another commit; refused like `UndoTo`. A hard
+    /// one must know the files it replaces for good, and goes through `run_keeping`.
     ResetBranch {
         branch: String,
         from: CommitId,
         to: CommitId,
         mode: ResetMode,
+        replaced: Vec<String>,
     },
     /// Undoes a `ResetBranch` of this mode, with what was kept before it; refused like `UndoTo`.
     UndoReset {
@@ -587,7 +589,10 @@ impl GitAction {
             GitAction::KeepEmpty => vec!["commit", "--allow-empty", "--no-edit"],
             // Never --hard: a file changed since is kept, or the reset is refused.
             GitAction::UndoTo { to, .. } => vec!["reset", "--keep", to.as_str()],
-            GitAction::ResetBranch { to, mode, .. } => vec!["reset", mode.flag(), to.as_str()],
+            // Whatever the settings: work inside a submodule is never erased.
+            GitAction::ResetBranch { to, mode, .. } => {
+                vec!["reset", "--no-recurse-submodules", mode.flag(), to.as_str()]
+            }
             // Done step by step.
             GitAction::UndoReset { .. } => Vec::new(),
             GitAction::MoveHead {
@@ -815,6 +820,12 @@ pub enum GitProblem {
     HeadMoved,
     /// Files were staged since the reset to undo: its undo would lose them.
     IndexChanged,
+    /// Files changed again since they were erased: bringing them back would lose that.
+    ChangedSince(Vec<String>),
+    /// New files, not shown before, that a hard reset would replace for good.
+    FilesInTheWay(Vec<String>),
+    /// Files added without their content: git cannot put them aside.
+    IntentToAdd(Vec<String>),
     StashGone,
     /// The branch to pull is not the current one any more.
     OtherBranch,

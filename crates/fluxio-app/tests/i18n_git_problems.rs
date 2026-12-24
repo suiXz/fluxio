@@ -8,6 +8,9 @@ fn problems() -> Vec<GitProblem> {
         GitProblem::HeadMoved,
         GitProblem::StashGone,
         GitProblem::IndexChanged,
+        GitProblem::ChangedSince(vec!["a.txt".into()]),
+        GitProblem::FilesInTheWay(vec!["a.txt".into()]),
+        GitProblem::IntentToAdd(vec!["a.txt".into()]),
         GitProblem::OtherBranch,
         GitProblem::Diverged,
         GitProblem::UpstreamGone,
@@ -36,6 +39,9 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
             "Another commit was made in the meantime: nothing was changed.",
             "This stash does not exist any more.",
             "Files were staged since: undoing would lose that. Nothing was changed.",
+            "These files were changed since, or are in the way. Nothing was changed: put them aside, then undo again.",
+            "Git would replace these files for good. Nothing was changed: move them first, or start again to see them all.",
+            "Git cannot keep these files, added without their content: undoing would be impossible. Nothing was changed: stage or unstage them first.",
             "Another branch was checked out in the meantime: nothing was changed.",
             "Your branch and the remote one both have new commits. Your branch was not changed.",
             "The followed branch does not exist any more on the remote.",
@@ -58,5 +64,5 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
         // A missing French text falls back to the English one.
         assert_ne!(en, fr, "not translated");
     }
-    assert!(french[16].contains("git") && french[16].contains("not found"));
+    assert!(french[19].contains("git") && french[19].contains("not found"));
 }

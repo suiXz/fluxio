@@ -185,7 +185,7 @@ impl Git {
 
     /// Changed and new files; the staged ones only count when a series starts. The files in
     /// conflict belong to the commit being applied.
-    fn changed_files(&self, staged: bool) -> Result<HashSet<String>, GitFailure> {
+    pub(crate) fn changed_files(&self, staged: bool) -> Result<HashSet<String>, GitFailure> {
         let args = [
             "--no-optional-locks",
             "status",
@@ -224,7 +224,11 @@ impl Git {
     }
 
     /// Normal output of a command that changes nothing, as it is.
-    fn output(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<String, GitFailure> {
+    pub(crate) fn output(
+        &self,
+        args: &[&str],
+        input: Option<Vec<u8>>,
+    ) -> Result<String, GitFailure> {
         let mut command = self.command();
         let never = AtomicBool::new(false);
         let [_, said] = self.launch_output(command.args(args), input, &never, true)?;

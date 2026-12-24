@@ -147,6 +147,7 @@ fn reset_to(fixture: &Fixture, to: &str, mode: ResetMode) -> GitAction {
         from: fixture.id("HEAD"),
         to: fixture.id(to),
         mode,
+        replaced: Vec::new(),
     }
 }
 
@@ -173,6 +174,7 @@ fn a_reset_keeps_the_changes_staged_or_not_or_takes_them_out() {
         (ResetMode::Soft, &["A  b.txt"][..]),
         (ResetMode::Mixed, &["?? b.txt"]),
         (ResetMode::Keep, &[]),
+        (ResetMode::Hard, &[]),
     ] {
         let fixture = fixture();
         let before = fixture.id("HEAD");
@@ -236,4 +238,170 @@ fn a_reset_works_with_a_split_or_a_sparse_index() {
         fixture.user.run(&undo).unwrap();
         assert_eq!(fixture.changes(), changes, "{setup:?}");
     }
+}
+
+fn hard(fixture: &Fixture, to: &str, replaced: &[&str]) -> GitAction {
+    let mut action = reset_to(fixture, to, ResetMode::Hard);
+    if let GitAction::ResetBranch {
+        replaced: shown, ..
+    } = &mut action
+    {
+        *shown = replaced.iter().map(|file| file.to_string()).collect();
+    }
+    action
+}
+
+fn problem(fixture: &Fixture, action: &GitAction) -> Option<GitProblem> {
+    let result = fixture.user.run_keeping(action, &AtomicBool::new(false));
+    result.unwrap_err().problem
+}
+
+#[test]
+fn a_hard_reset_erases_every_change_and_its_undo_brings_all_back() {
+    let fixture = fixture();
+    let root = &fixture.root;
+    write_commit(root, "c.txt", "c\n", "Third");
+    write_commit(root, "d.txt", "d\n", "Fourth");
+    fixture.stage_by_halves();
+    fixture.write("added.txt", "added\n");
+    git(root, &["add", "added.txt"]);
+    git(root, &["rm", "-q", "c.txt"]);
+    git(root, &["mv", "d.txt", "moved.txt"]);
+    fixture.write("new.txt", "new\n");
+    let (status, changes) = (fixture.status(), fixture.changes());
+    for to in ["HEAD", "HEAD~3"] {
+        let undo = reset(&fixture, to, ResetMode::Hard);
+        assert_eq!(fixture.status(), ["?? new.txt"], "{to}");
+        fixture.user.run(&undo).unwrap();
+        assert_eq!(fixture.status(), status, "{to}");
+        assert_eq!(fixture.changes(), changes, "{to}");
+        assert_eq!(git(root, &["stash", "list"]), "");
+    }
+}
+
+#[test]
+fn files_replaced_for_good_are_named_before_a_hard_reset() {
+    let fixture = fixture();
+    let root = &fixture.root;
+    fixture.write(".env", "from the commit\n");
+    fixture.write("plain", "a file\n");
+    std::fs::create_dir(root.join("folder")).unwrap();
+    fixture.write("folder/x", "x\n");
+    fixture.write("free.txt", "free\n");
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "-m", "More"]);
+    let target = fixture.id("HEAD");
+    git(root, &["branch", "more"]);
+    git(root, &["reset", "-q", "--hard", "HEAD~1"]);
+    fixture.write(".git/info/exclude", ".env\n");
+    fixture.write(".env", "secret\n");
+    std::fs::create_dir(root.join("plain")).unwrap();
+    fixture.write("plain/deep", "deep\n");
+    fixture.write("folder", "a file\n");
+    fixture.write("mine.txt", "mine\n");
+    let files = [".env", "folder", "plain/deep"];
+    assert_eq!(fixture.user.replaced_by(&target).unwrap(), files);
+    let refused = problem(&fixture, &hard(&fixture, "more", &files[1..]));
+    let all = files.map(str::to_owned).to_vec();
+    assert_eq!(refused, Some(GitProblem::FilesInTheWay(all)));
+    assert_eq!(
+        std::fs::read_to_string(root.join(".env")).unwrap(),
+        "secret\n"
+    );
+    let action = hard(&fixture, "more", &files);
+    let never = AtomicBool::new(false);
+    fixture.user.run_keeping(&action, &never).unwrap();
+    assert_eq!(fixture.id("main"), target);
+    assert_eq!(fixture.status(), ["?? mine.txt"]);
+}
+
+#[test]
+fn a_hard_reset_without_undo_is_refused() {
+    let fixture = fixture();
+    fixture.write("a.txt", "changed\n");
+    fixture.write("later.txt", "later\n");
+    git(&fixture.root, &["add", "--intent-to-add", "later.txt"]);
+    let status = fixture.status();
+    let refused = problem(&fixture, &hard(&fixture, "HEAD~1", &[]));
+    let files = vec!["later.txt".to_owned()];
+    assert_eq!(refused, Some(GitProblem::IntentToAdd(files)));
+    assert_eq!(fixture.status(), status);
+}
+
+#[test]
+fn undoing_a_hard_reset_is_all_or_nothing() {
+    let fixture = fixture();
+    fixture.write("a.txt", "erased\n");
+    fixture.write("added.txt", "added\n");
+    git(&fixture.root, &["add", "added.txt"]);
+    let before = fixture.id("HEAD");
+    let undo = reset(&fixture, "HEAD~1", ResetMode::Hard);
+    let after = fixture.id("HEAD");
+    fixture.write("a.txt", "written since\n");
+    let refused = fixture.user.run(&undo).unwrap_err().problem;
+    let files = vec!["a.txt".to_owned()];
+    assert_eq!(refused, Some(GitProblem::ChangedSince(files)));
+    assert_eq!(fixture.id("HEAD"), after);
+    assert_eq!(fixture.status(), [" M a.txt"]);
+    git(&fixture.root, &["checkout", "-q", "a.txt"]);
+    // Git writes over an ignored file without a word.
+    fixture.write(".git/info/exclude", "added.txt\n");
+    fixture.write("added.txt", "written since\n");
+    let refused = fixture.user.run(&undo).unwrap_err().problem;
+    let files = vec!["added.txt".to_owned()];
+    assert_eq!(refused, Some(GitProblem::ChangedSince(files)));
+    assert_eq!(fixture.id("HEAD"), after);
+    std::fs::remove_file(fixture.root.join("added.txt")).unwrap();
+    fixture.user.run(&undo).unwrap();
+    assert_eq!(fixture.id("HEAD"), before);
+    assert_eq!(fixture.status(), [" M a.txt", "A  added.txt"]);
+}
+
+#[test]
+fn the_work_inside_a_submodule_outlives_a_hard_reset() {
+    let fixture = fixture();
+    let root = &fixture.root;
+    let library = root.parent().unwrap().join("library");
+    std::fs::create_dir(&library).unwrap();
+    git(&library, &["init", "-q", "-b", "main"]);
+    write_commit(&library, "lib.txt", "1\n", "One");
+    let address = library.to_str().unwrap();
+    let add = ["-c", "protocol.file.allow=always", "submodule", "add", "-q"];
+    git(root, &[&add[..], &[address, "lib"]].concat());
+    git(root, &["commit", "-q", "-m", "Library"]);
+    git(root, &["config", "submodule.recurse", "true"]);
+    fixture.write("lib/lib.txt", "work\n");
+    write_commit(&root.join("lib"), "more.txt", "more\n", "In the library");
+    fixture.write("lib/lib.txt", "more work\n");
+    fixture.write("a.txt", "changed\n");
+    let status = fixture.status();
+    let undo = reset(&fixture, "HEAD", ResetMode::Hard);
+    assert_eq!(fixture.status(), [" M lib"]);
+    let work = std::fs::read_to_string(root.join("lib/lib.txt")).unwrap();
+    assert_eq!(work, "more work\n");
+    fixture.user.run(&undo).unwrap();
+    assert_eq!(fixture.status(), status);
+}
+
+#[test]
+fn a_file_only_taken_out_of_the_index_comes_back_as_it_was() {
+    let fixture = fixture();
+    git(&fixture.root, &["rm", "-q", "--cached", "b.txt"]);
+    fixture.write("b.txt", "mine\n");
+    let status = fixture.status();
+    let undo = reset(&fixture, "HEAD", ResetMode::Hard);
+    assert!(fixture.status().is_empty());
+    fixture.user.run(&undo).unwrap();
+    assert_eq!(fixture.status(), status);
+    // Git leaves it there when the target does not have it: it is then in the way.
+    let undo = reset(&fixture, "HEAD~1", ResetMode::Hard);
+    assert_eq!(fixture.status(), ["?? b.txt"]);
+    let refused = fixture.user.run(&undo).unwrap_err().problem;
+    let files = vec!["b.txt".to_owned()];
+    assert_eq!(refused, Some(GitProblem::ChangedSince(files)));
+    std::fs::remove_file(fixture.root.join("b.txt")).unwrap();
+    fixture.user.run(&undo).unwrap();
+    assert_eq!(fixture.status(), status);
+    let left = std::fs::read_to_string(fixture.root.join("b.txt")).unwrap();
+    assert_eq!(left, "mine\n");
 }

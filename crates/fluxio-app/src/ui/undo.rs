@@ -242,7 +242,11 @@ impl RepoView {
             return;
         }
         let after = place(&snapshot.head)
-            .filter(|(branch, after)| *branch == undoable.branch && *after != undoable.before)
+            .filter(|(branch, after)| {
+                // A hard reset may only erase changes.
+                let moved = *after != undoable.before || undoable.kept.changes.is_some();
+                *branch == undoable.branch && moved
+            })
             .map(|(_, after)| after)
             .filter(|after| undoable.kind != UndoKind::Commit || self.follows(after, undoable));
         let Some(after) = after else {
@@ -367,6 +371,7 @@ impl RepoView {
             return;
         }
         let (action, others) = (self.undo_action(), self.others_back());
+        self.undoing = self.last_action.clone();
         let action = match self.last_action.take() {
             Some(LastAction::Tag(tag)) => {
                 let action = GitAction::RestoreTag {
@@ -413,6 +418,7 @@ impl RepoView {
                     UndoKind::Revert => t!("undo.revert"),
                     UndoKind::Merge => t!("undo.merge"),
                     UndoKind::Rebase => t!("undo.rebase"),
+                    UndoKind::Reset(ResetMode::Hard) => t!("undo.reset_hard"),
                     UndoKind::Reset(_) => t!("undo.reset"),
                     UndoKind::Commit => t!("undo.commit"),
                     UndoKind::Amend => t!("undo.amend"),

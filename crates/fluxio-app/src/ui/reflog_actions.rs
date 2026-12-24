@@ -73,7 +73,7 @@ pub(super) fn entry_menu(
     let mut picks = state.pick_entries(&id);
     let back = picks
         .iter()
-        .position(|entry| matches!(entry.pick, Pick::ResetHere(_)));
+        .position(|entry| matches!(entry.pick, Pick::ResetHere(_) | Pick::EraseChanges(_)));
     let reason = back.and_then(|index| picks.remove(index).reason);
     let gone = state.reflog().is_some_and(|panel| panel.is_gone(&id));
     let on = |action: EntryAction| {

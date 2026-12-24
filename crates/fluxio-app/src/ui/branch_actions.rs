@@ -784,7 +784,10 @@ impl RepoView {
                             failure.message = explain_git_problem(problem);
                         }
                         view.queue.clear();
-                        view.undone = None;
+                        if view.undone.take().is_some() {
+                            // What was to be undone still can be, once the way is clear.
+                            view.last_action = view.undoing.take();
+                        }
                         view.message_moves = None;
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
                         if !(done && leaves_operation(&asked)) {
@@ -858,7 +861,8 @@ pub(super) fn render_prompt(
                             | Prompt::Remote(_)
                     )
                 );
-                if event.keystroke.key == "enter" && !typed {
+                let erases = matches!(&view.prompt, Some(Prompt::Reset(prompt)) if prompt.erases());
+                if event.keystroke.key == "enter" && !typed && !erases {
                     view.confirm_prompt(window, cx);
                 }
             }),
@@ -869,7 +873,7 @@ pub(super) fn render_prompt(
         Prompt::Worktree(prompt) => worktree_card(view, prompt, card, cx).into_any_element(),
         Prompt::Submodule(prompt) => submodule_card(view, prompt, card, cx).into_any_element(),
         Prompt::Remote(prompt) => remote_card(view, prompt, card, cx).into_any_element(),
-        Prompt::Reset(prompt) => reset_card(prompt, card, cx).into_any_element(),
+        Prompt::Reset(prompt) => reset_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
             .child(title(confirm.title.clone()))
             .child(

@@ -212,6 +212,7 @@ fn reset(fixture: &Fixture, from: &str, to: &str) -> GitAction {
         from: fixture.id(from),
         to: fixture.id(to),
         mode: ResetMode::Keep,
+        replaced: Vec::new(),
     }
 }
 
@@ -226,6 +227,7 @@ fn resetting_moves_the_branch_and_keeps_the_changes() {
         from: fixture.id("main"),
         to: target.clone(),
         mode: ResetMode::Keep,
+        replaced: Vec::new(),
     };
     fixture.user.run(&action).unwrap();
     assert_eq!(fixture.id("main"), target);
@@ -258,6 +260,7 @@ fn resetting_is_refused_by_git_when_a_change_would_be_lost() {
         from: fixture.id("main"),
         to: target,
         mode: ResetMode::Keep,
+        replaced: Vec::new(),
     };
     let failure = fixture.user.run(&action).unwrap_err();
     assert_eq!(failure.problem, None);

@@ -92,6 +92,15 @@ impl Fixture {
         self.reload(cx);
     }
 
+    fn press(&self, cx: &mut TestAppContext, keys: &str) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(keys, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
     fn type_title(&self, cx: &mut TestAppContext, text: &str) {
         self.click(cx, "commit-title");
         cx.update_window(self.handle, |_, window, cx| window.input(text, cx))
@@ -372,6 +381,7 @@ fn the_first_commit_is_taken_back_and_put_again(cx: &mut TestAppContext) {
 }
 
 const RESET: &str = "Put main Back Here…";
+const ERASE: &str = "Erase the Uncommitted Changes…";
 
 /// `clean`, with a second commit on a new file.
 fn two_commits(demo: &Path) {
@@ -503,4 +513,116 @@ fn putting_a_branch_back_is_greyed_with_its_reason(cx: &mut TestAppContext) {
     let older = CommitId::new(fixture.at("HEAD~1"));
     let reason = fixture.pick_on(cx, older, "Put HEAD Back Here…");
     assert_eq!(reason.as_deref(), Some("HEAD is not on a branch"));
+}
+
+fn read(fixture: &Fixture, file: &str) -> String {
+    std::fs::read_to_string(fixture.demo.join(file)).unwrap()
+}
+
+/// `two_commits`, back on the first one, with changes and an ignored file the second one has.
+fn before_erasing(demo: &Path) {
+    two_commits(demo);
+    git(demo, &["branch", "later"]);
+    git(demo, &["reset", "-q", "--hard", "HEAD~1"]);
+    std::fs::write(demo.join("README.md"), "staged\n").unwrap();
+    git(demo, &["add", "README.md"]);
+    std::fs::write(demo.join("README.md"), "staged\nnot staged\n").unwrap();
+    std::fs::write(demo.join("free.txt"), "free\n").unwrap();
+}
+
+#[gpui_kit::test]
+fn erasing_everything_shows_the_files_and_is_undone(cx: &mut TestAppContext) {
+    let fixture = open(cx, before_erasing);
+    let made = fixture.at("HEAD");
+    let status = fixture.status();
+    fixture.ask_reset(cx, "HEAD~1");
+    assert!(fixture.label(cx, "reset-erased").is_none());
+    fixture.click(cx, "--hard");
+    let erased = fixture.label(cx, "reset-erased").unwrap();
+    assert_eq!(erased, "Changes erased, staged or not\nREADME.md");
+    assert!(fixture.label(cx, "reset-replaced").is_none());
+    let button = fixture.label(cx, "prompt-confirm");
+    assert_eq!(button.as_deref(), Some("Erase Everything"));
+    fixture.press(cx, "enter");
+    assert_eq!(fixture.at("main"), made, "Enter alone erases nothing");
+    fixture.click(cx, "prompt-confirm");
+    assert_ne!(fixture.at("main"), made);
+    assert_eq!(fixture.status(), ["?? free.txt"]);
+    fixture.click(cx, ("notification-undo", 0usize));
+    assert_eq!(fixture.at("main"), made);
+    assert_eq!(fixture.status(), status);
+    assert_eq!(read(&fixture, "README.md"), "staged\nnot staged\n");
+    assert_eq!(fixture.said(cx).as_deref(), Some("Everything put back"));
+    // The choice is not kept for the next time.
+    fixture.ask_reset(cx, "HEAD~1");
+    assert_eq!(fixture.choices(cx)[0], "◉ Keep them, staged --soft");
+    assert_eq!(fixture.choices(cx)[3], "○ Erase Everything --hard");
+}
+
+#[gpui_kit::test]
+fn on_the_current_commit_only_the_changes_are_erased(cx: &mut TestAppContext) {
+    let fixture = open(cx, before_erasing);
+    let (made, status) = (fixture.at("HEAD"), fixture.status());
+    assert_eq!(fixture.pick(cx, ERASE), None);
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("Erase the uncommitted changes?"));
+    assert_eq!(fixture.choices(cx), ["◉ Erase Everything --hard"]);
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.status(), ["?? free.txt"]);
+    assert_eq!(
+        fixture.said(cx).as_deref(),
+        Some("Uncommitted changes erased")
+    );
+    fixture.undo(cx);
+    assert_eq!(fixture.at("main"), made);
+    assert_eq!(fixture.status(), status);
+}
+
+#[gpui_kit::test]
+fn files_replaced_for_good_are_shown_apart(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        before_erasing(demo);
+        std::fs::write(demo.join(".git/info/exclude"), "two.txt\n").unwrap();
+        std::fs::write(demo.join("two.txt"), "secret\n").unwrap();
+    });
+    let made = fixture.at("HEAD");
+    fixture.ask_reset(cx, "later");
+    assert!(fixture.label(cx, "reset-replaced").is_none());
+    fixture.click(cx, "--hard");
+    let replaced = fixture.label(cx, "reset-replaced").unwrap();
+    assert!(replaced.ends_with("\ntwo.txt"), "{replaced}");
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(read(&fixture, "two.txt"), "two\n");
+    fixture.undo(cx);
+    assert_eq!(fixture.at("main"), made);
+}
+
+#[gpui_kit::test]
+fn a_file_that_appears_after_the_question_stops_everything(cx: &mut TestAppContext) {
+    let fixture = open(cx, before_erasing);
+    let (made, status) = (fixture.at("HEAD"), fixture.status());
+    fixture.ask_reset(cx, "later");
+    fixture.click(cx, "--hard");
+    std::fs::write(fixture.demo.join("two.txt"), "just written\n").unwrap();
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.at("main"), made);
+    assert_eq!(read(&fixture, "two.txt"), "just written\n");
+    assert_eq!(fixture.status().len(), status.len() + 1);
+    let files = fixture.label(cx, ("notification-files", 0usize));
+    assert_eq!(files.as_deref(), Some("two.txt"));
+}
+
+#[gpui_kit::test]
+fn an_undo_refused_can_be_asked_again(cx: &mut TestAppContext) {
+    let fixture = open(cx, before_erasing);
+    let status = fixture.status();
+    fixture.pick(cx, ERASE);
+    fixture.click(cx, "prompt-confirm");
+    std::fs::write(fixture.demo.join("README.md"), "since\n").unwrap();
+    fixture.undo(cx);
+    assert_eq!(read(&fixture, "README.md"), "since\n");
+    assert_eq!(fixture.said(cx).as_deref(), Some("The undo failed"));
+    git(&fixture.demo, &["checkout", "-q", "README.md"]);
+    fixture.undo(cx);
+    assert_eq!(fixture.status(), status);
 }
