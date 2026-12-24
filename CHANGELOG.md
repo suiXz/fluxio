@@ -3,6 +3,24 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.20.0] - 2026-12-24
+
+### Added
+
+- Clone a repository (⇧⌘O, *File › Clone a Repository…* or the welcome screen): address, folder,
+  name taken from the address, with or without submodules. The clone runs in its own tab with its
+  stage, percentage and size while the other tabs stay usable, then becomes the repository. *Stop*
+  leaves nothing behind; a failure is explained, with *Try Again* and *Edit…*.
+- Start an empty repository (⌘N, *File › New Repository…* or the welcome screen): folder and first
+  branch. The window tells what the folder already holds, and opens it if it is a repository.
+  Opening a plain folder offers to make a repository of it.
+- Every remote is in the side panel, even before its first fetch, with its address on hover. Right
+  click to fetch from it alone or copy its address; add, rename, change or remove a remote. Before
+  a removal, the window tells which branches disappear from here and which will follow nothing.
+- Passwords and tokens written in an address are hidden on screen and in the messages of git, and
+  left out of a copied address.
+- A remote changed from a terminal shows at once.
+
 ## [0.19.0] - 2026-12-23
 
 ### Added
@@ -386,6 +404,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.20.0]: https://github.com/suiXz/fluxio/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/suiXz/fluxio/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/suiXz/fluxio/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/suiXz/fluxio/compare/v0.16.0...v0.17.0
