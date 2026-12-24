@@ -662,6 +662,8 @@ impl Render for CommandPalette {
         let mut list = CommandList::new(&self.state)
             .filterable(false)
             .bordered(false)
+            // Inside the border of its card.
+            .rounded(zoomed(skin(cx).card_radius - 1.))
             .large()
             .max_h(zoomed(LIST_HEIGHT))
             .placeholder(placeholder.into_owned());
@@ -722,7 +724,7 @@ impl Render for CommandPalette {
                     .w_full()
                     .max_w(zoomed(WIDTH))
                     .overflow_hidden()
-                    .rounded(zoomed(skin(cx).pane_radius))
+                    .rounded(zoomed(skin(cx).card_radius))
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.popover)

@@ -63,11 +63,15 @@ pub fn follow_system(cx: &mut App) {
 /// What GPUI Kit calls the font of the system.
 const SYSTEM_FONT: &str = ".SystemUIFont";
 
-static FONTS: [&[u8]; 4] = [
+static FONTS: [&[u8]; 8] = [
     include_bytes!("../../assets/fonts/Geist-Regular.ttf"),
     include_bytes!("../../assets/fonts/Geist-Medium.ttf"),
     include_bytes!("../../assets/fonts/Geist-SemiBold.ttf"),
     include_bytes!("../../assets/fonts/Geist-Bold.ttf"),
+    include_bytes!("../../assets/fonts/Outfit-Regular.ttf"),
+    include_bytes!("../../assets/fonts/Outfit-Medium.ttf"),
+    include_bytes!("../../assets/fonts/Outfit-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/Outfit-Bold.ttf"),
 ];
 
 struct CurrentSkin(&'static Skin);

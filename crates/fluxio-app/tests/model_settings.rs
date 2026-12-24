@@ -258,6 +258,7 @@ fn each_theme_is_saved_by_its_name() {
         let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
         let expected = format!(r#""theme": "{}""#, theme.code());
         assert!(text.contains(&expected), "{text}");
-        assert_eq!(theme.skin().name.to_lowercase(), theme.code());
+        let plain = theme.skin().name.to_lowercase().replace('é', "e");
+        assert_eq!(plain, theme.code());
     }
 }

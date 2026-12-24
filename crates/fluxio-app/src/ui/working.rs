@@ -19,7 +19,7 @@ use super::commit_list::row_frame;
 use super::detail_panel::{FileRow, change_row};
 use super::graph_cell::{CellContent, NodeStyle};
 use super::repo_view::{DiffSource, RepoView};
-use super::theme::{muted_on, selection, skin};
+use super::theme::{muted_on, skin};
 use super::{scrolling, zoomed};
 use crate::i18n::explain_read_error;
 
@@ -249,17 +249,23 @@ pub(super) fn render_row(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElem
         dimmed: false,
     };
     let muted = muted_on(view.on_working(), cx);
-    row_frame(view, graph_row, content, title.clone(), cx)
-        .id("working-row")
-        .test_support()
-        .aria_label(format!("{title}, {count}"))
-        .when(view.on_working(), |row| row.bg(selection(cx)))
-        .on_click(cx.listener(|view, _, window, cx| {
-            view.list_focus.focus(window, cx);
-            view.select_working(cx);
-        }))
-        .child(div().flex_none().text_xs().text_color(muted).child(count))
-        .into_any_element()
+    row_frame(
+        view,
+        graph_row,
+        content,
+        title.clone(),
+        view.on_working(),
+        cx,
+    )
+    .id("working-row")
+    .test_support()
+    .aria_label(format!("{title}, {count}"))
+    .on_click(cx.listener(|view, _, window, cx| {
+        view.list_focus.focus(window, cx);
+        view.select_working(cx);
+    }))
+    .child(div().flex_none().text_xs().text_color(muted).child(count))
+    .into_any_element()
 }
 
 /// Files to commit, in two groups: not in the index yet, then in the index.

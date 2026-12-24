@@ -229,7 +229,7 @@ impl SettingsView {
             .children(shell::bare_strip(window, cx))
             .child(
                 div()
-                    .p(zoomed(skin(cx).gutter))
+                    .p(zoomed(skin(cx).gutter.max(8.)))
                     .flex()
                     .flex_col()
                     .gap_1()

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use fluxio_git::actions::{MergeMode, PullMode};
 
-use crate::model::skin::{GALET, LAGON, Skin};
+use crate::model::skin::{GALET, LAGON, RECIF, Skin};
 
 const FILE: &str = "settings.json";
 const MAX_RECENT: usize = 15;
@@ -170,15 +170,17 @@ pub enum SkinName {
     #[default]
     Lagon,
     Galet,
+    Recif,
 }
 
 impl SkinName {
-    pub const ALL: [SkinName; 2] = [SkinName::Lagon, SkinName::Galet];
+    pub const ALL: [SkinName; 3] = [SkinName::Lagon, SkinName::Galet, SkinName::Recif];
 
     pub fn code(self) -> &'static str {
         match self {
             SkinName::Lagon => "lagon",
             SkinName::Galet => "galet",
+            SkinName::Recif => "recif",
         }
     }
 
@@ -190,6 +192,7 @@ impl SkinName {
         match self {
             SkinName::Lagon => &LAGON,
             SkinName::Galet => &GALET,
+            SkinName::Recif => &RECIF,
         }
     }
 }

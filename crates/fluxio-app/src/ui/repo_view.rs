@@ -1529,8 +1529,9 @@ impl Render for RepoView {
                     .size_full()
                     .overflow_hidden()
                     .rounded(zoomed(look.pane_radius))
-                    .border_1()
-                    .border_color(cx.theme().border)
+                    .when(look.gutter > 0.0, |pane| {
+                        pane.border_1().border_color(cx.theme().border)
+                    })
                     .bg(cx.theme().background)
                     .child(pane);
                 let layout = layout.child(resizable_panel().child(pane));

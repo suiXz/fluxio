@@ -14,6 +14,7 @@ use crate::model::skin::Skin;
 use crate::settings::SkinName;
 
 const PICTURE_HEIGHT: f32 = 104.0;
+const HEADER_HEIGHT: f32 = 14.0;
 /// The commits of the picture, as parts of its size: the lane, then the place.
 const COMMITS: [(usize, f32, f32); 4] = [
     (0, 0.36, 0.30),
@@ -27,7 +28,7 @@ pub fn themes(cx: &App) -> AnyElement {
     let theme = cx.theme();
     let (muted, line, ring) = (theme.muted_foreground, theme.border, theme.ring);
     let card = theme.foreground.opacity(0.045);
-    let radius = skin(cx).pane_radius;
+    let radius = skin(cx).card_radius;
     let cards = SkinName::ALL.map(|name| {
         let look = name.skin();
         let selected = look == skin(cx);
@@ -69,17 +70,19 @@ fn picture(look: &'static Skin, colors: Preview, cx: &App) -> AnyElement {
         selection,
     } = colors;
     let gap = look.panel_gap * 0.5;
+    let header = look.vivid.map(|vivid| rgb_hex(vivid.fill));
     div()
         .h(zoomed(PICTURE_HEIGHT))
         .overflow_hidden()
-        .rounded(zoomed(look.pane_radius * 0.6))
+        .rounded(zoomed(look.card_radius * 0.6))
         .bg(frame)
         .relative()
+        .children(header.map(|fill| div().h(zoomed(HEADER_HEIGHT)).w_full().bg(fill)))
         .child(
             div()
                 .absolute()
                 .left(gpui_kit::relative(0.24))
-                .top(zoomed(14.))
+                .top(zoomed(HEADER_HEIGHT))
                 .right(zoomed(look.gutter * 0.5))
                 .bottom(zoomed(look.gutter * 0.5))
                 .rounded(zoomed(look.pane_radius * 0.5))
@@ -127,12 +130,23 @@ fn paint_graph(
         )
     };
     let row = px(10. * scale);
-    let (_, _, first) = COMMITS[0];
-    let selected = Bounds::from_corners(
-        at(0.29, first) - point(px(0.), row / 2.),
-        at(0.64, first) + point(px(0.), row / 2.),
-    );
-    window.paint_quad(gpui_kit::fill(selected, selection).corner_radii(px(look.row_radius * 0.4)));
+    let half = point(px(0.), row / 2.);
+    let first = COMMITS[0].2;
+    if look.has_bands() {
+        for (lane, x, y) in COMMITS {
+            let opacity = match y == first {
+                true => look.selected_band_opacity,
+                false => look.band_opacity,
+            };
+            let band = Bounds::from_corners(at(x, y) - half, at(0.66, y) + half);
+            let color = lanes[lane].opacity(opacity);
+            window.paint_quad(gpui_kit::fill(band, color).corner_radii(row / 2.));
+        }
+    } else {
+        let selected = Bounds::from_corners(at(0.29, first) - half, at(0.64, first) + half);
+        let radius = px(look.row_radius * 0.4);
+        window.paint_quad(gpui_kit::fill(selected, selection).corner_radii(radius));
+    }
     let stroke = |lane: usize, points: &[(f32, f32)], window: &mut Window| {
         let mut path = PathBuilder::stroke(px(look.line_width * scale));
         for (i, (x, y)) in points.iter().enumerate() {

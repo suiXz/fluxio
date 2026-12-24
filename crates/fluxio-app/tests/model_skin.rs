@@ -32,8 +32,10 @@ fn lane_colors_stand_out_on_their_background() {
             let page = over(token(skin, mode, "background"), 0);
             for color in lanes {
                 let ratio = contrast(color, page);
+                // Filled nodes are read by the ink on them, not by a thin ring.
+                let enough = if skin.lane_ink.is_some() { 1.4 } else { 3.0 };
                 assert!(
-                    ratio >= 3.0,
+                    ratio >= enough,
                     "{color:06X}, {}, {mode}: {ratio:.2}",
                     skin.name
                 );
@@ -131,12 +133,44 @@ fn texts_are_readable_on_every_surface_of_both_modes() {
 
 #[test]
 fn the_label_of_the_current_branch_is_readable() {
-    let tinted = |skin: &&Skin| skin.labels == LabelStyle::Tinted;
+    let tinted = |skin: &&Skin| skin.labels == LabelStyle::Tinted && skin.lane_ink.is_none();
     for skin in skins().into_iter().filter(tinted) {
         for (mode, lanes) in [("dark", skin.lanes.on_dark), ("light", skin.lanes.on_light)] {
             let ink = over(token(skin, mode, "background"), 0);
             for color in lanes {
                 assert!(contrast(ink, color) >= 4.5, "{color:06X}, {}", skin.name);
+            }
+        }
+    }
+}
+
+#[test]
+fn what_is_laid_on_a_strong_color_is_readable() {
+    for skin in skins() {
+        if let Some(vivid) = skin.vivid {
+            assert!(contrast(vivid.ink, vivid.fill) >= 4.5, "{}", skin.name);
+        }
+        let Some(ink) = skin.lane_ink else {
+            continue;
+        };
+        for (mode, lanes) in [("dark", skin.lanes.on_dark), ("light", skin.lanes.on_light)] {
+            let page = over(token(skin, mode, "background"), 0);
+            let quiet = over(token(skin, mode, "muted.foreground"), 0);
+            for color in lanes {
+                assert!(contrast(ink, color) >= 4.5, "{color:06X}, {}", skin.name);
+                let band = |opacity: f32| {
+                    let [r, g, b] =
+                        [16, 8, 0].map(|shift| f64::from((color >> shift) & 0xFF) / 255.0);
+                    over([r, g, b, f64::from(opacity)], page)
+                };
+                let ratio = contrast(quiet, band(skin.band_opacity));
+                assert!(ratio >= 4.5, "row {color:06X}, {mode}: {ratio:.2}");
+                // The quieter text of a selected row is the normal one at 80 %.
+                let chosen = band(skin.selected_band_opacity);
+                let mut text = token(skin, mode, "foreground");
+                text[3] = 0.8;
+                let ratio = contrast(over(text, chosen), chosen);
+                assert!(ratio >= 4.5, "selected {color:06X}, {mode}: {ratio:.2}");
             }
         }
     }

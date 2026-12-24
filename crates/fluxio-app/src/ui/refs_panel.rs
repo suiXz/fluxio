@@ -81,6 +81,9 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
         .id("refs-panel")
         .test_support()
         .size_full()
+        .when(skin(cx).vivid.is_some(), |panel| {
+            panel.pt(zoomed(skin(cx).panel_gap))
+        })
         .flex()
         .flex_col()
         .child(
@@ -270,7 +273,12 @@ fn render_row(
                 _ if *is_head => icons::CURRENT,
                 _ => icons::BRANCH,
             };
-            let current = cx.theme().accent;
+            let header = shell::header(cx);
+            let current = header.fill.unwrap_or(cx.theme().accent);
+            // On a strong color, everything in the row takes its ink.
+            let vivid = header.fill.filter(|_| *is_head).map(|_| header.ink);
+            let tint = vivid.unwrap_or(tint);
+            let quiet = vivid.unwrap_or(muted);
             line(
                 ElementId::Name(format!("ref:{}", git_ref.name).into()),
                 *depth,
@@ -281,6 +289,7 @@ fn render_row(
             .when(*is_head, |row| {
                 row.bg(current).font_weight(FontWeight::SEMIBOLD)
             })
+            .when_some(vivid, |row, ink| row.text_color(ink))
             .when(is_hidden, |row| row.text_color(muted).line_through())
             .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
                 if event.click_count() == 2 {
@@ -310,7 +319,7 @@ fn render_row(
                     .aria_label(counts.clone())
                     .flex_none()
                     .text_xs()
-                    .text_color(muted)
+                    .text_color(quiet)
                     .child(counts)
             }))
             .context_menu(move |menu, _, cx| {

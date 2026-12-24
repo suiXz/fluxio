@@ -14,6 +14,8 @@ pub struct Skin {
     /// Space around the right panel; without any, a line separates it from the graph.
     pub panel_gap: f32,
     pub pane_radius: f32,
+    /// Corners of what is laid over or inside a panel: a dialog, a box of settings.
+    pub card_radius: f32,
     pub panel_radius: f32,
     /// Corners of a row, a tab or a small button.
     pub row_radius: f32,
@@ -39,8 +41,16 @@ pub struct Skin {
     pub line_width: f32,
     /// Node with the initials of an author.
     pub node: f32,
-    /// Strength of the lane color behind a row, from its node to its message.
+    /// Strength of the lane color behind a row, from its node to its end; 0 is no band.
     pub band_opacity: f32,
+    /// The same once the row is selected: with a band, nothing else shows it.
+    pub selected_band_opacity: f32,
+    /// Summaries of the commits in semi-bold.
+    pub strong_messages: bool,
+    /// Ink on the color of a lane, for a theme that fills the nodes; they are rings otherwise.
+    pub lane_ink: Option<u32>,
+    /// A strong color behind the tabs, the actions and the current branch.
+    pub vivid: Option<Vivid>,
     /// Strength of the line from the label of a ref to its node.
     pub link_opacity: f32,
     /// Strength of the bar of the lane color before a message.
@@ -68,6 +78,15 @@ pub enum ActionStyle {
     Capsules,
     /// Side by side; Push stands out.
     Flat,
+    /// The same, each on a block of its own.
+    Blocks,
+}
+
+/// A strong color and the ink on it, as `0xRRGGBB`, the same in both modes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Vivid {
+    pub fill: u32,
+    pub ink: u32,
 }
 
 /// The frame that lets the most through and still keeps the normal text readable on any desktop.
@@ -102,6 +121,11 @@ impl Skin {
         self.frame_opacity < 1.0
     }
 
+    /// Whether the color of its lane is behind each commit.
+    pub fn has_bands(&self) -> bool {
+        self.band_opacity > 0.0
+    }
+
     /// How opaque its frame is with the transparency chosen, in percent.
     pub fn opacity_at(&self, transparency: Option<u8>) -> f32 {
         match transparency {
@@ -134,6 +158,7 @@ pub static LAGON: Skin = Skin {
     gutter: 8.0,
     panel_gap: 8.0,
     pane_radius: 14.0,
+    card_radius: 14.0,
     panel_radius: 10.0,
     row_radius: 8.0,
     button_radius: PILL,
@@ -151,6 +176,10 @@ pub static LAGON: Skin = Skin {
     line_width: 2.0,
     node: 22.0,
     band_opacity: 0.0,
+    selected_band_opacity: 0.0,
+    strong_messages: false,
+    lane_ink: None,
+    vivid: None,
     link_opacity: 0.0,
     bar_opacity: 0.0,
     label_opacity: 0.22,
@@ -178,6 +207,7 @@ pub static GALET: Skin = Skin {
     gutter: 8.0,
     panel_gap: 0.0,
     pane_radius: 10.0,
+    card_radius: 10.0,
     panel_radius: 0.0,
     row_radius: 6.0,
     button_radius: 7.0,
@@ -195,6 +225,10 @@ pub static GALET: Skin = Skin {
     line_width: 1.6,
     node: 20.0,
     band_opacity: 0.0,
+    selected_band_opacity: 0.0,
+    strong_messages: false,
+    lane_ink: None,
+    vivid: None,
     link_opacity: 0.0,
     bar_opacity: 0.0,
     label_opacity: 0.0,
@@ -210,6 +244,58 @@ pub static GALET: Skin = Skin {
         on_light: [
             0x3B7AB3, 0xBD5C36, 0x4A8550, 0x855AA8, 0x94700F, 0x2A817B, 0xB04A6B, 0x5C67B0,
             0x66802A, 0x96613A,
+        ],
+    },
+};
+
+/// Lively: strong colors, the graph comes first.
+pub static RECIF: Skin = Skin {
+    name: "Récif",
+    palette: include_str!("../../assets/themes/recif.json"),
+    frame_opacity: 1.0,
+    gutter: 0.0,
+    panel_gap: 12.0,
+    pane_radius: 0.0,
+    card_radius: 16.0,
+    panel_radius: 20.0,
+    row_radius: 10.0,
+    button_radius: 14.0,
+    label_radius: 7.0,
+    labels: LabelStyle::Tinted,
+    actions: ActionStyle::Blocks,
+    place_text: 28.0,
+    text: 13.0,
+    tab_bar_height: 46.0,
+    toolbar_height: 62.0,
+    ref_row: 31.0,
+    file_row: 34.0,
+    commit_row: 34.0,
+    lane_width: 23.0,
+    line_width: 3.0,
+    node: 28.0,
+    band_opacity: 0.14,
+    selected_band_opacity: 0.34,
+    strong_messages: true,
+    lane_ink: Some(0x1D0F09),
+    vivid: Some(Vivid {
+        fill: 0xFF7F5C,
+        ink: 0x1D0F09,
+    }),
+    link_opacity: 0.0,
+    bar_opacity: 0.0,
+    label_opacity: 1.0,
+    selection: Shades {
+        on_dark: 0x3A2D27,
+        on_light: 0xF5DCD1,
+    },
+    lanes: LaneColors {
+        on_dark: [
+            0x4FB0FF, 0xFF9D5C, 0x5FD67E, 0xD08BFF, 0xFFD23F, 0x35D6CB, 0xFF8FB1, 0x9DB2FF,
+            0xB8DC4F, 0xF0B27A,
+        ],
+        on_light: [
+            0x4FB0FF, 0xFF9D5C, 0x5FD67E, 0xC98BFA, 0xFFCB2E, 0x35D0C6, 0xFF8FB1, 0x9DB2FF,
+            0xB1D645, 0xE8A86E,
         ],
     },
 };

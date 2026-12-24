@@ -548,7 +548,7 @@ fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
         .flex()
         .flex_col()
         .gap_2()
-        .rounded(zoomed(skin(cx).pane_radius))
+        .rounded(zoomed(skin(cx).card_radius))
         .border_1()
         .border_color(theme.border)
         .bg(theme.popover)

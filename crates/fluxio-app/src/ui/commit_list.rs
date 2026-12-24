@@ -19,11 +19,11 @@ use super::refs_panel::stash_entries;
 use super::repo_view::RepoView;
 use super::selection_panel::selection_menu;
 use super::tag_actions::tag_entries;
-use super::theme::{lane_hsla, muted_on, selection, skin};
+use super::theme::{lane_hsla, muted_on, rgb_hex, selection, skin};
 use super::worktree_actions::WorktreeSource;
 use super::{scrolling, working, zoomed};
 use crate::model::format::{display_summary, initials, now_seconds, relative_date, tag_summary};
-use crate::model::geometry::Metrics;
+use crate::model::geometry::{Metrics, lane_x};
 use crate::model::skin::{LabelStyle, Skin};
 use crate::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
 use crate::settings::{Column, Columns};
@@ -42,6 +42,8 @@ const MESSAGE_INSET: f32 = 10.0;
 const LIST_INSET: f32 = 6.0;
 const LABEL_HEIGHT: f32 = 20.0;
 const LABEL_TEXT: f32 = 12.0;
+/// Space above and below the band of a row.
+const BAND_INSET: f32 = 3.0;
 const LABEL_DOT: f32 = 6.0;
 /// Space before each optional column and at the end of a row.
 const COLUMN_GAP: f32 = 8.0;
@@ -337,6 +339,7 @@ pub(super) fn row_frame(
     row: &GraphRow,
     content: CellContent,
     text: SharedString,
+    selected: bool,
     cx: &App,
 ) -> Div {
     let lanes = view.snapshot().map_or(0, |s| s.max_lanes);
@@ -349,6 +352,17 @@ pub(super) fn row_frame(
         .pr(zoomed(COLUMN_GAP))
         .rounded(zoomed(skin(cx).row_radius))
         .text_size(zoomed(skin(cx).text))
+        .relative()
+        .when(selected && !skin(cx).has_bands(), |row| {
+            row.bg(selection(cx))
+        })
+        .children(lane_band(
+            usize::MAX,
+            lane_x(row.lane, &metrics),
+            row.lane,
+            selected,
+            cx,
+        ))
         .child(refs_cell(usize::MAX, &[], row.lane, cx, None, None, None))
         .child(graph_cell(
             usize::MAX,
@@ -361,6 +375,28 @@ pub(super) fn row_frame(
         .child(message_cell(row.lane, text, cx))
 }
 
+/// The color of its lane behind a row, from its node to its end, where the theme draws one.
+fn lane_band(row: usize, node_x: f32, lane: usize, selected: bool, cx: &App) -> Option<AnyElement> {
+    let look = skin(cx);
+    let opacity = match selected {
+        true => look.selected_band_opacity,
+        false => look.band_opacity,
+    };
+    (look.band_opacity > 0.0).then(|| {
+        div()
+            .id(("lane-band", row))
+            .test_support()
+            .absolute()
+            .left(zoomed(REFS_WIDTH + node_x))
+            .right_0()
+            .top(zoomed(BAND_INSET))
+            .bottom(zoomed(BAND_INSET))
+            .rounded_full()
+            .bg(lane_hsla(lane, cx).opacity(opacity))
+            .into_any_element()
+    })
+}
+
 /// Lane bar, then the text on one line.
 fn message_cell(lane: usize, text: SharedString, cx: &App) -> Div {
     div()
@@ -370,6 +406,9 @@ fn message_cell(lane: usize, text: SharedString, cx: &App) -> Div {
         .flex()
         .items_center()
         .gap(zoomed(MESSAGE_INSET - 2.))
+        .when(skin(cx).strong_messages, |cell| {
+            cell.font_weight(FontWeight::SEMIBOLD)
+        })
         .child(
             div()
                 .w(zoomed(2.))
@@ -415,6 +454,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
     let mut stashes = snapshot.refs.iter().filter(|r| r.kind == RefKind::Stash);
     let stash = stashes.find(|r| r.target == commit.id).cloned();
     let columns = view.columns();
+    let (metrics, width) = graph_metrics(snapshot.max_lanes, skin(cx));
     let entity = cx.entity().downgrade();
     let theme = cx.theme();
     let hover = theme.list_hover;
@@ -437,10 +477,13 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         .pr(zoomed(COLUMN_GAP))
         .rounded(zoomed(skin(cx).row_radius))
         .text_size(zoomed(skin(cx).text))
+        .relative()
         .map(|row| match selected {
+            true if skin(cx).has_bands() => row,
             true => row.bg(selection(cx)),
             false => row.hover(move |row| row.bg(hover)),
         })
+        .children(lane_band(row, lane_x(lane, &metrics), lane, selected, cx))
         .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
             view.list_focus.focus(window, cx);
             view.click_row(row, event.modifiers(), cx);
@@ -461,7 +504,6 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 )),
         )
         .child({
-            let (metrics, width) = graph_metrics(snapshot.max_lanes, skin(cx));
             let content = CellContent {
                 node,
                 dotted: snapshot.dotted(row),
@@ -638,10 +680,13 @@ fn refs_cell(
     let color = lane_hsla(lane, cx);
     let theme = cx.theme();
     let outlined = skin(cx).labels == LabelStyle::Outlined;
-    let (fill, ink) = match (is_head, outlined) {
-        (true, true) => (theme.foreground, theme.background),
-        (true, false) => (color, theme.background),
-        (false, _) => (color.opacity(skin(cx).label_opacity), theme.foreground),
+    let on_lane = skin(cx).lane_ink.map(rgb_hex);
+    let (fill, ink) = match (is_head, on_lane) {
+        // Where every label is colored, the current branch is the one that is not.
+        (true, _) if outlined || on_lane.is_some() => (theme.foreground, theme.background),
+        (true, _) => (color, theme.background),
+        (false, Some(ink)) => (color, ink),
+        (false, None) => (color.opacity(skin(cx).label_opacity), theme.foreground),
     };
     let line = match is_head {
         true => theme.foreground,
