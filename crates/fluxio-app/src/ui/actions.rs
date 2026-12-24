@@ -1,6 +1,8 @@
 use gpui_kit::{Action, App, KeyBinding, Menu, MenuItem, actions};
 use rust_i18n::t;
 
+use crate::command_line::{Installed, command_line};
+
 actions!(
     fluxio,
     [
@@ -29,6 +31,7 @@ actions!(
         ToggleShaColumn,
         OpenSettings,
         OpenAbout,
+        InstallCommand,
         NextConflict,
         PreviousConflict,
         TakeLeft,
@@ -123,20 +126,32 @@ pub fn register_app_actions(cx: &mut App) {
     cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
     cx.on_action(|_: &OpenSettings, cx: &mut App| super::settings_window::open_settings(cx));
     cx.on_action(|_: &OpenAbout, cx: &mut App| super::about_window::open_about(cx));
+    cx.on_action(|_: &InstallCommand, cx: &mut App| super::command_window::open_command(cx));
     // Reached only when no workspace window handled it (the Settings window is in front).
     cx.on_action(|_: &OpenRepo, cx: &mut App| super::workspace::prompt_open_in_new_window(cx));
 }
 
 /// Application menus in the current language: Fluxio, File and View; called again on a language change.
 pub fn install_menus(cx: &mut App) {
+    let mut app = vec![
+        MenuItem::action(t!("about.title"), OpenAbout),
+        MenuItem::separator(),
+        MenuItem::action(t!("menu.app.settings"), OpenSettings),
+    ];
+    // Absent outside of an app, as with `cargo run`.
+    app.extend(command_line(cx).map(|command| {
+        let name = match command.installed() {
+            Installed::ThisApp => t!("command.menu.remove"),
+            _ => t!("command.menu.install"),
+        };
+        MenuItem::action(name, InstallCommand)
+    }));
+    app.extend([
+        MenuItem::separator(),
+        MenuItem::action(t!("menu.app.quit"), Quit),
+    ]);
     cx.set_menus([
-        Menu::new("Fluxio").items([
-            MenuItem::action(t!("about.title"), OpenAbout),
-            MenuItem::separator(),
-            MenuItem::action(t!("menu.app.settings"), OpenSettings),
-            MenuItem::separator(),
-            MenuItem::action(t!("menu.app.quit"), Quit),
-        ]),
+        Menu::new("Fluxio").items(app),
         Menu::new(t!("menu.file.title")).items([
             MenuItem::action(t!("menu.file.new_tab"), NewTab),
             MenuItem::action(t!("menu.file.open_repo"), OpenRepo),

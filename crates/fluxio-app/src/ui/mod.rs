@@ -9,6 +9,7 @@ pub mod clone_form;
 pub mod clone_view;
 pub mod cloning;
 pub mod command_palette;
+pub mod command_window;
 pub mod commands;
 pub mod commit_form;
 pub mod commit_list;
