@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use fluxio_git::actions::{MergeMode, PullMode};
 
 use crate::model::column_widths::ColumnWidths;
+use crate::model::skin::{GALET, LAGON, RECIF, Skin};
 
 const FILE: &str = "settings.json";
 const MAX_RECENT: usize = 15;
@@ -25,6 +26,8 @@ pub struct Settings {
     pub language: Language,
     #[serde(deserialize_with = "lenient_appearance")]
     pub appearance: Appearance,
+    #[serde(deserialize_with = "lenient_theme")]
+    pub theme: SkinName,
     #[serde(deserialize_with = "lenient_diff_layout")]
     pub diff_layout: DiffLayout,
     /// Applications files and folders are opened with; `None` until the user picks one.
@@ -81,6 +84,7 @@ impl Default for Settings {
             column_widths: ColumnWidths::default(),
             language: Language::default(),
             appearance: Appearance::default(),
+            theme: SkinName::default(),
             diff_layout: DiffLayout::default(),
             editor: None,
             terminal: None,
@@ -160,6 +164,49 @@ impl Appearance {
             .into_iter()
             .find(|appearance| appearance.code() == code)
     }
+}
+
+/// The look of Fluxio, in light and in dark; its name is the same in every language.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SkinName {
+    #[default]
+    Lagon,
+    Galet,
+    Recif,
+}
+
+impl SkinName {
+    pub const ALL: [SkinName; 3] = [SkinName::Lagon, SkinName::Galet, SkinName::Recif];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            SkinName::Lagon => "lagon",
+            SkinName::Galet => "galet",
+            SkinName::Recif => "recif",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<SkinName> {
+        SkinName::ALL.into_iter().find(|name| name.code() == code)
+    }
+
+    pub fn skin(self) -> &'static Skin {
+        match self {
+            SkinName::Lagon => &LAGON,
+            SkinName::Galet => &GALET,
+            SkinName::Recif => &RECIF,
+        }
+    }
+}
+
+/// An unknown or malformed theme gives Lagon without losing the other settings.
+fn lenient_theme<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<SkinName, D::Error> {
+    let value: serde_json::Value = serde::Deserialize::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .and_then(SkinName::from_code)
+        .unwrap_or_default())
 }
 
 /// An unknown or malformed appearance follows the system without losing the other settings.

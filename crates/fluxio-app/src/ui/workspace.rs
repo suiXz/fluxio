@@ -587,7 +587,13 @@ impl Render for Workspace {
         };
         let tab_bar = match self.tabs.is_empty() || self.setup.is_some() {
             true => shell::bare_strip(window, cx),
-            false => Some(shell::top_strip(tab_bar::render(self, cx), window, cx)),
+            false => {
+                let strip = shell::top_strip(tab_bar::render(self, cx), window, cx);
+                let header = shell::header(cx);
+                let strip = div().flex_none().w_full().child(strip);
+                let strip = strip.when_some(header.fill, |strip, fill| strip.bg(fill));
+                Some(strip.text_color(header.ink).into_any_element())
+            }
         };
         div()
             .size_full()

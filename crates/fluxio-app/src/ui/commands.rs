@@ -7,9 +7,9 @@ use gpui_kit::{Action, App, Context, WeakEntity, Window};
 use rust_i18n::t;
 
 use super::actions::{
-    CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout, OpenRepo, OpenSettings, Quit,
-    ShowReflog, ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, UndoLast,
-    ZoomIn, ZoomOut, ZoomReset,
+    ChooseTheme, CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout, OpenRepo,
+    OpenSettings, Quit, ShowReflog, ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel,
+    ToggleShaColumn, UndoLast, ZoomIn, ZoomOut, ZoomReset,
 };
 use super::file_commands::FileAction;
 use super::operation_banner::{can_continue, can_skip};
@@ -19,7 +19,7 @@ use super::repo_view::RepoView;
 use super::toolbar::counts_of;
 use super::worktree_actions::WorktreeSource;
 use crate::i18n::current_language;
-use crate::settings::{Column, Language};
+use crate::settings::{Column, Language, SkinName};
 
 /// Something the application does, with or without a repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +35,7 @@ pub enum AppCommand {
     ZoomReset,
     About,
     Settings,
+    Theme(SkinName),
     Quit,
 }
 
@@ -132,6 +133,7 @@ impl AppCommand {
             AppCommand::ZoomReset => Box::new(ZoomReset),
             AppCommand::About => Box::new(OpenAbout),
             AppCommand::Settings => Box::new(OpenSettings),
+            AppCommand::Theme(name) => Box::new(ChooseTheme(name)),
             AppCommand::Quit => Box::new(Quit),
         }
     }
@@ -149,6 +151,9 @@ impl AppCommand {
             AppCommand::ZoomReset => t!("menu.view.actual_size", locale = language),
             AppCommand::About => t!("about.title", locale = language),
             AppCommand::Settings => t!("menu.app.settings", locale = language),
+            AppCommand::Theme(name) => {
+                t!("command.theme", name = name.skin().name, locale = language)
+            }
             AppCommand::Quit => t!("menu.app.quit", locale = language),
         }
         .into_owned()
@@ -167,7 +172,12 @@ pub fn app_commands() -> Vec<Command> {
             reason: None,
         }
     };
-    AppCommand::ALL.into_iter().map(command).collect()
+    let themes = SkinName::ALL.map(AppCommand::Theme);
+    AppCommand::ALL
+        .into_iter()
+        .chain(themes)
+        .map(command)
+        .collect()
 }
 
 /// A text in the current language, then in the other one.

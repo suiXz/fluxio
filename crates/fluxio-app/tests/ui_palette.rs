@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use common::{git, make_demo, menu_items, open_test_window, with_git};
 use fluxio_app::open_with::OpenWith;
-use fluxio_app::settings::Column;
-use fluxio_app::ui::actions::{bind_keys, install_menus};
+use fluxio_app::settings::{Column, Settings, SkinName, settings_dir};
+use fluxio_app::ui::actions::{bind_keys, install_menus, register_app_actions};
 use fluxio_app::ui::repo_view::RepoView;
+use fluxio_app::ui::theme::skin;
 use fluxio_app::ui::workspace::{Unwatched, Workspace};
 use fluxio_core::Head;
 use gpui_kit::component::IndexPath;
@@ -246,6 +247,21 @@ fn a_command_is_found_in_both_languages(cx: &mut TestAppContext) {
     f.press(cx, "escape");
     f.ask(cx, "a propos");
     assert_eq!(f.lines(cx)[0], "About Fluxio");
+}
+
+#[gpui_kit::test]
+fn a_theme_is_chosen_from_the_palette(cx: &mut TestAppContext) {
+    let f = blank(cx);
+    cx.update(register_app_actions);
+    for name in [SkinName::Galet, SkinName::Lagon] {
+        let look = name.skin();
+        f.ask(cx, look.name);
+        assert_eq!(f.lines(cx)[0], format!("Theme: {}", look.name));
+        f.press(cx, "enter");
+        cx.update(|cx| assert_eq!(skin(cx), look));
+        let saved = cx.update(|cx| Settings::load(&settings_dir(cx)));
+        assert_eq!(saved.theme, name);
+    }
 }
 
 #[gpui_kit::test]

@@ -118,8 +118,9 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 - Columns that resize by dragging their edge, all along the list; a double click gives the first width
   back. In a narrow graph, the last branches pile up at its edge, down to a single line of commits.
 - Zoom of the whole window with ⌘= / ⌘− / ⌘0 or ⌘ + scroll wheel.
-- Light, dark or system theme, and English or French interface, chosen at the first launch and in
-  Settings (⌘,); changes apply at once.
+- Three themes, each in light and dark: *Lagon*, see-through like a native Mac app, *Galet*, quiet and
+  outlined, and *Récif*, with bold blocks of color. Theme, light or dark, and English or French are
+  chosen at the first launch and in Settings (⌘,); changes apply at once.
 
 ## Status
 

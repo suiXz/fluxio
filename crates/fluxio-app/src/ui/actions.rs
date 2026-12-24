@@ -3,6 +3,7 @@ use gpui_kit::{Action, App, KeyBinding, Menu, MenuItem, actions};
 use rust_i18n::t;
 
 use crate::command_line::{Installed, command_line};
+use crate::settings::SkinName;
 
 actions!(
     fluxio,
@@ -49,6 +50,11 @@ actions!(
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = fluxio, no_json)]
 pub struct SelectTab(pub usize);
+
+/// Shows and saves a theme.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = fluxio, no_json)]
+pub struct ChooseTheme(pub SkinName);
 
 /// Position meant by ⌘9, as in web browsers.
 pub const LAST_TAB: usize = usize::MAX;
@@ -130,6 +136,7 @@ pub fn bind_keys(cx: &mut App) {
 pub fn register_app_actions(cx: &mut App) {
     cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
     cx.on_action(|_: &OpenSettings, cx: &mut App| super::settings_window::open_settings(cx));
+    cx.on_action(|theme: &ChooseTheme, cx: &mut App| super::theme::change_skin(theme.0, cx));
     cx.on_action(|_: &OpenAbout, cx: &mut App| super::about_window::open_about(cx));
     cx.on_action(|_: &InstallCommand, cx: &mut App| super::command_window::open_command(cx));
     // Reached only when no workspace window handled it (the Settings window is in front).

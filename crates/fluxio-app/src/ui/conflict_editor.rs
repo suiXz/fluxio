@@ -1073,7 +1073,7 @@ fn arrows(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_full()
+                .rounded(zoomed(skin(cx).button_radius))
                 .border_1()
                 .border_color(cx.theme().border)
                 .bg(cx.theme().background)

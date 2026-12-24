@@ -24,7 +24,7 @@ pub fn rows(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
         .w_full()
         .flex()
         .flex_col()
-        .rounded(zoomed(skin(cx).pane_radius))
+        .rounded(zoomed(skin(cx).card_radius))
         .bg(cx.theme().foreground.opacity(0.045))
         .children(rows)
 }

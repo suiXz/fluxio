@@ -19,6 +19,8 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             let settings = Settings::load(&config_dir());
+            theme::load_fonts(cx);
+            theme::apply_skin(settings.theme.skin(), cx);
             theme::apply_appearance(settings.appearance, cx);
             theme::apply_transparency(settings.transparency, cx);
             cx.set_global(SettingsDir(config_dir()));

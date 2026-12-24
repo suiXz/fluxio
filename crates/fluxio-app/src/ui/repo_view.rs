@@ -1567,8 +1567,10 @@ impl Render for RepoView {
                 // The panel is a card laid on the pane.
                 let detail = div()
                     .size_full()
-                    .py(gutter)
-                    .pr(gutter)
+                    .map(|detail| match look.panel_gap > 0.0 {
+                        true => detail.py(zoomed(look.panel_gap)).pr(zoomed(look.panel_gap)),
+                        false => detail.border_l_1().border_color(cx.theme().border),
+                    })
                     .child(detail_panel::render(self, window, cx));
                 let pane = h_resizable((pane_id, level))
                     .with_handle_appearance(shell::quiet_handle())
@@ -1582,8 +1584,9 @@ impl Render for RepoView {
                     .size_full()
                     .overflow_hidden()
                     .rounded(zoomed(look.pane_radius))
-                    .border_1()
-                    .border_color(cx.theme().border)
+                    .when(look.gutter > 0.0, |pane| {
+                        pane.border_1().border_color(cx.theme().border)
+                    })
                     .bg(cx.theme().background)
                     .child(pane);
                 let layout = layout.child(resizable_panel().child(pane));

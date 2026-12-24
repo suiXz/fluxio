@@ -49,6 +49,7 @@ pub mod submodule_actions;
 pub mod tab_bar;
 pub mod tag_actions;
 pub mod theme;
+pub mod theme_picker;
 pub mod toolbar;
 pub mod uncommit;
 pub mod undo;

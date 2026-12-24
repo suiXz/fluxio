@@ -13,6 +13,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::repo_view::RepoView;
+use super::theme::skin;
 use super::working::files_label;
 use super::zoomed;
 use crate::i18n::{edit_menu, sync_placeholder};
@@ -358,7 +359,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement 
                 .test_support()
                 .aria_label(label.clone())
                 .h(zoomed(BUTTON_HEIGHT))
-                .rounded_full()
+                .rounded(zoomed(skin(cx).button_radius))
                 .flex()
                 .items_center()
                 .justify_center()
