@@ -1,4 +1,4 @@
-use fluxio_app::model::skin::{CLEAREST_FRAME, LAGON, quiet_text_boost};
+use fluxio_app::model::skin::{CLEAREST_FRAME, LAGON, MAX_TRANSPARENCY, quiet_text_boost};
 
 /// WCAG relative luminance of a `0xRRGGBB` color.
 fn luminance(color: u32) -> f64 {
@@ -140,4 +140,11 @@ fn an_opaque_frame_keeps_its_quiet_text() {
     assert_eq!(quiet_text_boost(1.0), 0.0);
     assert_eq!(quiet_text_boost(CLEAREST_FRAME), 1.0);
     assert_eq!(quiet_text_boost(0.0), 1.0);
+}
+
+#[test]
+fn the_clearest_frame_is_the_end_of_the_slider() {
+    let end = LAGON.opacity_at(Some(MAX_TRANSPARENCY));
+    assert!((end - CLEAREST_FRAME).abs() < 0.001);
+    assert_eq!(LAGON.opacity_at(None), LAGON.frame_opacity);
 }

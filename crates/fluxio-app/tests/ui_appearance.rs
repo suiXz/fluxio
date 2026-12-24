@@ -5,20 +5,18 @@ use fluxio_app::settings::{Appearance, Settings};
 use fluxio_app::ui::actions::register_app_actions;
 use fluxio_app::ui::theme::change_appearance;
 use gpui_kit::component::ActiveTheme;
-use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
-use gpui_kit::{AnyWindowHandle, AppContext, MouseButton, TestAppContext};
+use gpui_kit::test::TestWindowExt;
+use gpui_kit::{AnyWindowHandle, AppContext, ElementId, TestAppContext};
 
 fn is_dark(cx: &mut TestAppContext) -> bool {
     cx.update(|cx| cx.theme().is_dark())
 }
 
-fn click_label(cx: &mut TestAppContext, handle: AnyWindowHandle, label: &str) {
+fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, id: impl Into<ElementId>) {
+    let id = id.into();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        let centre = window.find_by_label(label).bounds().center();
-        window.pointer_move(centre, None, cx);
-        window.pointer_down(centre, MouseButton::Left, cx);
-        window.pointer_up(centre, MouseButton::Left, cx);
+        window.click(id, cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -49,8 +47,12 @@ fn the_settings_window_offers_the_appearance(cx: &mut TestAppContext) {
         .into_iter()
         .find(|window| *window != handle)
         .expect("settings window");
-    click_label(cx, settings, "Theme: Dark");
-    click_label(cx, settings, "Light");
+    click(cx, settings, ("settings-page", 1usize));
+    click(
+        cx,
+        settings,
+        ("settings-appearance", Appearance::Light as usize),
+    );
     assert!(!is_dark(cx));
 }
 

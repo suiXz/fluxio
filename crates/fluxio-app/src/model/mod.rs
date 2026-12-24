@@ -15,4 +15,5 @@ pub mod search;
 pub mod selection;
 pub mod skin;
 pub mod snapshot;
+pub mod text_selection;
 pub mod version_order;

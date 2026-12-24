@@ -44,6 +44,9 @@ pub struct Skin {
 /// The frame that lets the most through and still keeps the normal text readable on any desktop.
 pub const CLEAREST_FRAME: f32 = 0.65;
 
+/// The most transparent a frame can be set, in percent.
+pub const MAX_TRANSPARENCY: u8 = 35;
+
 /// How far the quiet text of the frame moves towards the normal one, from 0 to 1: the more the
 /// desktop shows through a frame of this opacity, the stronger its text.
 pub fn quiet_text_boost(frame_opacity: f32) -> f32 {
@@ -62,6 +65,23 @@ pub struct Shades {
 pub struct LaneColors {
     pub on_dark: [u32; 10],
     pub on_light: [u32; 10],
+}
+
+impl Skin {
+    /// Whether the desktop may show through the frame of this theme.
+    pub fn is_translucent(&self) -> bool {
+        self.frame_opacity < 1.0
+    }
+
+    /// How opaque its frame is with the transparency chosen, in percent.
+    pub fn opacity_at(&self, transparency: Option<u8>) -> f32 {
+        match transparency {
+            Some(percent) if self.is_translucent() => {
+                1.0 - f32::from(percent.min(MAX_TRANSPARENCY)) / 100.0
+            }
+            _ => self.frame_opacity,
+        }
+    }
 }
 
 impl LaneColors {

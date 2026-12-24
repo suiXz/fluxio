@@ -21,6 +21,7 @@ pub fn open_about(cx: &mut App) {
     app_window::show(
         t!("about.title").into(),
         size(px(420.), px(340.)),
+        app_window::Frame::System,
         AboutView::new,
         cx,
     );

@@ -1,3 +1,4 @@
+use gpui_kit::component::input::{Copy, SelectAll};
 use gpui_kit::{Action, App, KeyBinding, Menu, MenuItem, actions};
 use rust_i18n::t;
 
@@ -71,6 +72,8 @@ pub const COMMIT_LIST: &str = "CommitList";
 pub const REPO_VIEW: &str = "RepoView";
 /// Key context of the conflict editor; its keys are free in the text field.
 pub const CONFLICT_EDITOR: &str = "ConflictEditor";
+/// Key context of the diff and the blame, whose text can be selected.
+pub const CODE_VIEW: &str = "CodeView";
 
 /// Key context of a window over the workspace.
 pub const DIALOG: &str = "Dialog";
@@ -112,6 +115,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-cmd-right", TakeRight, Some(CONFLICT_EDITOR)),
         KeyBinding::new("alt-cmd-b", TakeBoth, Some(CONFLICT_EDITOR)),
         KeyBinding::new("cmd-s", SaveConflict, Some(CONFLICT_EDITOR)),
+        KeyBinding::new("cmd-c", Copy, Some(CODE_VIEW)),
+        KeyBinding::new("cmd-a", SelectAll, Some(CODE_VIEW)),
     ]);
     for (digit, azerty, tab) in TAB_KEYS {
         cx.bind_keys([

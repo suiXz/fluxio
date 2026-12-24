@@ -37,7 +37,7 @@ pub struct HistorySearch {
     /// Text whose number of occurrences changed; any change of `path` counts without it.
     pub text: Option<String>,
     pub ignore_case: bool,
-    /// Name of a file or a folder, at any depth; only a folder when it ends with a slash.
+    /// Part of the name of a file or a folder, at any depth; a whole folder when it ends with a slash.
     pub path: Option<String>,
 }
 
@@ -193,16 +193,23 @@ impl HistorySearch {
     }
 }
 
-/// Where git looks for `path`, written by the user: `form.rs`, `src/login/`, `*.toml`.
+/// Where git looks for `path`, written by the user: `form`, `src/login/`, `*.toml`.
+///
+/// A part of a name is enough, unless a slash ends it or it has its own wildcards.
 fn pathspecs(path: &str) -> Vec<String> {
     let path = path.trim();
     let name = path.trim_matches('/');
     if name.is_empty() {
         return Vec::new();
     }
-    let name = name.replace('\\', "\\\\").replace('[', "\\[");
+    let folder = path.ends_with('/');
+    let part = !folder && !name.contains(['*', '?']);
+    let mut name = name.replace('\\', "\\\\").replace('[', "\\[");
+    if part {
+        name = format!("*{name}*");
+    }
     let inside = format!(":(glob,icase)**/{name}/**");
-    match path.ends_with('/') {
+    match folder {
         true => vec![inside],
         false => vec![format!(":(glob,icase)**/{name}"), inside],
     }

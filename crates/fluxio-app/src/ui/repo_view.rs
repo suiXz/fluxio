@@ -28,6 +28,7 @@ use super::actions::{
 };
 use super::blame_view::OpenBlame;
 use super::branch_actions::{self, Prompt};
+use super::code_selection::CodeSelection;
 use super::column_resize::Resizing;
 use super::commit_form::CommitForm;
 use super::conflict_editor::{self, OpenConflict};
@@ -118,6 +119,7 @@ pub struct RepoView {
     /// Git acting on the repository.
     pub(super) _action: Option<Task<()>>,
     pub(super) line_selection: LineSelection,
+    pub(super) code_selection: CodeSelection,
     pub(super) _patch: Option<Task<()>>,
     /// Actions asked while the index was being changed.
     pub(super) queue: VecDeque<GitAction>,
@@ -301,6 +303,7 @@ impl RepoView {
             prompt_focus: cx.focus_handle(),
             _action: None,
             line_selection: LineSelection::default(),
+            code_selection: CodeSelection::default(),
             _patch: None,
             queue: VecDeque::new(),
             open_added: None,
@@ -509,6 +512,7 @@ impl RepoView {
         settings.diff_layout = layout;
         let _ = settings.save(&self.settings_dir);
         self.diff_layout = layout;
+        self.code_selection.clear();
         if let Some(open) = &self.diff
             && let Some(row) = open
                 .document
@@ -590,6 +594,7 @@ impl RepoView {
         }
         self.conflict = None;
         self.blame = None;
+        self.code_selection.clear();
         self.close_diff(cx);
         true
     }
@@ -669,6 +674,7 @@ impl RepoView {
             current_find: 0,
         });
         self.line_selection.clear();
+        self.code_selection.clear();
         self.diff_scroll = VirtualListScrollHandle::new();
         self.diff_focus.focus(window, cx);
         self.load_diff(cx);
@@ -709,6 +715,9 @@ impl RepoView {
                         if shown != Some(&document.diff) {
                             // Its lines are not where they were.
                             view.line_selection.clear();
+                            if view.blame.is_none() {
+                                view.code_selection.clear();
+                            }
                         }
                         let last = document.diff.hunks.len().saturating_sub(1);
                         open.current_hunk = open.current_hunk.min(last);
@@ -750,6 +759,7 @@ impl RepoView {
     pub fn close_diff(&mut self, cx: &mut Context<Self>) {
         let blame = self.blame.take();
         if self.diff.take().is_some() || blame.is_some() {
+            self.code_selection.clear();
             self.refocus_list = true;
             cx.notify();
         }
@@ -1194,6 +1204,8 @@ impl RepoView {
             }
         } else if self.search.is_some() && self.diff.is_none() && self.blame.is_none() {
             self.close_search(cx);
+        } else if !self.code_selection.is_empty() {
+            self.clear_code_selection(cx);
         } else if self.blame.is_some() {
             self.close_blame(cx);
         } else if self.diff.is_some() && !self.line_selection.is_empty() {

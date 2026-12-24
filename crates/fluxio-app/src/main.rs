@@ -18,7 +18,9 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             gpui_kit::init(cx);
-            theme::apply_appearance(Settings::load(&config_dir()).appearance, cx);
+            let settings = Settings::load(&config_dir());
+            theme::apply_appearance(settings.appearance, cx);
+            theme::apply_transparency(settings.transparency, cx);
             cx.set_global(SettingsDir(config_dir()));
             i18n::apply_saved_language(&config_dir());
             actions::bind_keys(cx);
