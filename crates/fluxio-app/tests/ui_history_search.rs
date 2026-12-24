@@ -270,6 +270,9 @@ fn a_file_or_a_folder_is_searched(cx: &mut TestAppContext) {
     let f = open(cx, |_| {});
     f.ask(cx, "search-mode-file", "form.rs");
     assert_eq!(f.found(cx), ["Without the check", "Form"]);
+    // A part of the name is enough.
+    f.ask(cx, "search-mode-file", "orm.r");
+    assert_eq!(f.found(cx), ["Without the check", "Form"]);
     f.act(cx, |view, window, cx| {
         view.set_search_mode(SearchMode::Message, window, cx)
     });
@@ -345,7 +348,7 @@ fn a_text_and_a_file_are_searched_together(cx: &mut TestAppContext) {
     f.type_text(cx, "a.txt");
     f.press(cx, "enter");
     assert_eq!(f.found(cx), ["Notes"]);
-    f.press(cx, "backspace");
+    f.type_text(cx, "x");
     f.press(cx, "enter");
     assert!(f.found(cx).is_empty());
 }
