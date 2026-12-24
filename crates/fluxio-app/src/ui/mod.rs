@@ -20,6 +20,7 @@ pub mod file_commands;
 pub mod file_history;
 pub mod graph_cell;
 pub mod highlight;
+pub mod history_search;
 pub mod icons;
 pub mod init_form;
 pub mod line_staging;

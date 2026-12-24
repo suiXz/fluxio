@@ -72,6 +72,9 @@ const OPTIONAL_COLUMNS: [OptionalColumn; 3] = [
     },
 ];
 
+/// Opacity of the commits a search did not find: still easy to read.
+pub(super) const DIMMED: f32 = 0.62;
+
 /// Lane metrics and graph column width: lanes narrow down so every lane fits the column.
 pub fn graph_metrics(lanes: usize) -> (Metrics, f32) {
     let lanes = lanes.max(1) as f32;
@@ -378,9 +381,11 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         .to_owned()
         .into();
     let selected = view.is_chosen(row);
-    let matched = view
-        .search()
-        .is_some_and(|search| search.matches.binary_search(&row).is_ok());
+    // The commits a search did not find step back; the lines of the graph stay whole.
+    let dimmed = !selected
+        && view
+            .search()
+            .is_some_and(|search| search.is_active() && !search.is_match(row));
     let lane = snapshot.rows[row].lane;
     let node = if snapshot.is_stash(row) {
         NodeStyle::Stash
@@ -424,29 +429,33 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         .items_center()
         .pr(zoomed(COLUMN_GAP))
         .text_sm()
-        .when(!selected && matched, |row| {
-            row.bg(theme.warning.opacity(0.15))
-        })
         .when(selected, |row| row.bg(theme.list_active))
         .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
             view.list_focus.focus(window, cx);
             view.click_row(row, event.modifiers(), cx);
         }))
-        .child(refs_cell(
-            row,
-            &snapshot.labels[row],
-            lane,
-            dark,
-            Some(entity.clone()),
-            tag_label(snapshot, &snapshot.labels[row]),
-            busy_label(view, &snapshot.labels[row]),
-        ))
+        .child(
+            div()
+                .flex_none()
+                .h_full()
+                .when(dimmed, |cell| cell.opacity(DIMMED))
+                .child(refs_cell(
+                    row,
+                    &snapshot.labels[row],
+                    lane,
+                    dark,
+                    Some(entity.clone()),
+                    tag_label(snapshot, &snapshot.labels[row]),
+                    busy_label(view, &snapshot.labels[row]),
+                )),
+        )
         .child({
             let (metrics, width) = graph_metrics(snapshot.max_lanes);
             let content = CellContent {
                 node,
                 dotted: snapshot.dotted(row),
                 labelled: !snapshot.labels[row].is_empty(),
+                dimmed,
             };
             graph_cell(
                 row,
@@ -460,7 +469,8 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         .child(
             message_cell(lane, summary, dark)
                 .id(("commit-message", row))
-                .test_support(),
+                .test_support()
+                .when(dimmed, |cell| cell.opacity(DIMMED)),
         )
         .children(
             OPTIONAL_COLUMNS

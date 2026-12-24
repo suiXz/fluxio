@@ -1,3 +1,5 @@
+use std::sync::atomic::AtomicBool;
+
 use crate::commit::{Commit, CommitDetails, CommitId};
 use crate::conflict::ConflictFile;
 use crate::diff::{
@@ -84,6 +86,16 @@ pub trait RepositoryReader: Send + Sync {
     fn operation(&self) -> Result<Option<Operation>, ReadError>;
     /// Unordered; each commit once.
     fn commits(&self) -> Result<Vec<Commit>, ReadError>;
+    /// The commits of `ids` whose whole message contains `lowercase`, whatever its case; ends early
+    /// once `cancelled` is set.
+    fn find_in_messages(
+        &self,
+        _ids: &[CommitId],
+        _lowercase: &str,
+        _cancelled: &AtomicBool,
+    ) -> Result<Vec<CommitId>, ReadError> {
+        Ok(Vec::new())
+    }
     /// Changes compared to the first parent (an empty tree for a root commit), sorted by path.
     fn commit_details(&self, id: &CommitId) -> Result<CommitDetails, ReadError>;
     /// Diff of one file of the commit, by its new path.

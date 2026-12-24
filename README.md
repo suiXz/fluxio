@@ -106,7 +106,9 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
   again at the next launch.
 - File history, following renames, and blame: who last changed each line, and in which commit.
 - Open a changed file in your editor, or its folder in your terminal (right click).
-- Search by message, author, email or hash; ↑ / ↓ move between matches.
+- Search the history: by message, author or hash as you type, by a text the commits add or remove,
+  or by file. Filters on author, dates, folder and current branch add up. Results come while the
+  search runs, the other commits are dimmed, and the text is highlighted in the diff.
 - Optional Author, Date and SHA columns (gear button, right click on the headers, or the
   *View* menu), remembered between launches.
 - Zoom of the whole window with ⌘= / ⌘− / ⌘0 or ⌘ + scroll wheel.
@@ -159,7 +161,7 @@ Run `make install` again after pulling new changes.
 | ⇧↑ / ⇧↓ | Select one commit more or less |
 | ⌘ click, ⇧ click | Add or take out a commit, select up to a commit |
 | ⌘P | Command palette: actions, branches and files (⌘↵: checkout or editor, Tab: more actions) |
-| ⌘F | Search commits (Enter or ↓: next match, ↑: previous) |
+| ⌘F | Search the history (Enter: search, then next match; ↓ / ↑: next, previous) |
 | ⌘⌥F | Filter branches and tags |
 | ⌘J | Show or hide the branch panel |
 | ⌘O | Open a repository in a tab |
