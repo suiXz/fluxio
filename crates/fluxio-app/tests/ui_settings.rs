@@ -1,9 +1,15 @@
 mod common;
 
+use std::path::Path;
+
 use common::{menu_items, open_demo};
+use fluxio_app::settings::Settings;
 use fluxio_app::ui::actions::{install_menus, register_app_actions};
-use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AnyWindowHandle, AppContext, TestAppContext};
+use fluxio_app::ui::settings_window::open_settings;
+use fluxio_app::ui::shell::NativeFrame;
+use fluxio_app::ui::theme::{apply_transparency, frame_opacity, transparency};
+use gpui_kit::test::{TestEventExt, TestWindowExt};
+use gpui_kit::{AnyWindowHandle, AppContext, ElementId, MouseButton, TestAppContext, point, px};
 
 fn window_count(cx: &mut TestAppContext) -> usize {
     cx.update(|cx| cx.windows().len())
@@ -90,4 +96,135 @@ fn open_repository_works_from_the_settings_window(cx: &mut TestAppContext) {
         fluxio_app::settings::Settings::load(&settings_dir).recent,
         vec![demo]
     );
+}
+
+/// Opens the settings beside the window `main`.
+fn settings_of(cx: &mut TestAppContext, main: AnyWindowHandle) -> AnyWindowHandle {
+    cx.update(open_settings);
+    cx.run_until_parked();
+    let windows = cx.update(|cx| cx.windows());
+    windows.into_iter().find(|window| *window != main).unwrap()
+}
+
+fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, id: impl Into<ElementId>) {
+    let id = id.into();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(id, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+fn label(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    id: impl Into<ElementId>,
+) -> Option<String> {
+    let id = id.into();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let element = window.try_find(id)?;
+        Some(element.label().unwrap_or_default().to_owned())
+    })
+    .unwrap()
+}
+
+fn saved(dir: &Path) -> Settings {
+    Settings::load(&dir.join("settings"))
+}
+
+#[gpui_kit::test]
+fn settings_are_sorted_and_open_on_the_page_seen_last(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, _view) = open_demo(cx);
+    let settings = settings_of(cx, handle);
+    let page = |i: usize| ("settings-page", i);
+    assert_eq!(label(cx, settings, page(0)).as_deref(), Some("General ✓"));
+    assert!(label(cx, settings, ("settings-language", 0usize)).is_some());
+    assert_eq!(label(cx, settings, "settings-git"), None);
+
+    click(cx, settings, page(2));
+    assert_eq!(label(cx, settings, page(2)).as_deref(), Some("Git ✓"));
+    assert!(label(cx, settings, "settings-git").is_some());
+    assert_eq!(label(cx, settings, ("settings-language", 0usize)), None);
+
+    cx.update_window(settings, |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    let settings = settings_of(cx, handle);
+    assert!(label(cx, settings, "settings-git").is_some());
+}
+
+#[gpui_kit::test]
+fn the_choices_about_git_are_saved(cx: &mut TestAppContext) {
+    let (dir, _demo, handle, _view) = open_demo(cx);
+    let settings = settings_of(cx, handle);
+    click(cx, settings, ("settings-page", 2usize));
+    let submodules = label(cx, settings, "settings-submodules");
+    assert_eq!(submodules.as_deref(), Some("off"));
+    let worktree = label(cx, settings, "settings-worktree");
+    assert_eq!(worktree.as_deref(), Some("on"));
+
+    click(cx, settings, "settings-submodules");
+    click(cx, settings, "settings-worktree");
+    let kept = saved(dir.path());
+    assert!(kept.update_submodules_automatically);
+    assert!(kept.worktrees_stay_closed);
+    let submodules = label(cx, settings, "settings-submodules");
+    assert_eq!(submodules.as_deref(), Some("on"));
+}
+
+#[gpui_kit::test]
+fn the_transparency_follows_the_slider_and_is_saved_once_released(cx: &mut TestAppContext) {
+    let (dir, _demo, handle, _view) = open_demo(cx);
+    cx.update(|cx| cx.set_global(NativeFrame(true)));
+    let settings = settings_of(cx, handle);
+    click(cx, settings, ("settings-page", 1usize));
+    let value = |cx: &mut TestAppContext| label(cx, settings, "settings-transparency-value");
+    assert_eq!(value(cx).as_deref(), Some("28 %"));
+
+    // Pressed near the right end, then dragged past the left one.
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        let track = window.find("settings-transparency").bounds();
+        let right = point(track.right() - px(1.), track.center().y);
+        window.pointer_move(right, None, cx);
+        window.pointer_down(right, MouseButton::Left, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(value(cx).as_deref(), Some("35 %"));
+    assert_eq!(saved(dir.path()).transparency, None, "still held");
+    cx.update_window(settings, |_, window, cx| {
+        let track = window.find("settings-transparency").bounds();
+        let right = point(track.right() - px(1.), track.center().y);
+        window.pointer_up(right, MouseButton::Left, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(saved(dir.path()).transparency, Some(35));
+}
+
+#[gpui_kit::test]
+fn the_transparency_is_offered_only_where_the_desktop_shows(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, _view) = open_demo(cx);
+    cx.update(|cx| cx.set_global(NativeFrame(false)));
+    let settings = settings_of(cx, handle);
+    click(cx, settings, ("settings-page", 1usize));
+    assert!(label(cx, settings, ("settings-appearance", 0usize)).is_some());
+    assert_eq!(label(cx, settings, "settings-transparency"), None);
+}
+
+#[gpui_kit::test]
+fn a_transparency_out_of_bounds_is_brought_back(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        assert_eq!(transparency(cx), 28);
+        apply_transparency(Some(90), cx);
+        assert_eq!(transparency(cx), 35);
+        apply_transparency(Some(0), cx);
+        assert_eq!(frame_opacity(cx), 1.0);
+        apply_transparency(None, cx);
+        assert_eq!(transparency(cx), 28);
+    });
 }

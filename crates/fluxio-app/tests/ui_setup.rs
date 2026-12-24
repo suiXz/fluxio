@@ -3,7 +3,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use common::make_demo;
+use common::{choose_in_menu, make_demo};
 use fluxio_app::git_choice::{GitSearch, current_git};
 use fluxio_app::i18n::{apply_language, current_language};
 use fluxio_app::settings::{Appearance, Language, Settings, SettingsDir};
@@ -11,8 +11,8 @@ use fluxio_app::ui::settings_window::open_settings;
 use fluxio_app::ui::workspace::open_workspace_window;
 use fluxio_app::ui::{actions, theme};
 use fluxio_git::programs::{GitProgram, GitPrograms};
-use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
-use gpui_kit::{AnyWindowHandle, AppContext, ElementId, MouseButton, TestAppContext};
+use gpui_kit::test::TestWindowExt;
+use gpui_kit::{AnyWindowHandle, AppContext, ElementId, TestAppContext};
 
 /// The current language is global: these tests run one at a time.
 static LOCK: Mutex<()> = Mutex::new(());
@@ -255,20 +255,18 @@ fn git_is_changed_in_settings(cx: &mut TestAppContext) {
         .into_iter()
         .find(|window| *window != fixture.handle)
         .expect("settings window");
-    let names = [BREW, APPLE].map(|path| {
-        let version = program(Path::new(path)).version;
-        format!("{version} — {path}")
-    });
-    for label in [format!("Git to use: {}", names[0]), names[1].clone()] {
-        cx.update_window(settings, |_, window, cx| {
-            window.render_frame(cx);
-            let centre = window.find_by_label(&label).bounds().center();
-            window.pointer_move(centre, None, cx);
-            window.pointer_down(centre, MouseButton::Left, cx);
-            window.pointer_up(centre, MouseButton::Left, cx);
-        })
-        .unwrap();
-        cx.run_until_parked();
-    }
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(("settings-page", 2usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let version = program(Path::new(APPLE)).version;
+    choose_in_menu(
+        cx,
+        settings,
+        "settings-git",
+        &format!("{version} — {APPLE}"),
+    );
     assert_eq!(fixture.settings().git, Some(APPLE.into()));
 }

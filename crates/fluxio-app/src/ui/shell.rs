@@ -5,16 +5,32 @@ use std::rc::Rc;
 use gpui_kit::base::{ResizeHandleRenderer, Root};
 use gpui_kit::component::{ActiveTheme, TitleBar};
 use gpui_kit::{
-    AnyElement, App, Hsla, IntoElement, Styled, TitlebarOptions, Window,
+    AnyElement, App, Global, Hsla, IntoElement, SharedString, Styled, TitlebarOptions, Window,
     WindowBackgroundAppearance, WindowOptions, div, point, prelude::*, px, transparent_black,
 };
 
-use super::theme::skin;
+use super::theme::{frame_opacity, skin};
 use super::zoomed;
 use crate::model::skin::quiet_text_boost;
 
 /// macOS blurs what is behind the window, and draws its three buttons over our content.
 const NATIVE_FRAME: bool = cfg!(target_os = "macos");
+
+/// Draws the windows as macOS does, or not; set in tests to see both.
+pub struct NativeFrame(pub bool);
+
+impl Global for NativeFrame {}
+
+fn is_native(cx: &App) -> bool {
+    cx.try_global::<NativeFrame>()
+        .map_or(NATIVE_FRAME, |native| native.0)
+}
+
+/// Whether the desktop can show through the frame, here and with this theme.
+pub fn shows_desktop(cx: &App) -> bool {
+    is_native(cx) && skin(cx).is_translucent()
+}
+
 const WINDOW_BUTTONS_LEFT: f32 = 18.0;
 const WINDOW_BUTTONS_HEIGHT: f32 = 14.0;
 /// Room of the three buttons of macOS, which do not follow the zoom.
@@ -22,8 +38,8 @@ const WINDOW_BUTTONS_WIDTH: f32 = 84.0;
 const GRIP: f32 = 4.0;
 
 /// Options of a window that draws its own top strip.
-pub fn window_options(title: &'static str, cx: &App) -> WindowOptions {
-    if !NATIVE_FRAME {
+pub fn window_options(title: impl Into<SharedString>, cx: &App) -> WindowOptions {
+    if !is_native(cx) {
         return WindowOptions {
             titlebar: Some(TitlebarOptions {
                 title: Some(title.into()),
@@ -54,8 +70,8 @@ pub fn clear_background(window: &mut Window, cx: &mut App) {
 /// Color of the frame, around the panels.
 pub fn color(cx: &App) -> Hsla {
     let color = cx.theme().title_bar;
-    match NATIVE_FRAME {
-        true => color.opacity(skin(cx).frame_opacity),
+    match is_native(cx) {
+        true => color.opacity(frame_opacity(cx)),
         false => color,
     }
 }
@@ -63,8 +79,8 @@ pub fn color(cx: &App) -> Hsla {
 /// The less important text laid on the frame, readable whatever the desktop behind it.
 pub fn quiet_text(cx: &App) -> Hsla {
     let theme = cx.theme();
-    let boost = match NATIVE_FRAME {
-        true => quiet_text_boost(skin(cx).frame_opacity),
+    let boost = match is_native(cx) {
+        true => quiet_text_boost(frame_opacity(cx)),
         false => 0.0,
     };
     theme
@@ -76,7 +92,7 @@ pub fn quiet_text(cx: &App) -> Hsla {
 /// `prevent_default` when the mouse is pressed.
 pub fn top_strip(content: impl IntoElement, window: &Window, cx: &App) -> AnyElement {
     let height = skin(cx).tab_bar_height;
-    if !NATIVE_FRAME {
+    if !is_native(cx) {
         return div()
             .flex_none()
             .h(zoomed(height))
@@ -100,7 +116,7 @@ pub fn top_strip(content: impl IntoElement, window: &Window, cx: &App) -> AnyEle
 
 /// On macOS, room for the buttons of a window that shows no tab.
 pub fn bare_strip(window: &Window, cx: &App) -> Option<AnyElement> {
-    NATIVE_FRAME.then(|| top_strip(div(), window, cx))
+    is_native(cx).then(|| top_strip(div(), window, cx))
 }
 
 /// Between two panels: nothing, then a small grip under the pointer.

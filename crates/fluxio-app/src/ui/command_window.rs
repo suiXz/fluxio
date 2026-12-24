@@ -22,6 +22,7 @@ pub fn open_command(cx: &mut App) {
     app_window::show(
         t!("command.title").into(),
         size(px(520.), px(300.)),
+        app_window::Frame::System,
         CommandView::new,
         cx,
     );
