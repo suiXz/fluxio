@@ -26,6 +26,7 @@ actions!(
         ToggleDateColumn,
         ToggleShaColumn,
         OpenSettings,
+        OpenAbout,
         NextConflict,
         PreviousConflict,
         TakeLeft,
@@ -117,6 +118,7 @@ pub fn bind_keys(cx: &mut App) {
 pub fn register_app_actions(cx: &mut App) {
     cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
     cx.on_action(|_: &OpenSettings, cx: &mut App| super::settings_window::open_settings(cx));
+    cx.on_action(|_: &OpenAbout, cx: &mut App| super::about_window::open_about(cx));
     // Reached only when no workspace window handled it (the Settings window is in front).
     cx.on_action(|_: &OpenRepo, cx: &mut App| super::workspace::prompt_open_in_new_window(cx));
 }
@@ -125,6 +127,8 @@ pub fn register_app_actions(cx: &mut App) {
 pub fn install_menus(cx: &mut App) {
     cx.set_menus([
         Menu::new("Fluxio").items([
+            MenuItem::action(t!("about.title"), OpenAbout),
+            MenuItem::separator(),
             MenuItem::action(t!("menu.app.settings"), OpenSettings),
             MenuItem::separator(),
             MenuItem::action(t!("menu.app.quit"), Quit),

@@ -60,7 +60,7 @@ fn settings_window_closes_with_cmd_w(cx: &mut TestAppContext) {
 fn settings_menu_entry_exists(cx: &mut TestAppContext) {
     cx.update(|cx| {
         install_menus(cx);
-        assert_eq!(menu_items(cx, "Fluxio")[0], "Settings…");
+        assert!(menu_items(cx, "Fluxio").contains(&"Settings…".to_string()));
     });
 }
 
