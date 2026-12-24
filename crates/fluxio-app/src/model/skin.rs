@@ -41,6 +41,15 @@ pub struct Skin {
     pub lanes: LaneColors,
 }
 
+/// The frame that lets the most through and still keeps the normal text readable on any desktop.
+pub const CLEAREST_FRAME: f32 = 0.65;
+
+/// How far the quiet text of the frame moves towards the normal one, from 0 to 1: the more the
+/// desktop shows through a frame of this opacity, the stronger its text.
+pub fn quiet_text_boost(frame_opacity: f32) -> f32 {
+    ((1.0 - frame_opacity) / (1.0 - CLEAREST_FRAME)).clamp(0.0, 1.0)
+}
+
 /// One color as `0xRRGGBB`, for each mode.
 #[derive(Debug, PartialEq)]
 pub struct Shades {
@@ -68,7 +77,7 @@ impl LaneColors {
 /// The default theme.
 pub static LAGON: Skin = Skin {
     palette: include_str!("../../assets/themes/lagon.json"),
-    frame_opacity: 0.8,
+    frame_opacity: 0.72,
     gutter: 8.0,
     pane_radius: 14.0,
     panel_radius: 10.0,

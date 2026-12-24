@@ -22,6 +22,7 @@ use super::notifications::home_path;
 use super::ref_commands::ref_menu;
 use super::remote_actions::change_entries;
 use super::repo_view::RepoView;
+use super::shell;
 use super::theme::{lane_hsla, skin};
 use super::{scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
@@ -75,7 +76,7 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
         },
     );
 
-    let (field, muted) = (cx.theme().muted, cx.theme().muted_foreground);
+    let (field, muted) = (cx.theme().muted, shell::quiet_text(cx));
     div()
         .id("refs-panel")
         .test_support()
@@ -100,7 +101,7 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
 /// Color of the icon of a row: the lane of its branch in the graph, or of the first branch of its
 /// folder.
 fn tint(view: &RepoView, row: &PanelRow, cx: &App) -> Hsla {
-    let muted = cx.theme().muted_foreground;
+    let muted = shell::quiet_text(cx);
     let Some(snapshot) = view.snapshot() else {
         return muted;
     };
@@ -180,7 +181,7 @@ fn render_row(
     hidden: &HashSet<String>,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
+    let muted = shell::quiet_text(cx);
     match row {
         PanelRow::Section {
             kind,
@@ -352,7 +353,7 @@ fn folder_line(
             row.child(
                 Icon::new(icons::FOLDED)
                     .xsmall()
-                    .text_color(cx.theme().muted_foreground),
+                    .text_color(shell::quiet_text(cx)),
             )
         })
 }
@@ -364,7 +365,7 @@ fn remote_row(
     tint: Hsla,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
+    let muted = shell::quiet_text(cx);
     let line = match row {
         PanelRow::Folder {
             key,
@@ -494,7 +495,7 @@ fn submodule_tip(sub: &Submodule) -> String {
 /// A submodule: its folder, its commits, then what it needs.
 fn submodule_row(sub: &Submodule, cx: &mut Context<RepoView>) -> AnyElement {
     let theme = cx.theme();
-    let muted = theme.muted_foreground;
+    let muted = shell::quiet_text(cx);
     let state = sub.state();
     let badge_color = match state {
         SubmoduleState::Conflict => theme.danger,
@@ -609,7 +610,7 @@ fn submodule_row(sub: &Submodule, cx: &mut Context<RepoView>) -> AnyElement {
 
 /// A worktree: what it has checked out, then its folder.
 fn worktree_row(worktree: &Worktree, current: bool, cx: &mut Context<RepoView>) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
+    let muted = shell::quiet_text(cx);
     let path = worktree.path.clone();
     let shown_path = home_path(&path);
     let mut tip = vec![path.display().to_string(), worktree_label(worktree)];

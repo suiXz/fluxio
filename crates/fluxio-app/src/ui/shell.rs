@@ -11,6 +11,7 @@ use gpui_kit::{
 
 use super::theme::skin;
 use super::zoomed;
+use crate::model::skin::quiet_text_boost;
 
 /// macOS blurs what is behind the window, and draws its three buttons over our content.
 const NATIVE_FRAME: bool = cfg!(target_os = "macos");
@@ -57,6 +58,18 @@ pub fn color(cx: &App) -> Hsla {
         true => color.opacity(skin(cx).frame_opacity),
         false => color,
     }
+}
+
+/// The less important text laid on the frame, readable whatever the desktop behind it.
+pub fn quiet_text(cx: &App) -> Hsla {
+    let theme = cx.theme();
+    let boost = match NATIVE_FRAME {
+        true => quiet_text_boost(skin(cx).frame_opacity),
+        false => 0.0,
+    };
+    theme
+        .muted_foreground
+        .blend(theme.foreground.opacity(boost))
 }
 
 /// The strip at the top of a window, that moves it on macOS. The content that takes clicks calls
