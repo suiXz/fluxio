@@ -8,6 +8,7 @@ pub mod create;
 mod diff;
 mod files;
 mod history;
+pub mod identity;
 mod operation;
 mod process;
 pub mod programs;

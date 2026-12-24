@@ -1,33 +1,135 @@
-//! First launch: language, appearance and git, on one screen. All of it is in Settings too.
+//! First launch: language, style, git and a first repository, one step at a time.
 
-use gpui_kit::component::ActiveTheme;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::slider::SliderState;
+use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, SharedString, TestSupportExt, Window, div, prelude::*, px,
+    AnyElement, App, Context, ElementId, Entity, EventEmitter, FocusHandle, FontWeight, Global,
+    KeyDownEvent, SharedString, TestSupportExt, WeakEntity, Window, div, prelude::*, px,
 };
 use rust_i18n::t;
 
+use super::form;
+use super::identity_form::{IdentityForm, IdentityTyped};
 use super::logo::logo;
+use super::settings_window::{appearance_row, transparency_row, transparency_slider};
 use super::shell;
-use super::theme::{change_appearance, current_appearance, skin};
-use super::workspace::Workspace;
-use super::zoomed;
+use super::theme::skin;
+use super::workspace::{Workspace, open_workspace_window};
+use super::{icons, zoomed};
 use crate::git_choice::{
     KnownGits, change_git, current_git, find_gits, known_gits, pick_git, search_again,
 };
 use crate::i18n::{change_language, current_language};
-use crate::settings::{Appearance, Language, Settings};
+use crate::settings::{Language, Settings, settings_dir};
 
-const WIDTH: f32 = 460.0;
+const WIDTH: f32 = 640.0;
 /// Command that installs Apple's git.
 const INSTALL_COMMAND: &str = "xcode-select --install";
 
-impl Workspace {
-    /// Shows the first launch screen until the user has been through it once.
-    pub fn start_setup(&mut self, cx: &mut Context<Self>) {
-        self.setup = !self.settings.welcomed;
-        if self.setup {
-            find_gits(cx);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Language,
+    Style,
+    Git,
+    Repository,
+}
+
+impl Step {
+    const ALL: [Step; 4] = [Step::Language, Step::Style, Step::Git, Step::Repository];
+
+    /// Its title, and the sentence under it.
+    fn texts(self) -> [SharedString; 2] {
+        let texts = match self {
+            Step::Language => [t!("setup.language.title"), t!("setup.language.text")],
+            Step::Style => [t!("setup.style.title"), t!("setup.style.text")],
+            Step::Git => [t!("setup.git.title"), t!("setup.git.text")],
+            Step::Repository => [t!("setup.repository.title"), t!("setup.repository.text")],
+        };
+        texts.map(|text| text.into_owned().into())
+    }
+}
+
+/// What the user does once the steps are over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupEnd {
+    Open,
+    Clone,
+    Create,
+    Later,
+}
+
+pub struct SetupView {
+    focus: FocusHandle,
+    step: Step,
+    slider: Entity<SliderState>,
+    identity: Entity<IdentityForm>,
+    /// Git is writing the name and the email address.
+    saving: bool,
+}
+
+impl EventEmitter<SetupEnd> for SetupView {}
+
+/// The workspace used last, where the steps are shown again.
+struct LastWorkspace(WeakEntity<Workspace>);
+
+impl Global for LastWorkspace {}
+
+/// Shows the steps again, over the tabs of the window used last.
+pub fn show_setup_again(cx: &mut App) {
+    let last = cx.try_global::<LastWorkspace>();
+    let last = last.and_then(|last| last.0.upgrade());
+    let shown = last.is_some_and(|workspace| show_in(&workspace, cx));
+    if !shown && open_workspace_window(settings_dir(cx), None, cx).is_ok() {
+        let last = cx.try_global::<LastWorkspace>();
+        if let Some(workspace) = last.and_then(|last| last.0.upgrade()) {
+            show_in(&workspace, cx);
         }
+    }
+}
+
+/// Whether the workspace still has a window.
+fn show_in(workspace: &Entity<Workspace>, cx: &mut App) -> bool {
+    let handle = workspace.read(cx).window;
+    let shown = handle.update(cx, |_, window, cx| {
+        window.activate_window();
+        workspace.update(cx, |workspace, cx| workspace.show_setup(window, cx));
+    });
+    shown.is_ok()
+}
+
+impl Workspace {
+    /// Shows the steps until the user has been through them once.
+    pub fn start_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.set_global(LastWorkspace(cx.entity().downgrade()));
+        cx.observe_window_activation(window, |_, window, cx| {
+            if window.is_window_active() {
+                cx.set_global(LastWorkspace(cx.entity().downgrade()));
+            }
+        })
+        .detach();
+        if !self.settings.welcomed {
+            self.show_setup(window, cx);
+        }
+    }
+
+    fn show_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.setup.is_some() {
+            return;
+        }
+        let view = cx.new(|cx| SetupView::new(window, cx));
+        let end = cx.subscribe_in(&view, window, |workspace, _, end: &SetupEnd, window, cx| {
+            workspace.finish_setup(window, cx);
+            match end {
+                SetupEnd::Open => workspace.prompt_open(window, cx),
+                SetupEnd::Clone => workspace.ask_clone(window, cx),
+                SetupEnd::Create => workspace.ask_new_repo(None, window, cx),
+                SetupEnd::Later => {}
+            }
+        });
+        self.palette = None;
+        self.setup = Some((view, end));
+        cx.notify();
     }
 
     fn finish_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -37,88 +139,359 @@ impl Workspace {
         self.settings = Settings::load(&self.settings_dir);
         self.settings.welcomed = true;
         let _ = self.settings.save(&self.settings_dir);
-        self.setup = false;
+        self.setup = None;
         self.take_keyboard(window, cx);
         cx.notify();
     }
 }
 
-pub(super) fn render(cx: &mut Context<Workspace>) -> AnyElement {
+impl SetupView {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        find_gits(cx);
+        let identity = cx.new(|cx| IdentityForm::new(window, cx));
+        cx.observe(&identity, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(
+            &identity,
+            window,
+            |view, _, _: &IdentityTyped, window, cx| view.next(window, cx),
+        )
+        .detach();
+        Self {
+            focus,
+            step: Step::Language,
+            slider: transparency_slider(cx),
+            identity,
+            saving: false,
+        }
+    }
+
+    fn show(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        self.step = step;
+        // The field that had the keyboard may be gone.
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Goes on, once git has the name and the email address it lacked.
+    fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next = match self.step {
+            Step::Language => Step::Style,
+            Step::Style => Step::Git,
+            Step::Git if self.identity.read(cx).is_needed() => return self.sign(window, cx),
+            Step::Git => Step::Repository,
+            Step::Repository => return,
+        };
+        self.show(next, window, cx);
+    }
+
+    fn sign(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving {
+            return;
+        }
+        self.saving = true;
+        let saved = self.identity.update(cx, |form, cx| form.save(cx));
+        cx.spawn_in(window, async move |this, cx| {
+            let saved = saved.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.saving = false;
+                // The user may have gone back meanwhile.
+                if saved && view.step == Step::Git {
+                    view.show(Step::Repository, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let before = (self.step as usize).saturating_sub(1);
+        self.show(Step::ALL[before], window, cx);
+    }
+
+    fn content(&self, cx: &mut Context<Self>) -> AnyElement {
+        match self.step {
+            Step::Language => languages(cx),
+            Step::Style => {
+                let mut rows = vec![appearance_row(cx)];
+                rows.extend(shell::shows_desktop(cx).then(|| transparency_row(&self.slider, cx)));
+                form::rows(rows, cx).into_any_element()
+            }
+            Step::Git => {
+                let signs = self.identity.read(cx).is_needed();
+                let muted = cx.theme().muted_foreground;
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_6()
+                    .child(git_choices(cx))
+                    .when(signs, |step| {
+                        step.child(
+                            div()
+                                .id("setup-identity")
+                                .test_support()
+                                .flex()
+                                .flex_col()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .child(
+                                            div()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(t!("setup.identity.title")),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_color(muted)
+                                                .child(t!("setup.identity.text")),
+                                        ),
+                                )
+                                .child(self.identity.clone()),
+                        )
+                    })
+                    .into_any_element()
+            }
+            Step::Repository => {
+                let [open, clone, create] = [
+                    ("open", icons::OPEN_REPO, SetupEnd::Open),
+                    ("clone", icons::REMOTE, SetupEnd::Clone),
+                    ("create", icons::NEW_TAB, SetupEnd::Create),
+                ]
+                .map(|(name, icon, end)| start(name, icon, end, cx));
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .children([open, clone, create])
+                    .into_any_element()
+            }
+        }
+    }
+
+    fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (ink, quiet) = (cx.theme().foreground, shell::quiet_text(cx));
+        let last = self.step == Step::Repository;
+        let dots = Step::ALL.map(|step| {
+            let here = step == self.step;
+            div()
+                .h(zoomed(8.))
+                .w(zoomed(if here { 26. } else { 8. }))
+                .rounded_full()
+                .bg(ink.opacity(if here { 1. } else { 0.2 }))
+        });
+        let position = t!(
+            "setup.position",
+            step = self.step as usize + 1,
+            count = Step::ALL.len()
+        );
+        div()
+            .flex_none()
+            .h(zoomed(64.))
+            .px_6()
+            .flex()
+            .items_center()
+            .child(div().flex_1().flex().when(!last, |side| {
+                side.child(
+                    div()
+                        .id("setup-skip")
+                        .test_support()
+                        .cursor_pointer()
+                        .text_color(quiet)
+                        .hover(move |d| d.text_color(ink))
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            view.show(Step::Repository, window, cx)
+                        }))
+                        .child(t!("setup.skip")),
+                )
+            }))
+            .child(
+                div()
+                    .id("setup-step")
+                    .test_support()
+                    .aria_label(position.into_owned())
+                    .flex()
+                    .gap_2()
+                    .children(dots),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .when(self.step != Step::Language, |side| {
+                        side.child(
+                            button("setup-back", t!("setup.back"), false, cx)
+                                .on_click(cx.listener(|view, _, window, cx| view.back(window, cx))),
+                        )
+                    })
+                    .child(match last {
+                        true => button("setup-later", t!("setup.later"), true, cx)
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(SetupEnd::Later))),
+                        false => button("setup-next", t!("setup.next"), true, cx)
+                            .on_click(cx.listener(|view, _, window, cx| view.next(window, cx))),
+                    }),
+            )
+    }
+}
+
+impl Render for SetupView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let look = skin(cx);
+        let (muted, border) = (cx.theme().muted_foreground, cx.theme().border);
+        let background = cx.theme().background;
+        let [title, text] = self.step.texts();
+        div()
+            .id("setup")
+            .test_support()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "enter" && view.focus.is_focused(window) {
+                    view.next(window, cx);
+                }
+            }))
+            .size_full()
+            .flex()
+            .flex_col()
+            .text_size(zoomed(look.text))
+            .child(
+                div()
+                    .id(("setup-page", self.step as usize))
+                    .flex_1()
+                    .min_h_0()
+                    .mx(zoomed(look.gutter))
+                    .mt(zoomed(look.gutter))
+                    .overflow_y_scroll()
+                    .rounded(zoomed(look.pane_radius))
+                    .border_1()
+                    .border_color(border)
+                    .bg(background)
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .p(zoomed(40.))
+                    .child(
+                        div()
+                            .w_full()
+                            .max_w(zoomed(WIDTH))
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .gap_6()
+                            .when(self.step == Step::Language, |page| {
+                                page.child(logo(zoomed(72.)))
+                            })
+                            .child(
+                                div()
+                                    .child(
+                                        div()
+                                            .text_2xl()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(title),
+                                    )
+                                    .child(div().pt_1().text_color(muted).child(text)),
+                            )
+                            .child(self.content(cx)),
+                    ),
+            )
+            .child(self.footer(cx))
+    }
+}
+
+fn button(
+    id: &'static str,
+    name: impl Into<SharedString>,
+    main: bool,
+    cx: &App,
+) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement {
     let theme = cx.theme();
-    let (muted, primary, on_primary) = (
-        shell::quiet_text(cx),
-        theme.primary,
-        theme.primary_foreground,
-    );
-    let languages = Language::ALL.map(|language| {
-        choice(
+    let (background, text) = match main {
+        true => (theme.primary, theme.primary_foreground),
+        false => (theme.foreground.opacity(0.1), theme.foreground),
+    };
+    div()
+        .id(id)
+        .test_support()
+        .px_4()
+        .py_2()
+        .rounded(zoomed(skin(cx).row_radius))
+        .cursor_pointer()
+        .font_weight(FontWeight::MEDIUM)
+        .bg(background)
+        .text_color(text)
+        .child(name.into())
+}
+
+fn languages(cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let boxes = Language::ALL.map(|language| {
+        let name = language.native_name();
+        let selected = current_language() == language;
+        frame(
             ("setup-language", language as usize),
-            language.native_name(),
-            current_language() == language,
+            name.into(),
+            selected,
             cx,
+        )
+        .flex_1()
+        .py_4()
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
+        .child(
+            div()
+                .text_color(muted)
+                .child(t!("setup.interface", locale = language.code())),
         )
         .on_click(move |_, _, cx| change_language(language, cx))
     });
-    let appearances = Appearance::ALL.map(|appearance| {
-        let name = t!(format!("settings.appearance.{}", appearance.code())).into_owned();
-        choice(
-            ("setup-appearance", appearance as usize),
-            name,
-            current_appearance(cx) == appearance,
-            cx,
-        )
-        .on_click(move |_, _, cx| change_appearance(appearance, cx))
-    });
-    let title = |text: SharedString| div().pt_4().pb_1().text_sm().text_color(muted).child(text);
-    div()
-        .id("setup")
-        .test_support()
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .items_center()
-        .pt(zoomed(60.))
-        .pb(zoomed(40.))
-        .child(
-            div()
-                .w(zoomed(WIDTH))
-                .flex_none()
-                .flex()
-                .flex_col()
-                .child(logo(zoomed(56.)))
-                .child(div().pt_4().text_2xl().child(t!("setup.title")))
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(t!("setup.subtitle")),
-                )
-                .child(title(t!("settings.language.group").into()))
-                .child(div().flex().gap_2().children(languages))
-                .child(title(t!("settings.appearance.group").into()))
-                .child(div().flex().gap_2().children(appearances))
-                .child(title(t!("setup.git").into()))
-                .child(git_choices(cx))
-                .child(
-                    div().pt_6().flex().justify_end().child(
-                        div()
-                            .id("setup-start")
-                            .test_support()
-                            .px_4()
-                            .py_2()
-                            .rounded(zoomed(skin(cx).row_radius))
-                            .cursor_pointer()
-                            .bg(primary)
-                            .text_color(on_primary)
-                            .on_click(cx.listener(|workspace, _, window, cx| {
-                                workspace.finish_setup(window, cx)
-                            }))
-                            .child(t!("setup.start")),
-                    ),
-                ),
-        )
-        .into_any_element()
+    div().flex().gap_3().children(boxes).into_any_element()
+}
+
+/// A way to get a first repository.
+fn start(
+    name: &'static str,
+    icon: IconName,
+    end: SetupEnd,
+    cx: &mut Context<SetupView>,
+) -> AnyElement {
+    let theme = cx.theme();
+    let (muted, primary, on_primary) = (
+        theme.muted_foreground,
+        theme.primary,
+        theme.primary_foreground,
+    );
+    let title: SharedString = t!(format!("setup.{name}.title")).into_owned().into();
+    let text = t!(format!("setup.{name}.text")).into_owned();
+    let radius = skin(cx).row_radius;
+    frame(
+        ElementId::Name(format!("setup-{name}").into()),
+        title.clone(),
+        false,
+        cx,
+    )
+    .flex()
+    .items_center()
+    .gap_4()
+    .py_3()
+    .child(
+        div()
+            .flex_none()
+            .size(zoomed(40.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(zoomed(radius))
+            .bg(primary)
+            .text_color(on_primary)
+            .child(Icon::new(icon).small()),
+    )
+    .child(
+        div()
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+            .child(div().text_color(muted).child(text)),
+    )
+    .on_click(cx.listener(move |_, _, _, cx| cx.emit(end)))
+    .into_any_element()
 }
 
 /// A box to click, marked when it is the current choice.
@@ -131,11 +504,10 @@ fn frame(
     let theme = cx.theme();
     let (border, hover) = (theme.border, theme.list_hover);
     let (active, primary) = (theme.list_active, theme.primary);
-    let state = if selected { " ✓" } else { "" };
     div()
         .id(id)
         .test_support()
-        .aria_label(format!("{label}{state}"))
+        .aria_label(form::marked(&label, selected))
         .px_3()
         .py_2()
         .rounded(zoomed(skin(cx).row_radius))
@@ -147,25 +519,10 @@ fn frame(
         })
 }
 
-fn choice(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    selected: bool,
-    cx: &App,
-) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement {
-    let label = label.into();
-    frame(id, label.clone(), selected, cx)
-        .flex_1()
-        .flex()
-        .justify_center()
-        .text_sm()
-        .child(label)
-}
-
-fn git_choices(cx: &mut Context<Workspace>) -> AnyElement {
-    let muted = shell::quiet_text(cx);
+fn git_choices(cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
     let known = known_gits(cx);
-    let list = div().flex().flex_col().gap_2().text_sm();
+    let list = div().flex().flex_col().gap_2();
     let Some(programs) = known.programs() else {
         return list
             .child(
@@ -233,7 +590,6 @@ pub(super) fn refused(known: &KnownGits, cx: &App) -> Option<impl IntoElement> {
             .id("not-git")
             .test_support()
             .aria_label(text.clone())
-            .text_sm()
             .text_color(cx.theme().danger)
             .child(text),
     )
