@@ -376,6 +376,8 @@ fn a_window_opened_on_a_repository_leaves_the_session_alone(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn a_repository_that_disappeared_is_skipped(cx: &mut TestAppContext) {
     let mut tabs = open_session(cx, &["alpha", "beta", "gamma"]);
+    // A watcher still running would see the deletion from its own thread.
+    tabs.quit(cx);
     std::fs::remove_dir_all(&tabs.repos[0]).unwrap();
     tabs.relaunch(cx);
     assert_eq!(tabs.names(cx), ["beta", "gamma"]);
