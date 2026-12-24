@@ -46,6 +46,8 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 - Stashes drawn as dashed boxes, linked to the commit they were made on.
 - Uncommitted changes in a row above the commits: unstaged and staged files, with their diffs,
   updated as you save.
+- Select text with the mouse in a diff or a blame and copy it (⌘C, ⌘A or right click), without the line
+  numbers and the + and − signs; side by side, only the side you started on is taken.
 - Stage, unstage or discard files; stage hunks or single lines from the diff; commit and amend.
 - Stash, pop, apply and drop.
 - Side panel with local branches grouped in folders, remotes, stashes and tags, plus a filter.
@@ -189,7 +191,7 @@ Run `make install` again after pulling new changes.
 | ⇧↑ / ⇧↓ | Select one commit more or less |
 | ⌘ click, ⇧ click | Add or take out a commit, select up to a commit |
 | ⌘P | Command palette: actions, branches and files (⌘↵: checkout or editor, Tab: more actions) |
-| ⌘F | Search the history (Enter: search, then next match; ↓ / ↑: next, previous) |
+| ⌘F | Search the history (Enter: search now, then next match; ↓ / ↑: next, previous) |
 | ⌘⌥F | Filter branches and tags |
 | ⌘J | Show or hide the branch panel |
 | ⌘O | Open a repository in a tab |

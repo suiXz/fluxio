@@ -6,7 +6,7 @@ use fluxio_core::{ChangeArea, ChangeStatus, DiffLine, LineKind};
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, SharedString, TestSupportExt, div, prelude::*,
+    AnyElement, App, ClickEvent, Context, ElementId, SharedString, TestSupportExt, div, prelude::*,
 };
 use rust_i18n::t;
 
@@ -57,6 +57,22 @@ impl RepoView {
         self.line_selection.lines.contains(&line)
     }
 
+    /// A click chooses the line, unless it selected text.
+    pub(super) fn click_line(
+        &mut self,
+        line: LinePosition,
+        event: &ClickEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let shift = event.modifiers().shift;
+        match event.click_count() {
+            0 | 1 if self.code_selection.is_empty() => self.select_line(line, shift, cx),
+            // A word is being selected: the first click did not mean the line.
+            2 if !shift => self.select_line(line, false, cx),
+            _ => {}
+        }
+    }
+
     /// Selects a changed line or not; with ⇧, selects every changed line from the last one clicked.
     pub fn select_line(&mut self, line: LinePosition, extend: bool, cx: &mut Context<Self>) {
         if self.splittable_area().is_none() {
@@ -84,6 +100,16 @@ impl RepoView {
             .collect();
         self.line_selection.lines.extend(added);
         cx.notify();
+    }
+
+    /// Text of the selected lines, in the order of the file.
+    pub(super) fn selected_lines_text(&self) -> Option<String> {
+        let doc = self.diff_document()?;
+        let lines = self.line_selection.lines.iter();
+        let lines: Vec<&str> = lines
+            .filter_map(|&(h, l)| Some(doc.diff.hunks.get(h)?.lines.get(l)?.content.as_str()))
+            .collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
     pub(super) fn clear_line_selection(&mut self, cx: &mut Context<Self>) {

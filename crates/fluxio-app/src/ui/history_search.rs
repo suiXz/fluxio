@@ -31,6 +31,10 @@ use crate::settings::Language;
 
 /// Pause in the typing after which the messages of the commits are read.
 const TYPING_PAUSE: Duration = Duration::from_millis(150);
+/// Pause in the typing after which git reads the changes: a longer work, so a longer pause.
+const GIT_PAUSE: Duration = Duration::from_millis(800);
+/// Letters needed for that search to start without ↵.
+const GIT_LETTERS: usize = 2;
 /// Least time between two updates of the graph.
 const UPDATE_EVERY: Duration = Duration::from_millis(250);
 /// Commits whose message is read between two looks at a stop.
@@ -79,6 +83,8 @@ pub(super) struct SearchUi {
     searched: Option<Arc<RepoSnapshot>>,
     /// The search itself, then those of the commits that came since.
     jobs: Vec<Job>,
+    /// The search that starts when the typing pauses.
+    waiting: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -253,6 +259,7 @@ impl RepoView {
             lines: 1,
             searched: None,
             jobs: Vec::new(),
+            waiting: None,
             _subscriptions: subscriptions,
         });
         self.follow_typing(cx);
@@ -285,22 +292,46 @@ impl RepoView {
         }
     }
 
-    /// Searches at each letter what is already in memory; what git must read waits for ↵.
+    /// Searches at each letter what is already in memory; what git must read waits for a pause, or ↵.
     fn follow_typing(&mut self, cx: &mut Context<Self>) {
-        if self.search_is_late(cx) == Some(false) {
-            self.run_search(cx);
+        match self.search_is_late(cx) {
+            Some(false) => self.run_search(cx),
+            Some(true) => self.search_after_pause(cx),
+            None => self.forget_waiting(),
         }
         cx.notify();
     }
 
-    /// Whether the fields ask for something else than what was searched, and need ↵ for it.
+    /// Starts the search when nothing changes for a while.
+    fn search_after_pause(&mut self, cx: &mut Context<Self>) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        let query = search.wanted(cx);
+        let long_enough = |text: &str| text.trim().chars().count() >= GIT_LETTERS;
+        let ready = long_enough(&query.text) || long_enough(&query.filters.path);
+        search.waiting = ready.then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(GIT_PAUSE).await;
+                let _ = this.update(cx, |view, cx| view.run_search(cx));
+            })
+        });
+    }
+
+    fn forget_waiting(&mut self) {
+        if let Some(search) = &mut self.search {
+            search.waiting = None;
+        }
+    }
+
+    /// Whether the fields ask for something else than what was searched, and need a pause or ↵ for it.
     fn search_is_late(&self, cx: &App) -> Option<bool> {
         let search = self.search.as_ref()?;
         let wanted = search.wanted(cx);
         (wanted != search.state.query).then(|| wanted.reads_changes())
     }
 
-    /// Whether ↵ would start a search.
+    /// Whether a search is still to start, at ↵ or after a pause.
     pub(super) fn search_waits_for_enter(&self, cx: &App) -> bool {
         self.search_is_late(cx) == Some(true)
     }
@@ -380,7 +411,7 @@ impl RepoView {
         let ran = self.search().is_some_and(SearchState::is_active);
         match self.search_is_late(cx) {
             Some(needs_enter) if ran || !needs_enter => self.run_search(cx),
-            _ => cx.notify(),
+            _ => self.follow_typing(cx),
         }
     }
 
@@ -392,6 +423,7 @@ impl RepoView {
         let query = search.wanted(cx);
         let plan = query.plan(&snapshot, &HashSet::new());
         search.jobs.clear();
+        search.waiting = None;
         search.state = SearchState::new(query);
         search.progress = SearchProgress::Done;
         search.searched = Some(snapshot);
