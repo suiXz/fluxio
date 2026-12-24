@@ -310,7 +310,7 @@ pub(super) fn small_button(
         .aria_label(label)
         .flex_none()
         .px_1p5()
-        .rounded_full()
+        .rounded(zoomed(skin(cx).button_radius))
         .border_1()
         .border_color(border)
         .text_xs()

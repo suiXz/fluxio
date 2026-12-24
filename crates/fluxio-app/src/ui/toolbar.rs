@@ -20,9 +20,9 @@ use super::theme::skin;
 use super::{icons, zoomed};
 use crate::i18n::current_language;
 use crate::model::branch_state::BranchState;
+use crate::model::skin::ActionStyle;
 
 /// Text of the branch, the title of the window.
-const BRANCH_TEXT: f32 = 15.0;
 const GROUP_HEIGHT: f32 = 34.0;
 
 impl RepoView {
@@ -234,7 +234,7 @@ fn place(view: &RepoView, cx: &Context<RepoView>) -> impl IntoElement {
                 .aria_label(name.clone())
                 .min_w_0()
                 .truncate()
-                .text_size(zoomed(BRANCH_TEXT))
+                .text_size(zoomed(skin(cx).place_text))
                 .font_weight(FontWeight::BOLD)
                 .child(name)
         }))
@@ -272,7 +272,7 @@ fn running(view: &RepoView, cx: &Context<RepoView>) -> Option<impl IntoElement> 
                         .id("git-stop")
                         .test_support()
                         .px_2()
-                        .rounded_full()
+                        .rounded(zoomed(skin(cx).button_radius))
                         .border_1()
                         .border_color(theme.border)
                         .cursor_pointer()
@@ -335,15 +335,17 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
         .child(local)
 }
 
-/// Buttons that go together, in one capsule.
+/// Buttons that go together, in one capsule where the theme has some.
 fn group(cx: &Context<RepoView>) -> Div {
     let theme = cx.theme();
-    div()
+    let group = div().flex().items_center();
+    if skin(cx).actions == ActionStyle::Flat {
+        return group.gap_1();
+    }
+    group
         .h(zoomed(GROUP_HEIGHT))
         .px_1()
-        .flex()
-        .items_center()
-        .rounded_full()
+        .rounded(zoomed(skin(cx).button_radius))
         .border_1()
         .border_color(theme.border)
         .bg(theme.group_box)
@@ -375,6 +377,8 @@ fn button(
 ) -> AnyElement {
     let theme = cx.theme();
     let hover = theme.list_hover;
+    let (primary, on_primary) = (theme.primary, theme.primary_foreground);
+    let stands_out = skin(cx).actions == ActionStyle::Flat && matches!(command, RepoCommand::Push);
     // Not `Command::reason`: a short action must not make the toolbar blink.
     let ready = view.snapshot().is_some() && view.command_reason(&command).is_none();
     let usable = ready && !view.acting_slowly;
@@ -397,11 +401,17 @@ fn button(
         .flex()
         .items_center()
         .gap_2()
-        .rounded_full()
+        .rounded(zoomed(skin(cx).button_radius))
         .map(|button| match usable {
             true => button
                 .cursor_pointer()
-                .hover(move |d| d.bg(hover))
+                .map(|button| match stands_out {
+                    true => button
+                        .bg(primary)
+                        .text_color(on_primary)
+                        .font_weight(FontWeight::MEDIUM),
+                    false => button.hover(move |d| d.bg(hover)),
+                })
                 .on_click(
                     cx.listener(move |view, _, window, cx| view.run_command(&command, window, cx)),
                 ),

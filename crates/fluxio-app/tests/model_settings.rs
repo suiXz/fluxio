@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use fluxio_app::settings::{Appearance, Column, Columns, DiffLayout, Language, Settings};
+use fluxio_app::settings::{Appearance, Column, Columns, DiffLayout, Language, Settings, SkinName};
 
 #[test]
 fn missing_file_gives_defaults() {
@@ -227,4 +227,37 @@ fn the_pull_mode_is_kept_by_repository_until_it_is_removed() {
     let loaded = Settings::load(dir.path());
     assert_eq!(loaded.pull_mode(&b), PullMode::Merge);
     assert_eq!(loaded.pull_mode(&a), PullMode::Rebase);
+}
+
+#[test]
+fn an_unknown_theme_gives_lagon_and_keeps_the_rest() {
+    assert_eq!(Settings::default().theme, SkinName::Lagon);
+    for value in [r#""granit""#, "1"] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("settings.json"),
+            format!(r#"{{"zoom": 1.2, "theme": {value}}}"#),
+        )
+        .unwrap();
+        let settings = Settings::load(dir.path());
+        assert_eq!(settings.theme, SkinName::Lagon);
+        assert_eq!(settings.zoom, 1.2);
+    }
+}
+
+#[test]
+fn each_theme_is_saved_by_its_name() {
+    for theme in SkinName::ALL {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Settings {
+            theme,
+            ..Settings::default()
+        };
+        settings.save(dir.path()).unwrap();
+        assert_eq!(Settings::load(dir.path()).theme, theme);
+        let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+        let expected = format!(r#""theme": "{}""#, theme.code());
+        assert!(text.contains(&expected), "{text}");
+        assert_eq!(theme.skin().name.to_lowercase(), theme.code());
+    }
 }

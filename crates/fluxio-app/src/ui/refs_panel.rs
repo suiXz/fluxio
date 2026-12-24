@@ -89,7 +89,7 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                     .id("refs-filter")
                     .prefix(Icon::new(icons::SEARCH).small().text_color(muted))
                     .bordered(false)
-                    .rounded_full()
+                    .rounded(zoomed(skin(cx).button_radius))
                     .bg(field)
                     .context_menu(edit_menu),
             ),

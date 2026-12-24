@@ -3,11 +3,11 @@ mod common;
 use std::path::Path;
 
 use common::{menu_items, open_demo};
-use fluxio_app::settings::Settings;
+use fluxio_app::settings::{Settings, SkinName};
 use fluxio_app::ui::actions::{install_menus, register_app_actions};
 use fluxio_app::ui::settings_window::open_settings;
 use fluxio_app::ui::shell::NativeFrame;
-use fluxio_app::ui::theme::{apply_transparency, frame_opacity, transparency};
+use fluxio_app::ui::theme::{apply_transparency, frame_opacity, skin, transparency};
 use gpui_kit::test::{TestEventExt, TestWindowExt};
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, MouseButton, TestAppContext, point, px};
 
@@ -227,4 +227,26 @@ fn a_transparency_out_of_bounds_is_brought_back(cx: &mut TestAppContext) {
         apply_transparency(None, cx);
         assert_eq!(transparency(cx), 28);
     });
+}
+
+#[gpui_kit::test]
+fn a_theme_is_chosen_by_its_picture(cx: &mut TestAppContext) {
+    let (dir, _demo, handle, _view) = open_demo(cx);
+    cx.update(|cx| cx.set_global(NativeFrame(true)));
+    let settings = settings_of(cx, handle);
+    click(cx, settings, ("settings-page", 1usize));
+    let theme = |name: SkinName| ("theme", name as usize);
+    for name in SkinName::ALL {
+        click(cx, settings, theme(name));
+        assert_eq!(saved(dir.path()).theme, name);
+        cx.update(|cx| assert_eq!(skin(cx), name.skin()));
+        for other in SkinName::ALL {
+            let mark = if other == name { " ✓" } else { "" };
+            let expected = format!("{}{mark}", other.skin().name);
+            assert_eq!(label(cx, settings, theme(other)), Some(expected));
+        }
+        // The desktop only shows through a translucent theme.
+        let transparency = label(cx, settings, "settings-transparency");
+        assert_eq!(transparency.is_some(), name.skin().is_translucent());
+    }
 }

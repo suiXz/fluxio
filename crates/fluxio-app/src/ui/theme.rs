@@ -1,11 +1,12 @@
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use gpui_kit::component::highlighter::HighlightTheme;
-use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeSet};
-use gpui_kit::{App, Global, Hsla, WindowAppearance};
+use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeSet, try_parse_color};
+use gpui_kit::{App, Global, Hsla, SharedString, WindowAppearance};
 
-use crate::model::skin::{LAGON, Skin};
-use crate::settings::{Appearance, Settings, settings_dir};
+use crate::model::skin::{LAGON, Shades, Skin};
+use crate::settings::{Appearance, Settings, SkinName, settings_dir};
 
 /// The appearance chosen in Settings, kept so that windows know whether to follow macOS.
 pub struct CurrentAppearance(pub Appearance);
@@ -59,6 +60,16 @@ pub fn follow_system(cx: &mut App) {
     }
 }
 
+/// What GPUI Kit calls the font of the system.
+const SYSTEM_FONT: &str = ".SystemUIFont";
+
+static FONTS: [&[u8]; 4] = [
+    include_bytes!("../../assets/fonts/Geist-Regular.ttf"),
+    include_bytes!("../../assets/fonts/Geist-Medium.ttf"),
+    include_bytes!("../../assets/fonts/Geist-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/Geist-Bold.ttf"),
+];
+
 struct CurrentSkin(&'static Skin);
 
 impl Global for CurrentSkin {}
@@ -108,6 +119,53 @@ pub fn apply_skin(skin: &'static Skin, cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// Saves the theme then shows it at once in every window.
+pub fn change_skin(name: SkinName, cx: &mut App) {
+    let dir = settings_dir(cx);
+    let mut settings = Settings::load(&dir);
+    settings.theme = name;
+    let _ = settings.save(&dir);
+    apply_skin(name.skin(), cx);
+}
+
+/// Makes the fonts shipped with the app known; without them a theme falls back to another font.
+pub fn load_fonts(cx: &App) {
+    let fonts = FONTS.iter().map(|font| Cow::Borrowed(*font)).collect();
+    if let Err(err) = cx.text_system().add_fonts(fonts) {
+        eprintln!("unreadable fonts: {err}");
+    }
+}
+
+/// Colors of a theme that may not be the current one, to draw a small picture of it.
+pub struct Preview {
+    pub frame: Hsla,
+    pub page: Hsla,
+    pub panel: Hsla,
+    pub line: Hsla,
+    pub selection: Hsla,
+}
+
+pub fn preview(skin: &Skin, dark: bool) -> Option<Preview> {
+    let set: ThemeSet = serde_json::from_str(skin.palette).ok()?;
+    let config = set.themes.into_iter().find(|t| t.mode.is_dark() == dark)?;
+    let color = |text: &Option<SharedString>| try_parse_color(text.as_ref()?).ok();
+    let colors = &config.colors;
+    Some(Preview {
+        frame: color(&colors.title_bar)?,
+        page: color(&colors.background)?,
+        panel: color(&colors.sidebar)?,
+        line: color(&colors.border)?,
+        selection: shade(&skin.selection, dark),
+    })
+}
+
+fn shade(shades: &Shades, dark: bool) -> Hsla {
+    rgb_hex(match dark {
+        true => shades.on_dark,
+        false => shades.on_light,
+    })
+}
+
 /// Hands both color sets of `skin` to GPUI Kit, which shows one at the next change of mode.
 fn load_palette(skin: &Skin, cx: &mut App) {
     let set: ThemeSet = match serde_json::from_str(skin.palette) {
@@ -128,6 +186,8 @@ fn load_palette(skin: &Skin, cx: &mut App) {
         let style = config.highlight.get_or_insert_with(|| code.style.clone());
         style.syntax = code.style.syntax.clone();
         style.status = code.style.status.clone();
+        // GPUI Kit keeps the font of the theme before when this one names none.
+        config.font_family.get_or_insert(SYSTEM_FONT.into());
         match config.mode {
             ThemeMode::Light => theme.light_theme = Rc::new(config),
             ThemeMode::Dark => theme.dark_theme = Rc::new(config),
@@ -137,11 +197,7 @@ fn load_palette(skin: &Skin, cx: &mut App) {
 
 /// Background of a selected row. GPUI Kit has a token for it, but keeps it almost transparent.
 pub fn selection(cx: &App) -> Hsla {
-    let shades = &skin(cx).selection;
-    rgb_hex(match cx.theme().is_dark() {
-        true => shades.on_dark,
-        false => shades.on_light,
-    })
+    shade(&skin(cx).selection, cx.theme().is_dark())
 }
 
 /// Color of the less important text of a row: darker or lighter on a selected one.

@@ -16,6 +16,7 @@ use super::theme::{
     apply_transparency, change_appearance, change_transparency, current_appearance, skin,
     transparency,
 };
+use super::theme_picker::themes;
 use super::{app_window, icons, setup, shell, zoomed};
 use crate::command_line::{Installed, command_line};
 use crate::git_choice::{change_git, current_git, find_gits, known_gits, pick_git};
@@ -238,6 +239,7 @@ impl SettingsView {
     }
 
     fn content(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let themes = (self.page == Page::Appearance).then(|| themes(cx));
         let boxes = match self.page {
             Page::General => vec![vec![language_row(cx)], vec![setup_row(cx)]],
             Page::Appearance => {
@@ -254,10 +256,10 @@ impl SettingsView {
             ],
             Page::Apps => vec![app_rows(cx)],
         };
-        boxes
+        let boxes = boxes
             .into_iter()
-            .map(|rows| form::rows(rows, cx).into_any_element())
-            .collect()
+            .map(|rows| form::rows(rows, cx).into_any_element());
+        themes.into_iter().chain(boxes).collect()
     }
 }
 

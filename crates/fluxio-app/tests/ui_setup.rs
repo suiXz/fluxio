@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use common::{choose_in_menu, make_demo};
 use fluxio_app::git_choice::{GitSearch, current_git};
 use fluxio_app::i18n::{apply_language, current_language};
-use fluxio_app::settings::{Appearance, Language, Settings, SettingsDir};
+use fluxio_app::settings::{Appearance, Language, Settings, SettingsDir, SkinName};
 use fluxio_app::ui::settings_window::open_settings;
 use fluxio_app::ui::shell::NativeFrame;
 use fluxio_app::ui::workspace::open_workspace_window;
@@ -211,6 +211,9 @@ fn the_first_launch_goes_through_four_steps(cx: &mut TestAppContext) {
     assert!(fixture.label(cx, "settings-transparency").is_some());
     fixture.click(cx, ("settings-appearance", Appearance::Light as usize));
     assert_eq!(fixture.settings().appearance, Appearance::Light);
+    fixture.click(cx, ("theme", SkinName::Galet as usize));
+    assert_eq!(fixture.settings().theme, SkinName::Galet);
+    assert_eq!(fixture.label(cx, "settings-transparency"), None);
 
     fixture.click(cx, "setup-next");
     // The git of the terminal is chosen beforehand.

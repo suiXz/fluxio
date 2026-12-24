@@ -3,16 +3,27 @@
 /// The look of the interface, given as values: views read them and never ask which theme it is.
 #[derive(Debug, PartialEq)]
 pub struct Skin {
-    /// Colors of both modes, in the theme format of GPUI Kit.
+    /// Shown as it is in every language.
+    pub name: &'static str,
+    /// Colors and font of both modes, in the theme format of GPUI Kit.
     pub palette: &'static str,
     /// How opaque the frame is where the system blurs what is behind the window.
     pub frame_opacity: f32,
-    /// Space between the content pane and the edges of the window, and inside it around the panel.
+    /// Space between the content pane and the edges of the window.
     pub gutter: f32,
+    /// Space around the right panel; without any, a line separates it from the graph.
+    pub panel_gap: f32,
     pub pane_radius: f32,
     pub panel_radius: f32,
     /// Corners of a row, a tab or a small button.
     pub row_radius: f32,
+    /// Corners of the buttons and of the labels of the graph.
+    pub button_radius: f32,
+    pub label_radius: f32,
+    pub labels: LabelStyle,
+    pub actions: ActionStyle,
+    /// Size of the name of the branch, before the actions.
+    pub place_text: f32,
     /// Size of the text of the lists.
     pub text: f32,
     pub tab_bar_height: f32,
@@ -39,6 +50,24 @@ pub struct Skin {
     /// Behind a selected row.
     pub selection: Shades,
     pub lanes: LaneColors,
+}
+
+/// How the label of a branch or a tag is drawn in the graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LabelStyle {
+    /// Filled with the color of its lane.
+    Tinted,
+    /// A thin border, and a dot of the color of its lane.
+    Outlined,
+}
+
+/// How the actions at the top right are drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionStyle {
+    /// Grouped, all alike.
+    Capsules,
+    /// Side by side; Push stands out.
+    Flat,
 }
 
 /// The frame that lets the most through and still keeps the normal text readable on any desktop.
@@ -94,14 +123,24 @@ impl LaneColors {
     }
 }
 
+/// Rounder than any button is high.
+const PILL: f32 = 999.0;
+
 /// The default theme.
 pub static LAGON: Skin = Skin {
+    name: "Lagon",
     palette: include_str!("../../assets/themes/lagon.json"),
     frame_opacity: 0.72,
     gutter: 8.0,
+    panel_gap: 8.0,
     pane_radius: 14.0,
     panel_radius: 10.0,
     row_radius: 8.0,
+    button_radius: PILL,
+    label_radius: PILL,
+    labels: LabelStyle::Tinted,
+    actions: ActionStyle::Capsules,
+    place_text: 15.0,
     text: 13.0,
     tab_bar_height: 46.0,
     toolbar_height: 52.0,
@@ -127,6 +166,50 @@ pub static LAGON: Skin = Skin {
         on_light: [
             0x0A6FE0, 0xCC4C12, 0x23803A, 0x9240C4, 0x956200, 0x0B7A78, 0xC2185B, 0x4E5BC7,
             0x5A7A10, 0xA0522D,
+        ],
+    },
+};
+
+/// Calm: warm grays, only the graph has colors.
+pub static GALET: Skin = Skin {
+    name: "Galet",
+    palette: include_str!("../../assets/themes/galet.json"),
+    frame_opacity: 1.0,
+    gutter: 8.0,
+    panel_gap: 0.0,
+    pane_radius: 10.0,
+    panel_radius: 0.0,
+    row_radius: 6.0,
+    button_radius: 7.0,
+    label_radius: 5.0,
+    labels: LabelStyle::Outlined,
+    actions: ActionStyle::Flat,
+    place_text: 14.0,
+    text: 13.0,
+    tab_bar_height: 42.0,
+    toolbar_height: 46.0,
+    ref_row: 27.0,
+    file_row: 28.0,
+    commit_row: 30.0,
+    lane_width: 18.0,
+    line_width: 1.6,
+    node: 20.0,
+    band_opacity: 0.0,
+    link_opacity: 0.0,
+    bar_opacity: 0.0,
+    label_opacity: 0.0,
+    selection: Shades {
+        on_dark: 0x2C2B29,
+        on_light: 0xEFEDEA,
+    },
+    lanes: LaneColors {
+        on_dark: [
+            0x6EA8DC, 0xE0906F, 0x84B886, 0xB795D6, 0xD9B559, 0x62B5AE, 0xD98CA3, 0x9AA5DC,
+            0xAFC06C, 0xC9A27A,
+        ],
+        on_light: [
+            0x3B7AB3, 0xBD5C36, 0x4A8550, 0x855AA8, 0x94700F, 0x2A817B, 0xB04A6B, 0x5C67B0,
+            0x66802A, 0x96613A,
         ],
     },
 };

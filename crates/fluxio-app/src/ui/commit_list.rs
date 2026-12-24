@@ -24,7 +24,7 @@ use super::worktree_actions::WorktreeSource;
 use super::{scrolling, working, zoomed};
 use crate::model::format::{display_summary, initials, now_seconds, relative_date, tag_summary};
 use crate::model::geometry::Metrics;
-use crate::model::skin::Skin;
+use crate::model::skin::{LabelStyle, Skin};
 use crate::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
 use crate::settings::{Column, Columns};
 
@@ -42,6 +42,7 @@ const MESSAGE_INSET: f32 = 10.0;
 const LIST_INSET: f32 = 6.0;
 const LABEL_HEIGHT: f32 = 20.0;
 const LABEL_TEXT: f32 = 12.0;
+const LABEL_DOT: f32 = 6.0;
 /// Space before each optional column and at the end of a row.
 const COLUMN_GAP: f32 = 8.0;
 
@@ -635,9 +636,16 @@ fn refs_cell(
     };
     let places = places(&first.kind).into_iter().map(icon);
     let color = lane_hsla(lane, cx);
-    let (fill, ink) = match is_head {
-        true => (color, cx.theme().background),
-        false => (color.opacity(skin(cx).label_opacity), cx.theme().foreground),
+    let theme = cx.theme();
+    let outlined = skin(cx).labels == LabelStyle::Outlined;
+    let (fill, ink) = match (is_head, outlined) {
+        (true, true) => (theme.foreground, theme.background),
+        (true, false) => (color, theme.background),
+        (false, _) => (color.opacity(skin(cx).label_opacity), theme.foreground),
+    };
+    let line = match is_head {
+        true => theme.foreground,
+        false => theme.input,
     };
     let view_for_menu = view.clone();
     cell.pl_1()
@@ -653,8 +661,9 @@ fn refs_cell(
                 .items_center()
                 .gap_1()
                 .overflow_hidden()
-                .rounded_full()
+                .rounded(zoomed(skin(cx).label_radius))
                 .bg(fill)
+                .when(outlined, |label| label.border_1().border_color(line))
                 .text_color(ink)
                 .text_size(zoomed(LABEL_TEXT))
                 .when(is_head, |label| label.font_weight(FontWeight::MEDIUM))
@@ -683,6 +692,15 @@ fn refs_cell(
                             .child(Icon::new(icons::WORKTREE).xsmall()),
                     )
                 })
+                .children(outlined.then(|| {
+                    div()
+                        .id(("label-dot", row))
+                        .test_support()
+                        .flex_none()
+                        .size(zoomed(LABEL_DOT))
+                        .rounded_full()
+                        .bg(color)
+                }))
                 .children(is_head.then(|| icon(("label-current", icons::CURRENT))))
                 .child(div().min_w_0().truncate().child(text))
                 .children(places)

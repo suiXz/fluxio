@@ -1067,7 +1067,7 @@ pub(super) fn button<V: 'static>(
         .aria_label(text.clone())
         .px_3()
         .py_1()
-        .rounded_full()
+        .rounded(zoomed(skin(cx).button_radius))
         .map(|button| match look {
             Look::Plain => button
                 .cursor_pointer()
