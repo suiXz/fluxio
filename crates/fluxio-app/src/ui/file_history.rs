@@ -25,6 +25,18 @@ pub struct FileHistory {
     current: CommitId,
 }
 
+impl FileHistory {
+    /// Name of the file in the commit its history starts from.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// The commits listed; none while they are read.
+    pub fn commits(&self) -> impl Iterator<Item = &CommitId> {
+        self.revisions.iter().flatten().map(|r| &r.commit.id)
+    }
+}
+
 impl RepoView {
     pub fn file_history(&self) -> Option<&FileHistory> {
         self.history.as_ref()
@@ -65,6 +77,16 @@ impl RepoView {
         let Some((from, path)) = self.file_origin(path) else {
             return;
         };
+        self.open_history_from(from, path, cx);
+    }
+
+    /// Lists the commits that changed `path`, as named in `from`, down from there.
+    pub(super) fn open_history_from(
+        &mut self,
+        from: CommitId,
+        path: String,
+        cx: &mut Context<Self>,
+    ) {
         if self.comparison.take().is_some() {
             self.close_diff(cx);
         }

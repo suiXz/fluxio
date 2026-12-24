@@ -11,12 +11,12 @@ use super::repo_view::RepoView;
 use crate::open_with::{AppKind, current_app, working_file};
 
 impl RepoView {
-    fn operation(&self) -> Option<Operation> {
+    pub(super) fn operation(&self) -> Option<Operation> {
         self.snapshot()?.operation.clone()
     }
 
     /// Files git left for the user to resolve.
-    fn conflicts(&self) -> Vec<String> {
+    pub(super) fn conflicts(&self) -> Vec<String> {
         let files = self.working.files(ChangeArea::Unstaged).iter();
         let files = files.filter(|file| file.status == ChangeStatus::Conflicted);
         files.map(|file| file.path.clone()).collect()
@@ -45,7 +45,7 @@ impl RepoView {
     }
 
     /// A cherry-pick whose changes are already here: nothing is left to commit.
-    fn is_empty_pick(&self, operation: &Operation, conflicts: usize) -> bool {
+    pub(super) fn is_empty_pick(&self, operation: &Operation, conflicts: usize) -> bool {
         let staged = self.working.files(ChangeArea::Staged).is_empty();
         operation.kind == OperationKind::CherryPick && conflicts == 0 && staged
     }
@@ -63,10 +63,10 @@ impl RepoView {
     }
 }
 
-/// Where the operation is, then what is left to do.
-fn summary(operation: &Operation, conflicts: usize, empty: bool) -> String {
+/// What git stopped in, and at which commit.
+pub(super) fn operation_title(operation: &Operation) -> String {
     let sha = operation.commit.as_ref().map_or("", |id| id.short());
-    let what = match (operation.kind, operation.step) {
+    match (operation.kind, operation.step) {
         (OperationKind::Merge, _) => t!("operation.merge.title"),
         (OperationKind::Rebase, Some((step, total))) => {
             t!("operation.rebase.step", step = step, total = total)
@@ -74,7 +74,20 @@ fn summary(operation: &Operation, conflicts: usize, empty: bool) -> String {
         (OperationKind::Rebase, None) => t!("operation.rebase.title"),
         (OperationKind::CherryPick, _) => t!("operation.cherry_pick.title", sha = sha),
         (OperationKind::Revert, _) => t!("operation.revert.title", sha = sha),
-    };
+    }
+    .into_owned()
+}
+
+/// Whether the commit can be left out; an edit stop would lose the changes made to it.
+pub(super) fn can_skip(operation: &Operation, conflicts: usize) -> bool {
+    let editing = matches!(operation.stopped, Some(Stop::Edit(_))) && conflicts == 0;
+    let kinds = [OperationKind::Rebase, OperationKind::CherryPick];
+    !editing && kinds.contains(&operation.kind)
+}
+
+/// Where the operation is, then what is left to do.
+fn summary(operation: &Operation, conflicts: usize, empty: bool) -> String {
+    let what = operation_title(operation);
     let state = match conflicts {
         _ if empty => t!("operation.empty"),
         0 => t!("operation.resolved"),
@@ -120,7 +133,6 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
             .text_color(cx.theme().muted_foreground)
             .child(note)
     });
-    let editing = note.is_some();
     let theme = cx.theme();
     let warning = theme.warning;
     let usable = !view.is_acting();
@@ -142,12 +154,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
             |view, window, cx| view.resolve_first(window, cx),
         )
     });
-    // Skipping an edit stop would drop the commit with the changes made to it.
-    let skips = !editing
-        && matches!(
-            operation.kind,
-            OperationKind::Rebase | OperationKind::CherryPick
-        );
+    let skips = can_skip(&operation, conflicts);
     let keep = empty.then(|| {
         let text = t!("operation.keep_empty");
         button(

@@ -37,7 +37,8 @@ actions!(
         TakeBoth,
         SaveConflict,
         UndoLast,
-        ShowReflog
+        ShowReflog,
+        TogglePalette
     ]
 );
 
@@ -82,6 +83,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-shift-o", CloneRepo, None),
         KeyBinding::new("cmd-n", NewRepo, None),
         KeyBinding::new("escape", CloseOverlay, Some(DIALOG)),
+        KeyBinding::new("cmd-p", TogglePalette, None),
         KeyBinding::new("cmd-j", ToggleRefsPanel, Some(REPO_VIEW)),
         KeyBinding::new("cmd-y", ShowReflog, Some(REPO_VIEW)),
         KeyBinding::new("cmd-alt-f", FocusRefsFilter, Some(REPO_VIEW)),
@@ -156,6 +158,8 @@ pub fn install_menus(cx: &mut App) {
             MenuItem::action(t!("menu.file.close_window"), CloseWindow),
         ]),
         Menu::new(t!("menu.view.title")).items([
+            MenuItem::action(t!("palette.menu"), TogglePalette),
+            MenuItem::separator(),
             MenuItem::action(t!("menu.view.zoom_in"), ZoomIn),
             MenuItem::action(t!("menu.view.zoom_out"), ZoomOut),
             MenuItem::separator(),
