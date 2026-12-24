@@ -3,6 +3,35 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.21.0] - 2026-12-24
+
+### Added
+
+- Command palette (⌘P, *View › Command Palette…*): type a few letters to find an action, a branch, a
+  tag or a file. Words come in any order, without case or accents, and an action is found by its
+  English or its French name. What cannot be done now stays in the list, greyed, with the reason.
+- Enter shows a branch or a tag in the graph, even a hidden one; ⌘Enter checks it out. Enter lists the
+  history of a file from HEAD, or shows its diff if it was never committed; ⌘Enter opens it in your
+  editor. Tab lists the other actions of a branch, a tag or a file.
+- *Checkout a Branch…*, *Merge a Branch into…* and *Rebase … onto a Branch…* ask for the branch in the
+  palette.
+- With nothing typed, the palette offers the operation in progress, your last five choices in this
+  repository and the actions of the toolbar. Its last line searches the commits for what is typed.
+- *Fluxio › About Fluxio*: the version, the system and the chip, with a button to copy them, and
+  links to the list of versions, the source code and the licenses of the packages.
+- *Fluxio › Install the fluxio Command…* adds the `fluxio` command to the terminal, without a
+  password, and the same entry removes it. A file that is not from Fluxio is never replaced.
+
+### Changed
+
+- The entries of the toolbar and of the side panel that have nothing to do are greyed, such as *Pop*
+  without a stash or *Fetch* without a remote.
+
+### Fixed
+
+- Rebasing onto a branch without any commit in common did nothing: the entry is now greyed and says
+  why.
+
 ## [0.20.0] - 2026-12-24
 
 ### Added
@@ -404,6 +433,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.21.0]: https://github.com/suiXz/fluxio/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/suiXz/fluxio/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/suiXz/fluxio/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/suiXz/fluxio/compare/v0.17.0...v0.18.0

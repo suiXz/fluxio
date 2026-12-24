@@ -34,6 +34,9 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 
 ## Features
 
+- Command palette (⌘P): one field for every action, the branches and tags, and the files. Enter shows
+  a branch or the history of a file, ⌘Enter checks it out or opens it in your editor, Tab lists what
+  else can be done with it.
 - Clone a repository in its own tab, with its progress and a clean stop; start an empty one, or make
   one of a plain folder.
 - Commit graph with colored lanes, merges, octopus merges and orphan branches.
@@ -103,7 +106,7 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 
 ## Status
 
-Early days: **v0.20**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+Early days: **v0.21**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
 macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
 Windows will come later.
 
@@ -144,6 +147,7 @@ Run `make install` again after pulling new changes.
 | Keys | Action |
 |---|---|
 | ↑ / ↓ (or K / J) | Previous / next commit |
+| ⌘P | Command palette: actions, branches and files (⌘↵: checkout or editor, Tab: more actions) |
 | ⌘F | Search commits (Enter or ↓: next match, ↑: previous) |
 | ⌘⌥F | Filter branches and tags |
 | ⌘J | Show or hide the branch panel |
