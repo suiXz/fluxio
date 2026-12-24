@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use common::{git, open_repo};
+use common::{choose_in_menu, git, open_repo};
 use fluxio_app::open_with::{AppKind, OpenWith, change_app, containing_folder, working_file};
 use fluxio_app::ui::settings_window::open_settings;
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
@@ -149,19 +149,6 @@ fn nothing_is_offered_without_a_known_application(cx: &mut TestAppContext) {
     assert!(fixture.menu(cx, None).is_empty());
 }
 
-/// Clicks the centre of the element whose accessible name is `label`.
-fn click_label(cx: &mut TestAppContext, handle: AnyWindowHandle, label: &str) {
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        let centre = window.find_by_label(label).bounds().center();
-        window.pointer_move(centre, None, cx);
-        window.pointer_down(centre, MouseButton::Left, cx);
-        window.pointer_up(centre, MouseButton::Left, cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-}
-
 impl Fixture {
     /// Picks `path` with "Other…" in the Editor setting, which shows `current`; gives its window.
     fn pick_other_editor(
@@ -177,8 +164,14 @@ impl Fixture {
             .into_iter()
             .find(|window| *window != self.handle)
             .expect("settings window");
-        click_label(cx, settings, &format!("Editor: {current}"));
-        click_label(cx, settings, "Other…");
+        cx.update_window(settings, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(("settings-page", 3usize), cx);
+            window.render_frame(cx);
+            assert_eq!(window.find("settings-editor").label(), Some(current));
+        })
+        .unwrap();
+        choose_in_menu(cx, settings, "settings-editor", "Other…");
         assert!(cx.did_prompt_for_paths());
         cx.simulate_path_prompt_response(|options| {
             assert!(options.files && !options.directories && !options.multiple);
@@ -197,7 +190,7 @@ fn any_application_can_be_picked_as_the_editor(cx: &mut TestAppContext) {
     let settings = fixture.pick_other_editor(cx, "Zed", Some(custom.clone()));
     cx.update_window(settings, |_, window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find_by_label("Editor: My Editor").is_some());
+        assert_eq!(window.find("settings-editor").label(), Some("My Editor"));
     })
     .unwrap();
     fixture.menu(cx, Some("Open in My Editor"));
