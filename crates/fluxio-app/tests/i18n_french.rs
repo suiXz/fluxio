@@ -86,7 +86,7 @@ fn switching_language_updates_open_windows(cx: &mut TestAppContext) {
     cx.run_until_parked();
     // No forced frame: the window must have redrawn by itself.
     cx.update_window(handle, |_, window, _| {
-        assert_eq!(window.find("header-refs").label(), Some("BRANCHE / TAG"));
+        assert_eq!(window.find("header-refs").label(), Some("Branche / tag"));
     })
     .unwrap();
     cx.update(|cx| {
@@ -106,7 +106,7 @@ fn switching_language_updates_open_windows(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        assert_eq!(window.find("header-refs").label(), Some("BRANCH / TAG"));
+        assert_eq!(window.find("header-refs").label(), Some("Branch / tag"));
     })
     .unwrap();
 }
@@ -147,7 +147,7 @@ fn choosing_french_in_the_settings_window(cx: &mut TestAppContext) {
         Language::Fr
     );
     cx.update_window(handle, |_, window, _| {
-        assert_eq!(window.find("header-refs").label(), Some("BRANCHE / TAG"));
+        assert_eq!(window.find("header-refs").label(), Some("Branche / tag"));
     })
     .unwrap();
     cx.update_window(settings, |_, window, cx| {

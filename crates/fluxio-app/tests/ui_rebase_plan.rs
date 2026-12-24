@@ -2,7 +2,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use common::{git, open_demo, with_git};
+use common::{git, open_demo, resize, with_git};
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_core::RebaseAction;
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
@@ -422,6 +422,8 @@ fn a_squash_with_nothing_under_it_cannot_start(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_commit_menu_opens_the_plan_already_set(cx: &mut TestAppContext) {
     let fixture = open(cx, "feature/report");
+    // Room for the first commit, on the last row.
+    resize(cx, fixture.handle, 1200., 1000.);
     fixture.open_menu(cx, "Report filters");
     fixture.choose(cx, "Squash into the Commit Before");
     assert_eq!(fixture.summaries(cx).len(), 4);

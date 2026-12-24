@@ -18,6 +18,8 @@ use rust_i18n::t;
 use super::branch_actions::{Look, button};
 use super::picking::{Pick, PickEntry};
 use super::repo_view::RepoView;
+use super::theme::{muted_on, selection, skin};
+use super::zoomed;
 use crate::i18n::explain_read_error;
 
 /// Actions offered in the plan.
@@ -51,7 +53,7 @@ impl Render for DraggedStep {
         div()
             .px_3()
             .py_1()
-            .rounded_sm()
+            .rounded(zoomed(skin(cx).row_radius))
             .border_1()
             .border_color(theme.drag_border)
             .bg(theme.background)
@@ -694,7 +696,7 @@ pub(super) fn render(
     let (border, muted, selected_bg, hover) = (
         theme.border,
         theme.muted_foreground,
-        theme.list_active,
+        selection(cx),
         theme.list_hover,
     );
     let drop_border = theme.drag_border;
@@ -756,7 +758,7 @@ pub(super) fn render(
             .gap_1()
             .px_3()
             .py_2()
-            .rounded_md()
+            .rounded(zoomed(skin(cx).row_radius))
             .bg(warning.opacity(0.12))
             .text_xs()
             .children(pushed)
@@ -833,6 +835,7 @@ pub(super) fn render(
                     .text_color(muted)
                     .child(text)
             });
+        let muted = muted_on(index == open.selected, cx);
         let message = roots.contains(&index).then(|| {
             let editor = open
                 .editors
@@ -970,7 +973,7 @@ pub(super) fn render(
                 .overflow_y_scroll()
                 .border_1()
                 .border_color(border)
-                .rounded_md()
+                .rounded(zoomed(skin(cx).row_radius))
                 .children(rows)
                 .child(base_row),
         )

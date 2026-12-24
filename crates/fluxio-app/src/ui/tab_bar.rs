@@ -6,18 +6,26 @@ use std::path::{Path, PathBuf};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
-    AnyElement, Context, ElementId, Entity, SharedString, TestSupportExt, Window, div, prelude::*,
+    AnyElement, App, Context, ElementId, Entity, FontWeight, MouseButton, MouseDownEvent,
+    SharedString, TestSupportExt, Window, div, prelude::*,
 };
 use rust_i18n::t;
 
 use super::clone_view::CloneView;
 use super::icons;
 use super::repo_view::RepoView;
+use super::shell;
 use super::theme::skin;
 use super::workspace::Workspace;
 use super::zoomed;
 
 const MAX_TAB_WIDTH: f32 = 220.0;
+const TAB_HEIGHT: f32 = 28.0;
+
+/// The bar moves the window; what takes clicks in it does not.
+fn keep_window(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
+    window.prevent_default();
+}
 
 /// A repository open in a window.
 pub struct RepoTab {
@@ -43,7 +51,7 @@ impl Render for DraggedTab {
             .max_w(zoomed(MAX_TAB_WIDTH))
             .px_3()
             .py_1()
-            .rounded_sm()
+            .rounded(zoomed(skin(cx).row_radius))
             .border_1()
             .border_color(theme.drag_border)
             .bg(theme.background)
@@ -141,7 +149,7 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
                     match dragged.from.cmp(&i) {
                         Ordering::Less => tab.border_r_2(),
                         Ordering::Equal => tab,
-                        Ordering::Greater => tab.border_r_0().border_l_2(),
+                        Ordering::Greater => tab.border_l_2(),
                     }
                 })
                 .on_drop(cx.listener(move |workspace, dragged: &DraggedTab, _, cx| {
@@ -164,19 +172,19 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
         tabs.push(tab("tab-blank".into(), name, true, None, close, cx).into_any_element());
     }
     let theme = cx.theme();
-    let (hover, muted) = (theme.list_hover, theme.muted_foreground);
+    let (hover, muted) = (theme.list_hover, shell::quiet_text(cx));
+    let radius = skin(cx).row_radius;
     div()
         .id("tab-bar")
         .test_support()
         .flex_none()
         .h(zoomed(skin(cx).tab_bar_height))
         .w_full()
+        .px(zoomed(skin(cx).gutter))
         .flex()
         .items_center()
-        .bg(theme.sidebar)
-        .border_b_1()
-        .border_color(theme.border)
-        .text_sm()
+        .gap_1()
+        .text_size(zoomed(skin(cx).text))
         // Anywhere else in the bar: after the other tabs.
         .on_drop(cx.listener(|workspace, dragged: &DraggedTab, _, cx| {
             workspace.move_tab(&dragged.path, usize::MAX, cx)
@@ -187,14 +195,14 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
                 .test_support()
                 .aria_label(t!("tabs.open_repo"))
                 .flex_none()
-                .h_full()
-                .px_3()
+                .h(zoomed(TAB_HEIGHT))
+                .px_2()
                 .flex()
                 .items_center()
-                .border_r_1()
-                .border_color(theme.border)
+                .rounded(zoomed(radius))
                 .text_color(muted)
                 .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, keep_window)
                 .hover(move |d| d.bg(hover))
                 .tooltip(|window, cx| {
                     Tooltip::new(SharedString::from(t!("tabs.open_repo"))).build(window, cx)
@@ -213,16 +221,19 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
                     .test_support()
                     .aria_label(t!("tabs.new"))
                     .flex_none()
-                    .mx_1()
+                    .h(zoomed(TAB_HEIGHT))
                     .px_2()
-                    .rounded_sm()
+                    .flex()
+                    .items_center()
+                    .rounded(zoomed(radius))
                     .text_color(muted)
                     .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, keep_window)
                     .hover(move |d| d.bg(hover))
                     .on_click(
                         cx.listener(|workspace, _, window, cx| workspace.show_welcome(window, cx)),
                     )
-                    .child("+"),
+                    .child(Icon::new(icons::NEW_TAB).small()),
             )
         })
         .into_any_element()
@@ -252,13 +263,12 @@ fn tab(
     cx: &Context<Workspace>,
 ) -> impl StatefulInteractiveElement + IntoElement + use<> {
     let theme = cx.theme();
-    let (background, hover, muted) = (theme.background, theme.list_hover, theme.muted_foreground);
+    let (active, hover, muted) = (theme.accent, theme.list_hover, shell::quiet_text(cx));
     div()
         .id(id)
         .test_support()
         .aria_label(name.clone())
-        .h_full()
-        .flex_1()
+        .h(zoomed(TAB_HEIGHT))
         .min_w_0()
         .max_w(zoomed(MAX_TAB_WIDTH))
         .pl_3()
@@ -266,10 +276,10 @@ fn tab(
         .flex()
         .items_center()
         .gap_1()
-        .border_r_1()
-        .border_color(theme.border)
+        .rounded(zoomed(skin(cx).row_radius))
         .cursor_pointer()
-        .when(shown, |tab| tab.bg(background))
+        .on_mouse_down(MouseButton::Left, keep_window)
+        .when(shown, |tab| tab.bg(active).font_weight(FontWeight::MEDIUM))
         .when(!shown, |tab| {
             tab.text_color(muted).hover(move |d| d.bg(hover))
         })
@@ -283,16 +293,16 @@ fn close_button(
     cx: &Context<Workspace>,
 ) -> impl StatefulInteractiveElement + IntoElement + use<> {
     let theme = cx.theme();
-    let (hover, muted) = (theme.list_active, theme.muted_foreground);
+    let (hover, muted) = (theme.accent, shell::quiet_text(cx));
     div()
         .id(id)
         .test_support()
         .aria_label(t!("tabs.close"))
         .flex_none()
         .px_1()
-        .rounded_sm()
-        .text_xs()
+        .py_1()
+        .rounded_full()
         .text_color(muted)
         .hover(move |d| d.bg(hover))
-        .child("✕")
+        .child(Icon::new(icons::CLOSE).xsmall())
 }

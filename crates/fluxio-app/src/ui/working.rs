@@ -9,8 +9,8 @@ use fluxio_core::{
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
-    AnyElement, Context, ElementId, ScrollStrategy, SharedString, TestSupportExt, Window, div,
-    point, prelude::*, px, size,
+    AnyElement, Context, ElementId, FontWeight, ScrollStrategy, SharedString, TestSupportExt,
+    Window, div, point, prelude::*, px, size,
 };
 use rust_i18n::t;
 
@@ -19,7 +19,7 @@ use super::commit_list::row_frame;
 use super::detail_panel::{FileRow, change_row};
 use super::graph_cell::{CellContent, NodeStyle};
 use super::repo_view::{DiffSource, RepoView};
-use super::theme::skin;
+use super::theme::{muted_on, selection, skin};
 use super::{scrolling, zoomed};
 use crate::i18n::explain_read_error;
 
@@ -248,12 +248,12 @@ pub(super) fn render_row(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElem
         labelled: false,
         dimmed: false,
     };
-    let muted = cx.theme().muted_foreground;
+    let muted = muted_on(view.on_working(), cx);
     row_frame(view, graph_row, content, title.clone(), cx)
         .id("working-row")
         .test_support()
         .aria_label(format!("{title}, {count}"))
-        .when(view.on_working(), |row| row.bg(cx.theme().list_active))
+        .when(view.on_working(), |row| row.bg(selection(cx)))
         .on_click(cx.listener(|view, _, window, cx| {
             view.list_focus.focus(window, cx);
             view.select_working(cx);
@@ -310,7 +310,7 @@ pub(super) fn small_button(
         .aria_label(label)
         .flex_none()
         .px_1p5()
-        .rounded_sm()
+        .rounded_full()
         .border_1()
         .border_color(border)
         .text_xs()
@@ -459,13 +459,15 @@ fn group(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyEl
                 .flex_wrap()
                 .items_center()
                 .gap_1()
-                .child(div().flex_none().child(title))
+                .px(zoomed(8.))
                 .child(
                     div()
-                        .px_1p5()
-                        .rounded_full()
-                        .bg(theme.muted)
-                        .text_xs()
+                        .flex_none()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .child(
+                    div()
                         .text_color(theme.muted_foreground)
                         .child(count.to_string()),
                 )
@@ -479,18 +481,11 @@ fn group(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyEl
                         .children(button),
                 ),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .p_1p5()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.background)
-                .child(scrolling(scrolled, list, scroll, px(0.))),
-        )
+        .child(div().flex_1().min_h_0().flex().flex_col().child(scrolling(
+            scrolled,
+            list,
+            scroll,
+            px(0.),
+        )))
         .into_any_element()
 }

@@ -13,6 +13,7 @@ use rust_i18n::t;
 use super::branch_actions::{Look, Prompt, button, buttons, title};
 use super::picking::{Pick, PickEntry};
 use super::repo_view::RepoView;
+use super::theme::skin;
 use super::zoomed;
 use crate::git_choice::ready_git;
 
@@ -322,7 +323,7 @@ pub(super) fn reset_card(
             .gap_2()
             .px_2()
             .py_1()
-            .rounded_md()
+            .rounded(zoomed(skin(cx).row_radius))
             .cursor_pointer()
             .hover(move |d| d.bg(hover))
             .on_click(cx.listener(move |view, _, _, cx| view.choose_reset(mode, cx)))
@@ -379,7 +380,7 @@ pub(super) fn reset_card(
                     .max_h(zoomed(120.))
                     .overflow_y_scroll()
                     .p_2()
-                    .rounded_md()
+                    .rounded(zoomed(skin(cx).row_radius))
                     .bg(list_color)
                     .font_family("Monaco")
                     .text_xs()
@@ -465,7 +466,7 @@ fn file_list(
         .max_h(zoomed(100.))
         .overflow_y_scroll()
         .p_2()
-        .rounded_md()
+        .rounded(zoomed(skin(cx).row_radius))
         .bg(cx.theme().muted)
         .font_family("Monaco")
         .text_xs()

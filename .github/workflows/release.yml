@@ -2,6 +2,7 @@ name: Release draft
 
 # Run by hand on main, once the "Release x.y.z" pull request is merged. It never publishes: the
 # draft is tried first, and publishing it creates the tag.
+# On another branch it only builds the disk image, to try the app before the merge.
 on:
   workflow_dispatch:
 
@@ -18,7 +19,6 @@ env:
 jobs:
   build:
     name: Build the disk image
-    if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
     timeout-minutes: 90
     outputs:
@@ -62,6 +62,7 @@ jobs:
   draft:
     name: Write the draft
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write

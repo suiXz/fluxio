@@ -28,6 +28,8 @@ use super::actions::{
 use super::branch_actions::{Look, button};
 use super::highlight::language_for;
 use super::repo_view::RepoView;
+use super::theme::skin;
+use super::zoomed;
 use crate::i18n::explain_read_error;
 use crate::model::line_map::LineMap;
 use crate::model::merge_result::{BlockState, MergeResult, Side};
@@ -799,9 +801,9 @@ fn column(
         .h_full()
         .flex()
         .flex_col()
-        .border_1()
-        .border_color(cx.theme().border)
-        .rounded_md()
+        .p_1()
+        .bg(cx.theme().sidebar)
+        .rounded(zoomed(skin(cx).panel_radius))
         .overflow_hidden()
         .child(
             div()
@@ -811,17 +813,18 @@ fn column(
                 .flex_none()
                 .px_2()
                 .py_1()
-                .border_b_1()
-                .border_color(cx.theme().border)
-                .text_xs()
+                .text_size(zoomed(skin(cx).text))
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .truncate()
                 .child(title),
         )
         .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .child(Editor::new(state).readonly(readonly).h_full()),
+            div().flex_1().min_h_0().child(
+                Editor::new(state)
+                    .appearance(false)
+                    .readonly(readonly)
+                    .h_full(),
+            ),
         )
         .into_any_element()
 }
@@ -1070,7 +1073,7 @@ fn arrows(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .rounded_full()
                 .border_1()
                 .border_color(cx.theme().border)
                 .bg(cx.theme().background)

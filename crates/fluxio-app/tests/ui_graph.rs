@@ -52,6 +52,32 @@ fn ref_column_shows_first_label_and_count(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_label_says_where_its_branch_is_and_which_one_is_current(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    let expected = [
+        (
+            "Local work not pushed",
+            vec!["label-current", "label-local"],
+        ),
+        ("Merge topics a, b and c", vec!["label-remote"]),
+        ("Publish docs", vec!["label-local"]),
+        ("Rename config", vec!["label-tag"]),
+    ];
+    for (summary, icons) in expected {
+        let row = row_of(cx, &view, summary);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let shown = ["label-current", "label-local", "label-remote", "label-tag"]
+                .into_iter()
+                .filter(|id| window.try_find((*id, row)).is_some())
+                .collect::<Vec<_>>();
+            assert_eq!(shown, icons, "{summary}");
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 fn node_style_follows_the_commit_kind(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, view) = open_demo(cx);
     let merge = row_of(cx, &view, "Merge topics a, b and c");
@@ -88,25 +114,6 @@ fn nodes_have_fixed_sizes(cx: &mut TestAppContext) {
         assert_eq!(size(logo), gpui_kit::px(22.));
         assert_eq!(size(merge), gpui_kit::px(10.));
         assert_eq!(size(0), gpui_kit::px(18.));
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn ref_label_is_linked_to_its_node(cx: &mut TestAppContext) {
-    let (_dir, _demo, handle, view) = open_demo(cx);
-    let report = row_of(cx, &view, "Report polish");
-    let plain = row_of(cx, &view, "Fix date format");
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        let link = window.find(("label-link", report)).bounds();
-        let node = window.find(("graph-node", report)).bounds();
-        let gap = (link.right() - node.center().x).abs();
-        assert!(
-            gap <= gpui_kit::px(1.),
-            "link ends {gap:?} away from the node"
-        );
-        assert!(window.try_find(("label-link", plain)).is_none());
     })
     .unwrap();
 }

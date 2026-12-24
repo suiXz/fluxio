@@ -42,7 +42,7 @@ use super::undo::{LastAction, MessageMove, Undone};
 use super::working::Working;
 use super::{
     BASE_REM, blame_view, commit_list, detail_panel, operation_banner, refs_panel, search_bar,
-    toolbar,
+    shell, toolbar, zoomed,
 };
 use crate::i18n::{explain_read_error, sync_placeholder};
 use crate::model::ref_tree::{
@@ -1478,21 +1478,21 @@ impl Render for RepoView {
                     (false, true) => "layout-refs",
                     (false, false) => "layout-list",
                 };
+                let pane_id = match diff_open {
+                    true => "pane-diff",
+                    false => "pane-list",
+                };
+                let bare_left = !diff_open && !self.refs_visible;
                 let zoom = self.zoom;
                 let level = (zoom * 10.0).round() as usize;
-                let mut layout = h_resizable((layout_id, level));
+                let mut layout =
+                    h_resizable((layout_id, level)).with_handle_appearance(shell::quiet_handle());
                 if diff_open {
                     layout = layout.child(
                         resizable_panel()
                             .size(px(RAIL_WIDTH * zoom))
                             .size_range(px(RAIL_WIDTH * zoom)..px(RAIL_WIDTH * zoom + 1.))
-                            .child(
-                                div()
-                                    .id("refs-rail")
-                                    .test_support()
-                                    .size_full()
-                                    .bg(cx.theme().sidebar),
-                            ),
+                            .child(div().id("refs-rail").test_support().size_full()),
                     );
                 } else if self.refs_visible {
                     layout = layout.child(
@@ -1507,11 +1507,31 @@ impl Render for RepoView {
                     .size_full()
                     .child(center)
                     .children(notifications.take());
-                let layout = layout.child(resizable_panel().child(center)).child(
-                    resizable_panel()
-                        .size(px(DETAIL_PANEL_WIDTH * zoom))
-                        .child(detail_panel::render(self, window, cx)),
-                );
+                let look = skin(cx);
+                let gutter = zoomed(look.gutter);
+                // The panel is a card laid on the pane.
+                let detail = div()
+                    .size_full()
+                    .py(gutter)
+                    .pr(gutter)
+                    .child(detail_panel::render(self, window, cx));
+                let pane = h_resizable((pane_id, level))
+                    .with_handle_appearance(shell::quiet_handle())
+                    .child(resizable_panel().child(center))
+                    .child(
+                        resizable_panel()
+                            .size(px(DETAIL_PANEL_WIDTH * zoom))
+                            .child(detail),
+                    );
+                let pane = div()
+                    .size_full()
+                    .overflow_hidden()
+                    .rounded(zoomed(look.pane_radius))
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().background)
+                    .child(pane);
+                let layout = layout.child(resizable_panel().child(pane));
                 let hidden = self.snapshot.as_ref().map_or(0, |s| s.hidden_count());
                 let (muted, link) = (cx.theme().muted_foreground, cx.theme().link);
                 let filter_banner = (hidden > 0).then(|| {
@@ -1567,7 +1587,15 @@ impl Render for RepoView {
                     .children(operation_banner::render(self, cx))
                     .children(banner)
                     .children(filter_banner)
-                    .child(div().flex_1().min_h_0().child(layout))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .pr(gutter)
+                            .pb(gutter)
+                            .when(bare_left, |frame| frame.pl(gutter))
+                            .child(layout),
+                    )
                     .into_any_element()
             }
         };
@@ -1583,7 +1611,6 @@ impl Render for RepoView {
             .on_action(cx.listener(Self::on_toggle_author))
             .on_action(cx.listener(Self::on_toggle_date))
             .on_action(cx.listener(Self::on_toggle_sha))
-            .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .relative()
             .child(body)

@@ -17,6 +17,7 @@ use rust_i18n::t;
 
 use super::branch_actions::{Look, button};
 use super::notifications::home_path;
+use super::theme::skin;
 use super::zoomed;
 use crate::git_choice::ready_git;
 use crate::i18n::explain_git_problem;
@@ -270,7 +271,7 @@ impl CloneView {
                         .max_h(zoomed(240.))
                         .overflow_y_scroll()
                         .p_3()
-                        .rounded_md()
+                        .rounded(zoomed(skin(cx).row_radius))
                         .border_1()
                         .border_color(border)
                         .bg(background)

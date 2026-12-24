@@ -1,10 +1,11 @@
 use fluxio_core::{CommitId, GitRef, GraphRow, RefKind};
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, v_virtual_list};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ClipboardItem, Context, Div, FocusHandle, MouseButton,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, Div, FocusHandle, FontWeight, MouseButton,
     SharedString, TestSupportExt, WeakEntity, Window, div, prelude::*, px,
 };
 use rust_i18n::t;
@@ -18,7 +19,7 @@ use super::refs_panel::stash_entries;
 use super::repo_view::RepoView;
 use super::selection_panel::selection_menu;
 use super::tag_actions::tag_entries;
-use super::theme::{lane_hsla, skin};
+use super::theme::{lane_hsla, muted_on, selection, skin};
 use super::worktree_actions::WorktreeSource;
 use super::{scrolling, working, zoomed};
 use crate::model::format::{display_summary, initials, now_seconds, relative_date, tag_summary};
@@ -28,7 +29,7 @@ use crate::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
 use crate::settings::{Column, Columns};
 
 pub const HEADER_HEIGHT: f32 = 24.0;
-const REFS_WIDTH: f32 = 140.0;
+const REFS_WIDTH: f32 = 176.0;
 const MIN_LANE_WIDTH: f32 = 12.0;
 const MAX_GRAPH_WIDTH: f32 = 330.0;
 /// Narrowest graph column: room for its header in every language.
@@ -37,6 +38,10 @@ const MIN_GRAPH_WIDTH: f32 = 56.0;
 const MIN_MESSAGE_WIDTH: f32 = 160.0;
 /// Lane bar then gap before the commit message.
 const MESSAGE_INSET: f32 = 10.0;
+/// Space on both sides of the rows, whose selection has round corners.
+const LIST_INSET: f32 = 6.0;
+const LABEL_HEIGHT: f32 = 20.0;
+const LABEL_TEXT: f32 = 12.0;
 /// Space before each optional column and at the end of a row.
 const COLUMN_GAP: f32 = 8.0;
 
@@ -97,6 +102,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
     let (_, graph_width) = graph_metrics(lanes, skin(cx));
     div()
         .size_full()
+        .px(zoomed(LIST_INSET))
         .flex()
         .flex_col()
         .child(header(
@@ -157,8 +163,6 @@ fn header(
         .flex()
         .items_center()
         .pr(zoomed(COLUMN_GAP))
-        .border_b_1()
-        .border_color(theme.border)
         .text_xs()
         .text_color(theme.muted_foreground)
         .child(
@@ -342,7 +346,8 @@ pub(super) fn row_frame(
         .flex()
         .items_center()
         .pr(zoomed(COLUMN_GAP))
-        .text_sm()
+        .rounded(zoomed(skin(cx).row_radius))
+        .text_size(zoomed(skin(cx).text))
         .child(refs_cell(usize::MAX, &[], row.lane, cx, None, None, None))
         .child(graph_cell(
             usize::MAX,
@@ -368,7 +373,7 @@ fn message_cell(lane: usize, text: SharedString, cx: &App) -> Div {
             div()
                 .w(zoomed(2.))
                 .h(zoomed(skin(cx).commit_row - 8.))
-                .bg(lane_hsla(lane, cx)),
+                .bg(lane_hsla(lane, cx).opacity(skin(cx).bar_opacity)),
         )
         .child(div().flex_1().min_w_0().truncate().child(text))
 }
@@ -411,7 +416,8 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
     let columns = view.columns();
     let entity = cx.entity().downgrade();
     let theme = cx.theme();
-    let muted = theme.muted_foreground;
+    let hover = theme.list_hover;
+    let muted = muted_on(selected, cx);
     let now = now_seconds();
     let optional_text = |column: Column| match column {
         Column::Author => commit.author.name.clone(),
@@ -428,8 +434,12 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         .flex()
         .items_center()
         .pr(zoomed(COLUMN_GAP))
-        .text_sm()
-        .when(selected, |row| row.bg(theme.list_active))
+        .rounded(zoomed(skin(cx).row_radius))
+        .text_size(zoomed(skin(cx).text))
+        .map(|row| match selected {
+            true => row.bg(selection(cx)),
+            false => row.hover(move |row| row.bg(hover)),
+        })
         .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
             view.list_focus.focus(window, cx);
             view.click_row(row, event.modifiers(), cx);
@@ -558,6 +568,41 @@ fn busy_label(view: &RepoView, labels: &[RefLabel]) -> Option<String> {
     Some(t!("worktree.used_by", path = home_path(&worktree.path)).into_owned())
 }
 
+/// Where a ref is, as icons after its name: on this computer, on a remote, or both.
+fn places(kind: &LabelKind) -> Vec<(&'static str, IconName)> {
+    match kind {
+        LabelKind::Tag => vec![("label-tag", icons::TAG)],
+        LabelKind::Branch { local, remote, .. } => {
+            let here = local.then_some(("label-local", icons::LOCAL));
+            let there = remote.is_some().then_some(("label-remote", icons::REMOTE));
+            here.into_iter().chain(there).collect()
+        }
+    }
+}
+
+/// The same in words, with the full name that the label may cut.
+fn branch_tip(label: &RefLabel) -> Option<String> {
+    let LabelKind::Branch {
+        local,
+        remote,
+        head,
+    } = &label.kind
+    else {
+        return None;
+    };
+    let current = head.then(|| t!("label.current").into_owned());
+    let here = local.then(|| t!("label.local").into_owned());
+    let there = remote
+        .as_ref()
+        .map(|remote| t!("label.remote", remote = remote).into_owned());
+    let places = [current, here, there].into_iter().flatten();
+    Some(format!(
+        "{}\n{}",
+        label.text,
+        places.collect::<Vec<_>>().join(", ")
+    ))
+}
+
 fn refs_cell(
     row: usize,
     labels: &[RefLabel],
@@ -580,21 +625,20 @@ fn refs_cell(
         1 => first.text.clone(),
         n => format!("{} +{}", first.text, n - 1),
     };
-    let glyphs = match &first.kind {
-        LabelKind::Branch {
-            head: true,
-            remote: Some(_),
-            ..
-        } => ("✓ ", " ☁"),
-        LabelKind::Branch { head: true, .. } => ("✓ ", ""),
-        LabelKind::Branch { local: false, .. } => ("", " ☁"),
-        LabelKind::Branch {
-            remote: Some(_), ..
-        } => ("", " ☁"),
-        LabelKind::Branch { .. } => ("", ""),
-        LabelKind::Tag => ("⚑ ", ""),
+    let is_head = matches!(first.kind, LabelKind::Branch { head: true, .. });
+    let icon = |(id, icon): (&'static str, IconName)| {
+        div()
+            .id((id, row))
+            .test_support()
+            .flex_none()
+            .child(Icon::new(icon).xsmall())
     };
+    let places = places(&first.kind).into_iter().map(icon);
     let color = lane_hsla(lane, cx);
+    let (fill, ink) = match is_head {
+        true => (color, cx.theme().background),
+        false => (color.opacity(skin(cx).label_opacity), cx.theme().foreground),
+    };
     let view_for_menu = view.clone();
     cell.pl_1()
         .child(
@@ -603,12 +647,22 @@ fn refs_cell(
                 .test_support()
                 .aria_label(text.clone())
                 .max_w(zoomed(REFS_WIDTH - 16.))
-                .truncate()
-                .px_1()
-                .rounded_sm()
-                .bg(color.opacity(skin(cx).label_opacity))
+                .h(zoomed(LABEL_HEIGHT))
+                .px(zoomed(9.))
+                .flex()
+                .items_center()
+                .gap_1()
+                .overflow_hidden()
+                .rounded_full()
+                .bg(fill)
+                .text_color(ink)
+                .text_size(zoomed(LABEL_TEXT))
+                .when(is_head, |label| label.font_weight(FontWeight::MEDIUM))
                 .when_some(
-                    tag.as_ref().map(|tag| tag.tip.clone()).or(busy.clone()),
+                    tag.as_ref()
+                        .map(|tag| tag.tip.clone())
+                        .or(busy.clone())
+                        .or_else(|| branch_tip(&first)),
                     |label, tip| {
                         label.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     },
@@ -621,7 +675,7 @@ fn refs_cell(
                     })
                 })
                 .when(busy.is_some(), |label| {
-                    label.flex().items_center().gap_1().child(
+                    label.child(
                         div()
                             .id(("busy-label", row))
                             .test_support()
@@ -629,7 +683,9 @@ fn refs_cell(
                             .child(Icon::new(icons::WORKTREE).xsmall()),
                     )
                 })
-                .child(format!("{}{}{}", glyphs.0, text, glyphs.1))
+                .children(is_head.then(|| icon(("label-current", icons::CURRENT))))
+                .child(div().min_w_0().truncate().child(text))
+                .children(places)
                 .map(|label| match (tag, view_for_menu) {
                     (Some(tag), Some(view)) => label
                         .context_menu(move |menu, _, cx| {
@@ -639,6 +695,11 @@ fn refs_cell(
                     _ => label.into_any_element(),
                 }),
         )
-        .child(div().flex_1().h(px(1.)).bg(color.opacity(0.6)))
+        .child(
+            div()
+                .flex_1()
+                .h(px(1.))
+                .bg(color.opacity(skin(cx).link_opacity)),
+        )
         .into_any_element()
 }

@@ -8,6 +8,8 @@ use rust_i18n::t;
 
 use super::branch_actions::{Look, button};
 use super::repo_view::RepoView;
+use super::theme::skin;
+use super::zoomed;
 use crate::open_with::{AppKind, current_app, working_file};
 
 impl RepoView {
@@ -255,15 +257,17 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
             .id("operation")
             .test_support()
             .flex_none()
-            .px_3()
-            .py_2()
+            .mx(zoomed(skin(cx).gutter))
+            .mb(zoomed(skin(cx).gutter))
+            .pl(zoomed(12.))
+            .pr(zoomed(8.))
+            .py(zoomed(7.))
+            .rounded(zoomed(skin(cx).panel_radius))
             .flex()
             .items_center()
             .gap_3()
             .bg(warning.opacity(0.12))
-            .border_b_1()
-            .border_color(theme.border)
-            .text_sm()
+            .text_size(zoomed(skin(cx).text))
             .child(
                 div()
                     .flex_1()

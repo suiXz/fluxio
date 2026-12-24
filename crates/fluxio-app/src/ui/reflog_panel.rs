@@ -19,6 +19,7 @@ use rust_i18n::t;
 use super::detail_panel::{FileRow, change_row};
 use super::reflog_actions::entry_menu;
 use super::repo_view::{DiffSource, RepoView};
+use super::theme::{muted_on, selection, skin};
 use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::format::{clock, full_date, now_seconds};
@@ -316,7 +317,7 @@ pub fn render(
                 .test_support()
                 .aria_label(t!("reflog.close"))
                 .px_2()
-                .rounded_sm()
+                .rounded(zoomed(skin(cx).row_radius))
                 .cursor_pointer()
                 .hover(move |d| d.bg(hover))
                 .on_click(cx.listener(|view, _, _, cx| view.close_reflog(cx)))
@@ -443,7 +444,7 @@ fn line(view: &RepoView, line: &ReflogLine, i: usize, cx: &mut Context<RepoView>
             .pb_1()
             .text_xs()
             .text_color(muted)
-            .child(text.to_uppercase())
+            .child(text.clone())
             .into_any_element(),
         ReflogLine::Entry(index) | ReflogLine::Inner(index) => {
             let inner = matches!(line, ReflogLine::Inner(_));
@@ -461,12 +462,7 @@ fn entry_row(
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
     let theme = cx.theme();
-    let (active, hover, muted, warning) = (
-        theme.list_active,
-        theme.list_hover,
-        theme.muted_foreground,
-        theme.warning,
-    );
+    let (active, hover, warning) = (selection(cx), theme.list_hover, theme.warning);
     let action = action_label(&entry.action);
     let text = entry_text(entry);
     let label = [action, text.as_str()]
@@ -482,6 +478,7 @@ fn entry_row(
     );
     let tip = format!("{}\n{}", entry.message, full_date(entry.time));
     let current = panel.current == Some(index);
+    let muted = muted_on(current, cx);
     let lost = panel.is_lost(&entry.new);
     let weak = cx.entity().downgrade();
     let (selector, id, at) = (entry.selector.clone(), entry.new.clone(), entry.new.clone());
@@ -489,7 +486,7 @@ fn entry_row(
         div()
             .flex_none()
             .px_1()
-            .rounded_sm()
+            .rounded(zoomed(skin(cx).row_radius))
             .text_xs()
             .text_color(color)
             .border_1()
@@ -505,7 +502,7 @@ fn entry_row(
         .w_full()
         .px_1()
         .when(inner, |row| row.pl(zoomed(16.)))
-        .rounded_sm()
+        .rounded(zoomed(skin(cx).row_radius))
         .cursor_pointer()
         .when(current, |row| row.bg(active))
         .when(!current, |row| row.hover(move |d| d.bg(hover)))
@@ -560,7 +557,7 @@ fn group_row(
         return div().into_any_element();
     };
     let theme = cx.theme();
-    let (hover, muted, active) = (theme.list_hover, theme.muted_foreground, theme.list_active);
+    let (hover, active) = (theme.list_hover, selection(cx));
     let action = action_label(&entries[first].action);
     let text = group_text(entries, row);
     let chevron = if expanded { "▾" } else { "▸" };
@@ -571,6 +568,7 @@ fn group_row(
         clock(entries[first].time)
     );
     let current = panel.current == Some(first);
+    let muted = muted_on(current, cx);
     let weak = cx.entity().downgrade();
     let (selector, id) = (entries[first].selector.clone(), entries[first].new.clone());
     div()
@@ -580,7 +578,7 @@ fn group_row(
         .h(zoomed(ENTRY_ROW))
         .w_full()
         .px_1()
-        .rounded_sm()
+        .rounded(zoomed(skin(cx).row_radius))
         .cursor_pointer()
         .when(current, |row| row.bg(active))
         .when(!current, |row| row.hover(move |d| d.bg(hover)))
@@ -675,7 +673,7 @@ fn off_graph(
                 .test_support()
                 .aria_label(banner.clone())
                 .p_2()
-                .rounded_md()
+                .rounded(zoomed(skin(cx).row_radius))
                 .text_xs()
                 .text_color(warning)
                 .border_1()
