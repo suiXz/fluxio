@@ -1,4 +1,4 @@
-use fluxio_app::model::skin::LAGON;
+use fluxio_app::model::skin::{CLEAREST_FRAME, LAGON, quiet_text_boost};
 
 /// WCAG relative luminance of a `0xRRGGBB` color.
 fn luminance(color: u32) -> f64 {
@@ -114,4 +114,30 @@ fn the_label_of_the_current_branch_is_readable_on_its_lane() {
     for color in LAGON.lanes.on_light {
         assert!(contrast(0xFFFFFF, color) >= 4.5, "{color:06X}");
     }
+}
+
+#[test]
+fn texts_of_the_frame_are_readable_on_any_desktop() {
+    for opacity in [1.0, 0.8, LAGON.frame_opacity, CLEAREST_FRAME] {
+        for (mode, desktop) in [("dark", 0xFFFFFF), ("light", 0x000000)] {
+            let mut frame = token(mode, "title_bar.background");
+            frame[3] = f64::from(opacity);
+            let under = over(frame, desktop);
+            let normal = token(mode, "foreground");
+            let ratio = contrast(over(normal, under), under);
+            assert!(ratio >= 4.5, "normal, {mode}, {opacity}: {ratio:.2}");
+            let mut boost = normal;
+            boost[3] = f64::from(quiet_text_boost(opacity));
+            let quiet = over(boost, over(token(mode, "muted.foreground"), 0));
+            let ratio = contrast(quiet, under);
+            assert!(ratio >= 4.5, "quiet, {mode}, {opacity}: {ratio:.2}");
+        }
+    }
+}
+
+#[test]
+fn an_opaque_frame_keeps_its_quiet_text() {
+    assert_eq!(quiet_text_boost(1.0), 0.0);
+    assert_eq!(quiet_text_boost(CLEAREST_FRAME), 1.0);
+    assert_eq!(quiet_text_boost(0.0), 1.0);
 }

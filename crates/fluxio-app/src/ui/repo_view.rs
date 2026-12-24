@@ -98,6 +98,8 @@ pub struct RepoView {
     column_widths: ColumnWidths,
     /// The edge of a column being dragged.
     pub(super) resizing: Option<Resizing>,
+    /// Width of the commit list at the last frame, at 100 % zoom.
+    pub(super) list_width: Option<f32>,
     state: LoadState,
     /// Last refresh error while an older snapshot stays on screen.
     refresh_error: Option<String>,
@@ -284,6 +286,7 @@ impl RepoView {
             columns: settings.columns,
             column_widths: settings.column_widths,
             resizing: None,
+            list_width: None,
             diff_layout: settings.diff_layout,
             state: LoadState::Loading,
             refresh_error: None,

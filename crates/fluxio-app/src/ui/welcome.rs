@@ -4,6 +4,7 @@ use gpui_kit::{AnyElement, App, Context, TestSupportExt, Window, div, prelude::*
 use rust_i18n::t;
 
 use super::logo::logo;
+use super::shell;
 use super::theme::skin;
 use super::workspace::Workspace;
 use super::zoomed;
@@ -12,7 +13,7 @@ use crate::i18n::edit_menu;
 pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let filter = workspace.welcome_filter.read(cx).value().to_lowercase();
     let theme = cx.theme();
-    let (muted, danger, hover) = (theme.muted_foreground, theme.danger, theme.list_hover);
+    let (muted, danger, hover) = (shell::quiet_text(cx), theme.danger, theme.list_hover);
 
     let mut recent = Vec::new();
     for (i, path) in workspace.settings.recent.iter().enumerate() {

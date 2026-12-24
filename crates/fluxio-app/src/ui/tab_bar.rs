@@ -14,6 +14,7 @@ use rust_i18n::t;
 use super::clone_view::CloneView;
 use super::icons;
 use super::repo_view::RepoView;
+use super::shell;
 use super::theme::skin;
 use super::workspace::Workspace;
 use super::zoomed;
@@ -171,7 +172,7 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
         tabs.push(tab("tab-blank".into(), name, true, None, close, cx).into_any_element());
     }
     let theme = cx.theme();
-    let (hover, muted) = (theme.list_hover, theme.muted_foreground);
+    let (hover, muted) = (theme.list_hover, shell::quiet_text(cx));
     let radius = skin(cx).row_radius;
     div()
         .id("tab-bar")
@@ -262,7 +263,7 @@ fn tab(
     cx: &Context<Workspace>,
 ) -> impl StatefulInteractiveElement + IntoElement + use<> {
     let theme = cx.theme();
-    let (active, hover, muted) = (theme.accent, theme.list_hover, theme.muted_foreground);
+    let (active, hover, muted) = (theme.accent, theme.list_hover, shell::quiet_text(cx));
     div()
         .id(id)
         .test_support()
@@ -292,7 +293,7 @@ fn close_button(
     cx: &Context<Workspace>,
 ) -> impl StatefulInteractiveElement + IntoElement + use<> {
     let theme = cx.theme();
-    let (hover, muted) = (theme.accent, theme.muted_foreground);
+    let (hover, muted) = (theme.accent, shell::quiet_text(cx));
     div()
         .id(id)
         .test_support()

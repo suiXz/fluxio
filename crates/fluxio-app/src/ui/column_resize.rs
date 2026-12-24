@@ -90,6 +90,29 @@ pub(super) fn handle(
         )
 }
 
+/// Notes the width of the list, for the columns to fit in it from the next frame.
+pub(super) fn measure(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement + use<> {
+    let (known, zoom) = (view.list_width, view.zoom());
+    let entity = cx.entity().downgrade();
+    let layer = canvas(
+        move |bounds, _, cx| {
+            let width = Some(bounds.size.width / px(zoom));
+            if width == known {
+                return;
+            }
+            // A frame being drawn cannot ask for the next one.
+            cx.defer(move |cx| {
+                let _ = entity.update(cx, |view, cx| {
+                    view.list_width = width;
+                    cx.notify();
+                });
+            });
+        },
+        |_, _, _, _| {},
+    );
+    layer.absolute().top_0().left_0().size_full()
+}
+
 /// Follows the mouse everywhere in the window while an edge is dragged.
 pub(super) fn tracker(
     view: &RepoView,
@@ -99,18 +122,15 @@ pub(super) fn tracker(
     let entity = cx.entity().downgrade();
     let layer = canvas(
         |_, _, _| {},
-        move |bounds, _, window, _| {
+        move |_, _, window, _| {
             window.set_window_cursor_style(CursorStyle::ResizeColumn);
-            let list_width = bounds.size.width;
             let moved = entity.clone();
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                 if phase != DispatchPhase::Capture {
                     return;
                 }
                 let _ = moved.update(cx, |view, cx| match event.pressed_button {
-                    Some(MouseButton::Left) => {
-                        drag_to(view, resizing, event.position.x, list_width, cx)
-                    }
+                    Some(MouseButton::Left) => drag_to(view, resizing, event.position.x, cx),
                     // The button was released out of the window.
                     _ => stop(view, cx),
                 });
@@ -132,13 +152,7 @@ pub(super) fn tracker(
     Some(layer.absolute().top_0().left_0().size_full())
 }
 
-fn drag_to(
-    view: &mut RepoView,
-    resizing: Resizing,
-    x: Pixels,
-    list_width: Pixels,
-    cx: &mut Context<RepoView>,
-) {
+fn drag_to(view: &mut RepoView, resizing: Resizing, x: Pixels, cx: &mut Context<RepoView>) {
     // Several moves may come before the next frame, even after the end of the drag.
     let Some(current) = &mut view.resizing else {
         return;
@@ -152,7 +166,8 @@ fn drag_to(
         true => moved,
         false => -moved,
     };
-    let (min, max) = width_range(view, resizing.column, list_width / px(view.zoom()), cx);
+    let list_width = view.list_width.unwrap_or(f32::INFINITY);
+    let (min, max) = width_range(view, resizing.column, list_width, cx);
     let width = (resizing.from_width + moved).min(max).max(min).round();
     view.set_column_width(resizing.column, Some(width), cx);
 }

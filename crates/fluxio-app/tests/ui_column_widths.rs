@@ -214,3 +214,25 @@ fn the_column_menu_gives_every_first_width_back(cx: &mut TestAppContext) {
     let widths = cx.update(|cx| view.read(cx).column_widths());
     assert_eq!(widths, ColumnWidths::default());
 }
+
+#[gpui_kit::test]
+fn the_graph_gives_way_in_a_small_window_and_comes_back(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, view) = open_wide(cx, dir.path(), 8);
+    let visible = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        let message = bounds(cx, handle, "header-message");
+        let header = bounds(cx, handle, "commit-header");
+        assert!(message.size.width >= px(160.), "{message:?}");
+        assert!(message.right() <= header.right(), "{message:?}");
+        bounds(cx, handle, "header-graph").size.width
+    };
+    let whole = visible(cx);
+    common::resize(cx, handle, 1000., 800.);
+    assert!(visible(cx) < whole);
+    common::resize(cx, handle, 1200., 800.);
+    assert_eq!(visible(cx), whole);
+    // Nothing was chosen on the way.
+    let widths = cx.update(|cx| view.read(cx).column_widths());
+    assert_eq!(widths, ColumnWidths::default());
+}

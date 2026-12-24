@@ -15,6 +15,7 @@ use rust_i18n::t;
 
 use super::commands::{RepoCommand, item_of, pull_mode_name};
 use super::repo_view::RepoView;
+use super::shell;
 use super::theme::skin;
 use super::{icons, zoomed};
 use crate::i18n::current_language;
@@ -219,7 +220,7 @@ fn place(view: &RepoView, cx: &Context<RepoView>) -> impl IntoElement {
             Some(upstream) => t!("toolbar.gone", name = upstream.name),
             None => t!("toolbar.no_upstream"),
         });
-    let muted = cx.theme().muted_foreground;
+    let muted = shell::quiet_text(cx);
     div()
         .flex_1()
         .min_w_0()
@@ -263,7 +264,7 @@ fn running(view: &RepoView, cx: &Context<RepoView>) -> Option<impl IntoElement> 
             .items_center()
             .gap_2()
             .text_xs()
-            .text_color(theme.muted_foreground)
+            .text_color(shell::quiet_text(cx))
             .child(t!("branch.running"))
             .when(view.is_on_network(), |status| {
                 status.child(
@@ -359,7 +360,7 @@ fn mode_tag(mode: PullMode, cx: &Context<RepoView>) -> Option<impl IntoElement> 
             .rounded_sm()
             .bg(cx.theme().muted)
             .text_xs()
-            .text_color(cx.theme().muted_foreground)
+            .text_color(shell::quiet_text(cx))
             .child(mode.code())
     })
 }
@@ -404,7 +405,7 @@ fn button(
                 .on_click(
                     cx.listener(move |view, _, window, cx| view.run_command(&command, window, cx)),
                 ),
-            false => button.text_color(theme.muted_foreground.opacity(0.6)),
+            false => button.text_color(shell::quiet_text(cx).opacity(0.6)),
         })
         .child(Icon::new(icon).small())
         .child(text)

@@ -29,8 +29,8 @@ pub struct GraphColumn {
 }
 
 impl GraphColumn {
-    /// The column for `lanes` lanes, as wide as the user `chose` or as its lanes need.
-    pub fn fit(lanes: usize, skin: &Skin, chosen: Option<f32>) -> Self {
+    /// The column for `lanes` lanes, as wide as the user `chose` or as its lanes need, within `room`.
+    pub fn fit(lanes: usize, skin: &Skin, chosen: Option<f32>, room: f32) -> Self {
         let metrics = Metrics {
             row_height: skin.commit_row,
             lane_width: skin.lane_width,
@@ -39,12 +39,13 @@ impl GraphColumn {
         };
         let last_lane = lane_x(lanes.max(1) - 1, &metrics);
         let width = match chosen {
-            Some(width) => width.max(Self::min_width(skin)),
+            Some(width) => width,
             None => {
                 let every_lane = last_lane + lane_x(0, &metrics);
                 every_lane.clamp(MIN_FIRST_WIDTH, MAX_FIRST_WIDTH)
             }
         };
+        let width = width.min(room).max(Self::min_width(skin));
         let half_pile = skin.node / 2.0 + PILE_PADDING;
         let center = width - half_pile;
         let pile = (last_lane > center).then_some(Pile {
