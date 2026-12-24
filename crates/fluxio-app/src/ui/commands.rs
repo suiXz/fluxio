@@ -7,9 +7,9 @@ use gpui_kit::{Action, App, Context, WeakEntity, Window};
 use rust_i18n::t;
 
 use super::actions::{
-    CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenRepo, OpenSettings, Quit, ShowReflog,
-    ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, UndoLast, ZoomIn,
-    ZoomOut, ZoomReset,
+    CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout, OpenRepo, OpenSettings, Quit,
+    ShowReflog, ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, UndoLast,
+    ZoomIn, ZoomOut, ZoomReset,
 };
 use super::file_commands::FileAction;
 use super::operation_banner::{can_continue, can_skip};
@@ -33,6 +33,7 @@ pub enum AppCommand {
     ZoomIn,
     ZoomOut,
     ZoomReset,
+    About,
     Settings,
     Quit,
 }
@@ -103,7 +104,7 @@ pub struct Command {
 }
 
 impl AppCommand {
-    const ALL: [AppCommand; 11] = [
+    const ALL: [AppCommand; 12] = [
         AppCommand::OpenRepo,
         AppCommand::CloneRepo,
         AppCommand::NewRepo,
@@ -113,6 +114,7 @@ impl AppCommand {
         AppCommand::ZoomIn,
         AppCommand::ZoomOut,
         AppCommand::ZoomReset,
+        AppCommand::About,
         AppCommand::Settings,
         AppCommand::Quit,
     ];
@@ -128,6 +130,7 @@ impl AppCommand {
             AppCommand::ZoomIn => Box::new(ZoomIn),
             AppCommand::ZoomOut => Box::new(ZoomOut),
             AppCommand::ZoomReset => Box::new(ZoomReset),
+            AppCommand::About => Box::new(OpenAbout),
             AppCommand::Settings => Box::new(OpenSettings),
             AppCommand::Quit => Box::new(Quit),
         }
@@ -144,6 +147,7 @@ impl AppCommand {
             AppCommand::ZoomIn => t!("menu.view.zoom_in", locale = language),
             AppCommand::ZoomOut => t!("menu.view.zoom_out", locale = language),
             AppCommand::ZoomReset => t!("menu.view.actual_size", locale = language),
+            AppCommand::About => t!("about.title", locale = language),
             AppCommand::Settings => t!("menu.app.settings", locale = language),
             AppCommand::Quit => t!("menu.app.quit", locale = language),
         }

@@ -243,6 +243,9 @@ fn a_command_is_found_in_both_languages(cx: &mut TestAppContext) {
     f.press(cx, "escape");
     f.ask(cx, "settings");
     assert_eq!(f.lines(cx)[0], "Settings…");
+    f.press(cx, "escape");
+    f.ask(cx, "a propos");
+    assert_eq!(f.lines(cx)[0], "About Fluxio");
 }
 
 #[gpui_kit::test]
