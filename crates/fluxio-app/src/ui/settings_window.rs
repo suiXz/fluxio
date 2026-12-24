@@ -11,6 +11,7 @@ use rust_i18n::t;
 use super::actions::{CloseTab, CloseWindow};
 use super::command_window::open_command;
 use super::form::{self, Choice, Entry};
+use super::identity_form::{IdentityForm, IdentityTyped};
 use super::theme::{
     apply_transparency, change_appearance, change_transparency, current_appearance, skin,
     transparency,
@@ -81,6 +82,9 @@ pub struct SettingsView {
     focus: FocusHandle,
     page: Page,
     slider: Entity<SliderState>,
+    identity: Entity<IdentityForm>,
+    /// The name and the email address are being changed.
+    signing: bool,
 }
 
 impl SettingsView {
@@ -88,13 +92,96 @@ impl SettingsView {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         find_gits(cx);
+        let identity = cx.new(|cx| IdentityForm::new(window, cx));
+        cx.observe(&identity, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&identity, |view, _, _: &IdentityTyped, cx| view.sign(cx))
+            .detach();
         Self {
             focus,
             page: cx
                 .try_global::<LastPage>()
                 .map_or(Page::default(), |last| last.0),
             slider: transparency_slider(cx),
+            identity,
+            signing: false,
         }
+    }
+
+    /// Writes the name and the email address, and closes the fields once git has them.
+    fn sign(&mut self, cx: &mut Context<Self>) {
+        let saved = self.identity.update(cx, |form, cx| form.save(cx));
+        cx.spawn(async move |this, cx| {
+            let saved = saved.await;
+            let _ = this.update(cx, |view, cx| {
+                view.signing &= !saved;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Who signs the commits, or the fields to change it; nothing until git has answered.
+    fn identity_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let known = self.identity.read(cx).known()?.clone();
+        if self.signing {
+            let close = cx.listener(|view, _: &(), _, cx| {
+                view.signing = false;
+                cx.notify();
+            });
+            let save = cx.listener(|view, _: &(), _, cx| view.sign(cx));
+            let fields = div()
+                .p_4()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(t!("settings.identity.label")),
+                )
+                .child(self.identity.clone())
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap_2()
+                        .child(form::button(
+                            "identity-cancel",
+                            t!("command.cancel"),
+                            move |window, cx| close(&(), window, cx),
+                        ))
+                        .child(form::button(
+                            "identity-save",
+                            t!("settings.identity.save"),
+                            move |window, cx| save(&(), window, cx),
+                        )),
+                );
+            return Some(fields.into_any_element());
+        }
+        let edit = cx.listener(|view, _: &(), window, cx| {
+            view.identity.update(cx, |form, cx| form.reset(window, cx));
+            view.signing = true;
+            cx.notify();
+        });
+        let shown = match known.is_complete() {
+            true => format!("{} <{}>", known.name, known.email),
+            false => t!("settings.identity.missing").into_owned(),
+        };
+        let control = div()
+            .id("settings-identity")
+            .test_support()
+            .aria_label(shown.clone())
+            .child(form::button(
+                "identity-edit",
+                t!("settings.identity.edit"),
+                move |window, cx| edit(&(), window, cx),
+            ));
+        Some(form::row(
+            t!("settings.identity.label"),
+            Some(shown.into()),
+            control,
+            cx,
+        ))
     }
 
     fn show(&mut self, page: Page, cx: &mut Context<Self>) {
@@ -150,16 +237,19 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn content(&self, cx: &App) -> Vec<AnyElement> {
+    fn content(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let boxes = match self.page {
-            Page::General => vec![vec![language_row(cx)]],
+            Page::General => vec![vec![language_row(cx)], vec![setup_row(cx)]],
             Page::Appearance => {
                 let mut rows = vec![appearance_row(cx)];
                 rows.extend(shell::shows_desktop(cx).then(|| transparency_row(&self.slider, cx)));
                 vec![rows]
             }
             Page::Git => vec![
-                vec![git_row(cx)],
+                [git_row(cx)]
+                    .into_iter()
+                    .chain(self.identity_row(cx))
+                    .collect(),
                 vec![submodules_row(cx), worktree_row(cx)],
             ],
             Page::Apps => vec![app_rows(cx)],
@@ -210,6 +300,18 @@ fn language_row(cx: &App) -> AnyElement {
     });
     let control = form::choices(languages, cx);
     form::row(t!("settings.language.label"), None, control, cx)
+}
+
+fn setup_row(cx: &App) -> AnyElement {
+    let control = form::button("settings-setup", t!("settings.setup.show"), |_, cx| {
+        setup::show_setup_again(cx)
+    });
+    form::row(
+        t!("settings.setup.label"),
+        note(t!("settings.setup.note")),
+        control,
+        cx,
+    )
 }
 
 pub(super) fn appearance_row(cx: &App) -> AnyElement {
