@@ -2,6 +2,7 @@
 
 use fluxio_core::{CommitId, Head, OperationKind, RefKind};
 use fluxio_git::actions::GitAction;
+use fluxio_git::reset::{Kept, ResetMode};
 use gpui_kit::{Context, Window};
 use rust_i18n::t;
 
@@ -14,8 +15,8 @@ pub enum UndoKind {
     Revert,
     Merge,
     Rebase,
-    /// The current branch put back on a reflog entry.
-    Reset,
+    /// The current branch put on another commit.
+    Reset(ResetMode),
     Commit,
     Amend,
     /// The last commit taken back.
@@ -68,6 +69,8 @@ pub struct Undoable {
     others: Vec<(String, CommitId, Option<CommitId>)>,
     /// Message of a commit, given back when it is undone.
     message: Option<String>,
+    /// What a reset gave to put the index back.
+    kept: Kept,
 }
 
 impl UndoKind {
@@ -79,7 +82,7 @@ impl UndoKind {
             GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => {
                 Some(UndoKind::Rebase)
             }
-            GitAction::ResetBranch { .. } => Some(UndoKind::Reset),
+            GitAction::ResetBranch { mode, .. } => Some(UndoKind::Reset(*mode)),
             GitAction::Commit { .. } => Some(UndoKind::Commit),
             GitAction::Amend { .. } => Some(UndoKind::Amend),
             GitAction::MoveHead { .. } => Some(UndoKind::Uncommit),
@@ -182,7 +185,21 @@ impl RepoView {
             after: None,
             others,
             message,
+            kept: Kept::default(),
         })
+    }
+
+    /// Takes what git gave for the undo of the action that has just ended.
+    pub(super) fn keep_for_undo(&mut self, kept: Kept) {
+        if let Some(LastAction::Moved(undoable)) = &mut self.last_action
+            && let UndoKind::Reset(mode) = undoable.kind
+            && undoable.after.is_none()
+        {
+            match kept.undoes(mode) {
+                true => undoable.kept = kept,
+                false => self.last_action = None,
+            }
+        }
     }
 
     fn undoable(&self) -> Option<&Undoable> {
@@ -301,8 +318,16 @@ impl RepoView {
             });
         }
         let (after, before) = (after.as_ref()?, undoable.before.as_ref()?);
-        // A reset only moved the branch: moving it back is always safe.
-        if undoable.kind == UndoKind::Reset || !pushed {
+        if let UndoKind::Reset(mode) = undoable.kind {
+            return Some(GitAction::UndoReset {
+                branch: undoable.branch.clone(),
+                from: after.clone(),
+                to: before.clone(),
+                mode,
+                kept: undoable.kept.clone(),
+            });
+        }
+        if !pushed {
             return Some(GitAction::UndoTo {
                 branch: undoable.branch.clone(),
                 from: after.clone(),
@@ -356,7 +381,7 @@ impl RepoView {
                 let Some(action) = action else {
                     return;
                 };
-                if let GitAction::UndoTo { .. } | GitAction::MoveHead { .. } = &action {
+                if !matches!(action, GitAction::Revert { .. }) {
                     let back = (undoable.kind, undoable.branch, undoable.before);
                     self.message_moves = undoable.message.map(|message| match back.0 {
                         UndoKind::Uncommit => MessageMove::Leaves(message),
@@ -388,7 +413,7 @@ impl RepoView {
                     UndoKind::Revert => t!("undo.revert"),
                     UndoKind::Merge => t!("undo.merge"),
                     UndoKind::Rebase => t!("undo.rebase"),
-                    UndoKind::Reset => t!("undo.reset"),
+                    UndoKind::Reset(_) => t!("undo.reset"),
                     UndoKind::Commit => t!("undo.commit"),
                     UndoKind::Amend => t!("undo.amend"),
                     UndoKind::Uncommit => t!("undo.uncommit"),

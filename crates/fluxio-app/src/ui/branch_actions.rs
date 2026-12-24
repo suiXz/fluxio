@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use fluxio_core::{ChangeArea, ChangeStatus, CommitId, FileChange, GitRef, OperationKind, RefKind};
-use fluxio_git::actions::{Git, GitAction, MergeMode, is_branch_name};
+use fluxio_git::actions::{Git, GitAction, MergeMode, PushReport, is_branch_name};
+use fluxio_git::reset::Kept;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -17,6 +18,7 @@ use rust_i18n::t;
 use super::notifications::Failure;
 use super::remote_actions::{RemotePrompt, remote_card};
 use super::repo_view::{RepoEvent, RepoView};
+use super::reset_prompt::{ResetPrompt, reset_card};
 use super::submodule_actions::{SubmodulePrompt, submodule_card};
 use super::tag_actions::{TagPrompt, is_tag_push, tag_card, tag_push_message};
 use super::undo::MessageMove;
@@ -43,6 +45,7 @@ pub enum Prompt {
     Worktree(WorktreePrompt),
     Submodule(SubmodulePrompt),
     Remote(RemotePrompt),
+    Reset(ResetPrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -92,6 +95,12 @@ enum Purpose {
     },
 }
 
+/// What git gave when an action went well.
+enum Outcome {
+    Pushed(PushReport),
+    Done(Kept),
+}
+
 /// Title of the message shown when git refuses an action.
 fn failure_title(action: &GitAction) -> String {
     match action {
@@ -138,6 +147,7 @@ fn failure_title(action: &GitAction) -> String {
             t!("undo.failed")
         }
         GitAction::ResetBranch { .. } => t!("reflog.reset_failed"),
+        GitAction::UndoReset { .. } => t!("undo.failed"),
         GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => t!("rebase.failed"),
         GitAction::AddWorktree { .. } => t!("worktree.failed.add"),
         GitAction::RemoveWorktree { .. } => t!("worktree.failed.remove"),
@@ -512,6 +522,7 @@ impl RepoView {
     fn prompted_action(&self, cx: &App) -> Option<GitAction> {
         match self.prompt.as_ref()? {
             Prompt::Confirm(confirm) => confirm.actions.first().cloned(),
+            Prompt::Reset(prompt) => Some(prompt.action()),
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
             Prompt::Worktree(prompt) => self.prompted_worktree(prompt, cx),
             Prompt::Submodule(prompt) => self.prompted_submodule(prompt, cx),
@@ -694,8 +705,8 @@ impl RepoView {
                     };
                     let run = cx.background_spawn(async move {
                         match is_tag_push(&action) {
-                            true => git.push_report(&action, &stop).map(Some),
-                            false => git.run_until(&action, &stop).map(|()| None),
+                            true => git.push_report(&action, &stop).map(Outcome::Pushed),
+                            false => git.run_keeping(&action, &stop).map(Outcome::Done),
                         }
                     });
                     run.await.map_err(Some)
@@ -715,10 +726,14 @@ impl RepoView {
                     view.reload(cx);
                 }
                 match result {
-                    Ok(report) => {
-                        let sent = sent.or_else(|| {
-                            report.and_then(|report| tag_push_message(&asked, &report))
+                    Ok(outcome) => {
+                        let sent = sent.or_else(|| match &outcome {
+                            Outcome::Pushed(report) => tag_push_message(&asked, report),
+                            Outcome::Done(_) => None,
                         });
+                        if let Outcome::Done(kept) = outcome {
+                            view.keep_for_undo(kept);
+                        }
                         if let GitAction::Commit { message } | GitAction::Amend { message, .. } =
                             &asked
                         {
@@ -810,7 +825,9 @@ pub(super) fn render_prompt(
 ) -> Option<AnyElement> {
     let prompt = view.prompt.as_ref()?;
     // A confirmation takes the keyboard when it is first shown.
-    if matches!(prompt, Prompt::Confirm(_)) && !view.prompt_focus.is_focused(window) {
+    if matches!(prompt, Prompt::Confirm(_) | Prompt::Reset(_))
+        && !view.prompt_focus.is_focused(window)
+    {
         view.prompt_focus.focus(window, cx);
     }
     let theme = cx.theme();
@@ -852,6 +869,7 @@ pub(super) fn render_prompt(
         Prompt::Worktree(prompt) => worktree_card(view, prompt, card, cx).into_any_element(),
         Prompt::Submodule(prompt) => submodule_card(view, prompt, card, cx).into_any_element(),
         Prompt::Remote(prompt) => remote_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Reset(prompt) => reset_card(prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
             .child(title(confirm.title.clone()))
             .child(

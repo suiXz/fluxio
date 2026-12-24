@@ -604,6 +604,7 @@ fn pick_name(pick: &Pick, head: &str, language: &str) -> String {
             RebaseAction::Fixup => t!("selection.fixup", locale = language),
             _ => t!("selection.drop", locale = language, count = commits.len()),
         },
+        Pick::ResetHere(_) => t!("reflog.back.menu", locale = language, branch = head),
         Pick::Uncommit(_) => t!("uncommit.menu", locale = language),
         Pick::Merge {
             name: Some(name), ..

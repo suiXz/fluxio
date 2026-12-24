@@ -33,6 +33,7 @@ pub mod reflog_panel;
 pub mod refs_panel;
 pub mod remote_actions;
 pub mod repo_view;
+pub mod reset_prompt;
 pub mod search_bar;
 pub mod selection_panel;
 pub mod settings_window;

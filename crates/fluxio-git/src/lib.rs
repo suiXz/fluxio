@@ -14,6 +14,7 @@ pub mod programs;
 mod rebase;
 mod reflog;
 mod refs;
+pub mod reset;
 mod series;
 mod submodule;
 pub mod three_way;

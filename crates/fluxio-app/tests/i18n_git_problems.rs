@@ -7,6 +7,7 @@ fn problems() -> Vec<GitProblem> {
         GitProblem::InvalidName("a..b".into()),
         GitProblem::HeadMoved,
         GitProblem::StashGone,
+        GitProblem::IndexChanged,
         GitProblem::OtherBranch,
         GitProblem::Diverged,
         GitProblem::UpstreamGone,
@@ -34,6 +35,7 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
             "Git does not accept this name.",
             "Another commit was made in the meantime: nothing was changed.",
             "This stash does not exist any more.",
+            "Files were staged since: undoing would lose that. Nothing was changed.",
             "Another branch was checked out in the meantime: nothing was changed.",
             "Your branch and the remote one both have new commits. Your branch was not changed.",
             "The followed branch does not exist any more on the remote.",
@@ -56,5 +58,5 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
         // A missing French text falls back to the English one.
         assert_ne!(en, fr, "not translated");
     }
-    assert!(french[15].contains("git") && french[15].contains("not found"));
+    assert!(french[16].contains("git") && french[16].contains("not found"));
 }

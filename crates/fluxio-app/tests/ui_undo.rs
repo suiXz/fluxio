@@ -370,3 +370,137 @@ fn the_first_commit_is_taken_back_and_put_again(cx: &mut TestAppContext) {
     fixture.undo(cx);
     assert_eq!(fixture.at("fresh"), made);
 }
+
+const RESET: &str = "Put main Back Here…";
+
+/// `clean`, with a second commit on a new file.
+fn two_commits(demo: &Path) {
+    clean(demo);
+    std::fs::write(demo.join("two.txt"), "two\n").unwrap();
+    git(demo, &["add", "two.txt"]);
+    git(demo, &["commit", "-q", "-m", "Two"]);
+}
+
+impl Fixture {
+    fn ask_reset(&self, cx: &mut TestAppContext, rev: &str) {
+        let id = CommitId::new(self.at(rev));
+        assert_eq!(self.pick_on(cx, id, RESET), None);
+    }
+
+    fn choices(&self, cx: &mut TestAppContext) -> Vec<String> {
+        let flags = ["--soft", "--mixed", "--keep", "--hard"];
+        flags
+            .into_iter()
+            .filter_map(|flag| self.label(cx, flag))
+            .collect()
+    }
+}
+
+#[gpui_kit::test]
+fn the_branch_is_put_back_from_the_graph_with_the_changes_staged(cx: &mut TestAppContext) {
+    let fixture = open(cx, two_commits);
+    let (made, target) = (fixture.at("HEAD"), fixture.at("HEAD~2"));
+    fixture.ask_reset(cx, "HEAD~2");
+    assert_eq!(
+        fixture.label(cx, "prompt-title"),
+        Some(format!("Put main back on {}?", &target[..7]))
+    );
+    let list = fixture.label(cx, "prompt-list").unwrap();
+    assert!(list.contains("Two\n") && list.ends_with("Mine"), "{list}");
+    assert_eq!(
+        fixture.choices(cx)[..3],
+        [
+            "◉ Keep them, staged --soft",
+            "○ Keep them, not staged --mixed",
+            "○ Take them out of the files --keep",
+        ]
+    );
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(fixture.at("main"), target);
+    assert_eq!(fixture.status(), ["M  README.md", "A  two.txt"]);
+    fixture.click(cx, ("notification-undo", 0usize));
+    assert_eq!(fixture.at("main"), made);
+    assert!(fixture.status().is_empty());
+    assert_eq!(fixture.said(cx).as_deref(), Some("Move undone"));
+}
+
+#[gpui_kit::test]
+fn the_other_ways_to_put_the_branch_back_are_chosen_and_undone(cx: &mut TestAppContext) {
+    let fixture = open(cx, two_commits);
+    let made = fixture.at("HEAD");
+    for (flag, status) in [
+        ("--mixed", &[" M README.md", "?? two.txt"][..]),
+        ("--keep", &[]),
+    ] {
+        fixture.ask_reset(cx, "HEAD~2");
+        fixture.click(cx, flag);
+        fixture.click(cx, "prompt-confirm");
+        assert_eq!(fixture.status(), status, "{flag}");
+        fixture.undo(cx);
+        assert_eq!(fixture.at("main"), made);
+        assert!(fixture.status().is_empty(), "{flag}");
+    }
+}
+
+#[gpui_kit::test]
+fn files_staged_after_a_reset_keep_it_from_being_undone(cx: &mut TestAppContext) {
+    let fixture = open(cx, two_commits);
+    let target = fixture.at("HEAD~1");
+    fixture.ask_reset(cx, "HEAD~1");
+    fixture.click(cx, "--mixed");
+    fixture.click(cx, "prompt-confirm");
+    git(&fixture.demo, &["add", "two.txt"]);
+    fixture.undo(cx);
+    assert_eq!(fixture.at("main"), target);
+    assert_eq!(fixture.status(), ["A  two.txt"]);
+    assert_eq!(fixture.said(cx).as_deref(), Some("The undo failed"));
+}
+
+#[gpui_kit::test]
+fn a_commit_off_the_branch_only_replaces_the_files(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        two_commits(demo);
+        git(demo, &["switch", "-q", "-c", "side", "HEAD~2"]);
+        git(demo, &["commit", "-q", "--allow-empty", "-m", "Side"]);
+        git(demo, &["switch", "-q", "main"]);
+    });
+    fixture.ask_reset(cx, "side");
+    let choices = fixture.choices(cx);
+    assert_eq!(choices[0], "◉ Take them out of the files --keep");
+    assert!(
+        !choices
+            .iter()
+            .any(|c| c.contains("--soft") || c.contains("--mixed"))
+    );
+    let list = fixture.label(cx, "prompt-list").unwrap();
+    assert!(list.starts_with("− ") && list.ends_with("Side"), "{list}");
+}
+
+#[gpui_kit::test]
+fn commits_already_pushed_ask_for_a_force_push(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        two_commits(demo);
+        let pushed = git(demo, &["rev-parse", "HEAD~1"]);
+        git(demo, &["update-ref", "refs/remotes/origin/main", &pushed]);
+    });
+    fixture.ask_reset(cx, "HEAD~2");
+    assert_eq!(
+        fixture.label(cx, "prompt-warning").as_deref(),
+        Some(
+            "The remote branch has commits that leave: sending main will take a force push. \
+             1 commit leaving the branch was never pushed: only the reflog will keep it."
+        )
+    );
+}
+
+#[gpui_kit::test]
+fn putting_a_branch_back_is_greyed_with_its_reason(cx: &mut TestAppContext) {
+    let fixture = open(cx, two_commits);
+    let reason = fixture.pick(cx, RESET);
+    assert_eq!(reason.as_deref(), Some("main is already there"));
+    git(&fixture.demo, &["switch", "-q", "--detach"]);
+    fixture.reload(cx);
+    let older = CommitId::new(fixture.at("HEAD~1"));
+    let reason = fixture.pick_on(cx, older, "Put HEAD Back Here…");
+    assert_eq!(reason.as_deref(), Some("HEAD is not on a branch"));
+}

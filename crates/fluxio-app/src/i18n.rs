@@ -81,6 +81,7 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::LocalChanges => t!("pull.local_changes"),
         GitProblem::PushRejected => t!("push.rejected"),
         GitProblem::RemoteMoved => t!("push.force.moved"),
+        GitProblem::IndexChanged => t!("undo.index_changed"),
         GitProblem::StagedChanges => t!("pick.staged"),
         GitProblem::ChangedFilesInSeries(_) => t!("pick.series.changed_files"),
         GitProblem::MergeInSeries => t!("pick.series.merge"),

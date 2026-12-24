@@ -9,6 +9,7 @@ use fluxio_core::{CommitId, OperationKind, PushTarget, RebasePlan, without_secre
 use crate::process::{self, Stop};
 use crate::programs::TerminalEnv;
 use crate::rebase::shell_quote;
+use crate::reset::{Kept, ResetMode};
 
 /// Folder of the git directory where an interactive rebase keeps its plan and messages.
 const REBASE_FILES: &str = "fluxio-rebase";
@@ -197,12 +198,20 @@ pub enum GitAction {
         from: Option<CommitId>,
         to: Option<CommitId>,
     },
-    /// Moves the current `branch` from `from` to a commit chosen in the reflog, keeping the
-    /// uncommitted changes; refused like `UndoTo`.
+    /// Moves the current `branch` from `from` to another commit; refused like `UndoTo`.
     ResetBranch {
         branch: String,
         from: CommitId,
         to: CommitId,
+        mode: ResetMode,
+    },
+    /// Undoes a `ResetBranch` of this mode, with what was kept before it; refused like `UndoTo`.
+    UndoReset {
+        branch: String,
+        from: CommitId,
+        to: CommitId,
+        mode: ResetMode,
+        kept: Kept,
     },
     /// Puts back `branch`, not the current one, from `from` to `to`; refused once it has moved.
     MoveBranch {
@@ -381,6 +390,7 @@ impl GitAction {
             GitAction::UndoTo { branch, .. }
             | GitAction::MoveHead { branch, .. }
             | GitAction::ResetBranch { branch, .. }
+            | GitAction::UndoReset { branch, .. }
             | GitAction::MoveBranch { branch, .. } => {
                 vec![branch]
             }
@@ -490,6 +500,7 @@ impl GitAction {
             GitAction::Merge { commit, .. }
             | GitAction::UndoTo { to: commit, .. }
             | GitAction::ResetBranch { to: commit, .. }
+            | GitAction::UndoReset { to: commit, .. }
             | GitAction::MoveBranch { to: commit, .. }
             | GitAction::Rebase { onto: commit, .. }
             | GitAction::RebaseInteractive { onto: commit, .. }
@@ -575,9 +586,10 @@ impl GitAction {
             GitAction::SkipCommit(kind) => vec![command_of(*kind), "--skip"],
             GitAction::KeepEmpty => vec!["commit", "--allow-empty", "--no-edit"],
             // Never --hard: a file changed since is kept, or the reset is refused.
-            GitAction::UndoTo { to, .. } | GitAction::ResetBranch { to, .. } => {
-                vec!["reset", "--keep", to.as_str()]
-            }
+            GitAction::UndoTo { to, .. } => vec!["reset", "--keep", to.as_str()],
+            GitAction::ResetBranch { to, mode, .. } => vec!["reset", mode.flag(), to.as_str()],
+            // Done step by step.
+            GitAction::UndoReset { .. } => Vec::new(),
             GitAction::MoveHead {
                 from: Some(_),
                 to: Some(to),
@@ -801,6 +813,8 @@ pub enum GitProblem {
     InvalidName(String),
     /// The commit to amend is not the last one any more.
     HeadMoved,
+    /// Files were staged since the reset to undo: its undo would lose them.
+    IndexChanged,
     StashGone,
     /// The branch to pull is not the current one any more.
     OtherBranch,
@@ -987,12 +1001,23 @@ impl Git {
             return Err(GitProblem::HeadMoved.into());
         }
         if let GitAction::UndoTo { branch, from, .. }
-        | GitAction::ResetBranch { branch, from, .. } = action
+        | GitAction::ResetBranch { branch, from, .. }
+        | GitAction::UndoReset { branch, from, .. } = action
         {
             let head = self.read(&["rev-parse", "HEAD"]);
             if !self.is_on(branch) || head.as_deref() != Some(from.as_str()) {
                 return Err(GitProblem::HeadMoved.into());
             }
+        }
+        if let GitAction::UndoReset {
+            from,
+            to,
+            mode,
+            kept,
+            ..
+        } = action
+        {
+            return self.undo_reset([from, to], *mode, kept, cancelled);
         }
         if let GitAction::Merge {
             commit,
