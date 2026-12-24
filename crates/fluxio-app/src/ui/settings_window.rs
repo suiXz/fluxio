@@ -4,64 +4,26 @@ use gpui_kit::component::setting::{
     SettingField, SettingGroup, SettingItem, SettingPage, Settings,
 };
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext, Bounds, Context, FocusHandle, Global, SharedString,
-    StyleRefinement, TitlebarOptions, Window, WindowBounds, WindowOptions, div, prelude::*, px,
-    size,
+    App, Context, FocusHandle, SharedString, StyleRefinement, Window, div, prelude::*, px, size,
 };
 use rust_i18n::t;
 
 use super::actions::{CloseTab, CloseWindow};
-use super::setup;
 use super::theme::{change_appearance, current_appearance};
+use super::{app_window, setup};
 use crate::git_choice::{KnownGits, change_git, current_git, find_gits, known_gits, pick_git};
 use crate::i18n::{change_language, current_language};
 use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
 use crate::settings::{Appearance, Language, Settings as Preferences, settings_dir};
 
-/// The open settings window, if any.
-#[derive(Clone, Copy)]
-struct SettingsWindow(AnyWindowHandle);
-
-impl Global for SettingsWindow {}
-
 /// Brings the settings window forward on the screen in use, opening it first if needed.
 pub fn open_settings(cx: &mut App) {
-    let screen = cx.active_display().map(|display| display.id());
-    // The handle may be busy (the command came from that window): only its existence counts.
-    if let Some(&SettingsWindow(handle)) = cx.try_global::<SettingsWindow>()
-        && cx.windows().contains(&handle)
-    {
-        let stays = handle.update(cx, |_, window, cx| {
-            let shown_on = window.display(cx).map(|display| display.id());
-            if screen.is_some() && shown_on != screen {
-                window.remove_window();
-                return false;
-            }
-            window.activate_window();
-            true
-        });
-        if stays.unwrap_or(true) {
-            return;
-        }
-    }
-    let options = WindowOptions {
-        titlebar: Some(TitlebarOptions {
-            title: Some(t!("settings.title").into_owned().into()),
-            ..Default::default()
-        }),
-        display_id: screen,
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            screen,
-            size(px(600.), px(700.)),
-            cx,
-        ))),
-        ..Default::default()
-    };
-    if let Ok((handle, _)) = gpui_kit::open_window(options, cx, |window, cx| {
-        cx.new(|cx| SettingsView::new(window, cx))
-    }) {
-        cx.set_global(SettingsWindow(handle));
-    }
+    app_window::show(
+        t!("settings.title").into(),
+        size(px(600.), px(700.)),
+        SettingsView::new,
+        cx,
+    );
 }
 
 /// Content of the settings window.
