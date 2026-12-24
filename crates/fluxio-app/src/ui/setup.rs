@@ -6,6 +6,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::logo::logo;
 use super::theme::{change_appearance, current_appearance};
 use super::workspace::Workspace;
 use super::zoomed;
@@ -84,7 +85,8 @@ pub(super) fn render(cx: &mut Context<Workspace>) -> AnyElement {
                 .flex_none()
                 .flex()
                 .flex_col()
-                .child(div().text_2xl().child(t!("setup.title")))
+                .child(logo(zoomed(56.)))
+                .child(div().pt_4().text_2xl().child(t!("setup.title")))
                 .child(
                     div()
                         .text_sm()

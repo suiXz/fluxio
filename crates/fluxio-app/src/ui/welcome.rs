@@ -3,6 +3,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*};
 use rust_i18n::t;
 
+use super::logo::logo;
 use super::workspace::Workspace;
 use super::zoomed;
 use crate::i18n::edit_menu;
@@ -89,7 +90,15 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
         .items_center()
         .pt(zoomed(80.))
         .gap_4()
-        .child(div().text_2xl().child("Fluxio"))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_2()
+                .child(logo(zoomed(72.)))
+                .child(div().text_2xl().child("Fluxio")),
+        )
         .child(
             div()
                 .flex()
