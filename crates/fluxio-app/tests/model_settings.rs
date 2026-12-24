@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use fluxio_app::model::column_widths::{ColumnWidths, SizedColumn};
 use fluxio_app::settings::{Appearance, Column, Columns, DiffLayout, Language, Settings};
 
 #[test]
@@ -227,4 +228,18 @@ fn the_pull_mode_is_kept_by_repository_until_it_is_removed() {
     let loaded = Settings::load(dir.path());
     assert_eq!(loaded.pull_mode(&b), PullMode::Merge);
     assert_eq!(loaded.pull_mode(&a), PullMode::Rebase);
+}
+
+#[test]
+fn column_widths_are_first_widths_until_chosen_and_are_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = Settings::default();
+    assert_eq!(settings.column_widths, ColumnWidths::default());
+    settings.column_widths.set(SizedColumn::Graph, Some(90.0));
+    settings.column_widths.set(SizedColumn::Sha, Some(70.0));
+    settings.column_widths.set(SizedColumn::Sha, None);
+    settings.save(dir.path()).unwrap();
+    let widths = Settings::load(dir.path()).column_widths;
+    assert_eq!(widths.get(SizedColumn::Graph), Some(90.0));
+    assert_eq!(widths.get(SizedColumn::Sha), None);
 }
