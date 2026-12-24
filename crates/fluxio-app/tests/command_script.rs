@@ -5,16 +5,22 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/fluxio");
 
+/// One test at a time: a script just written may still be busy in the fork of another test.
+static ALONE: Mutex<()> = Mutex::new(());
+
 struct Installed {
+    _alone: MutexGuard<'static, ()>,
     dir: tempfile::TempDir,
     app: PathBuf,
 }
 
 impl Installed {
     fn new() -> Self {
+        let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = tempfile::tempdir().unwrap();
         // The folder has a space, as a user's may.
         let app = dir
@@ -31,7 +37,11 @@ impl Installed {
         let open = bin.join("open");
         fs::write(&open, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
         fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
-        Self { dir, app }
+        Self {
+            _alone: alone,
+            dir,
+            app,
+        }
     }
 
     fn run(&self, folder: &Path, args: &[&str]) -> Output {
