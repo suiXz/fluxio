@@ -18,6 +18,7 @@ pub mod detail_panel;
 pub mod diff_view;
 pub mod file_commands;
 pub mod file_history;
+pub mod form;
 pub mod graph_cell;
 pub mod highlight;
 pub mod history_search;

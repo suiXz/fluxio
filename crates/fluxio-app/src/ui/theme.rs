@@ -69,6 +69,36 @@ pub fn skin(cx: &App) -> &'static Skin {
         .map_or(&LAGON, |current| current.0)
 }
 
+struct CurrentTransparency(Option<u8>);
+
+impl Global for CurrentTransparency {}
+
+/// How opaque the frame of the windows is, where the system blurs what is behind them.
+pub fn frame_opacity(cx: &App) -> f32 {
+    let chosen = cx.try_global::<CurrentTransparency>();
+    skin(cx).opacity_at(chosen.and_then(|current| current.0))
+}
+
+/// The same as a percentage of transparency.
+pub fn transparency(cx: &App) -> u8 {
+    ((1.0 - frame_opacity(cx)) * 100.0).round() as u8
+}
+
+/// Shows this transparency in every window; `None` is the one of the theme.
+pub fn apply_transparency(percent: Option<u8>, cx: &mut App) {
+    cx.set_global(CurrentTransparency(percent));
+    cx.refresh_windows();
+}
+
+/// Saves `percent` then shows it at once.
+pub fn change_transparency(percent: u8, cx: &mut App) {
+    let dir = settings_dir(cx);
+    let mut settings = Settings::load(&dir);
+    settings.transparency = Some(percent);
+    let _ = settings.save(&dir);
+    apply_transparency(Some(percent), cx);
+}
+
 /// Shows `skin` in every window.
 pub fn apply_skin(skin: &'static Skin, cx: &mut App) {
     cx.set_global(CurrentSkin(skin));

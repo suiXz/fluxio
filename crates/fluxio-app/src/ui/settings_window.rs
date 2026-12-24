@@ -1,34 +1,86 @@
 //! The settings window: one at a time, opened with ⌘,.
 
-use gpui_kit::component::setting::{
-    SettingField, SettingGroup, SettingItem, SettingPage, Settings,
-};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
-    App, Context, FocusHandle, SharedString, StyleRefinement, Window, div, prelude::*, px, size,
+    AnyElement, App, Context, Entity, FocusHandle, FontWeight, Global, SharedString,
+    TestSupportExt, Window, div, prelude::*, px, size,
 };
 use rust_i18n::t;
 
 use super::actions::{CloseTab, CloseWindow};
-use super::theme::{change_appearance, current_appearance};
-use super::{app_window, setup};
-use crate::git_choice::{KnownGits, change_git, current_git, find_gits, known_gits, pick_git};
+use super::command_window::open_command;
+use super::form::{self, Choice, Entry};
+use super::theme::{
+    apply_transparency, change_appearance, change_transparency, current_appearance, skin,
+    transparency,
+};
+use super::{app_window, icons, setup, shell, zoomed};
+use crate::command_line::{Installed, command_line};
+use crate::git_choice::{change_git, current_git, find_gits, known_gits, pick_git};
 use crate::i18n::{change_language, current_language};
+use crate::model::skin::MAX_TRANSPARENCY;
 use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
-use crate::settings::{Appearance, Language, Settings as Preferences, settings_dir};
+use crate::settings::{Appearance, Language, Settings, settings_dir};
+
+const SIDEBAR: f32 = 204.0;
+const SLIDER: f32 = 200.0;
 
 /// Brings the settings window forward on the screen in use, opening it first if needed.
 pub fn open_settings(cx: &mut App) {
     app_window::show(
         t!("settings.title").into(),
-        size(px(600.), px(700.)),
+        size(px(880.), px(560.)),
+        app_window::Frame::Own,
         SettingsView::new,
         cx,
     );
 }
 
+/// What the settings are sorted into.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    General,
+    Appearance,
+    Git,
+    Apps,
+}
+
+impl Page {
+    pub const ALL: [Page; 4] = [Page::General, Page::Appearance, Page::Git, Page::Apps];
+
+    fn name(self) -> SharedString {
+        match self {
+            Page::General => t!("settings.general"),
+            Page::Appearance => t!("settings.appearance.group"),
+            Page::Git => t!("settings.git.group"),
+            Page::Apps => t!("settings.apps.group"),
+        }
+        .into_owned()
+        .into()
+    }
+
+    fn icon(self) -> gpui_kit::assets::IconName {
+        match self {
+            Page::General => icons::GENERAL,
+            Page::Appearance => icons::APPEARANCE,
+            Page::Git => icons::BRANCH,
+            Page::Apps => icons::APPS,
+        }
+    }
+}
+
+/// The page seen last, shown again as long as Fluxio runs.
+struct LastPage(Page);
+
+impl Global for LastPage {}
+
 /// Content of the settings window.
 pub struct SettingsView {
     focus: FocusHandle,
+    page: Page,
+    slider: Entity<SliderState>,
 }
 
 impl SettingsView {
@@ -36,176 +88,322 @@ impl SettingsView {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         find_gits(cx);
-        Self { focus }
+        Self {
+            focus,
+            page: cx
+                .try_global::<LastPage>()
+                .map_or(Page::default(), |last| last.0),
+            slider: transparency_slider(cx),
+        }
+    }
+
+    fn show(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.page = page;
+        cx.set_global(LastPage(page));
+        cx.notify();
+    }
+
+    fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let (active, hover) = (cx.theme().accent, cx.theme().list_hover);
+        let radius = skin(cx).row_radius;
+        let pages = Page::ALL
+            .into_iter()
+            .filter(|page| *page != Page::Apps || !app_rows(cx).is_empty())
+            .enumerate();
+        let entries: Vec<_> = pages
+            .map(|(i, page)| {
+                let selected = page == self.page;
+                div()
+                    .id(("settings-page", i))
+                    .test_support()
+                    .aria_label(form::marked(&page.name(), selected))
+                    .h(zoomed(34.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .rounded(zoomed(radius))
+                    .cursor_pointer()
+                    .map(|entry| match selected {
+                        true => entry.bg(active).font_weight(FontWeight::MEDIUM),
+                        false => entry.hover(move |d| d.bg(hover)),
+                    })
+                    .on_click(cx.listener(move |view, _, _, cx| view.show(page, cx)))
+                    .child(Icon::new(page.icon()).small())
+                    .child(page.name())
+            })
+            .collect();
+        div()
+            .flex_none()
+            .w(zoomed(SIDEBAR))
+            .flex()
+            .flex_col()
+            .children(shell::bare_strip(window, cx))
+            .child(
+                div()
+                    .p(zoomed(skin(cx).gutter))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(entries),
+            )
+            .into_any_element()
+    }
+
+    fn content(&self, cx: &App) -> Vec<AnyElement> {
+        let boxes = match self.page {
+            Page::General => vec![vec![language_row(cx)]],
+            Page::Appearance => {
+                let mut rows = vec![appearance_row(cx)];
+                rows.extend(shell::shows_desktop(cx).then(|| transparency_row(&self.slider, cx)));
+                vec![rows]
+            }
+            Page::Git => vec![
+                vec![git_row(cx)],
+                vec![submodules_row(cx), worktree_row(cx)],
+            ],
+            Page::Apps => vec![app_rows(cx)],
+        };
+        boxes
+            .into_iter()
+            .map(|rows| form::rows(rows, cx).into_any_element())
+            .collect()
     }
 }
 
-fn language_field() -> SettingField<SharedString> {
-    let options = Language::ALL
-        .into_iter()
-        .map(|language| {
-            let code: SharedString = language.code().into();
-            (code, language.native_name().into())
-        })
-        .collect();
-    SettingField::dropdown(
-        options,
-        |_| current_language().code().into(),
-        |code, cx| {
-            if let Some(language) = Language::from_code(&code) {
-                change_language(language, cx);
-            }
-        },
+/// Applies the transparency while the slider moves, and saves it once released.
+pub(super) fn transparency_slider<V: 'static>(cx: &mut Context<V>) -> Entity<SliderState> {
+    let start = f32::from(transparency(cx));
+    let slider = cx.new(|_| {
+        SliderState::new()
+            .min(0.)
+            .max(f32::from(MAX_TRANSPARENCY))
+            .step(1.)
+            .default_value(start)
+    });
+    cx.subscribe(&slider, |_, _, event: &SliderEvent, cx| match event {
+        SliderEvent::Change(value) => apply_transparency(Some(value.end() as u8), cx),
+        SliderEvent::Release(value) => change_transparency(value.end() as u8, cx),
+    })
+    .detach();
+    slider
+}
+
+fn change(cx: &mut App, change: impl FnOnce(&mut Settings)) {
+    let dir = settings_dir(cx);
+    let mut settings = Settings::load(&dir);
+    change(&mut settings);
+    let _ = settings.save(&dir);
+    cx.refresh_windows();
+}
+
+fn note(text: std::borrow::Cow<'static, str>) -> Option<SharedString> {
+    Some(text.into_owned().into())
+}
+
+fn language_row(cx: &App) -> AnyElement {
+    let languages = Language::ALL.map(|language| Choice {
+        id: ("settings-language", language as usize).into(),
+        name: language.native_name().into(),
+        selected: current_language() == language,
+        choose: |i, cx| change_language(Language::ALL[i], cx),
+    });
+    let control = form::choices(languages, cx);
+    form::row(t!("settings.language.label"), None, control, cx)
+}
+
+pub(super) fn appearance_row(cx: &App) -> AnyElement {
+    let appearances = Appearance::ALL.map(|appearance| Choice {
+        id: ("settings-appearance", appearance as usize).into(),
+        name: t!(format!("settings.appearance.{}", appearance.code()))
+            .into_owned()
+            .into(),
+        selected: current_appearance(cx) == appearance,
+        choose: |i, cx| change_appearance(Appearance::ALL[i], cx),
+    });
+    let control = form::choices(appearances, cx);
+    form::row(t!("settings.appearance.label"), None, control, cx)
+}
+
+pub(super) fn transparency_row(slider: &Entity<SliderState>, cx: &App) -> AnyElement {
+    let percent = format!("{} %", transparency(cx));
+    let control = div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .child(
+            div()
+                .id("settings-transparency")
+                .test_support()
+                .w(zoomed(SLIDER))
+                .child(Slider::new(slider).accessibility_label(t!("settings.transparency.label"))),
+        )
+        .child(
+            div()
+                .id("settings-transparency-value")
+                .test_support()
+                .aria_label(percent.clone())
+                .w(zoomed(40.))
+                .text_right()
+                .child(percent),
+        );
+    form::row(
+        t!("settings.transparency.label"),
+        note(t!("settings.transparency.note")),
+        control,
+        cx,
     )
 }
 
-fn appearance_field() -> SettingField<SharedString> {
-    let options = Appearance::ALL
-        .into_iter()
-        .map(|appearance| {
-            let code: SharedString = appearance.code().into();
-            let name = t!(format!("settings.appearance.{}", appearance.code())).into_owned();
-            (code, name.into())
-        })
-        .collect();
-    SettingField::dropdown(
-        options,
-        |cx| current_appearance(cx).code().into(),
-        |code, cx| {
-            if let Some(appearance) = Appearance::from_code(&code) {
-                change_appearance(appearance, cx);
-            }
-        },
-    )
+/// Key of the entry asking for a program that is not listed.
+const OTHER: &str = "";
+
+fn other() -> Entry {
+    Entry {
+        key: OTHER.into(),
+        name: t!("settings.apps.other").into_owned().into(),
+    }
 }
 
-fn submodules_field() -> SettingField<bool> {
-    SettingField::checkbox(
-        |cx| Preferences::load(&settings_dir(cx)).update_submodules_automatically,
-        |checked, cx| {
-            let dir = settings_dir(cx);
-            let mut settings = Preferences::load(&dir);
-            settings.update_submodules_automatically = checked;
-            let _ = settings.save(&dir);
-        },
-    )
-}
-
-/// Value of the entry asking for a program that is not listed.
-const OTHER_APP: &str = "";
-
-fn git_field(known: &KnownGits) -> SettingField<SharedString> {
-    let options = known
-        .programs()
-        .unwrap_or_default()
-        .iter()
-        .map(|program| {
-            let path = program.path.display().to_string();
-            let name = format!("{} — {path}", program.version);
-            (path.into(), name.into())
-        })
-        .chain([(
-            OTHER_APP.into(),
-            t!("settings.apps.other").into_owned().into(),
-        )])
-        .collect();
-    SettingField::dropdown(
-        options,
-        |cx| match current_git(cx) {
-            Some(git) => git.path.display().to_string().into(),
-            None if known_gits(cx).programs().is_none() => t!("setup.searching").into(),
-            None => t!("settings.git.none").into(),
-        },
-        |path, cx| match path.as_ref() {
-            OTHER_APP => pick_git(cx),
+fn git_row(cx: &App) -> AnyElement {
+    let known = known_gits(cx);
+    let entries = known.programs().unwrap_or_default().iter().map(|program| {
+        let path = program.path.display().to_string();
+        Entry {
+            name: format!("{} — {path}", program.version).into(),
+            key: path.into(),
+        }
+    });
+    let current = current_git(cx);
+    let shown: SharedString = match &current {
+        Some(git) => git.version.clone().into(),
+        None if known.programs().is_none() => t!("setup.searching").into_owned().into(),
+        None => t!("settings.git.none").into_owned().into(),
+    };
+    let control = form::select(
+        "settings-git",
+        shown,
+        entries.chain([other()]).collect(),
+        |path, cx| match path {
+            OTHER => pick_git(cx),
             path => change_git(path.as_ref(), cx),
         },
+    );
+    let place = current.map(|git| git.path.display().to_string().into());
+    form::row(t!("settings.git.label"), place, control, cx)
+}
+
+fn submodules_row(cx: &App) -> AnyElement {
+    let on = Settings::load(&settings_dir(cx)).update_submodules_automatically;
+    let control = form::switch("settings-submodules", on, |on, cx| {
+        change(cx, |settings| settings.update_submodules_automatically = on)
+    });
+    form::row(
+        t!("settings.submodules.label"),
+        note(t!("settings.submodules.note")),
+        control,
+        cx,
     )
 }
 
-fn app_field(kind: AppKind, cx: &App) -> SettingField<SharedString> {
-    let options = app_choices(kind, cx)
-        .into_iter()
-        .map(|app| (app.key.into(), app.name.into()))
-        .chain([(
-            OTHER_APP.into(),
-            t!("settings.apps.other").into_owned().into(),
-        )])
-        .collect();
-    SettingField::dropdown(
-        options,
-        move |cx| current_app(kind, cx).map_or_else(SharedString::default, |app| app.key.into()),
-        move |key, cx| match key.as_ref() {
-            OTHER_APP => pick_app(kind, cx),
-            key => change_app(kind, key, cx),
-        },
+fn worktree_row(cx: &App) -> AnyElement {
+    let on = !Settings::load(&settings_dir(cx)).worktrees_stay_closed;
+    let control = form::switch("settings-worktree", on, |on, cx| {
+        change(cx, |settings| settings.worktrees_stay_closed = !on)
+    });
+    form::row(
+        t!("settings.worktree.label"),
+        note(t!("settings.worktree.note")),
+        control,
+        cx,
     )
+}
+
+fn app_row(kind: AppKind, id: &'static str, title: SharedString, cx: &App) -> Option<AnyElement> {
+    let current = current_app(kind, cx)?;
+    let entries = app_choices(kind, cx).into_iter().map(|app| Entry {
+        key: app.key.into(),
+        name: app.name.into(),
+    });
+    let entries = entries.chain([other()]).collect();
+    let control = form::select(id, current.name, entries, move |key, cx| match key {
+        OTHER => pick_app(kind, cx),
+        key => change_app(kind, key, cx),
+    });
+    Some(form::row(title, None, control, cx))
+}
+
+/// Nothing outside of macOS, where the applications are not known.
+fn app_rows(cx: &App) -> Vec<AnyElement> {
+    let editor = t!("settings.apps.editor").into_owned().into();
+    let terminal = t!("settings.apps.terminal").into_owned().into();
+    let command = command_line(cx).map(|command| {
+        let name = match command.installed() {
+            Installed::ThisApp => t!("settings.command.remove"),
+            _ => t!("settings.command.install"),
+        };
+        let control = form::button("settings-command", name, |_, cx| open_command(cx));
+        form::row(
+            t!("settings.command.label"),
+            note(t!("settings.command.note")),
+            control,
+            cx,
+        )
+    });
+    [
+        app_row(AppKind::Editor, "settings-editor", editor, cx),
+        app_row(AppKind::Terminal, "settings-terminal", terminal, cx),
+        command,
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_window_title(&t!("settings.title"));
-        let apps = [
-            (AppKind::Editor, t!("settings.apps.editor")),
-            (AppKind::Terminal, t!("settings.apps.terminal")),
-        ]
-        .into_iter()
-        .filter(|(kind, _)| current_app(*kind, cx).is_some())
-        .map(|(kind, label)| SettingItem::new(label, app_field(kind, cx)))
-        .collect::<Vec<_>>();
-        let apps = (!apps.is_empty()).then(|| {
-            SettingGroup::new()
-                .title(t!("settings.apps.group"))
-                .items(apps)
-        });
+        let look = skin(cx);
         let known = known_gits(cx);
+        let refused = (self.page == Page::Git)
+            .then(|| setup::refused(&known, cx).map(IntoElement::into_any_element))
+            .flatten();
+        let sidebar = self.sidebar(window, cx);
         div()
             .id("settings-window")
             .size_full()
             .track_focus(&self.focus)
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
             .on_action(|_: &CloseTab, window, _| window.remove_window())
+            .flex()
+            .bg(shell::color(cx))
+            .text_color(cx.theme().foreground)
+            .text_size(zoomed(look.text))
+            .child(sidebar)
             .child(
-                Settings::new("settings")
-                    .sidebar_width(px(160.))
-                    // One page needs no search box, and GPUI Kit has it in a few languages only.
-                    .header_style(&StyleRefinement::default().hidden())
-                    .page(
-                        SettingPage::new(t!("settings.general"))
-                            .group(
-                                SettingGroup::new()
-                                    .title(t!("settings.language.group"))
-                                    .item(SettingItem::new(
-                                        t!("settings.language.label"),
-                                        language_field(),
-                                    )),
-                            )
-                            .group(
-                                SettingGroup::new()
-                                    .title(t!("settings.appearance.group"))
-                                    .item(SettingItem::new(
-                                        t!("settings.appearance.label"),
-                                        appearance_field(),
-                                    )),
-                            )
-                            .group(
-                                SettingGroup::new()
-                                    .title(t!("settings.git.group"))
-                                    .item(SettingItem::new(
-                                        t!("settings.git.label"),
-                                        git_field(&known),
-                                    ))
-                                    .item(SettingItem::new(
-                                        t!("settings.submodules.label"),
-                                        submodules_field(),
-                                    )),
-                            )
-                            .groups(apps),
-                    ),
-            )
-            .children(
-                setup::refused(&known, cx)
-                    .map(|text| div().absolute().bottom_2().right_4().child(text)),
+                div()
+                    .id("settings-content")
+                    .flex_1()
+                    .min_w_0()
+                    .my(zoomed(look.gutter))
+                    .mr(zoomed(look.gutter))
+                    .p_6()
+                    .overflow_y_scroll()
+                    .rounded(zoomed(look.pane_radius))
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().background)
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(self.page.name()),
+                    )
+                    .children(self.content(cx))
+                    .children(refused),
             )
     }
 }

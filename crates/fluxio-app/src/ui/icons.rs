@@ -20,7 +20,10 @@ icon_assets!(
         Cloud,
         Plus,
         X,
-        Laptop
+        Laptop,
+        Settings,
+        Palette,
+        LayoutGrid
     ]
 );
 
@@ -65,9 +68,12 @@ pub const FOLDER: IconName = IconName::Folder;
 pub const FOLDED: IconName = IconName::ChevronRight;
 pub const NEW_TAB: IconName = IconName::Plus;
 pub const CLOSE: IconName = IconName::X;
+pub const GENERAL: IconName = IconName::Settings;
+pub const APPEARANCE: IconName = IconName::Palette;
+pub const APPS: IconName = IconName::LayoutGrid;
 
 /// Every icon the app draws; each must be in `AppAssets`.
-pub const ALL: [IconName; 23] = [
+pub const ALL: [IconName; 26] = [
     STASH,
     COLUMNS_MENU,
     OPEN_REPO,
@@ -91,4 +97,7 @@ pub const ALL: [IconName; 23] = [
     FOLDED,
     NEW_TAB,
     CLOSE,
+    GENERAL,
+    APPEARANCE,
+    APPS,
 ];

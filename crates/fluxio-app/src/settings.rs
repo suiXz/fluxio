@@ -46,6 +46,8 @@ pub struct Settings {
     pub tag_pushes: BTreeSet<PathBuf>,
     /// A new worktree does not open in a tab.
     pub worktrees_stay_closed: bool,
+    /// How much of the desktop shows through the frame, in percent; `None` as the theme wants.
+    pub transparency: Option<u8>,
     /// Submodules follow the parent after a checkout, a pull, a merge or a rebase.
     pub update_submodules_automatically: bool,
 }
@@ -88,6 +90,7 @@ impl Default for Settings {
             merge_modes: BTreeMap::new(),
             tag_pushes: BTreeSet::new(),
             worktrees_stay_closed: false,
+            transparency: None,
             update_submodules_automatically: false,
         }
     }
