@@ -129,10 +129,36 @@ chosen.
 Actions run your own `git`, so your hooks, configuration, keys and signatures apply as they do in a
 terminal. You choose which `git` at the first launch, and can change it in Settings.
 
+## Install on a Mac
+
+For Macs with an Apple chip, macOS 15 or later. Fluxio uses your own `git`: macOS offers to install
+it the first time you run `git` in a terminal.
+
+1. Download `Fluxio-x.y.z-arm64.dmg` from the
+   [latest release](https://github.com/suiXz/fluxio/releases/latest).
+2. Open it and drag Fluxio into *Applications*.
+3. Open Fluxio from there. macOS blocks it the first time and offers to move it to the Trash, because
+   Fluxio is not registered with Apple, which takes a paid account. If you trust it, choose *Done*,
+   go to *System Settings › Privacy & Security*, scroll down and choose *Open Anyway*
+   ([Apple's explanation](https://support.apple.com/en-us/102445)).
+
+To check the download first, compare the result of `shasum -a 256` on it with the `.sha256` file next
+to it in the release.
+
+*Fluxio › Install the fluxio Command…* adds the `fluxio` command to your terminal.
+
+Fluxio never looks for new versions by itself. *Fluxio › About Fluxio* shows yours and opens the list
+of versions; to update, replace the app with the new one, then allow it again as in step 3. Your
+settings stay.
+
+**Used `make install` before?** That app is in `~/Applications`: delete it, then install the command
+again from the menu, or you will have two copies of Fluxio that share their settings.
+
 ## Install from source
 
-Requirements: macOS, [Rust through rustup](https://rustup.rs) (the exact version is pinned in
-`rust-toolchain.toml` and installed automatically) and `git`.
+For a Mac with an Intel chip, or to change Fluxio. Requirements: macOS,
+[Rust through rustup](https://rustup.rs) (the exact version is pinned in `rust-toolchain.toml` and
+installed automatically) and `git`.
 
 ```bash
 git clone https://github.com/suiXz/fluxio.git

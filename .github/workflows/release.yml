@@ -32,6 +32,13 @@ jobs:
           mkdir -p target/dist
           version="$(scripts/check-release.sh target/dist/notes.md)"
           echo "version=$version" >>"$GITHUB_OUTPUT"
+          cat >>target/dist/notes.md <<'NOTES'
+
+          ### Install
+
+          For Macs with an Apple chip. macOS blocks the first launch: see
+          [Install on a Mac](https://github.com/suiXz/fluxio#install-on-a-mac).
+          NOTES
 
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
