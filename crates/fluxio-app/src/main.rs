@@ -20,11 +20,11 @@ fn main() {
         .with_assets(fluxio_app::ui::icons::AppAssets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
+            theme::load_fonts(cx);
             gpui_kit::init(cx);
             // Menus stay inside the window.
             gpui_kit::base::set_popups_beyond_window(false, cx);
             let settings = Settings::load(&config_dir());
-            theme::load_fonts(cx);
             theme::apply_skin(settings.theme.skin(), cx);
             theme::apply_appearance(settings.appearance, cx);
             theme::apply_transparency(settings.transparency, cx);

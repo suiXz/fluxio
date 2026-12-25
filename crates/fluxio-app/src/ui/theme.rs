@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeSet, try_parse_color};
-use gpui_kit::{App, Global, Hsla, SharedString, WindowAppearance};
+use gpui_kit::{App, Global, Hsla, OperatingSystem, SharedString, WindowAppearance};
 
 use crate::model::skin::{LAGON, Shades, Skin};
 use crate::settings::{Appearance, SkinName, change_settings, settings_dir};
@@ -72,6 +72,19 @@ static FONTS: [&[u8]; 8] = [
     include_bytes!("../../assets/fonts/Outfit-Bold.ttf"),
 ];
 
+/// What GPUI takes for a font it does not find: without any of them, it stops the app.
+const USUAL_FONTS: [&str; 6] = [
+    "Lilex",
+    "Ubuntu",
+    "Adwaita Sans",
+    "Cantarell",
+    "Noto Sans",
+    "DejaVu Sans",
+];
+
+/// For a system that has none of them. The first that GPUI looks for, and fit for code.
+static LAST_FONT: &[u8] = include_bytes!("../../assets/fonts/Lilex-Regular.ttf");
+
 struct CurrentSkin(&'static Skin);
 
 impl Global for CurrentSkin {}
@@ -125,9 +138,23 @@ pub fn change_skin(name: SkinName, cx: &mut App) {
     apply_skin(name.skin(), cx);
 }
 
-/// Makes the fonts shipped with the app known; without them a theme falls back to another font.
+/// Whether GPUI has a font to take when one is missing.
+pub fn has_usual_font(installed: &[String]) -> bool {
+    USUAL_FONTS
+        .iter()
+        .any(|usual| installed.iter().any(|font| font == usual))
+}
+
+/// Makes the fonts shipped with the app known, before GPUI Kit looks for those it needs. Without them
+/// a theme falls back to another font.
 pub fn load_fonts(cx: &App) {
-    let fonts = FONTS.iter().map(|font| Cow::Borrowed(*font)).collect();
+    let mut fonts = FONTS.to_vec();
+    // Macs and Windows always have one, and take time to list theirs.
+    let may_lack_fonts = cx.platform_info().os == OperatingSystem::Linux;
+    if may_lack_fonts && !has_usual_font(&cx.text_system().all_font_names()) {
+        fonts.push(LAST_FONT);
+    }
+    let fonts = fonts.into_iter().map(Cow::Borrowed).collect();
     if let Err(err) = cx.text_system().add_fonts(fonts) {
         eprintln!("unreadable fonts: {err}");
     }
