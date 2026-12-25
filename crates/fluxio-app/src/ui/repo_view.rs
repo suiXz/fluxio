@@ -23,28 +23,26 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 
 use super::actions::{
-    CloseOverlay, FocusRefsFilter, REPO_VIEW, SelectNext, SelectPrevious, ToggleAuthorColumn,
-    ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn,
+    FocusRefsFilter, REPO_VIEW, SelectNext, SelectPrevious, ToggleAuthorColumn, ToggleDateColumn,
+    ToggleRefsPanel, ToggleShaColumn,
 };
-use super::blame_view::OpenBlame;
 use super::branch_actions::{self, Prompt};
+use super::center::{Center, Shown};
 use super::code_selection::CodeSelection;
 use super::column_resize::Resizing;
 use super::commit_form::CommitForm;
-use super::conflict_editor::{self, OpenConflict};
 use super::diff_view::{self, DiffDocument, SearchedText};
 use super::file_history::FileHistory;
 use super::history_search::{self, LastSearch, SearchUi};
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
-use super::rebase_plan::{self, OpenPlan};
 use super::reflog_panel::ReflogPanel;
 use super::theme::skin;
 use super::undo::{LastAction, MessageMove, Undone};
 use super::working::Working;
 use super::{
-    BASE_REM, blame_view, commit_list, detail_panel, operation_banner, refs_panel, search_bar,
-    shell, toolbar, zoomed,
+    BASE_REM, blame_view, commit_list, conflict_editor, detail_panel, operation_banner,
+    rebase_plan, refs_panel, search_bar, shell, toolbar, zoomed,
 };
 use crate::i18n::{explain_read_error, sync_placeholder};
 use crate::model::column_widths::{ColumnWidths, SizedColumn};
@@ -169,14 +167,10 @@ pub struct RepoView {
     refs_rows_key: Option<(usize, String, u64)>,
     refs_version: u64,
     detail: Option<CommitDetails>,
-    diff: Option<OpenDiff>,
+    /// The commit list, or what takes its place.
+    pub(super) center: Center,
     diff_layout: DiffLayout,
     pub(super) diff_scroll: VirtualListScrollHandle,
-    pub(super) blame: Option<OpenBlame>,
-    /// The file in conflict being resolved, in place of the commit list.
-    pub(super) conflict: Option<OpenConflict>,
-    /// The plan of an interactive rebase, in place of the commit list.
-    pub(super) plan: Option<OpenPlan>,
     pub(super) _blame_load: Option<Task<()>>,
     pub(super) blame_scroll: VirtualListScrollHandle,
     pub(super) refs_scroll: VirtualListScrollHandle,
@@ -185,7 +179,8 @@ pub struct RepoView {
     pub(super) history_scroll: VirtualListScrollHandle,
     pub(super) reflog_scroll: VirtualListScrollHandle,
     pub(super) diff_focus: FocusHandle,
-    pub(super) refocus_list: bool,
+    /// Something was closed: what stands in the middle takes the keyboard at the next render.
+    pub(super) refocus: bool,
     pub(super) search: Option<SearchUi>,
     /// What was last searched here, offered again by the next search.
     pub(super) last_search: LastSearch,
@@ -234,7 +229,7 @@ pub(super) enum DiffSource {
 }
 
 /// The file diff shown in place of the commit list.
-struct OpenDiff {
+pub(super) struct OpenDiff {
     path: String,
     source: DiffSource,
     document: Option<DiffDocument>,
@@ -336,11 +331,8 @@ impl RepoView {
             refs_rows_key: None,
             refs_version: 0,
             detail: None,
-            diff: None,
+            center: Center::default(),
             diff_scroll: VirtualListScrollHandle::new(),
-            blame: None,
-            conflict: None,
-            plan: None,
             _blame_load: None,
             blame_scroll: VirtualListScrollHandle::new(),
             refs_scroll: VirtualListScrollHandle::new(),
@@ -349,7 +341,7 @@ impl RepoView {
             history_scroll: VirtualListScrollHandle::new(),
             reflog_scroll: VirtualListScrollHandle::new(),
             diff_focus: cx.focus_handle(),
-            refocus_list: false,
+            refocus: false,
             search: None,
             last_search: LastSearch::default(),
             timing_reported: false,
@@ -454,10 +446,8 @@ impl RepoView {
             prompt.focus(window, cx);
         } else if let Some(Prompt::Remote(prompt)) = &self.prompt {
             prompt.focus(window, cx);
-        } else if self.diff.is_some() || self.blame.is_some() {
-            self.diff_focus.focus(window, cx);
         } else {
-            self.list_focus.focus(window, cx);
+            self.focus_center(window, cx);
         }
         cx.notify();
     }
@@ -508,7 +498,7 @@ impl RepoView {
         self.change_settings(|settings| settings.diff_layout = layout, cx);
         self.diff_layout = layout;
         self.code_selection.clear();
-        if let Some(open) = &self.diff
+        if let Some(open) = self.center.diff()
             && let Some(row) = open
                 .document
                 .as_ref()
@@ -582,21 +572,9 @@ impl RepoView {
         }));
     }
 
-    /// Closes what hides the graph; `false` while a conflict not saved keeps its place.
-    pub(super) fn free_graph(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.may_leave_conflict(cx) {
-            return false;
-        }
-        self.conflict = None;
-        self.blame = None;
-        self.code_selection.clear();
-        self.close_diff(cx);
-        true
-    }
-
     /// Path of the file whose diff is open.
     pub fn diff_path(&self) -> Option<&str> {
-        self.diff.as_ref().map(|d| d.path.as_str())
+        self.center.diff().map(|open| open.path.as_str())
     }
 
     /// Whether the open diff's syntax colors were made for a dark background.
@@ -606,7 +584,7 @@ impl RepoView {
 
     /// Colors the open diff again after a theme change, keeping its scroll and hunk.
     fn recolor_diff(&mut self, dark: bool, cx: &mut Context<Self>) {
-        let Some(open) = &self.diff else {
+        let Some(open) = self.center.diff() else {
             return;
         };
         let Some(doc) = open.document.as_ref().filter(|doc| doc.dark != dark) else {
@@ -622,7 +600,8 @@ impl RepoView {
         self._diff_load = Some(cx.spawn(async move |this, cx| {
             let document = task.await;
             let _ = this.update(cx, |view, cx| {
-                if let Some(open) = view.diff.as_mut().filter(|open| open.path == path) {
+                let open = view.center.diff_mut();
+                if let Some(open) = open.filter(|open| open.path == path) {
                     open.document = Some(document);
                 }
                 cx.notify();
@@ -631,7 +610,7 @@ impl RepoView {
     }
 
     pub fn diff_document(&self) -> Option<&DiffDocument> {
-        self.diff.as_ref().and_then(|d| d.document.as_ref())
+        self.center.diff()?.document.as_ref()
     }
 
     /// Shows the diff of one file of the selected commit in place of the commit list.
@@ -657,10 +636,8 @@ impl RepoView {
         if !self.may_leave_conflict(cx) {
             return;
         }
-        self.blame = None;
-        self.conflict = None;
         let searched = self.searched_text(&path, &source);
-        self.diff = Some(OpenDiff {
+        self.center.show_diff(OpenDiff {
             path,
             source,
             document: None,
@@ -678,7 +655,7 @@ impl RepoView {
 
     /// Reads the open diff in the background; the one on screen stays until then.
     fn load_diff(&mut self, cx: &mut Context<Self>) {
-        let Some(open) = &self.diff else {
+        let Some(open) = self.center.diff() else {
             return;
         };
         let (path, source) = (open.path.clone(), open.source.clone());
@@ -700,7 +677,8 @@ impl RepoView {
         self._diff_load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |view, cx| {
-                let open = view.diff.as_mut();
+                let covered = view.center.blame().is_some();
+                let open = view.center.diff_mut();
                 let Some(open) = open.filter(|o| o.path == wanted.0 && o.source == wanted.1) else {
                     return;
                 };
@@ -710,7 +688,7 @@ impl RepoView {
                         if shown != Some(&document.diff) {
                             // Its lines are not where they were.
                             view.line_selection.clear();
-                            if view.blame.is_none() {
+                            if !covered {
                                 view.code_selection.clear();
                             }
                         }
@@ -722,7 +700,7 @@ impl RepoView {
                             view.show_find(0, cx);
                         }
                     }
-                    Err(_) if view.blame.is_some() => view.diff = None,
+                    Err(_) if covered => view.center.forget_diff(),
                     Err(_) => view.close_diff(cx),
                 }
                 cx.notify();
@@ -732,49 +710,34 @@ impl RepoView {
 
     /// File and versions of the open diff.
     pub(super) fn open_diff_source(&self) -> Option<(&str, &DiffSource)> {
-        let open = self.diff.as_ref()?;
+        let open = self.center.diff()?;
         Some((&open.path, &open.source))
     }
 
     /// Whether the open diff is the one of an uncommitted file named `path`.
     pub(super) fn shows_working_diff(&self, path: &str) -> bool {
-        let open = self.diff.as_ref().filter(|open| open.path == path);
+        let open = self.center.diff().filter(|open| open.path == path);
         open.is_some_and(|open| matches!(open.source, DiffSource::Working(_)))
     }
 
     /// Follows the file on disk; the diff closes once the file has no change left.
     pub(super) fn refresh_working_diff(&mut self, cx: &mut Context<Self>) {
-        let open = self.diff.as_ref();
+        let open = self.center.diff();
         if open.is_some_and(|open| matches!(open.source, DiffSource::Working(_))) {
             self.load_diff(cx);
         }
     }
 
-    /// Closes the diff, and the blame opened over it.
-    pub fn close_diff(&mut self, cx: &mut Context<Self>) {
-        let blame = self.blame.take();
-        if self.diff.take().is_some() || blame.is_some() {
-            self.code_selection.clear();
-            self.refocus_list = true;
-            cx.notify();
-        }
-    }
-
-    /// Drops the diff under an open blame, so that closing the blame shows the graph.
-    pub(super) fn forget_diff(&mut self) {
-        self.diff = None;
-    }
-
     /// First line of the current hunk in the new version, from 0, when the diff of `path` is open.
     pub(super) fn current_hunk_line(&self, path: &str) -> Option<usize> {
-        let open = self.diff.as_ref().filter(|open| open.path == path)?;
+        let open = self.center.diff().filter(|open| open.path == path)?;
         let hunk = open.document.as_ref()?.diff.hunks.get(open.current_hunk)?;
         Some(hunk.new_start.saturating_sub(1) as usize)
     }
 
     /// Place of the searched text shown, among those of the open diff.
     pub fn diff_find(&self) -> Option<(usize, usize)> {
-        let open = self.diff.as_ref()?;
+        let open = self.center.diff()?;
         let count = open.document.as_ref()?.finds.len();
         (count > 0).then_some((open.current_find, count))
     }
@@ -782,7 +745,7 @@ impl RepoView {
     /// Scrolls to a place where the searched text is, the last one at most.
     fn show_find(&mut self, find: usize, cx: &mut Context<Self>) {
         let layout = self.diff_layout;
-        let Some(open) = &mut self.diff else {
+        let Some(open) = self.center.diff_mut() else {
             return;
         };
         let Some(document) = open.document.as_ref().filter(|d| !d.finds.is_empty()) else {
@@ -800,7 +763,7 @@ impl RepoView {
 
     /// Scrolls to the previous (-1) or next (+1) hunk, or place of the searched text.
     pub fn step_hunk(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let Some(open) = &mut self.diff else {
+        let Some(open) = self.center.diff_mut() else {
             return;
         };
         let Some(document) = &open.document else {
@@ -831,7 +794,7 @@ impl RepoView {
             .as_ref()
             .and_then(|s| s.row_of(&git_ref.target));
         if let Some(row) = row {
-            self.list_focus.focus(window, cx);
+            self.focus_center(window, cx);
             self.select_row(row, cx);
         }
     }
@@ -988,7 +951,6 @@ impl RepoView {
         let rows = snapshot.commits.len() + usize::from(snapshot.has_working());
         self.row_sizes = row_sizes(rows, self.row_height());
         self.snapshot = Some(Arc::new(snapshot));
-        self.settle_undoable();
     }
 
     /// Reads the repository again in the background, keeping the selected commit when it still exists.
@@ -1109,6 +1071,8 @@ impl RepoView {
                 }
                 let found = self.found_commit();
                 self.set_snapshot(snapshot);
+                // Only once the history is read again: the old one says that nothing has moved.
+                self.settle_undoable();
                 self.recheck_conflict(cx);
                 self.place_search(found);
                 self.search_new_commits(head_moved, cx);
@@ -1179,40 +1143,6 @@ impl RepoView {
             let path = segments[..depth].join("/");
             self.expanded_folders
                 .insert(folder_key(SectionKind::Local, &path));
-        }
-    }
-
-    fn on_close_overlay(&mut self, _: &CloseOverlay, _: &mut Window, cx: &mut Context<Self>) {
-        if self.prompt.is_some() {
-            self.close_prompt(cx);
-        } else if self.plan.is_some() && self.diff.is_none() && self.blame.is_none() {
-            self.close_plan(cx);
-        } else if self.conflict.is_some() {
-            if self.may_leave_conflict(cx) {
-                self.close_conflict(cx);
-            }
-        } else if self.search.is_some() && self.diff.is_none() && self.blame.is_none() {
-            self.close_search(cx);
-        } else if !self.code_selection.is_empty() {
-            self.clear_code_selection(cx);
-        } else if self.blame.is_some() {
-            self.close_blame(cx);
-        } else if self.diff.is_some() && !self.line_selection.is_empty() {
-            self.clear_line_selection(cx);
-        } else if self.diff.is_some() {
-            self.close_diff(cx);
-        } else if self.history.is_some() {
-            self.close_history(cx);
-        } else if self.reflog.is_some() {
-            self.close_reflog(cx);
-        } else if self.comparison.is_some() {
-            self.close_comparison(cx);
-        } else if self.has_several() {
-            self.leave_selection(cx);
-        } else if self.has_several_files() {
-            self.leave_files(cx);
-        } else {
-            self.close_last_notification(cx);
         }
     }
 
@@ -1392,7 +1322,11 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.close_diff(cx);
+        if !self.leave_file(cx) {
+            return;
+        }
+        // The field takes the keyboard, not what was behind the file.
+        self.refocus = false;
         self.refs_visible = true;
         self.refs_filter
             .update(cx, |state, cx| state.focus(window, cx));
@@ -1494,46 +1428,40 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_extend_down))
                     .on_action(cx.listener(Self::on_extend_up))
                     .child(commit_list::render(self, window, cx));
-                if self.refocus_list {
-                    self.refocus_list = false;
-                    self.list_focus.focus(window, cx);
-                }
                 self.drop_stale_conflict(cx);
-                let diff_open =
-                    self.diff.is_some() || self.blame.is_some() || self.conflict.is_some();
-                let center = if self.plan.is_some() && !diff_open {
-                    rebase_plan::render(self, window, cx)
-                } else if self.conflict.is_some() {
-                    conflict_editor::render(self, window, cx)
-                } else if self.blame.is_some() {
-                    blame_view::render(self, window, cx)
-                } else if diff_open {
-                    diff_view::render(self, window, cx)
-                } else {
-                    div()
+                if std::mem::take(&mut self.refocus) {
+                    self.focus_center(window, cx);
+                }
+                let file_open = self.center.has_file();
+                let center = match self.center.shown() {
+                    Shown::Plan(_) => rebase_plan::render(self, window, cx),
+                    Shown::Conflict => conflict_editor::render(self, window, cx),
+                    Shown::Blame => blame_view::render(self, window, cx),
+                    Shown::Diff => diff_view::render(self, window, cx),
+                    Shown::List => div()
                         .size_full()
                         .flex()
                         .flex_col()
                         .children(search_bar::render(self, window, cx))
                         .child(div().flex_1().min_h_0().child(list))
-                        .into_any_element()
+                        .into_any_element(),
                 };
                 // Each layout keeps its own panel sizes, for each zoom level.
-                let layout_id = match (diff_open, self.refs_visible) {
+                let layout_id = match (file_open, self.refs_visible) {
                     (true, _) => "layout-diff",
                     (false, true) => "layout-refs",
                     (false, false) => "layout-list",
                 };
-                let pane_id = match diff_open {
+                let pane_id = match file_open {
                     true => "pane-diff",
                     false => "pane-list",
                 };
-                let bare_left = !diff_open && !self.refs_visible;
+                let bare_left = !file_open && !self.refs_visible;
                 let zoom = self.zoom;
                 let level = (zoom * 10.0).round() as usize;
                 let mut layout =
                     h_resizable((layout_id, level)).with_handle_appearance(shell::quiet_handle());
-                if diff_open {
+                if file_open {
                     layout = layout.child(
                         resizable_panel()
                             .size(px(RAIL_WIDTH * zoom))

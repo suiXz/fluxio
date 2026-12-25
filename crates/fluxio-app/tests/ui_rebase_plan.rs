@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use common::{git, open_demo, resize, with_git};
 use fluxio_app::ui::repo_view::RepoView;
-use fluxio_core::RebaseAction;
+use fluxio_core::{CommitId, RebaseAction};
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext};
 
@@ -292,6 +292,76 @@ fn escape_and_cancel_close_the_plan_without_running_it(cx: &mut TestAppContext) 
     assert!(!fixture.is_open(cx));
     fixture.reload(cx);
     assert_eq!(report(&fixture.demo), before);
+}
+
+#[gpui_kit::test]
+fn a_plan_takes_the_place_of_an_open_file(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    let row = fixture.row_of(cx, "Report polish");
+    fixture.click(cx, ("commit-row", row));
+    fixture.click(cx, ("detail-file", 0usize));
+    assert!(fixture.label(cx, "diff-view").is_some());
+    // From the command palette, which is there over a file too.
+    let base = CommitId::new(git(&fixture.demo, &["rev-parse", "HEAD~2"]));
+    cx.update_window(fixture.handle, |_, window, cx| {
+        let view = fixture.view.clone();
+        view.update(cx, |view, cx| view.open_plan(base, window, cx));
+    })
+    .unwrap();
+    assert_eq!(fixture.label(cx, "diff-view"), None);
+    assert!(fixture.label(cx, "plan").is_some());
+}
+
+#[gpui_kit::test]
+fn a_file_opened_from_the_plan_leaves_it_as_it_was(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.plan_from(cx, "Report skeleton");
+    fixture.press(cx, "d");
+    fixture.click(cx, ("detail-file", 0usize));
+    assert_eq!(fixture.label(cx, "plan"), None);
+    fixture.press(cx, "escape");
+    assert!(fixture.label(cx, "plan").is_some());
+    // The keyboard is back in the plan too.
+    fixture.press(cx, "down");
+    fixture.press(cx, "e");
+    let actions = [RebaseAction::Drop, RebaseAction::Edit];
+    assert_eq!(fixture.actions(cx)[..2], actions);
+}
+
+#[gpui_kit::test]
+fn the_plan_takes_the_keyboard_back_with_its_tab(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.plan_from(cx, "Report skeleton");
+    cx.update_window(fixture.handle, |_, window, cx| {
+        window.render_frame(cx);
+        let view = fixture.view.clone();
+        view.update(cx, |view, cx| view.activate(window, cx));
+    })
+    .unwrap();
+    fixture.press(cx, "d");
+    assert_eq!(fixture.actions(cx)[0], RebaseAction::Drop);
+}
+
+#[gpui_kit::test]
+fn a_branch_shown_from_the_panel_leaves_the_keyboard_to_the_plan(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.plan_from(cx, "Report skeleton");
+    fixture.click(cx, "ref:main");
+    fixture.press(cx, "d");
+    assert_eq!(fixture.actions(cx)[0], RebaseAction::Drop);
+}
+
+#[gpui_kit::test]
+fn a_search_does_not_open_under_the_plan(cx: &mut TestAppContext) {
+    let fixture = open(cx, "feature/report");
+    fixture.plan_from(cx, "Report skeleton");
+    fixture.press(cx, "cmd-f");
+    // The keys still go to the plan.
+    fixture.press(cx, "d");
+    assert_eq!(fixture.actions(cx)[0], RebaseAction::Drop);
+    fixture.press(cx, "escape");
+    assert!(!fixture.is_open(cx));
+    assert_eq!(fixture.label(cx, "search-bar"), None);
 }
 
 #[gpui_kit::test]

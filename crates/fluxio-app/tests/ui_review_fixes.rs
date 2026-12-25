@@ -241,6 +241,36 @@ fn search_during_a_diff_returns_to_the_list(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_search_opened_over_a_diff_takes_the_keyboard(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    let row = row_of(cx, &view, "Fix date format");
+    open_first_file(cx, handle, &view, row);
+    cx.update_window(handle, |_, window, cx| {
+        window.press("cmd-f", cx);
+        window.render_frame(cx);
+        window.input("logo", cx);
+    })
+    .unwrap();
+    cx.update(|cx| assert_eq!(view.read(cx).search().unwrap().query.text, "logo"));
+}
+
+#[gpui_kit::test]
+fn the_branch_filter_opened_over_a_diff_takes_the_keyboard(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    let row = row_of(cx, &view, "Fix date format");
+    open_first_file(cx, handle, &view, row);
+    cx.update_window(handle, |_, window, cx| {
+        window.press("cmd-alt-f", cx);
+        window.render_frame(cx);
+        window.input("export", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("ref:gh-pages").is_none());
+        assert!(window.find("ref:feature/export").visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn message_column_keeps_room(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, _view) = open_demo(cx);
     cx.update_window(handle, |_, window, cx| {
