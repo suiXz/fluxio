@@ -18,7 +18,9 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use fluxio_git::actions::{GitAction, GitProblem, MergeMode, PullMode};
+use fluxio_git::identity::UserConfig;
 use fluxio_git::large_files::LargeFile;
+use fluxio_git::signature::Checked;
 use fluxio_git::{RepoChange, RepositoryWatcher};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -33,6 +35,7 @@ use super::center::{Center, Shown};
 use super::code_selection::CodeSelection;
 use super::column_resize::Resizing;
 use super::commit_form::{CommitForm, CommitPush};
+use super::connections::ssh_folder;
 use super::diff_view::{self, DiffDocument, SearchedText};
 use super::file_history::FileHistory;
 use super::history_search::{self, LastSearch, SearchUi};
@@ -46,6 +49,8 @@ use super::{
     BASE_REM, blame_view, commit_list, conflict_editor, detail_panel, operation_banner,
     rebase_plan, refs_panel, search_bar, shell, toolbar, zoomed,
 };
+use crate::git_choice::ready_git;
+use crate::host;
 use crate::i18n::{explain_read_error, sync_placeholder};
 use crate::model::column_widths::{ColumnWidths, SizedColumn};
 use crate::model::ref_tree::{
@@ -181,6 +186,9 @@ pub struct RepoView {
     refs_rows_key: Option<(usize, String, u64)>,
     refs_version: u64,
     detail: Option<CommitDetails>,
+    /// The signature of that commit, once git has checked it.
+    signature: Option<(CommitId, Checked)>,
+    _signature: Option<Task<()>>,
     /// The commit list, or what takes its place.
     pub(super) center: Center,
     diff_layout: DiffLayout,
@@ -350,6 +358,8 @@ impl RepoView {
             refs_rows_key: None,
             refs_version: 0,
             detail: None,
+            signature: None,
+            _signature: None,
             center: Center::default(),
             diff_scroll: VirtualListScrollHandle::new(),
             _blame_load: None,
@@ -574,6 +584,12 @@ impl RepoView {
     }
 
     /// Details of the selected commit, once loaded.
+    /// What git says of the signature of a commit; nothing until it has answered.
+    pub fn signature(&self, id: &CommitId) -> Option<&Checked> {
+        let (checked, signature) = self.signature.as_ref()?;
+        (checked == id).then_some(signature)
+    }
+
     pub fn detail(&self) -> Option<&CommitDetails> {
         self.detail.as_ref()
     }
@@ -1164,8 +1180,42 @@ impl RepoView {
             let _ = this.update(cx, |view, cx| {
                 if view.selected_commit_id() == Some(id) {
                     view.detail = result.ok();
+                    view.check_signature(cx);
                     cx.notify();
                 }
+            });
+        }));
+    }
+
+    /// Asks git what the signature of the shown commit is worth.
+    fn check_signature(&mut self, cx: &mut Context<Self>) {
+        self._signature = None;
+        let Some(details) = &self.detail else {
+            return;
+        };
+        let (id, Some(kind)) = (details.commit.id.clone(), details.signed) else {
+            return;
+        };
+        let git = ready_git(cx);
+        let (root, keys) = (self.path().to_path_buf(), ssh_folder(cx));
+        self._signature = Some(cx.spawn(async move |this, cx| {
+            let checked = match git.await {
+                Some((program, env)) => {
+                    let program = program.path;
+                    let git = UserConfig { program, env };
+                    let commit = id.clone();
+                    let check = cx.background_spawn(async move {
+                        let home = host::home();
+                        git.check_signature(&root, &commit, kind, keys.as_deref(), home.as_deref())
+                    });
+                    check.await
+                }
+                None => None,
+            };
+            let checked = checked.unwrap_or_else(Checked::unknown);
+            let _ = this.update(cx, |view, cx| {
+                view.signature = Some((id, checked));
+                cx.notify();
             });
         }));
     }

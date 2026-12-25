@@ -54,4 +54,15 @@ pub struct CommitDetails {
     pub commit: Commit,
     pub message: String,
     pub changes: Vec<FileChange>,
+    /// What the commit is signed with; whether the signature is good is another question.
+    pub signed: Option<SigningKind>,
+}
+
+/// What makes signatures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SigningKind {
+    Ssh,
+    Gpg,
+    /// A format that Fluxio only shows.
+    Other,
 }

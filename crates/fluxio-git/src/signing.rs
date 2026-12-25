@@ -3,17 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
+pub use fluxio_core::SigningKind;
+
 use crate::actions::GitFailure;
 use crate::identity::UserConfig;
-
-/// What signs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SigningKind {
-    Ssh,
-    Gpg,
-    /// A choice of the user that Fluxio only shows.
-    Other,
-}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Signing {

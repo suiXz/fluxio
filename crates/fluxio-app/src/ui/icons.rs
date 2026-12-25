@@ -25,7 +25,9 @@ icon_assets!(
         Settings,
         Palette,
         LayoutGrid,
-        Menu
+        Menu,
+        BadgeCheck,
+        BadgeX
     ]
 );
 
@@ -53,6 +55,8 @@ pub const OPEN_REPO: IconName = IconName::FolderOpen;
 pub const PULL: IconName = IconName::ArrowDownToLine;
 pub const PUSH: IconName = IconName::ArrowUpFromLine;
 pub const FILE: IconName = IconName::File;
+pub const SIGNED: IconName = IconName::BadgeCheck;
+pub const BAD_SIGNATURE: IconName = IconName::BadgeX;
 pub const TAG: IconName = IconName::Tag;
 pub const BRANCH: IconName = IconName::GitBranch;
 pub const STASH_PUSH: IconName = IconName::Archive;
