@@ -56,8 +56,6 @@ impl NodeStyle {
 pub struct CellContent {
     pub node: NodeStyle,
     pub dotted: Dotted,
-    /// The row has a ref label, linked to the node by a thin line.
-    pub labelled: bool,
     /// A search did not find the commit: its node steps back, not its lanes.
     pub dimmed: bool,
 }
@@ -79,7 +77,6 @@ pub fn graph_cell(
     let CellContent {
         node,
         dotted,
-        labelled,
         dimmed,
     } = content;
     let GraphColumn {
@@ -149,19 +146,6 @@ pub fn graph_cell(
         .w(px(width))
         .h(px(metrics.row_height))
         .flex_none()
-        .when(labelled && skin.link_opacity > 0.0, |cell| {
-            cell.child(
-                div()
-                    .id(("label-link", row_ix))
-                    .test_support()
-                    .absolute()
-                    .left_0()
-                    .top(px(mid - 0.5))
-                    .w(px(node_x))
-                    .h(px(1.))
-                    .bg(color.opacity(skin.link_opacity)),
-            )
-        })
         .child(
             div()
                 .absolute()

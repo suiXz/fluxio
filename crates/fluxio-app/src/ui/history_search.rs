@@ -27,7 +27,6 @@ use crate::model::search::{
     Day, Filters, SearchMode, SearchPlan, SearchQuery, SearchState, authors, parse_day,
 };
 use crate::model::snapshot::RepoSnapshot;
-use crate::settings::Language;
 
 /// Pause in the typing after which the messages of the commits are read.
 const TYPING_PAUSE: Duration = Duration::from_millis(150);
@@ -148,7 +147,7 @@ impl SearchUi {
 
 /// Reads a day as it is written in the current language.
 pub(super) fn typed_day(text: &str, end: bool) -> Option<Day> {
-    parse_day(text, current_language() == Language::Fr, end)
+    parse_day(text, current_language().day_first(), end)
 }
 
 fn placeholder(mode: SearchMode) -> &'static str {

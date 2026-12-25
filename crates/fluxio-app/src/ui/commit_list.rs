@@ -471,7 +471,7 @@ pub(super) fn row_frame(
             graph_column(view, cx).scaled(view.zoom()),
             cx,
         ))
-        .child(message_cell(row.lane, text, cx))
+        .child(message_cell(text, cx))
 }
 
 /// The color of its lane behind a row, from its node to its end, where the theme draws one.
@@ -504,24 +504,18 @@ fn lane_band(
     })
 }
 
-/// Lane bar, then the text on one line.
-fn message_cell(lane: usize, text: SharedString, cx: &App) -> Div {
+/// The text on one line.
+fn message_cell(text: SharedString, cx: &App) -> Div {
     div()
         .flex_1()
         .min_w(zoomed(MIN_MESSAGE_WIDTH))
         .h_full()
         .flex()
         .items_center()
-        .gap(zoomed(MESSAGE_INSET - 2.))
+        .pl(zoomed(MESSAGE_INSET))
         .when(skin(cx).strong_messages, |cell| {
             cell.font_weight(FontWeight::SEMIBOLD)
         })
-        .child(
-            div()
-                .w(zoomed(2.))
-                .h(zoomed(skin(cx).commit_row - 8.))
-                .bg(lane_hsla(lane, cx).opacity(skin(cx).bar_opacity)),
-        )
         .child(div().flex_1().min_w_0().truncate().child(text))
 }
 
@@ -613,7 +607,6 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             let content = CellContent {
                 node,
                 dotted: snapshot.dotted(row),
-                labelled: !snapshot.labels[row].is_empty(),
                 dimmed,
             };
             graph_cell(
@@ -625,7 +618,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             )
         })
         .child(
-            message_cell(lane, summary, cx)
+            message_cell(summary, cx)
                 .id(("commit-message", row))
                 .test_support()
                 .when(dimmed, |cell| cell.opacity(DIMMED)),
@@ -869,12 +862,6 @@ fn refs_cell(
                         .into_any_element(),
                     None => label.into_any_element(),
                 }),
-        )
-        .child(
-            div()
-                .flex_1()
-                .h(px(1.))
-                .bg(color.opacity(skin(cx).link_opacity)),
         )
         .into_any_element()
 }
