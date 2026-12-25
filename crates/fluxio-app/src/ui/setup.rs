@@ -22,7 +22,7 @@ use crate::git_choice::{
     KnownGits, change_git, current_git, find_gits, known_gits, pick_git, search_again,
 };
 use crate::i18n::{change_language, current_language};
-use crate::settings::{Language, Settings, settings_dir};
+use crate::settings::{Language, settings_dir};
 
 const WIDTH: f32 = 640.0;
 /// Command that installs Apple's git.
@@ -137,9 +137,7 @@ impl Workspace {
         if let Some(git) = current_git(cx) {
             change_git(&git.path, cx);
         }
-        self.settings = Settings::load(&self.settings_dir);
-        self.settings.welcomed = true;
-        let _ = self.settings.save(&self.settings_dir);
+        self.change_settings(|settings| settings.welcomed = true, cx);
         self.setup = None;
         self.take_keyboard(window, cx);
         cx.notify();

@@ -1,10 +1,16 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use fluxio_app::settings::Language;
+use fluxio_app::settings::{Appearance, Language, SkinName};
 
 const EN: &str = include_str!("../locales/en.yml");
-const FR: &str = include_str!("../locales/fr.yml");
+
+fn file_of(language: Language) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("locales")
+        .join(format!("{}.yml", language.code()));
+    std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()))
+}
 
 /// Keys of a flat language file, in file order: one `key: "value"` per line.
 fn keys(file: &str) -> Vec<String> {
@@ -55,16 +61,11 @@ fn every_language_has_the_same_keys() {
     let en = key_set(EN);
     assert!(!en.is_empty());
     for language in Language::ALL {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("locales")
-            .join(format!("{}.yml", language.code()));
-        let file = std::fs::read_to_string(&path).unwrap();
-        let keys = key_set(&file);
+        let keys = key_set(&file_of(language));
         assert_eq!(
             en.symmetric_difference(&keys).collect::<Vec<_>>(),
             Vec::<&String>::new(),
-            "{}",
-            path.display()
+            "{language:?}"
         );
     }
     for key in &en {
@@ -93,24 +94,90 @@ fn every_key_used_in_code_exists() {
     }
 }
 
+/// The keys made while the app runs: how the code writes them, and all they can be.
+fn runtime_keys() -> BTreeMap<&'static str, Vec<String>> {
+    let forms = |start: &str| ["one", "other"].map(|form| format!("{start}.{form}"));
+    let statuses = ["added", "modified", "deleted", "renamed"];
+    let starts = ["open", "clone", "create"];
+    let modes = ["message", "content", "file"];
+    BTreeMap::from([
+        (
+            "date.month.{month}",
+            (1..=12)
+                .map(|month| format!("date.month.{month}"))
+                .collect(),
+        ),
+        (
+            "detail.{name}.{form}",
+            statuses
+                .iter()
+                .flat_map(|status| forms(&format!("detail.{status}")))
+                .collect(),
+        ),
+        ("filter.hidden.{form}", forms("filter.hidden").into()),
+        ("lines.selected.{form}", forms("lines.selected").into()),
+        ("search.found.{form}", forms("search.found").into()),
+        (
+            "search.mode.{name}",
+            modes.map(|mode| format!("search.mode.{mode}")).into(),
+        ),
+        (
+            "search.mode.{name}_help",
+            modes.map(|mode| format!("search.mode.{mode}_help")).into(),
+        ),
+        (
+            "search.{start}.{form}",
+            [forms("search.hidden"), forms("search.only_hidden")].concat(),
+        ),
+        (
+            "settings.appearance.{}",
+            Appearance::ALL
+                .map(|appearance| format!("settings.appearance.{}", appearance.code()))
+                .into(),
+        ),
+        (
+            "settings.theme.{}",
+            SkinName::ALL
+                .map(|theme| format!("settings.theme.{}", theme.code()))
+                .into(),
+        ),
+        (
+            "setup.{name}.text",
+            starts.map(|start| format!("setup.{start}.text")).into(),
+        ),
+        (
+            "setup.{name}.title",
+            starts.map(|start| format!("setup.{start}.title")).into(),
+        ),
+        ("stash.files.done.{form}", forms("stash.files.done").into()),
+        (
+            "stash.files.done_named.{form}",
+            forms("stash.files.done_named").into(),
+        ),
+        ("working.files.{form}", forms("working.files").into()),
+    ])
+}
+
+/// A literal with its holes filled: `date.month.{month}` gives `date.month.x`.
+fn filled(literal: &str) -> String {
+    let texts: Vec<&str> = literal.split(['{', '}']).step_by(2).collect();
+    texts.join("x")
+}
+
 #[test]
-fn runtime_keys_exist() {
-    let en = key_set(EN);
-    for month in 1..=12 {
-        assert!(en.contains(&format!("date.month.{month}")));
+fn every_key_made_while_running_exists() {
+    let mut written = BTreeSet::new();
+    for (_, text) in sources("src") {
+        let literals = text.lines().flat_map(literals);
+        // A file name may start with a hole, never a key.
+        let made = |l: &String| l.find('{').is_some_and(|hole| hole > 0);
+        written.extend(literals.filter(|l| made(l) && looks_like_a_key(&filled(l))));
     }
-    for appearance in fluxio_app::settings::Appearance::ALL {
-        assert!(en.contains(&format!("settings.appearance.{}", appearance.code())));
-    }
-    for form in ["one", "other"] {
-        assert!(en.contains(&format!("filter.hidden.{form}")));
-        assert!(en.contains(&format!("working.files.{form}")));
-        assert!(en.contains(&format!("lines.selected.{form}")));
-    }
-    for status in ["added", "modified", "deleted", "renamed"] {
-        for form in ["one", "other"] {
-            assert!(en.contains(&format!("detail.{status}.{form}")));
-        }
+    let (en, keys) = (key_set(EN), runtime_keys());
+    let listed: BTreeSet<String> = keys.keys().map(|key| key.to_string()).collect();
+    assert_eq!(written, listed, "`runtime_keys` must tell all they can be");
+    for key in keys.values().flatten() {
+        assert!(en.contains(key), "{key} has no text");
     }
 }
 
@@ -141,10 +208,11 @@ fn literals(line: &str) -> Vec<String> {
 }
 
 /// File names written like keys in the code.
-const FILE_NAMES: [&str; 4] = [
+const FILE_NAMES: [&str; 5] = [
     "cargo.lock",
     "cmakelists.txt",
     "composer.lock",
+    "settings.backup.json",
     "settings.json",
 ];
 
@@ -210,6 +278,14 @@ fn no_french_text_left_in_views() {
         }
     }
     assert_eq!(left, Vec::<String>::new());
+}
+
+/// Texts written as in English in another language; a new language has to give its own list.
+fn same_as_english(language: Language) -> &'static [&'static str] {
+    match language {
+        Language::En => &[],
+        Language::Fr => &SAME_IN_FRENCH,
+    }
 }
 
 /// Texts written the same in French: git's own words, and a few that both languages share.
@@ -280,18 +356,24 @@ const SAME_IN_FRENCH: [&str; 63] = [
 ];
 
 #[test]
-fn every_text_is_translated_into_french() {
-    let values = |file: &str| -> std::collections::BTreeMap<String, String> {
+fn every_text_is_translated() {
+    let values = |file: &str| -> BTreeMap<String, String> {
         let lines = file.lines().filter_map(|line| line.split_once(": "));
         lines
             .map(|(key, value)| (key.to_owned(), value.to_owned()))
             .collect()
     };
-    let (en, fr) = (values(EN), values(FR));
-    let same: Vec<&str> = en
-        .iter()
-        .filter(|(key, value)| fr.get(*key) == Some(value))
-        .map(|(key, _)| key.as_str())
-        .collect();
-    assert_eq!(same, SAME_IN_FRENCH);
+    let en = values(EN);
+    for language in Language::ALL {
+        if language == Language::En {
+            continue;
+        }
+        let other = values(&file_of(language));
+        let same: Vec<&str> = en
+            .iter()
+            .filter(|(key, value)| other.get(*key) == Some(value))
+            .map(|(key, _)| key.as_str())
+            .collect();
+        assert_eq!(same, same_as_english(language), "{language:?}");
+    }
 }

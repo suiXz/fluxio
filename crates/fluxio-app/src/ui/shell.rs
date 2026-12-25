@@ -5,13 +5,16 @@ use std::rc::Rc;
 use gpui_kit::base::{ResizeHandleRenderer, Root};
 use gpui_kit::component::{ActiveTheme, TitleBar};
 use gpui_kit::{
-    AnyElement, App, Global, Hsla, IntoElement, SharedString, Styled, TitlebarOptions, Window,
-    WindowBackgroundAppearance, WindowOptions, div, point, prelude::*, px, transparent_black,
+    AnyElement, App, Global, Hsla, IntoElement, SharedString, Styled, TestSupportExt,
+    TitlebarOptions, Window, WindowBackgroundAppearance, WindowOptions, div, point, prelude::*, px,
+    transparent_black,
 };
+use rust_i18n::t;
 
 use super::theme::{frame_opacity, rgb_hex, skin};
 use super::zoomed;
 use crate::model::skin::quiet_text_boost;
+use crate::settings::save_failure;
 
 /// macOS blurs what is behind the window, and draws its three buttons over our content.
 const NATIVE_FRAME: bool = cfg!(target_os = "macos");
@@ -151,6 +154,30 @@ pub fn top_strip(content: impl IntoElement, window: &Window, cx: &App) -> AnyEle
 /// On macOS, room for the buttons of a window that shows no tab.
 pub fn bare_strip(window: &Window, cx: &App) -> Option<AnyElement> {
     is_native(cx).then(|| top_strip(div(), window, cx))
+}
+
+/// A line across a window that tells what is wrong, for as long as it is.
+pub fn failure_line(id: &'static str, text: String, cx: &App) -> AnyElement {
+    let danger = cx.theme().danger;
+    div()
+        .id(id)
+        .test_support()
+        .aria_label(text.clone())
+        .flex_none()
+        .px_2()
+        .py_1()
+        .text_xs()
+        .bg(danger.opacity(0.15))
+        .text_color(danger)
+        .child(text)
+        .into_any_element()
+}
+
+/// Tells why the settings are not saved, when they are not.
+pub fn unsaved_settings(cx: &App) -> Option<AnyElement> {
+    let error = save_failure(cx)?;
+    let text = t!("settings.not_saved", error = error).into_owned();
+    Some(failure_line("settings-not-saved", text, cx))
 }
 
 /// Between two panels: nothing, then a small grip under the pointer.

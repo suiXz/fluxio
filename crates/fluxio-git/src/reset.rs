@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 
 use fluxio_core::CommitId;
 
-use crate::actions::{Git, GitAction, GitFailure, GitProblem};
+use crate::actions::{Git, GitAction, GitFailure, GitProblem, check_id, check_names};
 
 /// Names are arguments: a command line only holds so many.
 const NAMES_AT_ONCE: usize = 500;
@@ -82,6 +82,7 @@ impl Git {
         action: &GitAction,
         cancelled: &AtomicBool,
     ) -> Result<Kept, GitFailure> {
+        check_names(action)?;
         let mut kept = Kept::default();
         let resets = matches!(action, GitAction::ResetBranch { .. });
         if resets {
@@ -202,6 +203,7 @@ impl Git {
 
     /// Files git does not follow that a hard reset to `to` would replace for good, even ignored.
     pub fn replaced_by(&self, to: &CommitId) -> Result<Vec<String>, GitFailure> {
+        check_id(to)?;
         // Of the files of a commit, the ones the index does not have.
         let absent = |commit: &str| {
             let options = ["--name-only", "--no-renames", "--diff-filter=D", "-z"];

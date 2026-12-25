@@ -522,7 +522,9 @@ impl GitAction {
         match self {
             GitAction::CherryPick { commits, .. } | GitAction::Revert { commits, .. } => commits,
             GitAction::MoveHead { to, .. } => to.as_slice(),
+            GitAction::ForcePush { expected, .. } => expected.as_slice(),
             GitAction::Merge { commit, .. }
+            | GitAction::Create { at: commit, .. }
             | GitAction::UndoTo { to: commit, .. }
             | GitAction::ResetBranch { to: commit, .. }
             | GitAction::UndoReset { to: commit, .. }
@@ -1021,9 +1023,7 @@ impl Git {
         if let GitAction::RebaseInteractive { plan, branches, .. } = action {
             let ids = plan.steps.iter().map(|step| &step.commit);
             let ids = ids.chain(branches.iter().map(|(_, id)| id));
-            if let Some(id) = ids.chain([&plan.base]).find(|id| !is_commit_id(id)) {
-                return Err(GitProblem::InvalidName(id.to_string()).into());
-            }
+            ids.chain([&plan.base]).try_for_each(check_id)?;
             if !plan.problems().is_empty() {
                 return Err(GitProblem::InvalidPlan.into());
             }
@@ -1641,15 +1641,20 @@ fn is_inside(path: &str) -> bool {
 }
 
 /// Refuses names and ids git could read as options, before anything runs.
-fn check_names(action: &GitAction) -> Result<(), GitFailure> {
+pub(crate) fn check_names(action: &GitAction) -> Result<(), GitFailure> {
     // A repository can hold any name: one like an option must not reach git.
     if let Some(name) = action.names().iter().find(|name| !is_branch_name(name)) {
         return Err(GitProblem::InvalidName(name.to_string()).into());
     }
-    if let Some(commit) = action.commits().iter().find(|id| !is_commit_id(id)) {
-        return Err(GitProblem::InvalidName(commit.to_string()).into());
+    action.commits().iter().try_for_each(check_id)
+}
+
+/// Refuses an id git could read as an option.
+pub(crate) fn check_id(id: &CommitId) -> Result<(), GitFailure> {
+    match is_commit_id(id) {
+        true => Ok(()),
+        false => Err(GitProblem::InvalidName(id.to_string()).into()),
     }
-    Ok(())
 }
 
 /// Arguments of a tag action that come after its fixed ones: always the full name of the tag.
