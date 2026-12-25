@@ -197,7 +197,7 @@ impl Fixture {
             .expect("settings window");
         cx.update_window(settings, |_, window, cx| {
             window.render_frame(cx);
-            window.click(("settings-page", 3usize), cx);
+            window.click(("settings-page", 4usize), cx);
             window.render_frame(cx);
             assert_eq!(window.find("settings-editor").label(), Some(current));
         })

@@ -172,6 +172,14 @@ fn between<'a>(line: &'a str, start: &str, end: &str) -> Option<&'a str> {
         .map(|(inside, _)| inside)
 }
 
+/// Whether git has a program of its own that keeps the logins of this server.
+pub fn keeps_logins(program: &Path, env: &TerminalEnv, folder: &Path, server: &str) -> bool {
+    let mut command = process::git(program, env, folder);
+    command.args(["config", "--get-urlmatch", "credential.helper", server]);
+    let said = command.output().ok().filter(|said| said.status.success());
+    said.is_some_and(|said| !said.stdout.trim_ascii().is_empty())
+}
+
 /// Makes git forget the login it has for `address`, and gives the environment where it asks for
 /// another one.
 pub(crate) fn forget_login(

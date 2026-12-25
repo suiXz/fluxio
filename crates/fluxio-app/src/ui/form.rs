@@ -156,7 +156,7 @@ pub fn switch(id: &'static str, on: bool, change: fn(bool, &mut App)) -> AnyElem
 }
 
 pub fn button(
-    id: &'static str,
+    id: impl Into<ElementId>,
     name: impl Into<SharedString>,
     click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -166,7 +166,7 @@ pub fn button(
         .test_support()
         .aria_label(name.clone())
         .child(
-            Button::new((id, 0usize))
+            Button::new("button")
                 .label(name)
                 .on_click(move |_, window, cx| click(window, cx)),
         )

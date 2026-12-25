@@ -1,14 +1,17 @@
 //! What git asks while it works, on a card over the tab where it works.
 
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use fluxio_core::{HIDDEN_SECRET, is_token};
 use fluxio_git::actions::GitFailure;
 use fluxio_git::ask::{Answer, Asked, News, Published, Question, Work};
-use fluxio_git::server::Server;
+use fluxio_git::programs::TerminalEnv;
+use fluxio_git::server::{Server, keeps_logins};
 use futures::channel::oneshot;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputContentType, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
@@ -21,8 +24,12 @@ use rust_i18n::t;
 use super::actions::{CloseOverlay, DIALOG};
 use super::branch_actions::{Look, button, buttons, dialog, title};
 use super::theme::{code_font, skin};
-use super::{icons, zoomed};
+use super::{form, icons, zoomed};
+use crate::host::System;
 use crate::i18n::edit_menu;
+use crate::keeping::{Place, forget_answers, keep, recall};
+use crate::settings::{Settings, change_settings, settings_dir};
+use crate::vault::vault;
 
 /// How often the card looks whether its answer is still waited for.
 const CHECK_EVERY: Duration = Duration::from_millis(100);
@@ -48,15 +55,36 @@ pub(super) trait Asks: Sized + 'static {
     fn give_up(&mut self, cx: &mut Context<Self>);
 }
 
-/// Follows `work` to its end, with a card over `view` each time it asks something; `purpose` says
-/// there what the answer is for.
+/// What a card has to know of the action that asks.
+pub(super) struct Reason {
+    /// What the answer is for.
+    pub purpose: String,
+    /// Whether git keeps the logins of a server itself.
+    pub git_keeps: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+}
+
+/// The reason of an action that this git runs in `folder`.
+pub(super) fn reason(purpose: String, git: &Path, env: &TerminalEnv, folder: &Path) -> Reason {
+    let (git, env, folder) = (git.to_owned(), env.clone(), folder.to_owned());
+    Reason {
+        purpose,
+        git_keeps: Arc::new(move |server| keeps_logins(&git, &env, &folder, server)),
+    }
+}
+
+/// What the user has typed, to be kept once it has worked; the last part says whether for long.
+type Typed = Vec<(Place, String, bool)>;
+
+/// Follows `work` to its end, with a card over `view` each time it asks something that the user
+/// has not answered before.
 pub(super) async fn follow<V: Asks, T: Send + 'static, P: Send + 'static>(
     mut work: Work<T, P>,
     view: &WeakEntity<V>,
-    purpose: String,
+    reason: Reason,
     progress: impl Fn(&mut V, P, &mut Context<V>),
     cx: &mut AsyncApp,
 ) -> Result<T, GitFailure> {
+    let mut typed = Typed::new();
     loop {
         let next = cx.background_spawn(async move { (work.next(), work) });
         let news;
@@ -65,19 +93,41 @@ pub(super) async fn follow<V: Asks, T: Send + 'static, P: Send + 'static>(
             Some(News::Progress(how_far)) => {
                 let _ = view.update(cx, |view, cx| progress(view, how_far, cx));
             }
-            Some(News::Asked(asked)) => ask(asked, view, &purpose, cx).await,
-            Some(News::Ended(result)) => return result,
+            Some(News::Asked(asked)) => ask(asked, view, &reason, &mut typed, cx).await,
+            Some(News::Ended(result)) => {
+                if result
+                    .as_ref()
+                    .map_or_else(|failure| failure.done, |_| true)
+                {
+                    for (place, secret, for_long) in typed {
+                        keep(place, secret, for_long, cx).await;
+                    }
+                }
+                return result;
+            }
             None => return Err(GitFailure::default()),
         }
     }
 }
 
 /// Shows a card until it is answered, or not waited for any more.
-async fn ask<V: Asks>(asked: Asked, view: &WeakEntity<V>, purpose: &str, cx: &mut AsyncApp) {
+async fn ask<V: Asks>(
+    asked: Asked,
+    view: &WeakEntity<V>,
+    reason: &Reason,
+    typed: &mut Typed,
+    cx: &mut AsyncApp,
+) {
+    if asked.refused {
+        cx.update(|cx| forget_answers(&asked.question, cx));
+    } else if let Some(answer) = recall(&asked.question, cx).await {
+        return asked.answer(answer);
+    }
+    let keeping = keeping(&asked.question, reason, cx).await;
     let (sender, end) = oneshot::channel();
     let shown = view.update(cx, |view, cx| {
-        let purpose = purpose.to_owned();
-        let card = cx.new(|cx| AskCard::new(asked, purpose, sender, cx));
+        let purpose = reason.purpose.clone();
+        let card = cx.new(|cx| AskCard::new(asked, purpose, keeping, sender, cx));
         *view.card() = Some(card.clone());
         view.ask_changed(cx);
         card
@@ -99,9 +149,44 @@ async fn ask<V: Asks>(asked: Asked, view: &WeakEntity<V>, purpose: &str, cx: &mu
         }
         // Refused now: git may go on only once it knows.
         card.update(cx, |card, _| card.asked = None);
+        if let Some(answer) = card.update(cx, |card, _| card.typed.take()) {
+            typed.retain(|(place, ..)| *place != answer.0);
+            typed.push(answer);
+        }
         *view.card() = None;
         view.ask_changed(cx);
     });
+}
+
+/// Who can keep what the user types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Keeping {
+    /// The vault of the system, if the user wants it.
+    Vault(bool),
+    /// Git itself, whatever the user wants.
+    Git,
+    /// Nobody, once Fluxio is closed.
+    Nobody,
+}
+
+async fn keeping(question: &Question, reason: &Reason, cx: &mut AsyncApp) -> Keeping {
+    match question {
+        Question::Login { server, .. } => {
+            let (server, git_keeps) = (server.clone(), reason.git_keeps.clone());
+            if cx.background_spawn(async move { git_keeps(&server) }).await {
+                return Keeping::Git;
+            }
+        }
+        Question::Password { .. } | Question::Passphrase { key: Some(_) } => {}
+        _ => return Keeping::Nobody,
+    }
+    let Some(is_there) = cx.update(|cx| Some(vault(cx)?.is_there(cx))) else {
+        return Keeping::Nobody;
+    };
+    match is_there.await {
+        true => cx.update(|cx| Keeping::Vault(Settings::load(&settings_dir(cx)).keeps_logins)),
+        false => Keeping::Nobody,
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -143,6 +228,9 @@ pub struct AskCard {
     /// Dropped without an answer, it is refused.
     asked: Option<Asked>,
     purpose: String,
+    keeping: Keeping,
+    /// What was answered, for the one who shows the card.
+    typed: Option<(Place, String, bool)>,
     /// Made once there is a window to draw them in; some questions have none.
     fields: Option<Fields>,
     focus: FocusHandle,
@@ -157,6 +245,7 @@ impl AskCard {
     fn new(
         asked: Asked,
         purpose: String,
+        keeping: Keeping,
         end: oneshot::Sender<End>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -178,6 +267,8 @@ impl AskCard {
         Self {
             asked: Some(asked),
             purpose,
+            keeping,
+            typed: None,
             fields: None,
             focus: cx.focus_handle(),
             window: None,
@@ -327,9 +418,19 @@ impl AskCard {
         let Some(answer) = self.answer(cx) else {
             return;
         };
-        if let Some(asked) = self.asked.take() {
-            asked.answer(answer);
+        let Some(asked) = self.asked.take() else {
+            return;
+        };
+        let for_long = self.keeping == Keeping::Vault(true);
+        // What git keeps, it gives by itself the next time.
+        self.typed = Place::of(&asked.question, &answer)
+            .filter(|_| self.keeping != Keeping::Git)
+            .map(|(place, secret)| (place, secret, for_long));
+        if let Keeping::Vault(keeps) = self.keeping {
+            let change = |settings: &mut Settings| settings.keeps_logins = keeps;
+            change_settings(&settings_dir(cx), change, cx);
         }
+        asked.answer(answer);
         self.end(End::Answered);
     }
 
@@ -470,6 +571,44 @@ impl AskCard {
         }
     }
 
+    /// Whether to keep what is typed, or who does it already.
+    fn render_keeping(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let keeps = match self.keeping {
+            Keeping::Vault(keeps) => keeps,
+            Keeping::Nobody => return None,
+            Keeping::Git => {
+                let text = t!("ask.keep.git").into_owned();
+                let note = div()
+                    .id("ask-kept-by-git")
+                    .test_support()
+                    .aria_label(text.clone())
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(text);
+                return Some(note.into_any_element());
+            }
+        };
+        let label = match System::HERE {
+            System::Mac => t!("ask.keep.mac"),
+            System::Windows => t!("ask.keep.windows"),
+            System::Linux => t!("ask.keep.linux"),
+        };
+        let label = label.into_owned();
+        let keep = Checkbox::new(("ask-keep", 0usize))
+            .label(label.clone())
+            .checked(keeps)
+            .on_click(cx.listener(|card, keeps: &bool, _, cx| {
+                card.keeping = Keeping::Vault(*keeps);
+                cx.notify();
+            }));
+        let keep = div()
+            .id("ask-keep")
+            .test_support()
+            .aria_label(form::marked(&label, keeps))
+            .child(keep);
+        Some(keep.into_any_element())
+    }
+
     fn render_fields(&self, words: &Words, cx: &App) -> Vec<AnyElement> {
         let Some(fields) = &self.fields else {
             return vec![];
@@ -581,6 +720,7 @@ impl Render for AskCard {
                     .text_color(color)
                     .child(text.clone())
             }))
+            .children(self.render_keeping(cx))
             .child(buttons([cancel].into_iter().chain(confirm)));
         let enter_is_enough = is_sure && !self.is_typed();
         dialog(card, cx)

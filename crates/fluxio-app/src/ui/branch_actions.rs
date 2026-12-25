@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::ask_card::{self, AskCard, Asks, asker};
+use super::ask_card::{self, AskCard, Asks, asker, reason};
 use super::file_picks::StashFiles;
 use super::notifications::{Again, Failure};
 use super::remote_actions::{RemotePrompt, remote_card};
@@ -34,6 +34,7 @@ use super::worktree_actions::{WorktreePrompt, worktree_card};
 use super::zoomed;
 use crate::git_choice::ready_git;
 use crate::i18n::{edit_menu, explain_git_problem};
+use crate::keeping::forget_logins;
 use crate::model::snapshot::{LabelKind, RefLabel};
 use crate::settings::Draft;
 
@@ -712,6 +713,7 @@ impl RepoView {
         refused: String,
         cx: &mut Context<Self>,
     ) {
+        forget_logins(&refused, cx);
         self.start_action(action, Some(refused), cx);
     }
 
@@ -779,6 +781,7 @@ impl RepoView {
         self._action = Some(cx.spawn(async move |this, cx| {
             let result = match git.await {
                 Some((program, env)) => {
+                    let reason = reason(purpose, &program.path, &env, &root);
                     let work =
                         Work::<_>::start(asker, &program.path.clone(), env, move |env, _| {
                             let (program, root) = (program.path.clone(), root.clone());
@@ -791,7 +794,7 @@ impl RepoView {
                                 false => git.run_keeping(&action, &stop).map(Outcome::Done),
                             }
                         });
-                    let result = ask_card::follow(work, &this, purpose, |_, (), _| {}, cx);
+                    let result = ask_card::follow(work, &this, reason, |_, (), _| {}, cx);
                     result.await.map_err(Some)
                 }
                 None => Err(None),

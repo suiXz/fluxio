@@ -296,7 +296,7 @@ fn the_settings_open_the_window_of_the_command(cx: &mut TestAppContext) {
             assert_eq!(window.find("settings-command").label(), Some("Remove…"));
         })
         .unwrap();
-        click(cx, settings, ("settings-command", 0usize));
+        click(cx, settings, "settings-command");
         let window = newest(cx);
         click(cx, window, "command-remove");
         assert_eq!(copy.command.installed(), Installed::Nothing);

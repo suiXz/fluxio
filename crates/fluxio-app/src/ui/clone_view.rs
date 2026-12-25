@@ -15,13 +15,14 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::ask_card::{self, AskCard, Asks, asker, copyable, forget_key};
+use super::ask_card::{self, AskCard, Asks, asker, copyable, forget_key, reason};
 use super::branch_actions::{Look, button};
 use super::notifications::home_path;
 use super::theme::{code_font, skin};
 use super::zoomed;
 use crate::git_choice::ready_git;
 use crate::i18n::explain_git_problem;
+use crate::keeping::forget_logins;
 use crate::model::format::size_text;
 
 const WIDTH: f32 = 480.0;
@@ -152,6 +153,9 @@ impl CloneView {
     /// Clones, once git has forgotten its login for the repository at `refused`.
     fn start(&mut self, refused: Option<String>, cx: &mut Context<Self>) {
         self.state = State::Running(CloneProgress::default());
+        if let Some(refused) = &refused {
+            forget_logins(refused, cx);
+        }
         self.cancelled = Arc::default();
         let (cancelled, request) = (self.cancelled.clone(), self.request.clone());
         let git = ready_git(cx);
@@ -168,6 +172,7 @@ impl CloneView {
                 let _ = this.update(cx, |view, cx| view.fail(failure, cx));
                 return;
             };
+            let reason = reason(purpose, &program.path, &env, Path::new("/"));
             let work = Work::start(asker, &program.path.clone(), env, move |env, tell| {
                 let program = program.path.clone();
                 let mut creator = Creator { program, env };
@@ -176,7 +181,7 @@ impl CloneView {
                 }
                 creator.clone_repository(&request, &cancelled, tell)
             });
-            let result = ask_card::follow(work, &this, purpose, Self::follow, cx).await;
+            let result = ask_card::follow(work, &this, reason, Self::follow, cx).await;
             let _ = this.update(cx, |view, cx| view.end(result, cx));
         }));
         cx.notify();
