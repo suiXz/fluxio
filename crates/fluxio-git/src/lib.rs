@@ -28,9 +28,11 @@ mod watcher;
 mod working;
 mod worktree;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+use programs::TerminalEnv;
 pub use submodule::is_submodule_folder;
 pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
@@ -51,6 +53,8 @@ pub enum OpenError {
 /// A repository opened read-only; cheap to share between threads.
 pub struct GixRepository {
     repo: gix::ThreadSafeRepository,
+    /// Given by a test; otherwise asked when a filter has to run.
+    terminal: Option<TerminalEnv>,
 }
 
 impl GixRepository {
@@ -59,10 +63,19 @@ impl GixRepository {
         // Absolute paths keep git_dir and common_dir valid whatever the current directory.
         let absolute = host::canonical(path).unwrap_or_else(|_| path.to_path_buf());
         match gix::ThreadSafeRepository::discover(&absolute) {
-            Ok(repo) => Ok(Self { repo }),
+            Ok(repo) => Ok(Self {
+                repo,
+                terminal: None,
+            }),
             Err(err) if err.is_not_found() => Err(OpenError::NotARepository(path.to_path_buf())),
             Err(err) => Err(OpenError::Other(Box::new(err))),
         }
+    }
+
+    /// Runs the user's filters with this environment rather than with the terminal's.
+    pub fn with_terminal_env(mut self, env: TerminalEnv) -> Self {
+        self.terminal = Some(env);
+        self
     }
 
     /// Top folder of the repository: its work tree, or the git directory of a bare repository.
@@ -85,6 +98,12 @@ impl GixRepository {
     pub fn common_dir(&self) -> PathBuf {
         let dir = self.repo.to_thread_local().common_dir().to_path_buf();
         host::canonical(&dir).unwrap_or(dir)
+    }
+
+    /// Where the terminal looks for programs.
+    fn search_path(&self) -> Option<OsString> {
+        let known = self.terminal.clone();
+        known.unwrap_or_else(programs::terminal_env).path
     }
 
     fn local(&self) -> gix::Repository {
@@ -110,7 +129,7 @@ impl RepositoryReader for GixRepository {
     }
 
     fn submodules(&self) -> Result<Vec<Submodule>, ReadError> {
-        submodule::submodules(&self.local())
+        submodule::submodules(&self.local(), &|| self.search_path())
     }
 
     fn submodule_log(
@@ -201,11 +220,11 @@ impl RepositoryReader for GixRepository {
     }
 
     fn working_changes(&self) -> Result<WorkingChanges, ReadError> {
-        working::changes(self.local())
+        working::changes(self.local(), &|| self.search_path())
     }
 
     fn working_file_diff(&self, area: ChangeArea, path: &str) -> Result<FileDiff, ReadError> {
-        working::file_diff(self.local(), area, path)
+        working::file_diff(self.local(), &|| self.search_path(), area, path)
     }
 
     fn partial_patch(
@@ -214,6 +233,6 @@ impl RepositoryReader for GixRepository {
         path: &str,
         selected: &[DiffLine],
     ) -> Result<Option<Vec<u8>>, ReadError> {
-        working::partial_patch(self.local(), area, path, selected)
+        working::partial_patch(self.local(), &|| self.search_path(), area, path, selected)
     }
 }

@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
 
 use crate::host;
@@ -42,7 +42,21 @@ pub struct GitPrograms {
 
 /// Looks for git where the terminal does, then in the usual places, then at `picked`.
 pub fn find_all(picked: Option<&Path>) -> GitPrograms {
-    find_programs(host::terminal_env(), picked, &host::git_places())
+    // Kept locked meanwhile: a reading that needs it waits rather than asking too.
+    let env = lock_terminal().insert(host::terminal_env()).clone();
+    find_programs(env, picked, &host::git_places())
+}
+
+/// The last answer of the terminal, asked the first time only: a profile can take seconds.
+pub(crate) fn terminal_env() -> TerminalEnv {
+    lock_terminal()
+        .get_or_insert_with(host::terminal_env)
+        .clone()
+}
+
+fn lock_terminal() -> MutexGuard<'static, Option<TerminalEnv>> {
+    static TERMINAL: Mutex<Option<TerminalEnv>> = Mutex::new(None);
+    TERMINAL.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub fn find_programs(env: TerminalEnv, picked: Option<&Path>, standard: &[PathBuf]) -> GitPrograms {

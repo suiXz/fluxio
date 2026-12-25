@@ -1,5 +1,6 @@
 //! Windows.
 
+use std::ffi::OsStr;
 use std::fs::Metadata;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -32,6 +33,11 @@ pub fn git_places() -> Vec<PathBuf> {
 /// Every application gets the user's own search path here.
 pub fn terminal_env() -> TerminalEnv {
     own_env()
+}
+
+/// Nothing to change, for the same reason.
+pub fn with_search_path(command: &[u8], _: &OsStr) -> Vec<u8> {
+    command.to_vec()
 }
 
 pub fn without_window(command: &mut Command) -> &mut Command {
