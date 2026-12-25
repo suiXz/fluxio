@@ -73,7 +73,7 @@ fn settings_menu_entry_exists(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn open_repository_works_from_the_settings_window(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let demo = common::make_demo(dir.path()).canonicalize().unwrap();
+    let demo = fluxio_testkit::real_path(&common::make_demo(dir.path()));
     let settings_dir = dir.path().join("settings");
     let global_dir = fluxio_app::settings::SettingsDir(settings_dir.clone());
     cx.update(|cx| {

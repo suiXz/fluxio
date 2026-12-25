@@ -1,0 +1,20 @@
+//! What each system does its own way: the rest of the crate asks here, and never looks at the system.
+
+use std::path::{Path, PathBuf};
+
+#[cfg(unix)]
+#[path = "unix.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod system;
+
+pub use system::{
+    GIT, ask_group_to_end, git_places, is_executable, kill_group, lead_group, link_support,
+    terminal_env, without_window,
+};
+
+/// The full path, without links. Windows would also write it `\\?\C:\…`, which git refuses.
+pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    dunce::canonicalize(path)
+}

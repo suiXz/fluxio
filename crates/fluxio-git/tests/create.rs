@@ -1,6 +1,5 @@
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -11,6 +10,7 @@ use fluxio_git::GixRepository;
 use fluxio_git::actions::{GitFailure, GitProblem};
 use fluxio_git::create::{CloneProgress, CloneRequest, Creator, look_at_folder};
 use fluxio_git::programs::TerminalEnv;
+use fluxio_testkit::{program, slashed};
 
 struct Fixture {
     _dir: tempfile::TempDir,
@@ -21,18 +21,17 @@ struct Fixture {
 /// `lib` with one commit, and a git whose SSH is the script `ssh`.
 fn fixture(ssh: &str) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let base = dir.path().canonicalize().unwrap();
+    let base = fluxio_testkit::real_path(dir.path());
     let lib = base.join("lib");
     std::fs::create_dir(&lib).unwrap();
     git(&lib, &["init", "-q", "-b", "main"]);
     std::fs::write(lib.join("a.txt"), "a").unwrap();
     git(&lib, &["add", "a.txt"]);
     git(&lib, &["commit", "-q", "-m", "first"]);
-    script(&base.join("ssh"), ssh);
-    let ssh = base.join("ssh").display().to_string();
-    let program = base.join("git-for-tests");
+    let ssh = slashed(&program(&base.join("ssh"), ssh));
     let options = format!("-c protocol.file.allow=always -c core.sshCommand='{ssh}'");
-    script(&program, &format!("exec git {options} \"$@\""));
+    let script = format!("exec git {options} \"$@\"");
+    let program = program(&base.join("git-for-tests"), &script);
     Fixture {
         _dir: dir,
         base,
@@ -41,11 +40,6 @@ fn fixture(ssh: &str) -> Fixture {
             env: TerminalEnv::default(),
         },
     }
-}
-
-fn script(path: &Path, text: &str) {
-    std::fs::write(path, format!("#!/bin/sh\n{text}\n")).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 impl Fixture {
@@ -58,7 +52,7 @@ impl Fixture {
     }
 
     fn lib(&self) -> String {
-        self.base.join("lib").display().to_string()
+        slashed(&self.base.join("lib"))
     }
 
     /// `main`, which holds a submodule cloned from `address`.
@@ -126,7 +120,7 @@ fn a_clone_makes_the_folders_and_follows_the_remote() {
 #[test]
 fn a_clone_tells_how_far_it_is() {
     let f = fixture("exit 1");
-    let request = f.request(&format!("file://{}", f.lib()));
+    let request = f.request(&fluxio_testkit::file_url(&f.base.join("lib")));
     let mut seen = Vec::new();
     let never = AtomicBool::new(false);
     let result = f
@@ -309,12 +303,8 @@ fn a_bare_repository_is_one_already() {
 fn the_first_branch_follows_the_settings_of_the_user() {
     let mut f = fixture("exit 1");
     let named = |f: &Fixture, name: &str| {
-        let program = f.base.join("git-with-a-name");
-        script(
-            &program,
-            &format!("exec git -c init.defaultBranch='{name}' \"$@\""),
-        );
-        program
+        let script = format!("exec git -c init.defaultBranch='{name}' \"$@\"");
+        program(&f.base.join("git-with-a-name"), &script)
     };
     f.creator.program = named(&f, "trunk");
     assert_eq!(f.creator.first_branch(), "trunk");

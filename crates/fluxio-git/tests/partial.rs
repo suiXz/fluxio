@@ -155,10 +155,13 @@ fn part_of_a_deletion_is_staged() {
     assert_eq!(repo.index_text(FILE), "1\n3\n");
 }
 
-#[cfg(unix)]
 #[test]
 fn any_file_name_is_understood() {
-    for name in ["two words", "é", "a\"b\\c", "tab\there", "--cached"] {
+    // Windows refuses some characters in a file name.
+    let odd = ["a\"b\\c", "tab\there"]
+        .into_iter()
+        .filter(|_| !cfg!(windows));
+    for name in ["two words", "é", "--cached"].into_iter().chain(odd) {
         let repo = repo(name, Some("1\n2\n"), "one\n2\nthree\n");
         repo.take(Unstaged, name, &["+three"]).unwrap();
         assert_eq!(repo.index_text(name), "1\n2\nthree\n", "{name:?}");

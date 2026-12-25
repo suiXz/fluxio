@@ -20,7 +20,7 @@ fn repository(parent: &Path, name: &str) -> PathBuf {
         let message = format!("{leaf} {i}");
         git(&path, &["commit", "-q", "--allow-empty", "-m", &message]);
     }
-    path.canonicalize().unwrap()
+    fluxio_testkit::real_path(&path)
 }
 
 /// A window as launched from the Dock, with the tabs of the last session.

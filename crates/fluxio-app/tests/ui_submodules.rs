@@ -1,6 +1,5 @@
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -22,7 +21,7 @@ struct Fixture {
 /// remote, `docs` never cloned; open in a window once `change` has run on `app`.
 fn open_after(cx: &mut TestAppContext, change: impl FnOnce(&Path)) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = fluxio_testkit::real_path(dir.path());
     let (lib, docs, main) = (root.join("lib"), root.join("docs"), root.join("app"));
     for repo in [&lib, &docs, &main] {
         std::fs::create_dir(repo).unwrap();
@@ -50,10 +49,8 @@ fn open_after(cx: &mut TestAppContext, change: impl FnOnce(&Path)) -> Fixture {
     let (handle, workspace) = open_test_window(cx, |window, cx| {
         cx.new(|cx| Workspace::new(settings, window, cx))
     });
-    let program = root.join("git-allowing-files");
-    let script = "#!/bin/sh\nexec git -c protocol.file.allow=always \"$@\"\n";
-    std::fs::write(&program, script).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let script = "exec git -c protocol.file.allow=always \"$@\"";
+    let program = fluxio_testkit::program(&root.join("git-allowing-files"), script);
     cx.update(|cx| {
         cx.set_global(GitSearch {
             find: Arc::new(move |_| GitPrograms {

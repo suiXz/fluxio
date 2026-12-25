@@ -1,0 +1,4 @@
+# Windows would write CRLF, which the scripts and the recorded drawings do not expect.
+* text=auto eol=lf
+*.png binary
+*.jpg binary

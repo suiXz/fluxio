@@ -262,7 +262,7 @@ fn a_partial_clone_is_recognised() {
     assert!(!is_partial_clone(&repo(&fixture.root)));
     let target = fixture.root.join("partial");
     git(&fixture.root, &["config", "uploadpack.allowFilter", "true"]);
-    let from = format!("file://{}", fixture.root.display());
+    let from = fluxio_testkit::file_url(&fixture.root);
     let target_text = target.display().to_string();
     git(
         &fixture.root,

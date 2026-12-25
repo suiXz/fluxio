@@ -1675,7 +1675,8 @@ fn parse_worktree_list(said: &str) -> Vec<ListedWorktree> {
 
 /// Whether two paths name the same folder, links and `..` resolved when it exists.
 fn same_folder(a: &Path, b: &Path) -> bool {
-    let resolved = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let resolved =
+        |path: &Path| crate::host::canonical(path).unwrap_or_else(|_| path.to_path_buf());
     a == b || resolved(a) == resolved(b)
 }
 

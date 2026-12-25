@@ -38,7 +38,7 @@ fn use_git(cx: &mut TestAppContext) {
 /// Opens the demo, with an author, after `prepare` changed its files; shows them if there are any.
 fn open(cx: &mut TestAppContext, prepare: impl FnOnce(&Path)) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let demo = make_demo(dir.path()).canonicalize().unwrap();
+    let demo = fluxio_testkit::real_path(&make_demo(dir.path()));
     for (key, value) in [
         ("user.name", "Dana"),
         ("user.email", "dana@example.test"),

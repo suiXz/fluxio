@@ -294,11 +294,7 @@ fn a_push_refused_by_the_server_says_why() {
     let hook = fixture.origin.join("hooks/pre-receive");
     std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
     std::fs::write(&hook, "#!/bin/sh\necho 'Closed on Fridays' >&2\nexit 1\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fluxio_testkit::make_executable(&hook);
     commit(&fixture.demo, "Mine");
     let failure = fixture.user.run(&fixture.push_of("main")).unwrap_err();
     assert_eq!(failure.problem, None);
@@ -405,7 +401,6 @@ fn a_rebase_pull_can_put_the_changed_files_aside() {
     assert_eq!(git(&fixture.demo, &["stash", "list"]), stashes);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_rebase_pull_refused_for_another_reason_says_what_git_says() {
     let fixture = fixture();
@@ -413,7 +408,7 @@ fn a_rebase_pull_refused_for_another_reason_says_what_git_says() {
     commit(&fixture.demo, "Mine");
     let hook = fixture.demo.join(".git/hooks/pre-rebase");
     std::fs::write(&hook, "#!/bin/sh\necho 'Not today' >&2\nexit 1\n").unwrap();
-    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    fluxio_testkit::make_executable(&hook);
     let failure = fixture.user.run(&pull_by(PullMode::Rebase)).unwrap_err();
     assert_eq!(failure.problem, None);
     assert!(failure.message.contains("Not today"), "{}", failure.message);

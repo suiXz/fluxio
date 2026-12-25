@@ -33,7 +33,7 @@ fn open(cx: &mut TestAppContext) -> Fixture {
 /// last, so that its watcher sees no change.
 fn open_after(cx: &mut TestAppContext, change: impl FnOnce(&Path, &Path)) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = fluxio_testkit::real_path(dir.path());
     let main = root.join("app");
     std::fs::create_dir(&main).unwrap();
     git(&main, &["init", "-q", "-b", "main"]);
@@ -239,7 +239,7 @@ struct Alone {
 
 fn alone(cx: &mut TestAppContext) -> Alone {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = fluxio_testkit::real_path(dir.path());
     let main = root.join("app");
     std::fs::create_dir(&main).unwrap();
     git(&main, &["init", "-q", "-b", "main"]);

@@ -1,6 +1,5 @@
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -179,14 +178,13 @@ const APPLE: &str = "/usr/bin/git";
 /// A git whose user settings are a file of their own, never those of this computer.
 fn git_with(config: &str) -> (tempfile::TempDir, &'static str) {
     let dir = tempfile::tempdir().unwrap();
-    let (file, program) = (dir.path().join("config"), dir.path().join("git"));
+    let file = dir.path().join("config");
     std::fs::write(&file, config).unwrap();
     let script = format!(
-        "#!/bin/sh\nunset GIT_CONFIG_COUNT\nGIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL='{}' exec git \"$@\"\n",
-        file.display()
+        "unset GIT_CONFIG_COUNT\nGIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL='{}' exec git \"$@\"",
+        fluxio_testkit::slashed(&file)
     );
-    std::fs::write(&program, script).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let program = fluxio_testkit::program(&dir.path().join("git"), &script);
     (dir, program.display().to_string().leak())
 }
 
@@ -350,7 +348,7 @@ fn the_steps_shown_again_keep_the_tabs(cx: &mut TestAppContext) {
     let fixture = launch(cx, &[git.1], |settings, dir| {
         settings.welcomed = true;
         settings.appearance = Appearance::Dark;
-        settings.session.tabs = vec![make_demo(dir).canonicalize().unwrap()];
+        settings.session.tabs = vec![fluxio_testkit::real_path(&make_demo(dir))];
     });
     assert!(fixture.label(cx, "commit-list").is_some());
     let settings = fixture.settings_window(cx, 0);
@@ -408,7 +406,7 @@ fn the_screen_is_shown_once(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn after_an_update_the_tabs_come_back_once_the_screen_is_left(cx: &mut TestAppContext) {
     let fixture = launch(cx, &[BREW], |settings, dir| {
-        let demo = make_demo(dir).canonicalize().unwrap();
+        let demo = fluxio_testkit::real_path(&make_demo(dir));
         settings.appearance = Appearance::Dark;
         settings.session.tabs = vec![demo];
     });

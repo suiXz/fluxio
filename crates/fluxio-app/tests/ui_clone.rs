@@ -1,7 +1,6 @@
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use common::{git, open_test_window};
@@ -9,6 +8,7 @@ use fluxio_app::git_choice::GitSearch;
 use fluxio_app::settings::Settings;
 use fluxio_app::ui::workspace::{Unwatched, Workspace};
 use fluxio_git::programs::{GitProgram, GitPrograms};
+use fluxio_testkit::{program, slashed};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
 
@@ -23,17 +23,16 @@ struct Fixture {
 /// The welcome screen, a repository `lib` to clone, and a git whose SSH knows no server.
 fn open(cx: &mut TestAppContext) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = fluxio_testkit::real_path(dir.path());
     let lib = root.join("lib");
     std::fs::create_dir(&lib).unwrap();
     git(&lib, &["init", "-q", "-b", "main"]);
     git(&lib, &["commit", "-q", "--allow-empty", "-m", "first"]);
-    let ssh = root.join("ssh");
-    script(&ssh, "echo 'Host key verification failed.' >&2; exit 255");
-    let program = root.join("git-for-tests");
-    let ssh = ssh.display();
+    let refuses = "echo 'Host key verification failed.' >&2; exit 255";
+    let ssh = slashed(&program(&root.join("ssh"), refuses));
     let options = format!("-c protocol.file.allow=always -c core.sshCommand='{ssh}'");
-    script(&program, &format!("exec git {options} \"$@\""));
+    let script = format!("exec git {options} \"$@\"");
+    let program = program(&root.join("git-for-tests"), &script);
     let settings = root.join("settings");
     Settings::default().save(&settings).unwrap();
     cx.update(fluxio_app::ui::actions::bind_keys);
@@ -67,11 +66,6 @@ fn open(cx: &mut TestAppContext) -> Fixture {
         handle,
         workspace,
     }
-}
-
-fn script(path: &Path, text: &str) {
-    std::fs::write(path, format!("#!/bin/sh\n{text}\n")).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 impl Fixture {

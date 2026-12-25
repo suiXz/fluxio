@@ -28,7 +28,7 @@ fn fixture() -> Fixture {
 impl Fixture {
     /// A folder next to the demo repository, which does not exist yet.
     fn beside(&self, name: &str) -> PathBuf {
-        self.dir.path().canonicalize().unwrap().join(name)
+        fluxio_testkit::real_path(self.dir.path()).join(name)
     }
 
     fn worktrees(&self) -> Vec<Worktree> {
@@ -65,7 +65,7 @@ fn a_repository_alone_has_its_main_worktree() {
     let list = f.worktrees();
     assert_eq!(list.len(), 1);
     assert!(list[0].main);
-    assert_eq!(list[0].path, f.demo.canonicalize().unwrap());
+    assert_eq!(list[0].path, fluxio_testkit::real_path(&f.demo));
     assert_eq!(list[0].head, branch("main"));
     assert_eq!(list[0].lock, None);
     assert!(!list[0].missing);
@@ -80,7 +80,7 @@ fn lists_linked_worktrees_after_the_main_one_by_path() {
     f.add(&detached, WorktreeTarget::Detached(f.head()));
     let list = f.worktrees();
     let paths: Vec<_> = list.iter().map(|w| w.path.clone()).collect();
-    assert_eq!(paths, [f.demo.canonicalize().unwrap(), detached, login]);
+    assert_eq!(paths, [fluxio_testkit::real_path(&f.demo), detached, login]);
     assert_eq!(list[1].head, WorktreeHead::Detached(f.head()));
     assert_eq!(list[2].head, branch("feature/login"));
     assert!(!list[1].main && !list[2].main);
@@ -174,7 +174,7 @@ fn refuses_a_branch_checked_out_elsewhere() {
         path: f.beside("demo-main"),
         target: WorktreeTarget::Branch("main".into()),
     };
-    let expected = GitProblem::BranchInOtherWorktree(f.demo.canonicalize().unwrap());
+    let expected = GitProblem::BranchInOtherWorktree(fluxio_testkit::real_path(&f.demo));
     assert_eq!(problem(f.user.run(&action)), expected);
 }
 
@@ -304,7 +304,7 @@ fn prune_forgets_the_worktrees_whose_folder_is_gone() {
     std::fs::remove_dir_all(&gone).unwrap();
     f.user.run(&GitAction::PruneWorktrees).unwrap();
     let paths: Vec<_> = f.worktrees().into_iter().map(|w| w.path).collect();
-    assert_eq!(paths, [f.demo.canonicalize().unwrap(), kept]);
+    assert_eq!(paths, [fluxio_testkit::real_path(&f.demo), kept]);
 }
 
 #[test]

@@ -209,11 +209,10 @@ fn branch_names_are_checked_like_git_does() {
 
 /// Installs a hook, written by another process: Linux may refuse to run a file this one has just
 /// written.
-#[cfg(unix)]
 fn add_hook(demo: &Path, name: &str, script: &str) {
     let write =
         format!("mkdir -p .git/hooks && cat > .git/hooks/{name} && chmod +x .git/hooks/{name}");
-    let mut shell = std::process::Command::new("sh")
+    let mut shell = std::process::Command::new(fluxio_testkit::bash())
         .args(["-c", &write])
         .current_dir(demo)
         .stdin(std::process::Stdio::piped())
@@ -226,7 +225,6 @@ fn add_hook(demo: &Path, name: &str, script: &str) {
     git(demo, &["config", "core.hooksPath", ".git/hooks"]);
 }
 
-#[cfg(unix)]
 #[test]
 fn hooks_run_with_the_programs_of_the_terminal() {
     let (dir, demo, mut user) = demo();
@@ -239,7 +237,6 @@ fn hooks_run_with_the_programs_of_the_terminal() {
     assert!(seen.contains("/from/terminal"), "{seen}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_hook_that_fails_after_the_switch_is_told_apart_from_a_refusal() {
     let (_dir, demo, user) = demo();
@@ -298,7 +295,6 @@ fn a_fetch_that_fails_says_why() {
     assert!(failure.files.is_empty() && !failure.done);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_fetch_that_hangs_can_be_cancelled() {
     use std::sync::Arc;
@@ -456,7 +452,6 @@ fn nothing_is_committed_without_a_staged_file() {
     assert_eq!(git(&demo, &["rev-parse", "HEAD"]), head);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_hook_that_refuses_says_why_without_its_colors() {
     let (_dir, demo, user) = demo_with_author();

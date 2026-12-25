@@ -31,7 +31,7 @@ fn open_welcome(
 #[gpui_kit::test]
 fn welcome_lists_recent_repositories(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let demo = make_demo(dir.path()).canonicalize().unwrap();
+    let demo = fluxio_testkit::real_path(&make_demo(dir.path()));
     let settings_dir = dir.path().join("settings");
     let (handle, _) = open_welcome(
         cx,
@@ -55,7 +55,7 @@ fn welcome_lists_recent_repositories(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn clicking_a_recent_repository_opens_it(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let demo = make_demo(dir.path()).canonicalize().unwrap();
+    let demo = fluxio_testkit::real_path(&make_demo(dir.path()));
     let settings_dir = dir.path().join("settings");
     let (handle, _) = open_welcome(cx, &settings_dir, std::slice::from_ref(&demo));
     cx.update_window(handle, |_, window, cx| {
@@ -76,7 +76,7 @@ fn clicking_a_recent_repository_opens_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn forgetting_a_missing_repository_removes_it(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let demo = make_demo(dir.path()).canonicalize().unwrap();
+    let demo = fluxio_testkit::real_path(&make_demo(dir.path()));
     let settings_dir = dir.path().join("settings");
     let missing = PathBuf::from("/nonexistent/repo");
     let (handle, _) = open_welcome(cx, &settings_dir, &[demo.clone(), missing]);
@@ -92,7 +92,7 @@ fn forgetting_a_missing_repository_removes_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn opening_a_subfolder_remembers_the_repository_root(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let demo = make_demo(dir.path()).canonicalize().unwrap();
+    let demo = fluxio_testkit::real_path(&make_demo(dir.path()));
     let sub = demo.join("src");
     std::fs::create_dir_all(&sub).unwrap();
     let settings_dir = dir.path().join("settings");
@@ -109,7 +109,7 @@ fn opening_a_subfolder_remembers_the_repository_root(cx: &mut TestAppContext) {
 fn a_folder_that_is_no_longer_a_repository_can_be_removed(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("plain")).unwrap();
-    let plain = dir.path().join("plain").canonicalize().unwrap();
+    let plain = fluxio_testkit::real_path(&dir.path().join("plain"));
     let settings_dir = dir.path().join("settings");
     let (handle, _) = open_welcome(cx, &settings_dir, std::slice::from_ref(&plain));
     cx.update_window(handle, |_, window, cx| {
