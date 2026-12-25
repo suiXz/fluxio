@@ -132,6 +132,26 @@ fn a_commit_already_in_the_branch_is_greyed(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_reasons_stay_inside_the_menu(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    f.open_menu(cx, "Report polish");
+    cx.update_window(f.handle, |_, window, cx| {
+        window.render_frame(cx);
+        let menu = window.find("popup-menu").bounds();
+        let reasons = window.find_all("pick-reason");
+        assert!(reasons.len() > 2, "{reasons:?}");
+        for reason in reasons {
+            let (label, bounds) = (reason.label(), reason.bounds());
+            assert!(
+                bounds.right() <= menu.right(),
+                "{label:?} {bounds:?} {menu:?}"
+            );
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn staged_files_stop_the_cherry_pick(cx: &mut TestAppContext) {
     let fixture = open(cx, |demo| {
         std::fs::write(demo.join("staged.txt"), "staged\n").unwrap();
