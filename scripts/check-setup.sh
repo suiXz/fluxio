@@ -15,6 +15,7 @@ is_closed() { ! tasklist /fo csv /nh | grep '"fluxio.exe"' >/dev/null; }
 is_gone() { [ ! -e "$place" ]; }
 is_in_path() { reg query 'HKCU\Environment' /v Path | grep --fixed-strings 'Programs\Fluxio\bin' >/dev/null; }
 
+step() { echo "- $1"; }
 fail() {
     echo "$1" >&2
     exit 1
@@ -31,6 +32,7 @@ close() {
     wait_until is_closed "the app did not close"
 }
 
+step "install"
 silently "$setup"
 test -s "$place/licenses.txt"
 is_in_path || fail "the terminals do not know the command"
@@ -39,18 +41,22 @@ if grep --text --ignore-case --only-matching 'vcruntime[0-9_]*\.dll\|msvcp[0-9_]
     fail "a new Windows does not have the libraries above"
 fi
 
-explorer "$(cygpath --windows "$shortcut")" || true
+step "open from the Start menu"
+cmd /c start "" "$(cygpath --windows "$shortcut")"
 wait_until is_open "the Start menu opened no window"
+step "refuse to remove it while it is open"
 if silently "$place/unins000.exe"; then
     fail "the app was removed while it was open"
 fi
-# A new version closes the old one.
+step "update, which closes the old one"
 silently "$setup"
 wait_until is_closed "the app is still the old one"
 
+step "open from the command"
 "$place/bin/fluxio.exe"
 wait_until is_open "the command opened no window"
 close
+step "remove"
 silently "$place/unins000.exe"
 wait_until is_gone "files are left in $place"
 [ ! -e "$shortcut" ] || fail "the Start menu still has the app"
