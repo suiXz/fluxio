@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use fluxio_core::without_secrets;
 
@@ -11,6 +12,10 @@ use crate::programs::TerminalEnv;
 
 /// The first branch when the user's settings name none.
 const FIRST_BRANCH: &str = "main";
+
+/// How long a stopped clone may still hold its files, and the pause between two tries.
+const LET_GO: Duration = Duration::from_secs(3);
+const TRY_EVERY: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CloneRequest {
@@ -182,7 +187,25 @@ fn existing_parent(folder: &Path) -> PathBuf {
 
 /// Removes what a stopped clone left in a folder that was missing or empty before it.
 fn clear(folder: &Path, existed: bool) {
-    if !existed {
+    // Windows keeps the folder of a program for a moment after it was killed.
+    let end = Instant::now() + LET_GO;
+    loop {
+        remove_all(folder, existed);
+        let is_gone = if existed {
+            count(folder) == Some(0)
+        } else {
+            !folder.exists()
+        };
+        if is_gone || Instant::now() >= end {
+            return;
+        }
+        std::thread::sleep(TRY_EVERY);
+    }
+}
+
+/// Removes a folder, or only what it holds when it is to be kept.
+fn remove_all(folder: &Path, keep: bool) {
+    if !keep {
         let _ = std::fs::remove_dir_all(folder);
         return;
     }
@@ -301,6 +324,43 @@ fn received(line: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Keeps a file in its folder for a moment, like a program that has not quite ended.
+    fn hold(file: PathBuf) {
+        #[cfg(windows)]
+        let release = {
+            use std::os::windows::fs::OpenOptionsExt;
+            let mut alone = std::fs::OpenOptions::new();
+            let held = alone.read(true).share_mode(0).open(file).unwrap();
+            move || drop(held)
+        };
+        #[cfg(unix)]
+        let release = {
+            use std::os::unix::fs::PermissionsExt;
+            let folder = file.parent().unwrap().to_path_buf();
+            let allow = |mode| std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(&folder, allow(0o555)).unwrap();
+            move || drop(std::fs::set_permissions(&folder, allow(0o755)))
+        };
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            release();
+        });
+    }
+
+    #[test]
+    fn what_is_still_held_is_removed_once_let_go() {
+        for existed in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = dir.path().join("copy");
+            std::fs::create_dir_all(folder.join("lib")).unwrap();
+            std::fs::write(folder.join("lib/a.txt"), "a").unwrap();
+            hold(folder.join("lib/a.txt"));
+            clear(&folder, existed);
+            assert!(!folder.join("lib").exists(), "{existed}");
+            assert_eq!(folder.exists(), existed);
+        }
+    }
 
     #[test]
     fn progress_is_read_whatever_the_cuts() {
