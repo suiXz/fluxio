@@ -1,7 +1,8 @@
 use gpui_kit::component::input::{Copy, SelectAll};
-use gpui_kit::{Action, App, KeyBinding, Menu, MenuItem, actions};
+use gpui_kit::{Action, App, Menu, MenuItem, actions};
 use rust_i18n::t;
 
+use super::shortcuts::shortcut;
 use crate::command_line::{Installed, command_line};
 use crate::settings::SkinName;
 
@@ -59,17 +60,18 @@ pub struct ChooseTheme(pub SkinName);
 /// Position meant by ⌘9, as in web browsers.
 pub const LAST_TAB: usize = usize::MAX;
 
-/// Keys of each tab: the digit, then what its key types on an AZERTY keyboard.
-const TAB_KEYS: [(&str, &str, usize); 9] = [
-    ("cmd-1", "cmd-&", 0),
-    ("cmd-2", "cmd-é", 1),
-    ("cmd-3", "cmd-\"", 2),
-    ("cmd-4", "cmd-'", 3),
-    ("cmd-5", "cmd-(", 4),
-    ("cmd-6", "cmd-§", 5),
-    ("cmd-7", "cmd-è", 6),
-    ("cmd-8", "cmd-!", 7),
-    ("cmd-9", "cmd-ç", LAST_TAB),
+/// Keys of each tab: the digit, then what its key types on an AZERTY keyboard, on a Mac and on a PC.
+const TAB_KEYS: [(&str, &str, &str, usize); 9] = [
+    ("secondary-1", "secondary-&", "secondary-&", 0),
+    ("secondary-2", "secondary-é", "secondary-é", 1),
+    ("secondary-3", "secondary-\"", "secondary-\"", 2),
+    ("secondary-4", "secondary-'", "secondary-'", 3),
+    ("secondary-5", "secondary-(", "secondary-(", 4),
+    // The key of a PC types `-`, which zooms out.
+    ("secondary-6", "secondary-§", "secondary-6", 5),
+    ("secondary-7", "secondary-è", "secondary-è", 6),
+    ("secondary-8", "secondary-!", "secondary-_", 7),
+    ("secondary-9", "secondary-ç", "secondary-ç", LAST_TAB),
 ];
 
 /// Key context of the focused commit list; letter keys only apply there, never in text inputs.
@@ -85,52 +87,56 @@ pub const CODE_VIEW: &str = "CodeView";
 pub const DIALOG: &str = "Dialog";
 
 pub fn bind_keys(cx: &mut App) {
+    let mac = cx.platform_info().is_mac();
+    // Elsewhere the desktop often takes Ctrl and Alt with an arrow.
+    let (left, right, both) = match mac {
+        true => ("alt-cmd-left", "alt-cmd-right", "alt-cmd-b"),
+        false => ("alt-left", "alt-right", "alt-b"),
+    };
     cx.bind_keys([
-        KeyBinding::new("down", SelectNext, Some(COMMIT_LIST)),
-        KeyBinding::new("j", SelectNext, Some(COMMIT_LIST)),
-        KeyBinding::new("up", SelectPrevious, Some(COMMIT_LIST)),
-        KeyBinding::new("k", SelectPrevious, Some(COMMIT_LIST)),
-        KeyBinding::new("shift-down", ExtendDown, Some(COMMIT_LIST)),
-        KeyBinding::new("shift-up", ExtendUp, Some(COMMIT_LIST)),
-        KeyBinding::new("shift-down", ExtendDown, Some(REPO_VIEW)),
-        KeyBinding::new("shift-up", ExtendUp, Some(REPO_VIEW)),
-        KeyBinding::new("cmd-o", OpenRepo, None),
-        KeyBinding::new("cmd-shift-o", CloneRepo, None),
-        KeyBinding::new("cmd-n", NewRepo, None),
-        KeyBinding::new("escape", CloseOverlay, Some(DIALOG)),
-        KeyBinding::new("cmd-p", TogglePalette, None),
-        KeyBinding::new("cmd-j", ToggleRefsPanel, Some(REPO_VIEW)),
-        KeyBinding::new("cmd-y", ShowReflog, Some(REPO_VIEW)),
-        KeyBinding::new("cmd-alt-f", FocusRefsFilter, Some(REPO_VIEW)),
-        KeyBinding::new("cmd-f", Search, Some(REPO_VIEW)),
-        KeyBinding::new("escape", CloseOverlay, Some(REPO_VIEW)),
-        KeyBinding::new("cmd-=", ZoomIn, None),
-        KeyBinding::new("cmd-+", ZoomIn, None),
-        KeyBinding::new("cmd--", ZoomOut, None),
-        KeyBinding::new("cmd-0", ZoomReset, None),
+        shortcut("down", SelectNext, Some(COMMIT_LIST), cx),
+        shortcut("j", SelectNext, Some(COMMIT_LIST), cx),
+        shortcut("up", SelectPrevious, Some(COMMIT_LIST), cx),
+        shortcut("k", SelectPrevious, Some(COMMIT_LIST), cx),
+        shortcut("shift-down", ExtendDown, Some(COMMIT_LIST), cx),
+        shortcut("shift-up", ExtendUp, Some(COMMIT_LIST), cx),
+        shortcut("shift-down", ExtendDown, Some(REPO_VIEW), cx),
+        shortcut("shift-up", ExtendUp, Some(REPO_VIEW), cx),
+        shortcut("secondary-o", OpenRepo, None, cx),
+        shortcut("secondary-shift-o", CloneRepo, None, cx),
+        shortcut("secondary-n", NewRepo, None, cx),
+        shortcut("escape", CloseOverlay, Some(DIALOG), cx),
+        shortcut("secondary-p", TogglePalette, None, cx),
+        shortcut("secondary-j", ToggleRefsPanel, Some(REPO_VIEW), cx),
+        shortcut("secondary-y", ShowReflog, Some(REPO_VIEW), cx),
+        shortcut("secondary-alt-f", FocusRefsFilter, Some(REPO_VIEW), cx),
+        shortcut("secondary-f", Search, Some(REPO_VIEW), cx),
+        shortcut("escape", CloseOverlay, Some(REPO_VIEW), cx),
+        shortcut("secondary-=", ZoomIn, None, cx),
+        shortcut("secondary-+", ZoomIn, None, cx),
+        shortcut("secondary--", ZoomOut, None, cx),
+        shortcut("secondary-0", ZoomReset, None, cx),
         // On an AZERTY keyboard the 0 key types "à".
-        KeyBinding::new("cmd-à", ZoomReset, None),
-        KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-w", CloseTab, None),
-        KeyBinding::new("cmd-shift-w", CloseWindow, None),
-        KeyBinding::new("cmd-t", NewTab, None),
-        KeyBinding::new("ctrl-tab", NextTab, None),
-        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
-        KeyBinding::new("cmd-,", OpenSettings, None),
-        KeyBinding::new("alt-down", NextConflict, Some(CONFLICT_EDITOR)),
-        KeyBinding::new("alt-up", PreviousConflict, Some(CONFLICT_EDITOR)),
-        KeyBinding::new("alt-cmd-left", TakeLeft, Some(CONFLICT_EDITOR)),
-        KeyBinding::new("alt-cmd-right", TakeRight, Some(CONFLICT_EDITOR)),
-        KeyBinding::new("alt-cmd-b", TakeBoth, Some(CONFLICT_EDITOR)),
-        KeyBinding::new("cmd-s", SaveConflict, Some(CONFLICT_EDITOR)),
-        KeyBinding::new("cmd-c", Copy, Some(CODE_VIEW)),
-        KeyBinding::new("cmd-a", SelectAll, Some(CODE_VIEW)),
+        shortcut("secondary-à", ZoomReset, None, cx),
+        shortcut("secondary-q", Quit, None, cx),
+        shortcut("secondary-w", CloseTab, None, cx),
+        shortcut("secondary-shift-w", CloseWindow, None, cx),
+        shortcut("secondary-t", NewTab, None, cx),
+        shortcut("ctrl-tab", NextTab, None, cx),
+        shortcut("ctrl-shift-tab", PreviousTab, None, cx),
+        shortcut("secondary-,", OpenSettings, None, cx),
+        shortcut("alt-down", NextConflict, Some(CONFLICT_EDITOR), cx),
+        shortcut("alt-up", PreviousConflict, Some(CONFLICT_EDITOR), cx),
+        shortcut(left, TakeLeft, Some(CONFLICT_EDITOR), cx),
+        shortcut(right, TakeRight, Some(CONFLICT_EDITOR), cx),
+        shortcut(both, TakeBoth, Some(CONFLICT_EDITOR), cx),
+        shortcut("secondary-s", SaveConflict, Some(CONFLICT_EDITOR), cx),
+        shortcut("secondary-c", Copy, Some(CODE_VIEW), cx),
+        shortcut("secondary-a", SelectAll, Some(CODE_VIEW), cx),
     ]);
-    for (digit, azerty, tab) in TAB_KEYS {
-        cx.bind_keys([
-            KeyBinding::new(digit, SelectTab(tab), None),
-            KeyBinding::new(azerty, SelectTab(tab), None),
-        ]);
+    for (digit, on_mac, on_pc, tab) in TAB_KEYS {
+        let azerty = if mac { on_mac } else { on_pc };
+        cx.bind_keys([digit, azerty].map(|keys| shortcut(keys, SelectTab(tab), None, cx)));
     }
 }
 

@@ -89,7 +89,7 @@ fn the_shortcut_opens_heads_reflog_and_escape_closes_it(cx: &mut TestAppContext)
         let items = menu_items(cx, "Repository");
         assert!(items.contains(&"Reflog".to_owned()), "{items:?}");
     });
-    press(cx, handle, "cmd-y");
+    press(cx, handle, "secondary-y");
     cx.update(|cx| {
         let panel = view.read(cx).reflog().expect("open");
         assert_eq!(panel.name(), "HEAD");
@@ -101,15 +101,15 @@ fn the_shortcut_opens_heads_reflog_and_escape_closes_it(cx: &mut TestAppContext)
     assert!(label_of(cx, handle, "reflog-footer").is_some());
     press(cx, handle, "escape");
     cx.update(|cx| assert!(view.read(cx).reflog().is_none()));
-    press(cx, handle, "cmd-y");
-    press(cx, handle, "cmd-y");
+    press(cx, handle, "secondary-y");
+    press(cx, handle, "secondary-y");
     cx.update(|cx| assert!(view.read(cx).reflog().is_none()));
 }
 
 #[gpui_kit::test]
 fn choosing_an_entry_selects_its_commit_in_the_graph(cx: &mut TestAppContext) {
     let (_dir, demo, handle, view) = open_demo(cx);
-    press(cx, handle, "cmd-y");
+    press(cx, handle, "secondary-y");
     let (index, _) = listed(cx, handle)[1].clone();
     click(cx, handle, ("reflog-entry", index));
     let wanted = cx.update(|cx| {
@@ -131,7 +131,7 @@ fn choosing_an_entry_selects_its_commit_in_the_graph(cx: &mut TestAppContext) {
 fn a_commit_off_the_branches_is_marked_and_shown_under_the_list(cx: &mut TestAppContext) {
     let (_dir, demo, handle, view) = open_demo(cx);
     let lost = lose_a_commit(cx, &demo, &view);
-    press(cx, handle, "cmd-y");
+    press(cx, handle, "secondary-y");
     let shown = listed(cx, handle);
     assert!(shown[0].1.starts_with("reset to HEAD~1"), "{shown:?}");
     assert_eq!(shown[1].1, "commit Lost work");
@@ -170,7 +170,7 @@ fn the_files_of_a_lost_commit_open_their_diff(cx: &mut TestAppContext) {
     git(&demo, &["reset", "-q", "--hard", "HEAD~1"]);
     cx.update(|cx| view.update(cx, |view, cx| view.reload(cx)));
     cx.run_until_parked();
-    press(cx, handle, "cmd-y");
+    press(cx, handle, "secondary-y");
     let index = listed(cx, handle)
         .into_iter()
         .find(|(_, label)| label == "commit Lost file")
@@ -208,7 +208,7 @@ fn a_rebase_is_folded_into_one_line(cx: &mut TestAppContext) {
     git(&demo, &["rebase", "-q", "main"]);
     cx.update(|cx| view.update(cx, |view, cx| view.reload(cx)));
     cx.run_until_parked();
-    press(cx, handle, "cmd-y");
+    press(cx, handle, "secondary-y");
     let group = cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window
@@ -233,7 +233,7 @@ fn a_rebase_is_folded_into_one_line(cx: &mut TestAppContext) {
 fn the_search_keeps_matching_entries(cx: &mut TestAppContext) {
     let (_dir, demo, handle, view) = open_demo(cx);
     lose_a_commit(cx, &demo, &view);
-    press(cx, handle, "cmd-y");
+    press(cx, handle, "secondary-y");
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("reflog-search", cx);

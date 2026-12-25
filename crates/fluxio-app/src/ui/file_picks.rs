@@ -88,7 +88,7 @@ impl RepoView {
         files.find(|file| file.path == path).into_iter().collect()
     }
 
-    /// A click on a file: ⌘ adds it or takes it out, ⇧ goes on to it; its diff is shown.
+    /// A click on a file: ⌘, or Ctrl, adds it or takes it out, ⇧ goes on to it; its diff is shown.
     pub(super) fn click_file(
         &mut self,
         area: ChangeArea,

@@ -65,9 +65,9 @@ impl RepoView {
         rows.filter_map(|row| snapshot.commits.get(row)).collect()
     }
 
-    /// A click on a row: ⌘ adds or takes out its commit, ⇧ goes on to it.
+    /// A click on a row: ⌘, or Ctrl, adds or takes out its commit, ⇧ goes on to it.
     pub(super) fn click_row(&mut self, row: usize, keys: Modifiers, cx: &mut Context<Self>) {
-        if keys.platform {
+        if keys.secondary(cx) {
             self.toggle_row(row, cx);
         } else if keys.shift {
             self.change_selection(cx, |selection, snapshot, current| {

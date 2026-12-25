@@ -18,6 +18,7 @@ use rust_i18n::t;
 use super::branch_actions::{Look, button};
 use super::picking::{Pick, PickEntry};
 use super::repo_view::RepoView;
+use super::shortcuts::written;
 use super::theme::{muted_on, selection, skin};
 use super::zoomed;
 use crate::i18n::explain_read_error;
@@ -758,7 +759,13 @@ pub(super) fn render(
             .children(pushed)
             .children(moving)
     });
-    let subtitle = t!("rebase.subtitle", sha = plan.base.short()).into_owned();
+    let subtitle = t!(
+        "rebase.subtitle",
+        sha = plan.base.short(),
+        up = written("alt-up", cx),
+        down = written("alt-down", cx)
+    )
+    .into_owned();
     let entity = cx.entity().downgrade();
     let roots = message_roots(plan);
     let group_color = cx.theme().info;

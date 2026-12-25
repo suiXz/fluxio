@@ -135,7 +135,7 @@ fn hiding_the_refs_panel_widens_the_list_only(cx: &mut TestAppContext) {
         })
         .unwrap();
     cx.update_window(handle, |_, window, cx| {
-        window.press("cmd-j", cx);
+        window.press("secondary-j", cx);
         window.render_frame(cx);
         let detail_after = window.find("detail-panel").bounds().size.width;
         assert!(
@@ -221,7 +221,7 @@ fn search_during_a_diff_returns_to_the_list(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, view) = open_demo(cx);
     let row = row_of(cx, &view, "Fix date format");
     open_first_file(cx, handle, &view, row);
-    cx.update_window(handle, |_, window, cx| window.press("cmd-f", cx))
+    cx.update_window(handle, |_, window, cx| window.press("secondary-f", cx))
         .unwrap();
     cx.run_until_parked();
     cx.update(|cx| {
@@ -234,7 +234,7 @@ fn search_during_a_diff_returns_to_the_list(cx: &mut TestAppContext) {
         window.press("escape", cx);
         window.render_frame(cx);
         assert!(window.try_find("search-bar").is_none());
-        window.press("cmd-j", cx);
+        window.press("secondary-j", cx);
     })
     .unwrap();
     cx.update(|cx| assert!(!view.read(cx).refs_panel_visible()));
@@ -246,7 +246,7 @@ fn a_search_opened_over_a_diff_takes_the_keyboard(cx: &mut TestAppContext) {
     let row = row_of(cx, &view, "Fix date format");
     open_first_file(cx, handle, &view, row);
     cx.update_window(handle, |_, window, cx| {
-        window.press("cmd-f", cx);
+        window.press("secondary-f", cx);
         window.render_frame(cx);
         window.input("logo", cx);
     })
@@ -260,7 +260,7 @@ fn the_branch_filter_opened_over_a_diff_takes_the_keyboard(cx: &mut TestAppConte
     let row = row_of(cx, &view, "Fix date format");
     open_first_file(cx, handle, &view, row);
     cx.update_window(handle, |_, window, cx| {
-        window.press("cmd-alt-f", cx);
+        window.press("secondary-alt-f", cx);
         window.render_frame(cx);
         window.input("export", cx);
         window.render_frame(cx);

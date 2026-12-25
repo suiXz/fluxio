@@ -39,7 +39,7 @@ fn the_settings_window_offers_the_appearance(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, _view) = open_demo(cx);
     cx.update(|cx| change_appearance(Appearance::Dark, cx));
     cx.update(register_app_actions);
-    cx.update_window(handle, |_, window, cx| window.press("cmd-,", cx))
+    cx.update_window(handle, |_, window, cx| window.press("secondary-,", cx))
         .unwrap();
     cx.run_until_parked();
     let settings = cx

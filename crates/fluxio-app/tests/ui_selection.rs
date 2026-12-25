@@ -4,13 +4,14 @@ mod common;
 
 use std::path::PathBuf;
 
-use common::{git, open_demo, with_git};
+use common::{SYSTEMS, as_if_on, git, open_demo, with_git};
 use fluxio_app::ui::commands::CommandId;
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_core::RebaseAction;
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
 use gpui_kit::{
-    AnyWindowHandle, AppContext, ElementId, Entity, Modifiers, MouseButton, TestAppContext,
+    AnyWindowHandle, AppContext, ElementId, Entity, Modifiers, MouseButton, OperatingSystem,
+    TestAppContext,
 };
 
 struct Fixture {
@@ -20,15 +21,17 @@ struct Fixture {
     view: Entity<RepoView>,
 }
 
+/// ⌘ on a Mac, Ctrl elsewhere.
 const COMMAND: Modifiers = Modifiers {
-    platform: true,
-    control: false,
+    platform: cfg!(target_os = "macos"),
+    control: !cfg!(target_os = "macos"),
     alt: false,
     shift: false,
     function: false,
 };
 const SHIFT: Modifiers = Modifiers {
     platform: false,
+    control: false,
     shift: true,
     ..COMMAND
 };
@@ -157,6 +160,24 @@ fn command_click_adds_and_takes_out_commits(cx: &mut TestAppContext) {
     let summary = f.summary(cx, 2);
     let message = f.label(cx, "detail-message").unwrap_or_default();
     assert!(message.starts_with(&summary), "{message}");
+}
+
+#[gpui_kit::test]
+fn the_key_that_adds_commits_is_the_one_of_the_system(cx: &mut TestAppContext) {
+    for os in SYSTEMS {
+        as_if_on(cx, os);
+        let f = open(cx);
+        let command = cx.update(|cx| Modifiers::secondary_key(cx));
+        let other = match os {
+            OperatingSystem::Mac => Modifiers::control(),
+            _ => Modifiers::super_key(),
+        };
+        f.click_row(cx, 2, Modifiers::default());
+        f.click_row(cx, 4, command);
+        assert_eq!(f.chosen(cx), [2, 4], "{os:?}");
+        f.click_row(cx, 5, other);
+        assert_eq!(f.chosen(cx), [5], "{os:?}");
+    }
 }
 
 #[gpui_kit::test]

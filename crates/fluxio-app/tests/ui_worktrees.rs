@@ -339,10 +339,7 @@ impl Alone {
 
     /// Types in a field of the open window, over what is there.
     fn type_in(&self, cx: &mut TestAppContext, field: &'static str, text: &str) {
-        let select_all = match cfg!(target_os = "macos") {
-            true => "cmd-a",
-            false => "ctrl-a",
-        };
+        let select_all = "secondary-a";
         self.click(cx, field);
         self.on_window(cx, |window, cx| window.press(select_all, cx));
         self.on_window(cx, |window, cx| window.input(text, cx));

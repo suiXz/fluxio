@@ -548,13 +548,6 @@ fn new_versions_from_a_terminal_replace_the_open_ones(cx: &mut TestAppContext) {
     );
 }
 
-/// Undo, as the text field binds it on this system.
-const UNDO: &str = if cfg!(target_os = "macos") {
-    "cmd-z"
-} else {
-    "ctrl-z"
-};
-
 impl Fixture {
     fn notification_titles(&self, cx: &mut TestAppContext) -> Vec<String> {
         (0..5usize)
@@ -657,7 +650,7 @@ fn a_blame_asks_before_dropping_choices(cx: &mut TestAppContext) {
 fn a_search_takes_the_place_of_the_editor(cx: &mut TestAppContext) {
     let f = open(cx, &["README.md"]);
     f.click(cx, "operation-resolve");
-    f.press(cx, "cmd-f");
+    f.press(cx, "secondary-f");
     assert_eq!(f.label(cx, "conflict-editor"), None);
     assert!(f.label(cx, "search-bar").is_some());
 }
@@ -669,11 +662,11 @@ fn a_search_asks_before_dropping_choices(cx: &mut TestAppContext) {
     f.click(cx, ("conflict-take-left", 0usize));
     // From another field: with the cursor in the text, these keys search the text.
     f.click(cx, "commit-title");
-    f.press(cx, "cmd-f");
+    f.press(cx, "secondary-f");
     assert_eq!(f.blocks(cx), [BlockState::Taken(Side::Left)]);
     let titles = f.notification_titles(cx);
     assert!(titles.iter().any(|t| t == "Unsaved choices"), "{titles:?}");
-    f.press(cx, "cmd-f");
+    f.press(cx, "secondary-f");
     assert!(f.label(cx, "search-bar").is_some());
 }
 
@@ -682,9 +675,9 @@ fn the_branch_filter_asks_before_dropping_choices(cx: &mut TestAppContext) {
     let f = open(cx, &["README.md"]);
     f.click(cx, "operation-resolve");
     f.click(cx, ("conflict-take-left", 0usize));
-    f.press(cx, "cmd-alt-f");
+    f.press(cx, "secondary-alt-f");
     assert_eq!(f.blocks(cx), [BlockState::Taken(Side::Left)]);
-    f.press(cx, "cmd-alt-f");
+    f.press(cx, "secondary-alt-f");
     assert_eq!(f.label(cx, "conflict-editor"), None);
     assert!(f.label(cx, "refs-filter").is_some());
 }
@@ -713,7 +706,7 @@ fn the_editor_takes_the_keyboard_back_after_a_question(cx: &mut TestAppContext) 
         window.press("escape", cx);
     })
     .unwrap();
-    f.press(cx, "alt-cmd-left");
+    f.press(cx, TAKE_KEYS[0]);
     assert_eq!(f.blocks(cx), [BlockState::Taken(Side::Left)]);
 }
 
@@ -734,7 +727,7 @@ fn an_undone_choice_leaves_without_asking(cx: &mut TestAppContext) {
     f.click(cx, "operation-resolve");
     f.click(cx, ("conflict-take-left", 0usize));
     f.click(cx, "conflict-result");
-    f.press(cx, UNDO);
+    f.press(cx, "secondary-z");
     assert_eq!(f.blocks(cx), [BlockState::Open]);
     f.press(cx, "escape");
     assert_eq!(f.label(cx, "conflict-editor"), None);
@@ -837,18 +830,26 @@ fn alt_down_goes_to_the_next_conflict(cx: &mut TestAppContext) {
     assert_eq!(f.current(cx), Some(1));
 }
 
+/// The keys that take the left, the right and both here: the text field keeps some keys for itself,
+/// and those are the ones of the system it is built for.
+const TAKE_KEYS: [&str; 3] = match cfg!(target_os = "macos") {
+    true => ["alt-cmd-left", "alt-cmd-right", "alt-cmd-b"],
+    false => ["alt-left", "alt-right", "alt-b"],
+};
+
 #[gpui_kit::test]
 fn keys_take_a_side_of_the_current_conflict(cx: &mut TestAppContext) {
+    let [left, right, _] = TAKE_KEYS;
     let f = two_conflicts(cx);
     f.press(cx, "alt-down");
     f.press(cx, "alt-down");
-    f.press(cx, "alt-cmd-right");
+    f.press(cx, right);
     assert_eq!(
         f.blocks(cx),
         [BlockState::Open, BlockState::Taken(Side::Right)]
     );
     f.press(cx, "alt-up");
-    f.press(cx, "alt-cmd-left");
+    f.press(cx, left);
     assert_eq!(
         f.blocks(cx),
         [
@@ -862,11 +863,12 @@ fn keys_take_a_side_of_the_current_conflict(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn keys_take_both_then_the_other_order(cx: &mut TestAppContext) {
+    let [_, _, both] = TAKE_KEYS;
     let f = two_conflicts(cx);
     f.press(cx, "alt-down");
-    f.press(cx, "alt-cmd-b");
+    f.press(cx, both);
     assert_eq!(f.blocks(cx)[0], BlockState::Both(Side::Left));
-    f.press(cx, "alt-cmd-b");
+    f.press(cx, both);
     assert_eq!(f.blocks(cx)[0], BlockState::Both(Side::Right));
     let text = f.text(cx).unwrap();
     assert!(text.starts_with("a\nB2\nB1\nc\n"), "{text}");
@@ -876,13 +878,14 @@ fn keys_take_both_then_the_other_order(cx: &mut TestAppContext) {
 fn cmd_s_saves_when_every_conflict_is_chosen(cx: &mut TestAppContext) {
     let f = two_conflicts(cx);
     let before = f.on_disk("two.txt");
-    f.press(cx, "cmd-s");
+    f.press(cx, "secondary-s");
     assert_eq!(f.on_disk("two.txt"), before);
+    let [left, ..] = TAKE_KEYS;
     f.press(cx, "alt-down");
-    f.press(cx, "alt-cmd-left");
+    f.press(cx, left);
     f.press(cx, "alt-down");
-    f.press(cx, "alt-cmd-left");
-    f.press(cx, "cmd-s");
+    f.press(cx, left);
+    f.press(cx, "secondary-s");
     assert_eq!(f.on_disk("two.txt"), "a\nB1\nc\nd\ne\nF1\ng\n");
 }
 
@@ -957,15 +960,10 @@ fn scrolling_one_column_scrolls_the_others(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_text_of_a_read_only_side_is_copied(cx: &mut TestAppContext) {
     let fixture = open(cx, &["README.md"]);
-    let command = if cfg!(target_os = "macos") {
-        "cmd"
-    } else {
-        "ctrl"
-    };
     fixture.click(cx, ("unstaged-file", 0usize));
     fixture.click(cx, "conflict-left");
-    fixture.press(cx, &format!("{command}-a"));
-    fixture.press(cx, &format!("{command}-c"));
+    fixture.press(cx, "secondary-a");
+    fixture.press(cx, "secondary-c");
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert_eq!(copied.as_deref(), Some("a\nmine\nc\n"));
 }

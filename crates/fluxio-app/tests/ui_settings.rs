@@ -26,9 +26,9 @@ fn settings_command_opens_one_window(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, _view) = open_demo(cx);
     cx.update(register_app_actions);
     assert_eq!(window_count(cx), 1);
-    press(cx, handle, "cmd-,");
+    press(cx, handle, "secondary-,");
     assert_eq!(window_count(cx), 2);
-    press(cx, handle, "cmd-,");
+    press(cx, handle, "secondary-,");
     assert_eq!(window_count(cx), 2);
 }
 
@@ -36,13 +36,13 @@ fn settings_command_opens_one_window(cx: &mut TestAppContext) {
 fn settings_command_inside_settings_keeps_one_window(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, _view) = open_demo(cx);
     cx.update(register_app_actions);
-    press(cx, handle, "cmd-,");
+    press(cx, handle, "secondary-,");
     let settings = cx
         .update(|cx| cx.windows())
         .into_iter()
         .find(|window| *window != handle)
         .expect("settings window");
-    press(cx, settings, "cmd-,");
+    press(cx, settings, "secondary-,");
     assert_eq!(window_count(cx), 2);
 }
 
@@ -50,15 +50,15 @@ fn settings_command_inside_settings_keeps_one_window(cx: &mut TestAppContext) {
 fn settings_window_closes_with_cmd_w(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, _view) = open_demo(cx);
     cx.update(register_app_actions);
-    press(cx, handle, "cmd-,");
+    press(cx, handle, "secondary-,");
     let settings = cx
         .update(|cx| cx.windows())
         .into_iter()
         .find(|window| *window != handle)
         .expect("settings window");
-    press(cx, settings, "cmd-w");
+    press(cx, settings, "secondary-w");
     assert_eq!(window_count(cx), 1);
-    press(cx, handle, "cmd-,");
+    press(cx, handle, "secondary-,");
     assert_eq!(window_count(cx), 2);
 }
 
@@ -86,7 +86,7 @@ fn open_repository_works_from_the_settings_window(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let settings = cx.update(|cx| cx.windows())[0];
-    press(cx, settings, "cmd-o");
+    press(cx, settings, "secondary-o");
     assert!(cx.did_prompt_for_paths());
     cx.simulate_path_prompt_response(|_| Some(vec![demo.clone()]));
     cx.run_until_parked();

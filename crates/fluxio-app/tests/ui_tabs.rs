@@ -2,12 +2,13 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use common::{git, open_test_window};
+use common::{SYSTEMS, as_if_on, git, open_test_window};
 use fluxio_app::settings::{Column, Settings};
 use fluxio_app::ui::workspace::Workspace;
 use gpui_kit::test::{TestEventExt, TestWindowExt};
 use gpui_kit::{
-    AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext, point, px,
+    AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, OperatingSystem, TestAppContext,
+    point, px,
 };
 
 /// A repository with the commits "<name> 1", "<name> 2" and "<name> 3".
@@ -207,13 +208,31 @@ fn shortcuts_move_between_tabs(cx: &mut TestAppContext) {
         ("ctrl-tab", "beta 3"),
         ("ctrl-shift-tab", "alpha 3"),
         ("ctrl-shift-tab", "gamma 3"),
-        ("cmd-2", "beta 3"),
-        ("cmd-8", "beta 3"),
-        ("cmd-&", "alpha 3"),
-        ("cmd-9", "gamma 3"),
+        ("secondary-2", "beta 3"),
+        ("secondary-8", "beta 3"),
+        ("secondary-&", "alpha 3"),
+        ("secondary-9", "gamma 3"),
     ] {
         tabs.press(cx, key);
         assert_eq!(tabs.top_commit(cx), expected, "after {key}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_digits_of_an_azerty_keyboard_show_the_tabs(cx: &mut TestAppContext) {
+    let names = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"];
+    for os in SYSTEMS {
+        as_if_on(cx, os);
+        let tabs = open_tabs(cx, &names);
+        // The digits without ⇧: a PC types `-` for 6, which zooms out.
+        let keys = match os {
+            OperatingSystem::Mac => ["&", "é", "\"", "'", "(", "§", "è", "!", "ç"],
+            _ => ["&", "é", "\"", "'", "(", "6", "è", "_", "ç"],
+        };
+        for (key, name) in keys.iter().zip(names) {
+            tabs.press(cx, &format!("secondary-{key}"));
+            assert_eq!(tabs.top_commit(cx), format!("{name} 3"), "{os:?} {key}");
+        }
     }
 }
 
@@ -223,20 +242,20 @@ fn closing_a_tab_shows_its_neighbour(cx: &mut TestAppContext) {
     tabs.click(cx, ("tab-close", 0usize));
     assert_eq!(tabs.names(cx), ["beta", "gamma"]);
     assert_eq!(tabs.top_commit(cx), "gamma 3", "the shown tab stays");
-    tabs.press(cx, "cmd-1");
-    tabs.press(cx, "cmd-w");
+    tabs.press(cx, "secondary-1");
+    tabs.press(cx, "secondary-w");
     assert_eq!(tabs.top_commit(cx), "gamma 3");
     assert_eq!(tabs.names(cx), ["gamma"]);
     tabs.press(cx, "down");
     assert_eq!(tabs.selected(cx), "gamma 2", "the keyboard follows");
-    tabs.press(cx, "cmd-w");
+    tabs.press(cx, "secondary-w");
     assert!(cx.windows().is_empty(), "the last tab closes the window");
 }
 
 #[gpui_kit::test]
 fn closing_a_tab_before_the_shown_one_keeps_it_on_screen(cx: &mut TestAppContext) {
     let tabs = open_tabs(cx, &["alpha", "beta", "gamma"]);
-    tabs.press(cx, "cmd-2");
+    tabs.press(cx, "secondary-2");
     tabs.click(cx, ("tab-close", 0usize));
     assert_eq!(tabs.names(cx), ["beta", "gamma"]);
     assert_eq!(tabs.top_commit(cx), "beta 3");
@@ -245,19 +264,19 @@ fn closing_a_tab_before_the_shown_one_keeps_it_on_screen(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn close_window_closes_every_tab(cx: &mut TestAppContext) {
     let tabs = open_tabs(cx, &["alpha", "beta"]);
-    tabs.press(cx, "cmd-shift-w");
+    tabs.press(cx, "secondary-shift-w");
     assert!(cx.windows().is_empty());
 }
 
 #[gpui_kit::test]
 fn a_new_tab_lists_the_recent_repositories(cx: &mut TestAppContext) {
     let tabs = open_tabs(cx, &["alpha", "beta"]);
-    tabs.press(cx, "cmd-1");
-    tabs.press(cx, "cmd-t");
+    tabs.press(cx, "secondary-1");
+    tabs.press(cx, "secondary-t");
     assert!(tabs.shows(cx, "welcome"));
     assert!(tabs.shows(cx, "tab-blank"));
     assert_eq!(tabs.names(cx), ["alpha", "beta"]);
-    tabs.press(cx, "cmd-w");
+    tabs.press(cx, "secondary-w");
     assert_eq!(tabs.top_commit(cx), "alpha 3", "back to the tab before");
     assert!(!tabs.shows(cx, "tab-blank"));
 
@@ -278,7 +297,7 @@ fn a_folder_that_does_not_open_keeps_the_tabs(cx: &mut TestAppContext) {
     );
     tabs.click(cx, ("tab", 0usize));
     assert_eq!(tabs.top_commit(cx), "alpha 3");
-    tabs.press(cx, "cmd-t");
+    tabs.press(cx, "secondary-t");
     assert!(
         !tabs.shows(cx, "welcome-error"),
         "the error is not repeated"
@@ -292,7 +311,7 @@ fn columns_are_the_same_in_every_tab(cx: &mut TestAppContext) {
         let view = tabs.workspace.read(cx).active_repo().unwrap().clone();
         view.update(cx, |view, cx| view.toggle_column(Column::Sha, cx));
     });
-    tabs.press(cx, "cmd-1");
+    tabs.press(cx, "secondary-1");
     assert!(tabs.shows(cx, "header-sha"));
 }
 
@@ -332,8 +351,8 @@ impl Tabs {
 #[gpui_kit::test]
 fn the_tabs_come_back_at_the_next_launch(cx: &mut TestAppContext) {
     let mut tabs = open_session(cx, &["alpha", "beta", "gamma"]);
-    tabs.press(cx, "cmd-2");
-    tabs.press(cx, "cmd-shift-w");
+    tabs.press(cx, "secondary-2");
+    tabs.press(cx, "secondary-shift-w");
     tabs.relaunch(cx);
     assert_eq!(tabs.names(cx), ["alpha", "beta", "gamma"]);
     assert_eq!(tabs.top_commit(cx), "beta 3");
@@ -352,8 +371,8 @@ fn closed_tabs_do_not_come_back(cx: &mut TestAppContext) {
     tabs.relaunch(cx);
     assert_eq!(tabs.names(cx), ["beta", "gamma"]);
     assert_eq!(tabs.top_commit(cx), "gamma 3");
-    tabs.press(cx, "cmd-w");
-    tabs.press(cx, "cmd-w");
+    tabs.press(cx, "secondary-w");
+    tabs.press(cx, "secondary-w");
     tabs.relaunch(cx);
     assert!(tabs.shows(cx, "welcome"));
     assert!(!tabs.shows(cx, "tab-bar"));
@@ -435,7 +454,7 @@ fn a_tab_takes_the_place_of_the_one_it_is_dropped_on(cx: &mut TestAppContext) {
     tabs.drag(cx, ("tab", 2usize), ("tab", 0usize));
     assert_eq!(tabs.names(cx), ["gamma", "beta", "alpha"]);
     assert_eq!(tabs.top_commit(cx), "gamma 3");
-    tabs.press(cx, "cmd-2");
+    tabs.press(cx, "secondary-2");
     assert_eq!(tabs.top_commit(cx), "beta 3");
 }
 
@@ -444,7 +463,7 @@ fn a_tab_dropped_beside_the_others_goes_first_or_last(cx: &mut TestAppContext) {
     let tabs = open_tabs(cx, &["alpha", "beta", "gamma"]);
     tabs.drag(cx, ("tab", 0usize), "tab-new");
     assert_eq!(tabs.names(cx), ["beta", "gamma", "alpha"]);
-    tabs.press(cx, "cmd-t");
+    tabs.press(cx, "secondary-t");
     tabs.drag(cx, ("tab", 0usize), "tab-blank");
     assert_eq!(tabs.names(cx), ["gamma", "alpha", "beta"]);
     assert!(tabs.shows(cx, "welcome"), "the new tab stays on screen");

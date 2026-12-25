@@ -28,6 +28,7 @@ use super::actions::{
 use super::branch_actions::{Look, button};
 use super::highlight::language_for;
 use super::repo_view::RepoView;
+use super::shortcuts::written_for;
 use super::theme::skin;
 use super::zoomed;
 use crate::i18n::explain_read_error;
@@ -1052,11 +1053,13 @@ fn arrows(
                 continue;
             };
             let (label, keys) = match choice {
-                Choice::Side(Side::Left) => (t!("conflict.take_left"), "⌥⌘←"),
-                Choice::Side(Side::Right) => (t!("conflict.take_right"), "⌥⌘→"),
-                Choice::Both => (t!("conflict.take_both"), "⌥⌘B"),
+                Choice::Side(Side::Left) => (t!("conflict.take_left"), written_for(&TakeLeft, cx)),
+                Choice::Side(Side::Right) => {
+                    (t!("conflict.take_right"), written_for(&TakeRight, cx))
+                }
+                Choice::Both => (t!("conflict.take_both"), written_for(&TakeBoth, cx)),
             };
-            let tip = SharedString::from(format!("{label} ({keys})"));
+            let tip = SharedString::from(format!("{label} ({})", keys.unwrap_or_default()));
             let hover = cx.theme().list_hover;
             let arrow = div()
                 .id((id, index))

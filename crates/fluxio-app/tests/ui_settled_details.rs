@@ -196,7 +196,7 @@ fn going_fast_through_search_results_reads_only_the_first_and_the_last(cx: &mut 
     let (_dir, reader, handle, view) = open_counted(cx);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.press("cmd-f", cx);
+        window.press("secondary-f", cx);
         window.render_frame(cx);
         window.input("c", cx);
     })

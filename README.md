@@ -194,6 +194,9 @@ Run `make install` again after pulling new changes.
 
 ### Keyboard shortcuts
 
+These are the keys of a Mac. On Linux and Windows, ⌘ is Ctrl, ⌥ is Alt and ⇧ is Shift: ⌘P is
+Ctrl+P there, and Fluxio shows its shortcuts that way.
+
 | Keys | Action |
 |---|---|
 | ↑ / ↓ (or K / J) | Previous / next commit |

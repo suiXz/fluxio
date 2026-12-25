@@ -43,7 +43,7 @@ fn there_is_one_about_window_and_cmd_w_closes_it(cx: &mut TestAppContext) {
     let (_dir, about) = open(cx);
     cx.update(open_about);
     assert_eq!(windows(cx).len(), 2);
-    cx.update_window(about, |_, window, cx| window.press("cmd-w", cx))
+    cx.update_window(about, |_, window, cx| window.press("secondary-w", cx))
         .unwrap();
     cx.run_until_parked();
     assert_eq!(windows(cx).len(), 1);

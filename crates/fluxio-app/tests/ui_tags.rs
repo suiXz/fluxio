@@ -83,10 +83,7 @@ impl Fixture {
 
     /// Types a name in the open window, over the one that is there.
     fn type_name(&self, cx: &mut TestAppContext, name: &str) {
-        let select_all = match cfg!(target_os = "macos") {
-            true => "cmd-a",
-            false => "ctrl-a",
-        };
+        let select_all = "secondary-a";
         self.press(cx, select_all);
         cx.update_window(self.handle, |_, window, cx| {
             window.render_frame(cx);
