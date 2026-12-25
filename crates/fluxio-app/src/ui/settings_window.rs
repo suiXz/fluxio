@@ -194,11 +194,9 @@ impl SettingsView {
     fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let (active, hover) = (cx.theme().accent, cx.theme().list_hover);
         let radius = skin(cx).row_radius;
-        let pages = Page::ALL
+        let entries: Vec<_> = Page::ALL
             .into_iter()
-            .filter(|page| *page != Page::Apps || !app_rows(cx).is_empty())
-            .enumerate();
-        let entries: Vec<_> = pages
+            .enumerate()
             .map(|(i, page)| {
                 let selected = page == self.page;
                 div()
@@ -420,21 +418,21 @@ fn worktree_row(cx: &App) -> AnyElement {
     )
 }
 
-fn app_row(kind: AppKind, id: &'static str, title: SharedString, cx: &App) -> Option<AnyElement> {
-    let current = current_app(kind, cx)?;
+fn app_row(kind: AppKind, id: &'static str, title: SharedString, cx: &App) -> AnyElement {
+    let current = current_app(kind, cx).map(|app| app.name);
+    let current = current.unwrap_or_else(|| t!("settings.apps.none").into_owned());
     let entries = app_choices(kind, cx).into_iter().map(|app| Entry {
         key: app.key.into(),
         name: app.name.into(),
     });
     let entries = entries.chain([other()]).collect();
-    let control = form::select(id, current.name, entries, move |key, cx| match key {
+    let control = form::select(id, current, entries, move |key, cx| match key {
         OTHER => pick_app(kind, cx),
         key => change_app(kind, key, cx),
     });
-    Some(form::row(title, None, control, cx))
+    form::row(title, None, control, cx)
 }
 
-/// Nothing outside of macOS, where the applications are not known.
 fn app_rows(cx: &App) -> Vec<AnyElement> {
     let editor = t!("settings.apps.editor").into_owned().into();
     let terminal = t!("settings.apps.terminal").into_owned().into();
@@ -451,14 +449,11 @@ fn app_rows(cx: &App) -> Vec<AnyElement> {
             cx,
         )
     });
-    [
+    let apps = [
         app_row(AppKind::Editor, "settings-editor", editor, cx),
         app_row(AppKind::Terminal, "settings-terminal", terminal, cx),
-        command,
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
+    ];
+    apps.into_iter().chain(command).collect()
 }
 
 impl Render for SettingsView {

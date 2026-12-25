@@ -7,7 +7,7 @@ use common::{SYSTEMS, as_if_on, git, make_demo, open_test_window, resize, withou
 use fluxio_app::settings::Settings;
 use fluxio_app::ui::actions::{bind_keys, install_menus};
 use fluxio_app::ui::settings_window::open_settings;
-use fluxio_app::ui::shell::first_bounds;
+use fluxio_app::ui::shell::{first_bounds, window_options};
 use fluxio_app::ui::workspace::Workspace;
 use gpui_kit::base::test_support::texts;
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
@@ -218,6 +218,19 @@ fn the_keys_of_an_entry_are_not_written_twice(cx: &mut TestAppContext) {
             assert_eq!(written_by_the_kit.collect::<Vec<_>>(), [""; 0], "{os:?}");
         })
         .unwrap();
+    }
+}
+
+/// The desktops of Linux put the windows of an application together, under its icon.
+#[gpui_kit::test]
+fn a_window_tells_which_application_it_is_of(cx: &mut TestAppContext) {
+    for os in SYSTEMS {
+        as_if_on(cx, os);
+        let options = cx.update(|cx| window_options("Settings", cx));
+        assert_eq!(options.app_id.as_deref(), Some("io.github.suixz.fluxio"));
+        let icon = options.icon.map(|icon| icon.dimensions());
+        let is_linux = os == OperatingSystem::Linux;
+        assert_eq!(icon, is_linux.then_some((256, 256)), "{os:?}");
     }
 }
 

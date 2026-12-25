@@ -3,10 +3,13 @@ mod common;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use common::apps::Computer;
 use common::{SYSTEMS, as_if_on, menu_items, open_demo};
+use fluxio_app::host::System;
 use fluxio_app::i18n::{apply_language, apply_saved_language, change_language, current_language};
 use fluxio_app::model::format::{full_date, relative_date};
-use fluxio_app::settings::{Language, Settings};
+use fluxio_app::open_with::{AppKind, app_choices};
+use fluxio_app::settings::{Language, Settings, SettingsDir};
 use fluxio_app::ui::actions::{install_menus, register_app_actions};
 use fluxio_app::ui::detail_panel::changes_summary;
 use fluxio_app::ui::search_bar::count_label;
@@ -78,6 +81,23 @@ fn keys_have_their_french_names(cx: &mut TestAppContext) {
     });
     assert_eq!(names, ["⇧⌘O", "Ctrl+Maj+O", "Ctrl+Maj+O"]);
     apply_language(Language::En);
+}
+
+/// They are searched once, and again only when something changes.
+#[gpui_kit::test]
+fn the_applications_change_their_names_with_the_language(cx: &mut TestAppContext) {
+    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| cx.set_global(SettingsDir(dir.path().join("settings"))));
+    let apps = dir.path().join("apps");
+    Computer::new(cx, System::Windows, &apps, &["Windows Terminal"]);
+    let names = [Language::Fr, Language::En].map(|language| {
+        apply_language(language);
+        let mut found = cx.update(|cx| app_choices(AppKind::Terminal, cx));
+        assert_eq!(found.len(), 1);
+        found.remove(0).name
+    });
+    assert_eq!(names, ["Terminal Windows", "Windows Terminal"]);
 }
 
 #[gpui_kit::test]

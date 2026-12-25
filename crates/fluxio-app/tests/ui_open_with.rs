@@ -1,32 +1,56 @@
 mod common;
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
-use common::{choose_in_menu, git, open_repo};
-use fluxio_app::open_with::{AppKind, OpenWith, change_app, containing_folder, working_file};
+use common::apps::Computer;
+use common::{as_if_on, choose_in_menu, git, open_repo};
+use fluxio_app::host::System;
+use fluxio_app::open_with::{AppKind, app_choices, change_app, containing_folder, working_file};
 use fluxio_app::ui::settings_window::open_settings;
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
-use gpui_kit::{AnyWindowHandle, AppContext, MouseButton, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext, MouseButton, OperatingSystem, TestAppContext};
 
-type Opened = Rc<RefCell<Vec<(String, PathBuf)>>>;
+/// Runs these checks on a computer of each system.
+macro_rules! on_every_system {
+    ($($check:ident),* $(,)?) => {
+        on_every_system!(mac Mac $($check)*);
+        on_every_system!(linux Linux $($check)*);
+        on_every_system!(windows Windows $($check)*);
+    };
+    ($module:ident $system:ident $($check:ident)*) => {
+        mod $module {
+            use super::*;
+            $(
+                #[gpui_kit::test]
+                fn $check(cx: &mut TestAppContext) {
+                    as_if_on(cx, OperatingSystem::$system);
+                    super::$check(cx, System::$system);
+                }
+            )*
+        }
+    };
+}
+
+on_every_system![
+    the_file_opens_in_the_editor_and_its_folder_in_the_terminal,
+    a_file_gone_from_the_disk_only_opens_its_closest_folder,
+    the_applications_chosen_in_settings_are_used_while_installed,
+    nothing_is_offered_without_a_known_application,
+    any_application_can_be_picked_as_the_editor,
+    cancelling_or_picking_something_else_keeps_the_editor,
+];
 
 struct Fixture {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     repo: PathBuf,
     handle: AnyWindowHandle,
-    /// Application name and path of everything opened.
-    opened: Opened,
+    computer: Computer,
 }
 
 /// A repository whose only commit adds `src/app.sh`, on a computer with these applications.
-fn open(cx: &mut TestAppContext, apps: &[&str]) -> Fixture {
+fn open(cx: &mut TestAppContext, system: System, apps: &[&str]) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("Applications");
-    for app in apps {
-        std::fs::create_dir_all(folder.join(format!("{app}.app"))).unwrap();
-    }
+    let computer = Computer::new(cx, system, &dir.path().join("Applications"), apps);
     let repo = dir.path().join("repo");
     std::fs::create_dir_all(repo.join("src")).unwrap();
     let repo = fluxio_testkit::real_path(&repo);
@@ -34,25 +58,13 @@ fn open(cx: &mut TestAppContext, apps: &[&str]) -> Fixture {
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-q", "-m", "Add app"]);
-
-    let opened = Opened::default();
-    let record = opened.clone();
-    cx.update(|cx| {
-        cx.set_global(OpenWith {
-            folders: vec![folder],
-            open: Rc::new(move |app, target, _| {
-                let name = app.file_stem().unwrap().to_string_lossy().into_owned();
-                record.borrow_mut().push((name, target.to_path_buf()));
-            }),
-        })
-    });
     let reader = std::sync::Arc::new(fluxio_git::GixRepository::open(&repo).unwrap());
     let (handle, _) = open_repo(cx, reader, &repo, &dir.path().join("settings"));
     Fixture {
-        _dir: dir,
+        dir,
         repo,
         handle,
-        opened,
+        computer,
     }
 }
 
@@ -85,67 +97,86 @@ impl Fixture {
         cx.run_until_parked();
         entries
     }
+
+    fn close_menu(&self, cx: &mut TestAppContext) {
+        cx.update_window(self.handle, |_, window, cx| window.press("escape", cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
 }
 
 fn opened(app: &str, path: PathBuf) -> (String, PathBuf) {
     (app.to_owned(), path)
 }
 
-#[gpui_kit::test]
-fn the_file_opens_in_the_editor_and_its_folder_in_the_terminal(cx: &mut TestAppContext) {
-    let fixture = open(cx, &["Zed", "iTerm"]);
+fn open_folder_in(terminal: &str) -> String {
+    format!("Open Folder in {terminal}")
+}
+
+fn the_file_opens_in_the_editor_and_its_folder_in_the_terminal(
+    cx: &mut TestAppContext,
+    system: System,
+) {
+    let fixture = open(cx, system, &["Zed"]);
+    let [terminal, _] = fixture.computer.terminals();
+    fixture.computer.install(terminal);
     fixture.menu(cx, Some("Open in Zed"));
-    fixture.menu(cx, Some("Open Folder in iTerm"));
+    fixture.menu(cx, Some(&open_folder_in(terminal)));
+    // The separators of the computer that runs the test.
+    let file = fixture.repo.join("src").join("app.sh");
     assert_eq!(
-        *fixture.opened.borrow(),
+        fixture.computer.opened(),
         [
-            opened("Zed", fixture.repo.join("src/app.sh")),
-            opened("iTerm", fixture.repo.join("src")),
+            opened("Zed", file),
+            opened(terminal, fixture.repo.join("src")),
         ]
     );
 }
 
-#[gpui_kit::test]
-fn a_file_gone_from_the_disk_only_opens_its_closest_folder(cx: &mut TestAppContext) {
-    let fixture = open(cx, &["Zed", "iTerm"]);
+fn a_file_gone_from_the_disk_only_opens_its_closest_folder(
+    cx: &mut TestAppContext,
+    system: System,
+) {
+    let fixture = open(cx, system, &["Zed"]);
+    let [terminal, _] = fixture.computer.terminals();
+    fixture.computer.install(terminal);
     std::fs::remove_dir_all(fixture.repo.join("src")).unwrap();
     fixture.menu(cx, Some("Open in Zed"));
-    assert!(fixture.opened.borrow().is_empty());
-    cx.update_window(fixture.handle, |_, window, cx| window.press("escape", cx))
-        .unwrap();
-    cx.run_until_parked();
-    fixture.menu(cx, Some("Open Folder in iTerm"));
+    assert!(fixture.computer.opened().is_empty());
+    fixture.close_menu(cx);
+    fixture.menu(cx, Some(&open_folder_in(terminal)));
     assert_eq!(
-        *fixture.opened.borrow(),
-        [opened("iTerm", fixture.repo.clone())]
+        fixture.computer.opened(),
+        [opened(terminal, fixture.repo.clone())]
     );
 }
 
-#[gpui_kit::test]
-fn the_applications_chosen_in_settings_are_used_while_installed(cx: &mut TestAppContext) {
-    let fixture = open(cx, &["PhpStorm", "Zed", "iTerm", "Ghostty"]);
+fn the_applications_chosen_in_settings_are_used_while_installed(
+    cx: &mut TestAppContext,
+    system: System,
+) {
+    let fixture = open(cx, system, &["PhpStorm", "Zed"]);
+    let [first, terminal] = fixture.computer.terminals();
+    fixture.computer.install(first);
+    fixture.computer.install(terminal);
+    let folder_entry = open_folder_in(terminal);
+    assert_eq!(
+        fixture.menu(cx, None),
+        ["Open in PhpStorm".to_owned(), open_folder_in(first)]
+    );
+    fixture.close_menu(cx);
     cx.update(|cx| {
         change_app(AppKind::Editor, "Zed", cx);
-        change_app(AppKind::Terminal, "Ghostty", cx);
+        change_app(AppKind::Terminal, terminal, cx);
     });
-    assert_eq!(
-        fixture.menu(cx, None),
-        ["Open in Zed", "Open Folder in Ghostty"]
-    );
-    cx.update_window(fixture.handle, |_, window, cx| window.press("escape", cx))
-        .unwrap();
-    cx.run_until_parked();
-    let folder = fixture._dir.path().join("Applications");
-    std::fs::remove_dir(folder.join("Zed.app")).unwrap();
-    assert_eq!(
-        fixture.menu(cx, None),
-        ["Open in PhpStorm", "Open Folder in Ghostty"]
-    );
+    assert_eq!(fixture.menu(cx, None), ["Open in Zed", &folder_entry]);
+    fixture.close_menu(cx);
+    fixture.computer.uninstall("Zed");
+    assert_eq!(fixture.menu(cx, None), ["Open in PhpStorm", &folder_entry]);
 }
 
-#[gpui_kit::test]
-fn nothing_is_offered_without_a_known_application(cx: &mut TestAppContext) {
-    let fixture = open(cx, &["Calculator"]);
+fn nothing_is_offered_without_a_known_application(cx: &mut TestAppContext, system: System) {
+    let fixture = open(cx, system, &["Calculator"]);
     assert!(fixture.menu(cx, None).is_empty());
 }
 
@@ -182,32 +213,37 @@ impl Fixture {
     }
 }
 
-#[gpui_kit::test]
-fn any_application_can_be_picked_as_the_editor(cx: &mut TestAppContext) {
-    let fixture = open(cx, &["Zed"]);
-    let custom = fixture._dir.path().join("Tools/My Editor.app");
-    std::fs::create_dir_all(&custom).unwrap();
-    let settings = fixture.pick_other_editor(cx, "Zed", Some(custom.clone()));
+fn any_application_can_be_picked_as_the_editor(cx: &mut TestAppContext, system: System) {
+    // Nothing is known on this computer: picking one is the only way.
+    let fixture = open(cx, system, &["Calculator"]);
+    let tools = fixture.dir.path().join("Tools");
+    let custom = fixture.computer.make_app(&tools, "My Editor");
+    let settings = fixture.pick_other_editor(cx, "None found", Some(custom.clone()));
     cx.update_window(settings, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(window.find("settings-editor").label(), Some("My Editor"));
     })
     .unwrap();
+    let choices = |cx: &mut TestAppContext| {
+        let apps = cx.update(|cx| app_choices(AppKind::Editor, cx)).into_iter();
+        apps.map(|app| app.name).collect::<Vec<_>>()
+    };
+    assert_eq!(choices(cx), ["My Editor"]);
     fixture.menu(cx, Some("Open in My Editor"));
-    assert_eq!(
-        *fixture.opened.borrow(),
-        [opened("My Editor", fixture.repo.join("src/app.sh"))]
-    );
-    std::fs::remove_dir(custom).unwrap();
+    let file = fixture.repo.join("src").join("app.sh");
+    assert_eq!(fixture.computer.opened(), [opened("My Editor", file)]);
+    // Gone, it leaves its place to the first known one.
+    std::fs::remove_dir_all(tools).unwrap();
+    fixture.computer.install("Zed");
     assert_eq!(fixture.menu(cx, None), ["Open in Zed"]);
+    assert_eq!(choices(cx), ["Zed"]);
 }
 
-#[gpui_kit::test]
-fn cancelling_or_picking_something_else_keeps_the_editor(cx: &mut TestAppContext) {
-    let fixture = open(cx, &["PhpStorm", "Zed"]);
+fn cancelling_or_picking_something_else_keeps_the_editor(cx: &mut TestAppContext, system: System) {
+    let fixture = open(cx, system, &["PhpStorm", "Zed"]);
     cx.update(|cx| change_app(AppKind::Editor, "Zed", cx));
-    let script = fixture.repo.join("src/app.sh");
-    for picked in [None, Some(script)] {
+    let folder = fixture.repo.join("src");
+    for picked in [None, Some(folder)] {
         fixture.pick_other_editor(cx, "Zed", picked);
     }
     assert_eq!(fixture.menu(cx, None), ["Open in Zed"]);

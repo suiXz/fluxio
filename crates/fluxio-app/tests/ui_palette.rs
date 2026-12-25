@@ -1,11 +1,10 @@
 mod common;
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
+use common::apps::Computer;
 use common::{git, make_demo, menu_items, open_test_window, with_git};
-use fluxio_app::open_with::OpenWith;
+use fluxio_app::host::System;
 use fluxio_app::settings::{Column, Settings, SkinName, settings_dir};
 use fluxio_app::ui::actions::{bind_keys, install_menus, register_app_actions};
 use fluxio_app::ui::repo_view::RepoView;
@@ -636,18 +635,9 @@ fn an_empty_field_starts_with_the_last_choices(cx: &mut TestAppContext) {
 }
 
 /// A modified file, a new one, a deleted one, and an editor.
-fn open_files(cx: &mut TestAppContext) -> (Fixture, Rc<RefCell<Vec<PathBuf>>>) {
+fn open_files(cx: &mut TestAppContext) -> (Fixture, Computer) {
     let apps = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(apps.path().join("Zed.app")).unwrap();
-    let opened = Rc::new(RefCell::new(Vec::new()));
-    let record = opened.clone();
-    let folders = vec![apps.path().to_path_buf()];
-    cx.update(|cx| {
-        cx.set_global(OpenWith {
-            folders,
-            open: Rc::new(move |_, target, _| record.borrow_mut().push(target.to_path_buf())),
-        });
-    });
+    let computer = Computer::new(cx, System::HERE, apps.path(), &["Zed"]);
     let mut f = open(cx, |demo| {
         std::fs::create_dir_all(demo.join("palette")).unwrap();
         for name in ["kept", "changed", "gone"] {
@@ -660,7 +650,7 @@ fn open_files(cx: &mut TestAppContext) -> (Fixture, Rc<RefCell<Vec<PathBuf>>>) {
         std::fs::remove_file(demo.join("palette/gone.txt")).unwrap();
     });
     f._apps = Some(apps);
-    (f, opened)
+    (f, computer)
 }
 
 #[gpui_kit::test]
@@ -710,12 +700,13 @@ fn a_file_never_committed_opens_its_diff(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn command_enter_opens_a_file_in_the_editor(cx: &mut TestAppContext) {
-    let (f, opened) = open_files(cx);
+    let (f, computer) = open_files(cx);
     f.ask(cx, "kept");
     f.press(cx, "secondary-enter");
     assert!(!f.is_open(cx));
-    assert_eq!(opened.borrow().len(), 1);
-    assert!(opened.borrow()[0].ends_with("palette/kept.txt"));
+    let opened = computer.opened();
+    assert_eq!(opened.len(), 1);
+    assert!(opened[0].1.ends_with("palette/kept.txt"));
 }
 
 #[gpui_kit::test]

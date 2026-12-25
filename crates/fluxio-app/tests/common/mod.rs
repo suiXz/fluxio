@@ -1,5 +1,7 @@
 #![allow(dead_code, unused_imports)]
 
+pub mod apps;
+
 use std::path::{Path, PathBuf};
 
 pub use fluxio_testkit::{git, make_demo};
