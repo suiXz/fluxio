@@ -3,7 +3,7 @@ mod common;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use common::{SYSTEMS, as_if_on, menu_items, open_demo, open_test_window, without_title_bar};
+use common::{SYSTEMS, as_if_on, menu_items, open_demo};
 use fluxio_app::i18n::{apply_language, apply_saved_language, change_language, current_language};
 use fluxio_app::model::format::{full_date, relative_date};
 use fluxio_app::settings::{Language, Settings};
@@ -11,7 +11,6 @@ use fluxio_app::ui::actions::{install_menus, register_app_actions};
 use fluxio_app::ui::detail_panel::changes_summary;
 use fluxio_app::ui::search_bar::count_label;
 use fluxio_app::ui::shortcuts::written;
-use fluxio_app::ui::workspace::Workspace;
 use fluxio_core::{ChangeStatus, FileChange, Timestamp};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, TestAppContext};
@@ -197,6 +196,8 @@ fn the_unstaged_header_fits_in_french(cx: &mut TestAppContext) {
 #[cfg(not(target_os = "macos"))]
 #[gpui_kit::test]
 fn the_buttons_of_the_window_have_a_name(cx: &mut TestAppContext) {
+    use common::{open_test_window, without_title_bar};
+    use fluxio_app::ui::workspace::Workspace;
     let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
     let dir = tempfile::tempdir().unwrap();
     let settings = dir.path().to_path_buf();
