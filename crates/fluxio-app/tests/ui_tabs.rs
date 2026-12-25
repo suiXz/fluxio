@@ -20,7 +20,7 @@ fn repository(parent: &Path, name: &str) -> PathBuf {
         let message = format!("{leaf} {i}");
         git(&path, &["commit", "-q", "--allow-empty", "-m", &message]);
     }
-    path.canonicalize().unwrap()
+    fluxio_testkit::real_path(&path)
 }
 
 /// A window as launched from the Dock, with the tabs of the last session.
@@ -321,7 +321,7 @@ impl Tabs {
         (self.handle, self.workspace) = relaunch(cx, &self.settings);
     }
 
-    /// Closes the window, which stops watching its repositories.
+    /// Closes the window.
     fn quit(&self, cx: &mut TestAppContext) {
         cx.update_window(self.handle, |_, window, _| window.remove_window())
             .unwrap();
@@ -376,7 +376,6 @@ fn a_window_opened_on_a_repository_leaves_the_session_alone(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn a_repository_that_disappeared_is_skipped(cx: &mut TestAppContext) {
     let mut tabs = open_session(cx, &["alpha", "beta", "gamma"]);
-    // A watcher still running would see the deletion from its own thread.
     tabs.quit(cx);
     std::fs::remove_dir_all(&tabs.repos[0]).unwrap();
     tabs.relaunch(cx);
@@ -387,7 +386,6 @@ fn a_repository_that_disappeared_is_skipped(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_tab_that_no_longer_opens_is_removed_with_its_error(cx: &mut TestAppContext) {
     let mut tabs = open_session(cx, &["alpha", "beta"]);
-    // A watcher still running would see the deletion from its own thread.
     tabs.quit(cx);
     std::fs::remove_dir_all(tabs.repos[0].join(".git")).unwrap();
     tabs.relaunch(cx);

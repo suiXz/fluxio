@@ -1,4 +1,3 @@
-#![cfg(unix)]
 //! The checks made before a release, on a copy of the files that carry the version.
 
 use std::fs;
@@ -35,9 +34,11 @@ fn manifest(root: &Path, name: &str) -> std::path::PathBuf {
 
 fn check(root: &Path) -> Output {
     // Read by bash, not executed: a script just copied may still be busy in the fork of another test.
-    Command::new("bash")
-        .arg(root.join("scripts/check-release.sh"))
-        .arg(root.join("notes.md"))
+    Command::new(fluxio_testkit::bash())
+        .arg(fluxio_testkit::slashed(
+            &root.join("scripts/check-release.sh"),
+        ))
+        .arg(fluxio_testkit::slashed(&root.join("notes.md")))
         .output()
         .unwrap()
 }

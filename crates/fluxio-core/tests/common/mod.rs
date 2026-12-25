@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 use fluxio_core::{Commit, CommitId, Signature, Timestamp};
 use proptest::prelude::*;

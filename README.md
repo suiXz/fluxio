@@ -131,8 +131,8 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 ## Status
 
 Early days: **v0.25**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
-macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
-Windows will come later.
+macOS. The code also builds and passes its tests on Linux and Windows, but the app is not polished there
+yet and has no download.
 
 ## Roadmap
 
@@ -246,6 +246,10 @@ drawings that are right.
 | `fluxio-core` | Pure domain: commits, refs, commit ordering and lane layout. No I/O. |
 | `fluxio-git` | Reads repositories with [gitoxide](https://github.com/GitoxideLabs/gitoxide), watches them for changes, and acts on them with the user's `git`. |
 | `fluxio-app` | The desktop app, built with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) and [GPUI Kit](https://github.com/longbridge/gpui-kit). |
+| `fluxio-testkit` | What the tests share: repositories, scripts used as programs and paths that work on every system. |
+
+What macOS, Linux and Windows do differently is in the `host` module of `fluxio-git` and of `fluxio-app`. The
+same tests run on the three systems; one is kept to a single system only when its feature is.
 
 How the graph is laid out and drawn is explained in [docs/architecture/graphe.md](docs/architecture/graphe.md)
 (in French).
