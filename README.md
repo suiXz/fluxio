@@ -235,6 +235,7 @@ Install the extra tools once: `cargo install --locked cargo-deny cargo-insta`.
 | `make demo` | Rebuilds the demo repository in `.demo/` |
 | `make perf` | Times commit ordering and lane layout on 50,000 commits (release build) |
 | `make dmg` | Builds the app and its disk image in `target/dist/` (macOS; needs `cargo install --locked cargo-about` and Python 3.9 or later) |
+| `make appimage` | Builds the AppImage for Linux in `target/dist/`, in a container (Docker or OrbStack; needs `cargo install --locked cargo-about`) |
 | `make graph REPO=… [ARGS="--limit N"]` | Prints a repository's graph as ASCII, with load times |
 | `cargo run -p fluxio-app -- <path>` | Runs the app in development mode |
 

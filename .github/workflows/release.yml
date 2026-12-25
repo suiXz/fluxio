@@ -2,7 +2,7 @@ name: Release draft
 
 # Run by hand on main, once the "Release x.y.z" pull request is merged. It never publishes: the
 # draft is tried first, and publishing it creates the tag.
-# On another branch it only builds the disk image, to try the app before the merge.
+# On another branch it only builds what people download, to try the app before the merge.
 on:
   workflow_dispatch:
 
@@ -17,10 +17,9 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    name: Build the disk image
-    runs-on: macos-latest
-    timeout-minutes: 90
+  version:
+    name: Check the version
+    runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -36,9 +35,25 @@ jobs:
 
           ### Install
 
-          For Macs with an Apple chip. macOS blocks the first launch: see
-          [Install on a Mac](https://github.com/suiXz/fluxio#install-on-a-mac).
+          - Mac with an Apple chip: the `.dmg`. macOS blocks the first launch: see
+            [Install on a Mac](https://github.com/suiXz/fluxio#install-on-a-mac).
+          - Linux with an Intel or AMD processor: the `.AppImage`, to make executable first: see
+            [Install on Linux](https://github.com/suiXz/fluxio#install-on-linux).
           NOTES
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: target/dist/
+          if-no-files-found: error
+
+  mac:
+    name: Build the disk image
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
 
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
@@ -55,13 +70,44 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: release
+          name: mac
+          path: target/dist/
+          if-no-files-found: error
+
+  linux:
+    name: Build the AppImage
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
+      - name: AppImage
+        run: make appimage
+
+      # The oldest Linux it is made for, another family, and the newest libraries.
+      - name: Check the AppImage
+        run: |
+          for system in ubuntu:22.04 debian:12 fedora:latest; do
+            scripts/try-appimage.sh target/dist/*.AppImage "$system"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
           path: target/dist/
           if-no-files-found: error
 
   draft:
     name: Write the draft
-    needs: build
+    needs: [version, mac, linux]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -69,14 +115,14 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: release
           path: dist
+          merge-multiple: true
 
       - name: Draft of the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           (cd dist && sha256sum --check ./*.sha256)
           if gh release view "v$VERSION" >/dev/null 2>&1; then
@@ -84,4 +130,4 @@ jobs:
             exit 1
           fi
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Fluxio $VERSION" \
-            --notes-file dist/notes.md dist/*.dmg dist/*.sha256
+            --notes-file dist/notes.md dist/*.dmg dist/*.AppImage dist/*.sha256
