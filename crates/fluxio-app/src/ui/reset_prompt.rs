@@ -13,7 +13,7 @@ use rust_i18n::t;
 use super::branch_actions::{Look, Prompt, button, buttons, title};
 use super::picking::{Pick, PickEntry};
 use super::repo_view::RepoView;
-use super::theme::skin;
+use super::theme::{code_font, skin};
 use super::zoomed;
 use crate::git_choice::ready_git;
 
@@ -339,7 +339,7 @@ pub(super) fn reset_card(
             )
             .child(
                 div()
-                    .font_family("Monaco")
+                    .font_family(code_font(cx))
                     .text_xs()
                     .text_color(muted)
                     .child(mode.flag()),
@@ -382,7 +382,7 @@ pub(super) fn reset_card(
                     .p_2()
                     .rounded(zoomed(skin(cx).row_radius))
                     .bg(list_color)
-                    .font_family("Monaco")
+                    .font_family(code_font(cx))
                     .text_xs()
                     .children(lines),
             )
@@ -468,7 +468,7 @@ fn file_list(
         .p_2()
         .rounded(zoomed(skin(cx).row_radius))
         .bg(cx.theme().muted)
-        .font_family("Monaco")
+        .font_family(code_font(cx))
         .text_xs()
         .children(files.iter().cloned());
     (!files.is_empty()).then(|| {

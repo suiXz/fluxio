@@ -1,11 +1,14 @@
 //! First launch: language, style, git and a first repository, one step at a time.
 
+use std::borrow::Cow;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Entity, EventEmitter, FocusHandle, FontWeight, Global,
-    KeyDownEvent, SharedString, TestSupportExt, WeakEntity, Window, div, prelude::*, px,
+    AnyElement, App, ClipboardItem, Context, ElementId, Entity, EventEmitter, FocusHandle,
+    FontWeight, Global, KeyDownEvent, OperatingSystem, SharedString, TestSupportExt, WeakEntity,
+    Window, div, prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -14,7 +17,7 @@ use super::identity_form::{IdentityForm, IdentityTyped};
 use super::logo::logo;
 use super::settings_window::{appearance_row, transparency_row, transparency_slider};
 use super::shell;
-use super::theme::skin;
+use super::theme::{code_font, skin};
 use super::theme_picker::themes;
 use super::workspace::{Workspace, open_workspace_window};
 use super::{icons, zoomed};
@@ -26,7 +29,9 @@ use crate::settings::{Language, settings_dir};
 
 const WIDTH: f32 = 640.0;
 /// Command that installs Apple's git.
-const INSTALL_COMMAND: &str = "xcode-select --install";
+const INSTALL_ON_MAC: &str = "xcode-select --install";
+/// The one that git's own site gives for Windows.
+const INSTALL_ON_WINDOWS: &str = "winget install --id Git.Git -e --source winget";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
@@ -604,9 +609,18 @@ pub(super) fn refused(known: &KnownGits, cx: &App) -> Option<impl IntoElement> {
 fn no_git(cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     let (link, muted) = (theme.link, theme.muted);
-    let help = match cfg!(target_os = "macos") {
-        true => t!("setup.no_git.macos"),
-        false => t!("setup.no_git.other"),
+    let (help, command) = match cx.platform_info().os {
+        OperatingSystem::Mac => (t!("setup.no_git.mac"), Some(INSTALL_ON_MAC)),
+        OperatingSystem::Windows => (t!("setup.no_git.windows"), Some(INSTALL_ON_WINDOWS)),
+        _ => (t!("setup.no_git.linux"), None),
+    };
+    let action = move |id: &'static str, text: Cow<'static, str>| {
+        div()
+            .id(id)
+            .test_support()
+            .cursor_pointer()
+            .text_color(link)
+            .child(text)
     };
     div()
         .id("setup-no-git")
@@ -615,24 +629,33 @@ fn no_git(cx: &App) -> impl IntoElement {
         .flex_col()
         .gap_2()
         .child(help)
-        .when(cfg!(target_os = "macos"), |text| {
-            text.child(
-                div()
-                    .p_2()
-                    .rounded(zoomed(skin(cx).row_radius))
-                    .border(px(0.))
-                    .bg(muted)
-                    .font_family("Monaco")
-                    .child(INSTALL_COMMAND),
-            )
-        })
-        .child(
+        .children(command.map(|command| {
             div()
-                .id("setup-search-again")
-                .test_support()
-                .cursor_pointer()
-                .text_color(link)
-                .on_click(|_, _, cx| search_again(cx))
-                .child(t!("setup.search_again")),
+                .flex()
+                .items_center()
+                .gap_2()
+                .p_2()
+                .rounded(zoomed(skin(cx).row_radius))
+                .border(px(0.))
+                .bg(muted)
+                .child(
+                    div()
+                        .id("setup-install-git")
+                        .test_support()
+                        .aria_label(command)
+                        .flex_1()
+                        .min_w_0()
+                        .font_family(code_font(cx))
+                        .child(command),
+                )
+                .child(action("setup-copy-install", t!("edit_menu.copy")).on_click(
+                    move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(command.to_owned()));
+                    },
+                ))
+        }))
+        .child(
+            action("setup-search-again", t!("setup.search_again"))
+                .on_click(|_, _, cx| search_again(cx)),
         )
 }

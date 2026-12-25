@@ -17,7 +17,7 @@ use rust_i18n::t;
 
 use super::branch_actions::{Look, button};
 use super::notifications::home_path;
-use super::theme::skin;
+use super::theme::{code_font, skin};
 use super::zoomed;
 use crate::git_choice::ready_git;
 use crate::i18n::explain_git_problem;
@@ -275,7 +275,7 @@ impl CloneView {
                         .border_1()
                         .border_color(border)
                         .bg(background)
-                        .font_family("Monaco")
+                        .font_family(code_font(cx))
                         .text_xs()
                         .children(said.lines().map(str::to_owned)),
                 )
