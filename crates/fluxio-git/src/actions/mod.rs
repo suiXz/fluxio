@@ -246,6 +246,11 @@ pub enum GitAction {
     StashDrop {
         stash: CommitId,
     },
+    /// Gives a stash another name; it keeps its place in the list.
+    RenameStash {
+        stash: CommitId,
+        name: String,
+    },
     /// Lists a dropped stash again, first.
     RestoreStash {
         stash: CommitId,

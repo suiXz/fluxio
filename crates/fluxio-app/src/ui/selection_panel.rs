@@ -118,6 +118,9 @@ impl RepoView {
         snapshot: &RepoSnapshot,
         previous: Option<&CommitId>,
     ) -> Option<usize> {
+        let renamed = self.renamed_stash.as_ref();
+        let renamed = renamed.filter(|(old, _)| Some(old) == previous);
+        let previous = renamed.map(|(_, new)| new).or(previous);
         let same = previous.and_then(|id| snapshot.row_of(id));
         let others = previous.filter(|_| self.has_several());
         same.or_else(|| others.and_then(|_| self.selection.rows(snapshot).first().copied()))

@@ -7,6 +7,7 @@ use fluxio_core::{
 };
 
 use super::branch_state::{BranchState, History, branch_states};
+use super::format::display_summary;
 use super::geometry::Dotted;
 use super::version_order::newest_first;
 
@@ -444,6 +445,18 @@ impl RepoSnapshot {
             Some(all) => all.iter().any(|commit| &commit.id == id),
             None => self.index.contains_key(id),
         }
+    }
+
+    /// The names given to the stashes; those without any are left out.
+    pub fn stash_names(&self) -> HashMap<CommitId, String> {
+        let all = self.all.as_deref().unwrap_or(&self.commits);
+        let stashes = self.refs.iter().filter(|r| r.kind == RefKind::Stash);
+        let stashes: HashSet<&CommitId> = stashes.map(|r| &r.target).collect();
+        let stashes = all.iter().filter(|commit| stashes.contains(&commit.id));
+        let named = stashes.filter(|commit| !commit.summary.starts_with("WIP on "));
+        named
+            .map(|c| (c.id.clone(), display_summary(&c.summary, true).to_owned()))
+            .collect()
     }
 
     pub fn row_of(&self, id: &CommitId) -> Option<usize> {

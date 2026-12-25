@@ -272,9 +272,9 @@ impl GitAction {
             GitAction::StashApply { stash } | GitAction::StashPop { stash } => {
                 Facts::default().ids([stash]).conflicts(Conflicts::Files)
             }
-            GitAction::StashDrop { stash } | GitAction::RestoreStash { stash, message: _ } => {
-                Facts::default().ids([stash])
-            }
+            GitAction::StashDrop { stash }
+            | GitAction::RenameStash { stash, name: _ }
+            | GitAction::RestoreStash { stash, message: _ } => Facts::default().ids([stash]),
             GitAction::CreateTag {
                 name,
                 at,
