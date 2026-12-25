@@ -270,7 +270,7 @@ impl RepoView {
                 cx.notify();
             }
         });
-        // Some changes are only noticed here: outside macOS, the files are not watched.
+        // Some changes are only noticed here: Linux cannot watch every folder of a huge repository.
         let window_shown = cx.observe_window_activation(window, |view, window, cx| {
             if window.is_window_active() {
                 view.files_changed(cx);
