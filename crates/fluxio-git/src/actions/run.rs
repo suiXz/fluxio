@@ -94,6 +94,7 @@ impl Git {
                 self.one_command(action, cancelled)
             }
             GitAction::Discard { changed, new, .. } => self.discard(changed, new, cancelled),
+            GitAction::DiscardLines { path, content, .. } => self.discard_lines(path, content),
             GitAction::BringBack { files } => self.bring_back(files, cancelled),
             GitAction::StashPush { message, paths } if !paths.is_empty() => {
                 self.stash_files(message, paths, cancelled)

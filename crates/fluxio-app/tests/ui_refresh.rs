@@ -168,6 +168,13 @@ impl fluxio_core::RepositoryReader for FlakyReader {
         self.check()?;
         self.inner.working_changes()
     }
+    fn without_lines(
+        &self,
+        path: &str,
+        selected: &[fluxio_core::DiffLine],
+    ) -> Result<Option<fluxio_core::WithoutLines>, fluxio_core::ReadError> {
+        self.inner.without_lines(path, selected)
+    }
     fn partial_patch(
         &self,
         area: fluxio_core::ChangeArea,

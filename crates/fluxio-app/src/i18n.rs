@@ -93,6 +93,7 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::BranchOnRemote => t!("branch.remote.exists"),
         GitProblem::ChangedSince(_) => t!("undo.changed_since"),
         GitProblem::DiscardedSince(_) => t!("discard.changed_since"),
+        GitProblem::WrittenMeanwhile => t!("lines.changed"),
         GitProblem::FilesInTheWay(_) => t!("reset.in_the_way"),
         GitProblem::IntentToAdd(_) => t!("reset.intent_to_add"),
         GitProblem::IndexChanged => t!("undo.index_changed"),

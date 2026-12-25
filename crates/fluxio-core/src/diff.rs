@@ -86,6 +86,13 @@ pub struct DiffLine {
     pub ending: LineEnding,
 }
 
+/// The bytes of a file, as it is and once some lines of its diff are discarded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WithoutLines {
+    pub before: Vec<u8>,
+    pub after: Vec<u8>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hunk {
     pub old_start: u32,

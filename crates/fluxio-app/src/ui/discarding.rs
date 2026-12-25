@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use fluxio_core::{ChangeArea, ChangeStatus, FileChange};
+use fluxio_core::{ChangeArea, ChangeStatus, DiffLine, FileChange, LineKind};
 use fluxio_git::actions::{Git, GitAction};
-use fluxio_git::discard::{Discarded, MAX_KEPT};
+use fluxio_git::discard::{Discarded, DiscardedPart, MAX_KEPT};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{AnyElement, ClipboardItem, Context, TestSupportExt, Window, div, prelude::*};
 use rust_i18n::t;
@@ -16,6 +16,7 @@ use super::undo::LastAction;
 use super::working::files_label;
 use super::zoomed;
 use crate::git_choice::ready_git;
+use crate::i18n::explain_read_error;
 use crate::model::format::size_text;
 
 /// More lines would make the window slow, and nobody would read them there.
@@ -109,6 +110,78 @@ impl RepoView {
         self.ask(confirm, window, cx);
     }
 
+    /// Asks before discarding a hunk of the open diff.
+    pub fn ask_discard_hunk(&mut self, hunk: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let doc = self.diff_document();
+        if let Some(hunk) = doc.and_then(|doc| doc.diff.hunks.get(hunk)) {
+            let lines = hunk.lines.clone();
+            self.ask_discard_lines(lines, DiscardedPart::Hunk, window, cx);
+        }
+    }
+
+    /// Asks before discarding the selected lines of the open diff.
+    pub fn ask_discard_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let lines = self.selected_lines();
+        let part = DiscardedPart::Lines(lines.len());
+        self.ask_discard_lines(lines, part, window, cx);
+    }
+
+    fn ask_discard_lines(
+        &mut self,
+        lines: Vec<DiffLine>,
+        part: DiscardedPart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self.diff_path().map(str::to_owned) else {
+            return;
+        };
+        if self.splittable_area() != Some(ChangeArea::Unstaged) || lines.is_empty() {
+            return;
+        }
+        let title = match part {
+            DiscardedPart::Hunk => t!("discard.hunk_title").into_owned(),
+            DiscardedPart::Lines(count) => {
+                let form = form(count);
+                t!(format!("discard.lines_title.{form}"), count = count).into_owned()
+            }
+        };
+        let text = t!("discard.part_text", path = path, effect = effect(&lines)).into_owned();
+        let (reader, file) = (self.reader.clone(), path.clone());
+        let read = cx.background_spawn(async move { reader.without_lines(&file, &lines) });
+        self._patch = Some(cx.spawn_in(window, async move |this, cx| {
+            let read = read.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                let action = match read {
+                    Ok(Some(content)) => GitAction::DiscardLines {
+                        path,
+                        content,
+                        part,
+                    },
+                    Ok(None) => GitAction::Discard {
+                        changed: vec![path],
+                        new: Vec::new(),
+                        unkept: Vec::new(),
+                    },
+                    Err(err) => {
+                        let failed = t!("discard.failed").into_owned();
+                        return view.show_failure(failed, explain_read_error(&err), cx);
+                    }
+                };
+                let confirm = Confirm {
+                    warning: None,
+                    other: None,
+                    lines: Vec::new(),
+                    title,
+                    text,
+                    button: t!("discard.confirm").into_owned(),
+                    actions: vec![action],
+                };
+                view.ask(confirm, window, cx);
+            });
+        }));
+    }
+
     /// Shows what the last discard took away.
     pub(super) fn show_discarded(&mut self, cx: &mut Context<Self>) {
         let Some(LastAction::Discard(files)) = &self.last_action else {
@@ -143,6 +216,22 @@ impl RepoView {
     }
 }
 
+/// What discarding these lines does to the file.
+fn effect(lines: &[DiffLine]) -> String {
+    let count = |kind| lines.iter().filter(|line| line.kind == kind).count();
+    let (added, removed) = (count(LineKind::Added), count(LineKind::Removed));
+    let goes = (added > 0).then(|| {
+        let form = form(added);
+        t!(format!("discard.goes.{form}"), count = added).into_owned()
+    });
+    let returns = (removed > 0).then(|| {
+        let form = form(removed);
+        t!(format!("discard.returns.{form}"), count = removed).into_owned()
+    });
+    let parts: Vec<String> = goes.into_iter().chain(returns).collect();
+    parts.join(", ")
+}
+
 /// Title and text once files are discarded.
 pub(super) fn discarded_message(
     changed: &[String],
@@ -150,7 +239,7 @@ pub(super) fn discarded_message(
     unkept: &[String],
 ) -> (String, String) {
     let files: Vec<&String> = changed.iter().chain(new).collect();
-    let form = if files.len() == 1 { "one" } else { "other" };
+    let form = form(files.len());
     let title = t!(format!("discard.done.{form}"), count = files.len()).into_owned();
     let text = match files.as_slice() {
         [path] => path.to_string(),
@@ -159,6 +248,21 @@ pub(super) fn discarded_message(
         _ => t!("discard.undo_except", files = unkept.join(", ")).into_owned(),
     };
     (title, text)
+}
+
+/// Title once a part of a file is discarded.
+pub(super) fn discarded_part(part: DiscardedPart) -> String {
+    match part {
+        DiscardedPart::Hunk => t!("discard.done_hunk").into_owned(),
+        DiscardedPart::Lines(count) => {
+            let form = form(count);
+            t!(format!("discard.done_lines.{form}"), count = count).into_owned()
+        }
+    }
+}
+
+fn form(count: usize) -> &'static str {
+    if count == 1 { "one" } else { "other" }
 }
 
 /// The size of a file too large to be copied before it goes.
@@ -172,7 +276,7 @@ fn too_large(files: &[(String, u64)]) -> String {
         .iter()
         .map(|(path, size)| format!("{path} ({})", size_text(*size)));
     let named: Vec<String> = named.collect();
-    let form = if files.len() == 1 { "one" } else { "other" };
+    let form = form(files.len());
     t!(
         format!("discard.too_large.{form}"),
         files = named.join(", ")

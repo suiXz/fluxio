@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::AtomicBool;
 
+use fluxio_core::WithoutLines;
+
 use crate::actions::{Git, GitAction, GitFailure, GitProblem};
 use crate::host;
 
@@ -47,6 +49,13 @@ impl Content {
     }
 }
 
+/// What the user chose to discard in a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiscardedPart {
+    Hunk,
+    Lines(usize),
+}
+
 impl Git {
     /// Copies the files an action is about to discard, but those of `unkept`.
     pub(crate) fn keep_discarded(
@@ -54,16 +63,18 @@ impl Git {
         action: &GitAction,
         cancelled: &AtomicBool,
     ) -> Result<Vec<Discarded>, GitFailure> {
-        let GitAction::Discard {
-            changed,
-            new,
-            unkept,
-        } = action
-        else {
-            return Ok(Vec::new());
+        let paths: Vec<String> = match action {
+            GitAction::Discard {
+                changed,
+                new,
+                unkept,
+            } => {
+                let paths = changed.iter().chain(new);
+                paths.filter(|p| !unkept.contains(p)).cloned().collect()
+            }
+            GitAction::DiscardLines { path, .. } => vec![path.clone()],
+            _ => return Ok(Vec::new()),
         };
-        let paths = changed.iter().chain(new);
-        let paths: Vec<String> = paths.filter(|p| !unkept.contains(p)).cloned().collect();
         let before = self.contents(&paths, true, cancelled)?;
         let files = paths.into_iter().zip(before);
         let files = files.map(|(path, before)| Discarded {
@@ -109,6 +120,28 @@ impl Git {
             self.launch(command.args(paths), None, cancelled)?;
         }
         Ok(())
+    }
+
+    /// Writes a file without the lines to discard.
+    pub(crate) fn discard_lines(
+        &self,
+        path: &str,
+        content: &WithoutLines,
+    ) -> Result<(), GitFailure> {
+        let place = self.root.join(path);
+        if std::fs::read(&place).map_err(unusable)? != content.before {
+            return Err(GitProblem::WrittenMeanwhile.into());
+        }
+        let beside = beside(&place)?;
+        let write = || {
+            std::fs::write(&beside, &content.after)?;
+            std::fs::set_permissions(&beside, std::fs::metadata(&place)?.permissions())?;
+            std::fs::rename(&beside, &place)
+        };
+        write().map_err(|err| {
+            let _ = std::fs::remove_file(&beside);
+            unusable(err)
+        })
     }
 
     /// Brings back what was discarded, in every file or in none: what was changed since stays.
@@ -259,7 +292,7 @@ impl Git {
     fn write_content(&self, path: &str, content: &Content) -> Result<(), GitFailure> {
         let place = self.root.join(path);
         let folder = place.parent().unwrap_or(&self.root);
-        let beside = folder.join(random_name(".fluxio-back")?);
+        let beside = beside(&place)?;
         let written = match content {
             Content::Nothing => return std::fs::remove_file(&place).map_err(unusable),
             Content::Other => return Ok(()),
@@ -332,6 +365,11 @@ impl Git {
         });
         parts.collect()
     }
+}
+
+/// Where to write a file before it takes its place: it is never half written.
+fn beside(place: &Path) -> Result<PathBuf, GitFailure> {
+    Ok(place.with_file_name(random_name(".fluxio-back")?))
 }
 
 /// A folder of the repository, out of its files, that goes away with this.

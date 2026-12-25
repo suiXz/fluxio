@@ -249,6 +249,11 @@ impl GitAction {
                 new: _,
                 unkept: _,
             }
+            | GitAction::DiscardLines {
+                path: _,
+                content: _,
+                part: _,
+            }
             | GitAction::BringBack { files: _ }
             | GitAction::ResolveWhole { path: _, keep: _ } => Facts::default(),
             GitAction::Commit { message: _ }

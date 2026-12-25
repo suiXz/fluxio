@@ -300,3 +300,84 @@ fn random_parts_give_what_they_should() {
         }
     }
 }
+
+impl Repo {
+    /// Discards the lines named by `wanted`, then says what the file holds.
+    fn discard(&self, wanted: &[&str]) -> Result<Vec<u8>, ReadError> {
+        let lines = self.lines(Unstaged, FILE).into_iter();
+        let selected: Vec<DiffLine> = lines
+            .filter(|(name, _)| wanted.contains(&name.as_str()))
+            .map(|(_, line)| line)
+            .collect();
+        assert_eq!(selected.len(), wanted.len(), "{wanted:?} not in the diff");
+        let content = self.reader().without_lines(FILE, &selected)?;
+        let content = content.expect("a part of the change");
+        assert_eq!(content.before, self.disk());
+        Ok(content.after)
+    }
+
+    fn disk(&self) -> Vec<u8> {
+        std::fs::read(self.root().join(FILE)).unwrap()
+    }
+}
+
+#[test]
+fn only_the_selected_lines_are_discarded() {
+    let repo = repo(FILE, Some("1\n2\n3\n4\n"), "1\ntwo\n3\nnew\n");
+    let after = |wanted: &[&str]| String::from_utf8(repo.discard(wanted).unwrap()).unwrap();
+    assert_eq!(after(&["+two", "-2"]), "1\n2\n3\nnew\n");
+    assert_eq!(after(&["+two"]), "1\n3\nnew\n");
+    assert_eq!(after(&["-4"]), "1\ntwo\n3\n4\nnew\n");
+}
+
+#[test]
+fn lines_far_apart_are_discarded_together() {
+    let text: String = (0..60).map(|i| format!("{i}\n")).collect();
+    let changed = text
+        .replace("\n5\n", "\n")
+        .replace("\n50\n", "\nfifty\nmore\n");
+    let repo = repo(FILE, Some(&text), &changed);
+    let after = repo.discard(&["-5", "+more"]).unwrap();
+    let expected = text.replace("\n50\n", "\nfifty\n");
+    assert_eq!(String::from_utf8(after).unwrap(), expected);
+}
+
+#[test]
+fn a_new_file_without_its_lines_is_empty() {
+    let repo = repo(FILE, None, "1\n2\n");
+    assert_eq!(repo.discard(&["+1", "+2"]).unwrap(), b"");
+    assert_eq!(repo.discard(&["+1"]).unwrap(), b"2\n");
+}
+
+#[test]
+fn discarding_the_whole_change_is_left_to_git() {
+    let repo = repo(FILE, Some("1\n"), "one\n");
+    let lines = repo.lines(Unstaged, FILE).into_iter();
+    let lines: Vec<DiffLine> = lines.map(|(_, line)| line).collect();
+    let content = repo.reader().without_lines(FILE, &lines).unwrap();
+    assert_eq!(content, None);
+}
+
+#[test]
+fn the_line_endings_of_the_disk_stay() {
+    let repo = repo(FILE, Some("1\n2\n3\n"), "1\r\ntwo\r\n3\r\nfour\r\n");
+    git(repo.root(), &["config", "core.autocrlf", "true"]);
+    let after = repo.discard(&["-2", "+two"]).unwrap();
+    assert_eq!(after, b"1\r\n2\r\n3\r\nfour\r\n");
+}
+
+#[test]
+fn a_line_without_newline_never_ends_up_in_the_middle() {
+    let repo = repo(FILE, Some("1\n2"), "1\n2\n3");
+    let refused = repo.discard(&["-2"]);
+    assert!(matches!(refused, Err(ReadError::NotSplittable(_))));
+    assert_eq!(repo.discard(&["+3"]).unwrap(), b"1\n2\n");
+}
+
+#[test]
+fn a_part_of_a_deleted_file_does_not_come_back() {
+    let repo = repo(FILE, Some("1\n2\n"), "");
+    std::fs::remove_file(repo.root().join(FILE)).unwrap();
+    let refused = repo.discard(&["-1"]);
+    assert!(matches!(refused, Err(ReadError::NotSplittable(_))));
+}

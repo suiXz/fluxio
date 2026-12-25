@@ -146,6 +146,13 @@ impl RepositoryReader for FailingReader {
     fn working_changes(&self) -> Result<fluxio_core::WorkingChanges, ReadError> {
         Err(failure())
     }
+    fn without_lines(
+        &self,
+        _: &str,
+        _: &[fluxio_core::DiffLine],
+    ) -> Result<Option<fluxio_core::WithoutLines>, fluxio_core::ReadError> {
+        Err(failure())
+    }
     fn partial_patch(
         &self,
         _: fluxio_core::ChangeArea,
