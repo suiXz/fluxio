@@ -29,6 +29,16 @@ pub struct TerminalEnv {
     pub path: Option<OsString>,
     /// Socket of the SSH agent, when a profile sets its own.
     pub ssh_agent: Option<OsString>,
+    /// Asks the user in place of the terminal; without it, what needs an answer fails.
+    pub asker: Option<AskProgram>,
+}
+
+/// The program that git and SSH start to ask something.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AskProgram {
+    pub path: PathBuf,
+    /// How it reaches the action that waits for the answer.
+    pub line: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -101,6 +111,7 @@ pub(crate) fn own_env() -> TerminalEnv {
     TerminalEnv {
         path: std::env::var_os("PATH"),
         ssh_agent: std::env::var_os("SSH_AUTH_SOCK"),
+        asker: None,
     }
 }
 
@@ -131,6 +142,7 @@ pub fn shell_env(shell: &Path, timeout: Duration) -> TerminalEnv {
     TerminalEnv {
         path: value(1),
         ssh_agent: value(2),
+        asker: None,
     }
 }
 

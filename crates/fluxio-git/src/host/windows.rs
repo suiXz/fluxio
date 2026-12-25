@@ -9,6 +9,7 @@ use notify_debouncer_mini::notify::event::{EventKind, ModifyKind};
 use notify_debouncer_mini::notify::{
     Config, Event, EventHandler, RecommendedWatcher, RecursiveMode, Result, Watcher, WatcherKind,
 };
+use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::programs::{TerminalEnv, own_env};
 use crate::watched_folders::is_folder;
@@ -18,6 +19,9 @@ pub const GIT: &str = "git.exe";
 
 /// `CREATE_NO_WINDOW`: a console would flash at each git command.
 const NO_WINDOW: u32 = 0x0800_0000;
+
+/// SSH makes one or two.
+const MAX_COPIES: usize = 8;
 
 /// One watch covers everything below a folder: no need to count them.
 pub fn watch_limit() -> Option<usize> {
@@ -77,6 +81,22 @@ pub fn git_places() -> Vec<PathBuf> {
 /// Every application gets the user's own search path here.
 pub fn terminal_env() -> TerminalEnv {
     own_env()
+}
+
+/// A number for the program that started this one, and for no other.
+///
+/// SSH starts others from a copy of itself, a new one each time: the first of them is the one.
+pub fn caller() -> Option<u64> {
+    let mut system = System::new().ok()?;
+    let nothing_more = ProcessRefreshKind::nothing();
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, nothing_more);
+    let parent = |of: &Process| system.process(of.parent()?);
+    let caller = parent(system.process(Pid::from_u32(std::process::id()))?)?;
+    let same_name = |of: &&Process| parent(of).filter(|above| above.name() == caller.name());
+    let copies = std::iter::successors(Some(caller), same_name).take(MAX_COPIES);
+    let first = copies.last()?;
+    // Windows soon gives the number of a program that ended to another.
+    Some(first.start_time() << 32 | u64::from(first.pid().as_u32()))
 }
 
 pub fn without_window(command: &mut Command) -> &mut Command {

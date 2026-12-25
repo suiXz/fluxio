@@ -1,6 +1,7 @@
 //! Git repository reading for Fluxio, backed by gitoxide.
 
 pub mod actions;
+pub mod ask;
 mod blame;
 mod conflict;
 mod convert;
