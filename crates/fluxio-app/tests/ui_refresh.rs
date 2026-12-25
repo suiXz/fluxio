@@ -75,8 +75,8 @@ fn refresh_falls_back_to_head_when_the_commit_is_gone(cx: &mut TestAppContext) {
 struct FlakyReader {
     inner: fluxio_git::GixRepository,
     failing: std::sync::atomic::AtomicBool,
-    /// What `get_ready` takes.
-    getting_ready: std::time::Duration,
+    /// Clock that `get_ready` moves by one second.
+    clock: Option<gpui_kit::BackgroundExecutor>,
 }
 
 impl FlakyReader {
@@ -160,7 +160,9 @@ impl fluxio_core::RepositoryReader for FlakyReader {
         self.inner.rebase_plan(base)
     }
     fn get_ready(&self) {
-        std::thread::sleep(self.getting_ready);
+        if let Some(clock) = &self.clock {
+            clock.advance_clock(std::time::Duration::from_secs(1));
+        }
     }
     fn working_changes(&self) -> Result<fluxio_core::WorkingChanges, fluxio_core::ReadError> {
         self.check()?;
@@ -194,7 +196,7 @@ fn failed_refresh_keeps_the_history_and_shows_a_banner(cx: &mut TestAppContext) 
     let reader = Arc::new(FlakyReader {
         inner: fluxio_git::GixRepository::open(&demo).unwrap(),
         failing: false.into(),
-        getting_ready: Default::default(),
+        clock: None,
     });
     let (handle, view) = open_repo(cx, reader.clone(), &demo, &dir.path().join("settings"));
     let tx = feed(cx, &view);
@@ -230,7 +232,7 @@ fn getting_ready_does_not_delay_the_next_reading(cx: &mut TestAppContext) {
     let reader = Arc::new(FlakyReader {
         inner: fluxio_git::GixRepository::open(&demo).unwrap(),
         failing: false.into(),
-        getting_ready: Duration::from_secs(1),
+        clock: Some(cx.executor()),
     });
     let (_handle, view) = open_repo(cx, reader, &demo, &dir.path().join("settings"));
     std::fs::write(demo.join("new.txt"), "new\n").unwrap();

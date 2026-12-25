@@ -1,7 +1,6 @@
 //! Uncommitted changes: their row above the commits, and their files in the side panel.
 
 use std::rc::Rc;
-use std::time::Instant;
 
 use fluxio_core::{
     ChangeArea, ChangeStatus, CommitId, FileChange, Head, ReadError, WorkingChanges,
@@ -143,11 +142,14 @@ impl RepoView {
         }
         self.working.stale = false;
         let reader = self.reader.clone();
+        let executor = cx.background_executor().clone();
         let task = cx.background_spawn(async move {
             // Not part of the reading: it does not make the files rest.
             reader.get_ready();
-            let start = Instant::now();
-            (reader.working_changes(), start.elapsed())
+            // The clock of the timer below: in the tests, a slow computer does not move it.
+            let start = executor.now();
+            let files = reader.working_changes();
+            (files, executor.now() - start)
         });
         self.working._load = Some(cx.spawn(async move |this, cx| {
             let (result, elapsed) = task.await;
