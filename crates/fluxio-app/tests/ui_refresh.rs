@@ -75,6 +75,8 @@ fn refresh_falls_back_to_head_when_the_commit_is_gone(cx: &mut TestAppContext) {
 struct FlakyReader {
     inner: fluxio_git::GixRepository,
     failing: std::sync::atomic::AtomicBool,
+    /// Clock that `get_ready` moves by one second.
+    clock: Option<gpui_kit::BackgroundExecutor>,
 }
 
 impl FlakyReader {
@@ -157,6 +159,11 @@ impl fluxio_core::RepositoryReader for FlakyReader {
         self.check()?;
         self.inner.rebase_plan(base)
     }
+    fn get_ready(&self) {
+        if let Some(clock) = &self.clock {
+            clock.advance_clock(std::time::Duration::from_secs(1));
+        }
+    }
     fn working_changes(&self) -> Result<fluxio_core::WorkingChanges, fluxio_core::ReadError> {
         self.check()?;
         self.inner.working_changes()
@@ -189,6 +196,7 @@ fn failed_refresh_keeps_the_history_and_shows_a_banner(cx: &mut TestAppContext) 
     let reader = Arc::new(FlakyReader {
         inner: fluxio_git::GixRepository::open(&demo).unwrap(),
         failing: false.into(),
+        clock: None,
     });
     let (handle, view) = open_repo(cx, reader.clone(), &demo, &dir.path().join("settings"));
     let tx = feed(cx, &view);
@@ -213,4 +221,24 @@ fn failed_refresh_keeps_the_history_and_shows_a_banner(cx: &mut TestAppContext) 
         assert!(window.try_find("refresh-error").is_none());
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn getting_ready_does_not_delay_the_next_reading(cx: &mut TestAppContext) {
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let demo = common::make_demo(dir.path());
+    let reader = Arc::new(FlakyReader {
+        inner: fluxio_git::GixRepository::open(&demo).unwrap(),
+        failing: false.into(),
+        clock: Some(cx.executor()),
+    });
+    let (_handle, view) = open_repo(cx, reader, &demo, &dir.path().join("settings"));
+    std::fs::write(demo.join("new.txt"), "new\n").unwrap();
+    cx.update(|cx| view.update(cx, |view, cx| view.reload(cx)));
+    // Less than the rest that a reading of one second would ask for.
+    cx.executor().advance_clock(Duration::from_secs(5));
+    cx.run_until_parked();
+    cx.update(|cx| assert!(view.read(cx).snapshot().unwrap().has_working()));
 }

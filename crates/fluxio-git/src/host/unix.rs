@@ -1,7 +1,9 @@
 //! macOS and Linux.
 
+use std::ffi::OsStr;
 use std::fs::Metadata;
 use std::io::IsTerminal;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -55,6 +57,22 @@ pub fn terminal_env() -> TerminalEnv {
         path: shell.path.or(own.path),
         ssh_agent: shell.ssh_agent.or(own.ssh_agent),
     }
+}
+
+/// The shell command that runs `command` where programs are looked for in `path`.
+pub fn with_search_path(command: &[u8], path: &OsStr) -> Vec<u8> {
+    let mut script = b"PATH='".to_vec();
+    for &byte in path.as_bytes() {
+        match byte {
+            b'\'' => script.extend(br"'\''"),
+            // Kept apart from what follows: `%f` is the name of the file in a filter.
+            b'%' => script.extend(b"%''"),
+            _ => script.push(byte),
+        }
+    }
+    script.extend(b"'; export PATH; ");
+    script.extend(command);
+    script
 }
 
 fn default_shell() -> &'static str {

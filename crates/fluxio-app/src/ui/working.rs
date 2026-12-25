@@ -147,9 +147,11 @@ impl RepoView {
         }
         self.working.stale = false;
         let reader = self.reader.clone();
-        // The clock of the timer below: in the tests, a slow computer does not move it.
         let executor = cx.background_executor().clone();
         let task = cx.background_spawn(async move {
+            // Not part of the reading: it does not make the files rest.
+            reader.get_ready();
+            // The clock of the timer below: in the tests, a slow computer does not move it.
             let start = executor.now();
             let files = reader.working_changes();
             (files, executor.now() - start)
