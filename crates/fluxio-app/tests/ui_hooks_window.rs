@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use common::{choose_in_menu, git, make_demo, open_repo, resize};
@@ -24,6 +24,15 @@ struct Fixture {
 }
 
 fn open(cx: &mut TestAppContext, hooks: &[(&str, &str)]) -> Fixture {
+    open_with(cx, hooks, |_| {})
+}
+
+/// `prepare` changes the repository before it is opened.
+fn open_with(
+    cx: &mut TestAppContext,
+    hooks: &[(&str, &str)],
+    prepare: impl FnOnce(&Path),
+) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let demo = fluxio_testkit::real_path(&make_demo(dir.path()));
     for (key, value) in [
@@ -38,6 +47,7 @@ fn open(cx: &mut TestAppContext, hooks: &[(&str, &str)]) -> Fixture {
         let file = demo.join(".git/hooks").join(name);
         fluxio_git::hooks::save(&file, script).unwrap();
     }
+    prepare(&demo);
     let reader = Arc::new(GixRepository::open(&demo).unwrap());
     let (handle, view) = open_repo(cx, reader, &demo, &dir.path().join("settings"));
     let program = GitProgram {
@@ -327,4 +337,74 @@ fn a_hook_is_tried_from_the_window(cx: &mut TestAppContext) {
     assert_eq!(wrote.as_deref(), Some("bad title"));
     let last = fixture.label(cx, ("hook-row", 0usize));
     assert!(last.is_some());
+}
+
+#[gpui_kit::test]
+fn hooks_are_shared_then_left(cx: &mut TestAppContext) {
+    let fixture = open(cx, &[("pre-commit", CHECK), ("commit-msg", CHECK)]);
+    fixture.show(cx);
+    fixture.click(cx, "hooks-share");
+    let box_of = |cx: &mut TestAppContext| fixture.label(cx, ("hook-share", 1usize));
+    assert_eq!(box_of(cx).as_deref(), Some("commit-msg ✓"));
+    fixture.click(cx, ("hook-share-box", 1usize));
+    assert_eq!(box_of(cx).as_deref(), Some("commit-msg"));
+    fixture.click(cx, "hooks-share-confirm");
+    let place = fixture.label(cx, "hooks-place");
+    assert_eq!(
+        place.as_deref(),
+        Some("Folder .githooks, in the repository")
+    );
+    assert!(fixture.label(cx, "hooks-shared").is_some());
+    let staged = git(&fixture.demo, &["diff", "--cached", "--name-only"]);
+    assert_eq!(staged, ".githooks/.gitattributes\n.githooks/pre-commit");
+    fixture.click(cx, "hooks-unshare");
+    let place = fixture.label(cx, "hooks-place").unwrap();
+    assert!(place.starts_with("Folder .git/hooks"), "{place}");
+    // Nothing is said of hooks that were shared from here.
+    fixture.click(cx, "hooks-close");
+    assert_eq!(fixture.label(cx, ("notification-title", 0usize)), None);
+}
+
+#[gpui_kit::test]
+fn hooks_of_a_repository_are_shown_in_full_before_they_run(cx: &mut TestAppContext) {
+    let brought = |demo: &Path| {
+        fluxio_git::hooks::save(&demo.join(".githooks/pre-push"), CHECK).unwrap();
+    };
+    let fixture = open_with(cx, &[], brought);
+    let title = fixture.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("This repository brings 1 hook"));
+    fixture.click(cx, ("notification-hooks", 0usize));
+    let script = fixture.label(cx, ("hook-offered", 0usize));
+    assert_eq!(script, Some(format!("pre-push\n{CHECK}")));
+    assert_eq!(
+        git(&fixture.demo, &["config", "core.hooksPath"]),
+        ".git/hooks"
+    );
+    fixture.click(cx, "hooks-activate");
+    assert_eq!(
+        git(&fixture.demo, &["config", "core.hooksPath"]),
+        ".githooks"
+    );
+    let row = fixture.row(cx, 0);
+    assert_eq!(row.as_deref(), Some("Before a push, pre-push, On"));
+    fixture.click(cx, "hooks-close");
+
+    // Another version comes with a commit made elsewhere.
+    let changed = CHECK.replace("fmt", "test");
+    fluxio_git::hooks::save(&fixture.demo.join(".githooks/pre-push"), &changed).unwrap();
+    fluxio_git::hooks::save(&fixture.demo.join(".githooks/commit-msg"), CHECK).unwrap();
+    git(
+        &fixture.demo,
+        &["commit", "-q", "--allow-empty", "--no-verify", "-m", "x"],
+    );
+    cx.update(|cx| fixture.view.update(cx, |view, cx| view.reload(cx)));
+    cx.run_until_parked();
+    let id = |name| (name, 1usize);
+    let title = fixture.label(cx, id("notification-title"));
+    assert_eq!(title.as_deref(), Some("The shared hooks have changed"));
+    let text = fixture.label(cx, id("notification-text"));
+    assert_eq!(
+        text.as_deref(),
+        Some("Changed: pre-push\nAdded: commit-msg")
+    );
 }
