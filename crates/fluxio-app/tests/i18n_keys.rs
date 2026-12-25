@@ -141,10 +141,11 @@ fn literals(line: &str) -> Vec<String> {
 }
 
 /// File names written like keys in the code.
-const FILE_NAMES: [&str; 4] = [
+const FILE_NAMES: [&str; 5] = [
     "cargo.lock",
     "cmakelists.txt",
     "composer.lock",
+    "settings.backup.json",
     "settings.json",
 ];
 

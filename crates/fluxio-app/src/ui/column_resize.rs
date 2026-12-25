@@ -76,7 +76,7 @@ pub(super) fn handle(
                 if event.click_count == 2 {
                     view.resizing = None;
                     view.set_column_width(column, None, cx);
-                    view.save_column_widths();
+                    view.save_column_widths(cx);
                     return;
                 }
                 view.resizing = Some(Resizing {
@@ -174,7 +174,7 @@ fn drag_to(view: &mut RepoView, resizing: Resizing, x: Pixels, cx: &mut Context<
 
 fn stop(view: &mut RepoView, cx: &mut Context<RepoView>) {
     if view.resizing.take().is_some() {
-        view.save_column_widths();
+        view.save_column_widths(cx);
         cx.notify();
     }
 }

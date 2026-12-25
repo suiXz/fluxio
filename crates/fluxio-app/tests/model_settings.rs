@@ -1,7 +1,22 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use fluxio_app::model::column_widths::{ColumnWidths, SizedColumn};
 use fluxio_app::settings::{Appearance, Column, Columns, DiffLayout, Language, Settings, SkinName};
+use tempfile::TempDir;
+
+const FILE: &str = "settings.json";
+const COPY: &str = "settings.backup.json";
+
+/// The settings as a hand or another Fluxio could have left them.
+fn folder_with(text: &str) -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(FILE), text).unwrap();
+    dir
+}
+
+fn text(dir: &Path, name: &str) -> String {
+    std::fs::read_to_string(dir.join(name)).unwrap()
+}
 
 #[test]
 fn missing_file_gives_defaults() {
@@ -276,4 +291,106 @@ fn column_widths_are_first_widths_until_chosen_and_are_saved() {
     let widths = Settings::load(dir.path()).column_widths;
     assert_eq!(widths.get(SizedColumn::Graph), Some(90.0));
     assert_eq!(widths.get(SizedColumn::Sha), None);
+}
+
+#[test]
+fn a_wrong_value_only_loses_itself() {
+    let wrong = [
+        r#""zoom": "big""#,
+        r#""columns": 3"#,
+        r#""transparency": 900"#,
+        r#""welcomed": null"#,
+        r#""git": ["/usr/bin/git"]"#,
+        r#""session": {"tabs": "/repos/a", "active": -1}"#,
+    ];
+    for wrong in wrong {
+        let text = format!(r#"{{"recent": ["/repos/a"], {wrong}, "terminal": "Ghostty"}}"#);
+        let expected = Settings {
+            recent: vec!["/repos/a".into()],
+            terminal: Some("Ghostty".into()),
+            ..Settings::default()
+        };
+        assert_eq!(Settings::load(folder_with(&text).path()), expected);
+    }
+}
+
+#[test]
+fn a_wrong_entry_only_loses_itself() {
+    let dir = folder_with(
+        r#"{
+            "recent": ["/repos/a", 3, "/repos/b"],
+            "columns": {"author": "yes", "sha": true},
+            "drafts": {
+                "/repos/a": {"title": "wip", "body": 3},
+                "/repos/b": 3,
+                "/repos/c": {"title": "fix"}
+            }
+        }"#,
+    );
+    let settings = Settings::load(dir.path());
+    assert_eq!(settings.recent, ["/repos/a", "/repos/b"].map(PathBuf::from));
+    assert!(settings.columns.sha && !settings.columns.author);
+    let drafts = settings.drafts.values();
+    let titles: Vec<&str> = drafts.map(|draft| draft.title.as_str()).collect();
+    assert_eq!(titles, ["wip", "fix"]);
+}
+
+#[test]
+fn what_a_newer_version_added_is_kept() {
+    let dir = folder_with(r#"{"zoom": 1.2, "hooks": {"/repos/a": ["lint"]}}"#);
+    let mut settings = Settings::load(dir.path());
+    settings.zoom_in();
+    settings.save(dir.path()).unwrap();
+    let file: serde_json::Value = serde_json::from_str(&text(dir.path(), FILE)).unwrap();
+    assert_eq!(file["hooks"]["/repos/a"][0], "lint");
+    assert_eq!(Settings::load(dir.path()).zoom, 1.3);
+}
+
+#[test]
+fn a_file_that_is_not_understood_is_copied_before_it_is_replaced() {
+    let files = [
+        r#"{"recent": ["/repos/a""#,
+        r#"{"zoom": "big"}"#,
+        r#"{"theme": "granit"}"#,
+        r#"{"version": 2, "zoom": 1.2}"#,
+    ];
+    for file in files {
+        let dir = folder_with(file);
+        let settings = Settings::load(dir.path());
+        assert!(!dir.path().join(COPY).exists(), "nothing is written yet");
+        // Saved twice: the file is understood again, so its copy stays the one of what was lost.
+        settings.save(dir.path()).unwrap();
+        settings.save(dir.path()).unwrap();
+        assert_eq!(text(dir.path(), COPY), file);
+        assert_eq!(Settings::load(dir.path()), settings);
+    }
+}
+
+#[test]
+fn a_file_that_is_understood_is_not_copied() {
+    for file in [
+        r#"{"zoom": 1.2}"#,
+        r#"{"version": 1, "zoom": 1.2, "hooks": true}"#,
+    ] {
+        let dir = folder_with(file);
+        Settings::load(dir.path()).save(dir.path()).unwrap();
+        assert!(!dir.path().join(COPY).exists(), "{file}");
+    }
+}
+
+#[test]
+fn the_file_tells_its_version_once() {
+    let dir = tempfile::tempdir().unwrap();
+    Settings::default().save(dir.path()).unwrap();
+    Settings::load(dir.path()).save(dir.path()).unwrap();
+    let text = text(dir.path(), FILE);
+    assert_eq!(text.matches(r#""version": 1"#).count(), 1, "{text}");
+}
+
+#[test]
+fn a_file_that_cannot_be_opened_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(FILE)).unwrap();
+    assert!(Settings::default().save(dir.path()).is_err());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }

@@ -24,7 +24,7 @@ use super::setup::SetupView;
 use super::tab_bar::{self, RepoTab};
 use super::{shell, welcome};
 use crate::i18n::{explain_open_error, sync_placeholder};
-use crate::settings::{Session, Settings, WheelZoom, settings_dir};
+use crate::settings::{Session, Settings, WheelZoom, change_settings, settings_dir};
 
 /// Opens a window on the tabs of the last session, or only on `repo` when given.
 pub fn open_workspace_window(
@@ -183,7 +183,12 @@ impl Workspace {
         self.show_tab(active.unwrap_or(0), window, cx);
     }
 
-    pub(super) fn save_session(&mut self) {
+    /// Changes the settings, and keeps them as they are now.
+    pub(super) fn change_settings(&mut self, change: impl FnOnce(&mut Settings), cx: &mut App) {
+        self.settings = change_settings(&self.settings_dir, change, cx);
+    }
+
+    pub(super) fn save_session(&mut self, cx: &mut App) {
         if !self.keeps_session {
             return;
         }
@@ -199,11 +204,7 @@ impl Workspace {
                 .map(|tab| tab.path.clone())
                 .collect(),
         };
-        self.settings = Settings::load(&self.settings_dir);
-        if self.settings.session != session {
-            self.settings.session = session;
-            let _ = self.settings.save(&self.settings_dir);
-        }
+        self.change_settings(|settings| settings.session = session, cx);
     }
 
     /// Number of tabs whose repository has been read.
@@ -220,9 +221,7 @@ impl Workspace {
     ) -> Result<(), OpenError> {
         let repo = GixRepository::open(path)?;
         let path = repo.root();
-        self.settings = Settings::load(&self.settings_dir);
-        self.settings.remember(&path);
-        let _ = self.settings.save(&self.settings_dir);
+        self.change_settings(|settings| settings.remember(&path), cx);
         self.error = None;
         if let Some(open) = self.tabs.iter().position(|tab| tab.path == path) {
             self.show_tab(open, window, cx);
@@ -328,7 +327,7 @@ impl Workspace {
             .iter()
             .position(|tab| tab.path == active)
             .unwrap_or(0);
-        self.save_session();
+        self.save_session(cx);
         cx.notify();
     }
 
@@ -340,7 +339,7 @@ impl Workspace {
         if let Some(clone) = tab.clone.clone() {
             self.active = index;
             self.welcome = false;
-            self.save_session();
+            self.save_session(cx);
             clone.update(cx, |clone, cx| clone.take_keyboard(window, cx));
             window.set_window_title(&format!("Fluxio — {}", self.tab_names()[index]));
             cx.notify();
@@ -351,7 +350,7 @@ impl Workspace {
             None => match GixRepository::open(&tab.path) {
                 Ok(repo) => self.load_repo(repo, window, cx),
                 Err(err) => {
-                    self.remove_tab(index);
+                    self.remove_tab(index, cx);
                     self.show_welcome(window, cx);
                     self.error = Some(OpenFailure::new(&err));
                     return;
@@ -362,7 +361,7 @@ impl Workspace {
         self.tabs[index].view = Some(view);
         self.active = index;
         self.welcome = false;
-        self.save_session();
+        self.save_session(cx);
         window.set_window_title(&format!("Fluxio — {}", self.tab_names()[index]));
         cx.notify();
     }
@@ -411,11 +410,11 @@ impl Workspace {
         if self.tabs.len() == 1 && !self.welcome {
             // The window may still be drawn once, on the welcome screen.
             self.welcome = true;
-            self.remove_tab(index);
+            self.remove_tab(index, cx);
             window.remove_window();
             return;
         }
-        self.remove_tab(index);
+        self.remove_tab(index, cx);
         if self.welcome {
             cx.notify();
         } else {
@@ -423,12 +422,12 @@ impl Workspace {
         }
     }
 
-    pub(super) fn remove_tab(&mut self, index: usize) {
+    pub(super) fn remove_tab(&mut self, index: usize, cx: &mut App) {
         self.tabs.remove(index);
         if index < self.active || self.active == self.tabs.len() {
             self.active = self.active.saturating_sub(1);
         }
-        self.save_session();
+        self.save_session(cx);
     }
 
     /// Closes what is on screen: a repository, or the welcome screen.
@@ -474,9 +473,7 @@ impl Workspace {
     }
 
     pub fn forget(&mut self, path: &Path, cx: &mut Context<Self>) {
-        self.settings = Settings::load(&self.settings_dir);
-        self.settings.forget(path);
-        let _ = self.settings.save(&self.settings_dir);
+        self.change_settings(|settings| settings.forget(path), cx);
         cx.notify();
     }
 
@@ -501,14 +498,14 @@ impl Workspace {
         self.settings.zoom
     }
 
-    /// Applies a zoom change and saves it; the settings are reloaded first so another window's
-    /// recent list is not overwritten.
+    /// Changes the zoom of this window and saves it.
     fn change_zoom(&mut self, change: fn(&mut Settings), cx: &mut Context<Self>) {
         let zoom = self.settings.zoom;
-        self.settings = Settings::load(&self.settings_dir);
-        self.settings.zoom = zoom;
-        change(&mut self.settings);
-        let _ = self.settings.save(&self.settings_dir);
+        let change = |settings: &mut Settings| {
+            settings.zoom = zoom;
+            change(settings);
+        };
+        self.change_settings(change, cx);
         cx.notify();
     }
 
@@ -585,6 +582,11 @@ impl Render for Workspace {
             (_, None, Some(clone)) => clone.clone().into_any_element(),
             (_, None, None) => welcome::render(self, window, cx),
         };
+        // A repository tells it itself, under its toolbar.
+        let unsaved = match self.setup.is_none() && self.active_repo().is_some() {
+            true => None,
+            false => shell::unsaved_settings(cx),
+        };
         let tab_bar = match self.tabs.is_empty() || self.setup.is_some() {
             true => shell::bare_strip(window, cx),
             false => {
@@ -617,6 +619,7 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .children(tab_bar)
+            .children(unsaved)
             .child(div().flex_1().min_h_0().w_full().child(content))
             .children(self.dialog.as_ref().map(|(dialog, _)| dialog.clone()))
             .children(self.palette.as_ref().map(|open| open.view.clone()))

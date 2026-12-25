@@ -261,9 +261,7 @@ impl RepoView {
         };
         prompt.open_tab = !prompt.open_tab;
         let closed = !prompt.open_tab;
-        let mut settings = Settings::load(self.settings_dir());
-        settings.worktrees_stay_closed = closed;
-        let _ = settings.save(self.settings_dir());
+        self.change_settings(|settings| settings.worktrees_stay_closed = closed, cx);
         cx.notify();
     }
 

@@ -17,7 +17,7 @@ use super::theme::skin;
 use super::working::files_label;
 use super::zoomed;
 use crate::i18n::{edit_menu, sync_placeholder};
-use crate::settings::{Draft, Settings};
+use crate::settings::Draft;
 
 /// Pause in the typing after which the draft is saved.
 const SAVE_AFTER: Duration = Duration::from_millis(500);
@@ -132,18 +132,16 @@ impl RepoView {
                 }
                 self.form._save = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(SAVE_AFTER).await;
-                    let _ = this.update(cx, |view, cx| view.save_draft(view.form.typed(cx)));
+                    let _ = this.update(cx, |view, cx| view.save_draft(view.form.typed(cx), cx));
                 }));
             }
             _ => {}
         }
     }
 
-    /// Keeps the message for the next launch; other settings are reloaded first.
-    fn save_draft(&self, draft: Draft) {
-        let mut settings = Settings::load(self.settings_dir());
-        settings.keep_draft(self.path(), draft);
-        let _ = settings.save(self.settings_dir());
+    /// Keeps the message for the next launch.
+    fn save_draft(&self, draft: Draft, cx: &mut App) {
+        self.change_settings(|settings| settings.keep_draft(self.path(), draft), cx);
     }
 
     fn set_typed(&mut self, draft: Draft, window: &mut Window, cx: &mut Context<Self>) {
@@ -186,7 +184,7 @@ impl RepoView {
             None => typed,
         };
         self.form._save = None;
-        self.save_draft(next.clone());
+        self.save_draft(next.clone(), cx);
         self.fill_form = Some(next);
         self.leave_empty_panel(cx);
         cx.notify();
@@ -204,7 +202,7 @@ impl RepoView {
             false => draft,
         };
         self.form._save = None;
-        self.save_draft(next.clone());
+        self.save_draft(next.clone(), cx);
         self.fill_form = Some(next);
         self.open_working_panel(cx);
     }
@@ -221,7 +219,7 @@ impl RepoView {
         let pushed = self.snapshot().is_some_and(|s| s.is_pushed(&head));
         let draft = self.form.typed(cx);
         self.form._save = None;
-        self.save_draft(draft.clone());
+        self.save_draft(draft.clone(), cx);
         let reader = self.reader.clone();
         let id = head.clone();
         let task = cx.background_spawn(async move { reader.commit_details(&id) });

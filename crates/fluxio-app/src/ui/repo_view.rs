@@ -55,7 +55,7 @@ use crate::model::ref_tree::{
 use crate::model::search::found_first;
 use crate::model::selection::Selection;
 use crate::model::snapshot::RepoSnapshot;
-use crate::settings::{Column, Columns, DiffLayout, Draft, Settings};
+use crate::settings::{Column, Columns, DiffLayout, Draft, Settings, change_settings};
 
 const REFS_PANEL_WIDTH: f32 = 240.0;
 /// Room for both buttons of the unstaged files in every language.
@@ -384,6 +384,10 @@ impl RepoView {
         &self.settings_dir
     }
 
+    pub(super) fn change_settings(&self, change: impl FnOnce(&mut Settings), cx: &mut App) {
+        change_settings(&self.settings_dir, change, cx);
+    }
+
     pub(super) fn zoom(&self) -> f32 {
         self.zoom
     }
@@ -458,13 +462,10 @@ impl RepoView {
         cx.notify();
     }
 
-    /// Shows or hides an optional column and remembers it; other settings are reloaded first.
+    /// Shows or hides an optional column and remembers it.
     pub fn toggle_column(&mut self, column: Column, cx: &mut Context<Self>) {
-        let mut settings = Settings::load(&self.settings_dir);
-        settings.columns = self.columns;
-        settings.columns.toggle(column);
-        let _ = settings.save(&self.settings_dir);
-        self.columns = settings.columns;
+        self.columns.toggle(column);
+        self.change_settings(|settings| settings.columns = self.columns, cx);
         cx.notify();
     }
 
@@ -483,19 +484,15 @@ impl RepoView {
         cx.notify();
     }
 
-    /// Remembers the widths of the columns; other settings are reloaded first.
-    pub(super) fn save_column_widths(&self) {
-        let mut settings = Settings::load(&self.settings_dir);
-        if settings.column_widths != self.column_widths {
-            settings.column_widths = self.column_widths;
-            let _ = settings.save(&self.settings_dir);
-        }
+    /// Remembers the widths of the columns.
+    pub(super) fn save_column_widths(&self, cx: &mut App) {
+        self.change_settings(|settings| settings.column_widths = self.column_widths, cx);
     }
 
     /// Gives every column its first width back.
     pub(super) fn reset_column_widths(&mut self, cx: &mut Context<Self>) {
         self.column_widths = ColumnWidths::default();
-        self.save_column_widths();
+        self.save_column_widths(cx);
         cx.notify();
     }
 
@@ -508,9 +505,7 @@ impl RepoView {
         if layout == self.diff_layout {
             return;
         }
-        let mut settings = Settings::load(&self.settings_dir);
-        settings.diff_layout = layout;
-        let _ = settings.save(&self.settings_dir);
+        self.change_settings(|settings| settings.diff_layout = layout, cx);
         self.diff_layout = layout;
         self.code_selection.clear();
         if let Some(open) = &self.diff
@@ -1053,7 +1048,7 @@ impl RepoView {
         let filtered = snapshot.filtered(&hidden);
         let row = self.row_kept(&filtered, previous.as_ref());
         self.selection.retain_shown(&filtered);
-        self.keep_hidden_keys(filtered.hidden_keys());
+        self.keep_hidden_keys(filtered.hidden_keys(), cx);
         let found = self.found_commit();
         self.set_snapshot(filtered);
         self.place_search(found);
@@ -1072,31 +1067,25 @@ impl RepoView {
         cx.notify();
     }
 
-    /// Remembers the refs hidden from this repository's graph; other settings are reloaded first.
     /// Makes `mode` what the Pull button does here, from now on.
-    pub(super) fn keep_pull_mode(&mut self, mode: PullMode) {
-        let mut settings = Settings::load(&self.settings_dir);
-        settings.set_pull_mode(&self.path, mode);
-        let _ = settings.save(&self.settings_dir);
+    pub(super) fn keep_pull_mode(&mut self, mode: PullMode, cx: &mut App) {
+        self.change_settings(|settings| settings.set_pull_mode(&self.path, mode), cx);
         self.pull_mode = mode;
     }
 
     /// Makes `mode` the one the merge window starts with here.
-    pub(super) fn keep_merge_mode(&mut self, mode: MergeMode) {
-        let mut settings = Settings::load(&self.settings_dir);
-        settings.set_merge_mode(&self.path, mode);
-        let _ = settings.save(&self.settings_dir);
+    pub(super) fn keep_merge_mode(&mut self, mode: MergeMode, cx: &mut App) {
+        self.change_settings(|settings| settings.set_merge_mode(&self.path, mode), cx);
         self.merge_mode = mode;
     }
 
-    fn keep_hidden_keys(&mut self, keys: BTreeSet<String>) {
+    /// Remembers the refs hidden from this repository's graph.
+    fn keep_hidden_keys(&mut self, keys: BTreeSet<String>, cx: &mut App) {
         if keys == self.hidden_keys {
             return;
         }
-        let mut settings = Settings::load(&self.settings_dir);
-        settings.hide_refs(&self.path, keys.clone());
-        let _ = settings.save(&self.settings_dir);
-        self.hidden_keys = keys;
+        self.hidden_keys = keys.clone();
+        self.change_settings(|settings| settings.hide_refs(&self.path, keys), cx);
     }
 
     fn apply(&mut self, result: Result<RepoSnapshot, ReadError>, cx: &mut Context<Self>) {
@@ -1106,7 +1095,7 @@ impl RepoView {
                 let snapshot = snapshot
                     .with_hidden_keys(&self.hidden_keys)
                     .with_working(!self.working.is_empty());
-                self.keep_hidden_keys(snapshot.hidden_keys());
+                self.keep_hidden_keys(snapshot.hidden_keys(), cx);
                 let head_moved = self
                     .snapshot
                     .as_ref()
@@ -1623,21 +1612,10 @@ impl Render for RepoView {
                                 .child(t!("filter.show_all")),
                         )
                 });
-                let danger = cx.theme().danger;
                 let error = self.refresh_error.as_ref().or(self.working.error.as_ref());
                 let banner = error.map(|err| {
                     let text = t!("status.refresh_error", error = err).into_owned();
-                    div()
-                        .id("refresh-error")
-                        .test_support()
-                        .aria_label(text.clone())
-                        .flex_none()
-                        .px_2()
-                        .py_1()
-                        .text_xs()
-                        .bg(danger.opacity(0.15))
-                        .text_color(danger)
-                        .child(text)
+                    shell::failure_line("refresh-error", text, cx)
                 });
                 div()
                     .size_full()
@@ -1645,6 +1623,7 @@ impl Render for RepoView {
                     .flex_col()
                     .child(toolbar::render(self, cx))
                     .children(operation_banner::render(self, cx))
+                    .children(shell::unsaved_settings(cx))
                     .children(banner)
                     .children(filter_banner)
                     .child(
