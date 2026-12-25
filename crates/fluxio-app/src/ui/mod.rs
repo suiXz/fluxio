@@ -34,6 +34,7 @@ pub mod form;
 pub mod graph_cell;
 pub mod highlight;
 pub mod history_search;
+pub mod hook_cards;
 pub mod icons;
 pub mod identity_form;
 mod ignoring;

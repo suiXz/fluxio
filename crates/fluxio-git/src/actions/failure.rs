@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use super::SubmoduleWork;
+use crate::hook_run::FailedHook;
 use crate::large_files::LeftOut;
 use crate::server::Server;
 use crate::signing::SigningProblem;
@@ -43,6 +44,8 @@ impl From<GitProblem> for GitFailure {
 /// A problem seen by Fluxio itself, for the interface to say in its language.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GitProblem {
+    /// A hook of the repository did not end well.
+    Hook(Box<FailedHook>),
     InvalidName(String),
     /// The commit to amend is not the last one any more.
     HeadMoved,

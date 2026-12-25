@@ -11,6 +11,7 @@ mod diff;
 pub mod discard;
 mod files;
 mod history;
+pub mod hook_run;
 mod host;
 pub mod identity;
 pub mod ignore;

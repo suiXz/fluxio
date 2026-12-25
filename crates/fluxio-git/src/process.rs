@@ -5,11 +5,11 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::actions::{GitFailure, GitProblem};
 use crate::programs::{Lfs, TerminalEnv, bundled_env};
-use crate::{ask, host, large_files, lfs};
+use crate::{ask, hook_run, host, large_files, lfs};
 
 /// How long the last errors of a git that succeeded are waited for.
 const LAST_ERRORS: Duration = Duration::from_millis(50);
@@ -32,6 +32,12 @@ pub enum Stop {
     Kill,
     /// Asks git and the programs it started to end, so that they remove what they had begun.
     Ask,
+}
+
+/// A part of what a command writes, with the moment it came.
+pub struct Piece {
+    pub text: Vec<u8>,
+    pub at: SystemTime,
 }
 
 /// The user's git, about to run in `folder`; what it asks goes to the asker of `env`, or fails.
@@ -99,7 +105,7 @@ pub fn run(
     cancelled: &AtomicBool,
     keep: bool,
     stop: Stop,
-    mut heard: impl FnMut(&[u8]),
+    mut heard: impl FnMut(&Piece),
 ) -> Result<[String; 2], GitFailure> {
     let program = command.get_program().to_string_lossy().into_owned();
     let unusable = |err: std::io::Error| {
@@ -124,7 +130,7 @@ pub fn run(
         read(child.stdout.take(), None),
     ];
     let status = loop {
-        news.try_iter().for_each(|piece: Vec<u8>| heard(&piece));
+        news.try_iter().for_each(|piece: Piece| heard(&piece));
         if cancelled.load(Ordering::Relaxed) {
             end(&mut child, stop);
             // The last programs of the group hold the pipe until they are gone.
@@ -161,16 +167,29 @@ pub fn run_whole(
     stop: Stop,
     mut heard: impl FnMut(&[u8]),
 ) -> Result<[String; 2], GitFailure> {
-    let Some(left_out) = &env.left_out else {
-        return run(command, input, cancelled, keep, stop, heard);
-    };
     let mut errors = Vec::new();
-    let result = run(command, input, cancelled, keep, stop, |piece| {
-        errors.extend_from_slice(piece);
-        heard(piece);
-    });
-    left_out.read(&String::from_utf8_lossy(&errors));
-    result
+    let go = |command: &mut Command, cancelled: &AtomicBool, also: &dyn Fn(&Piece)| {
+        run(command, input, cancelled, keep, stop, |piece| {
+            if env.left_out.is_some() {
+                errors.extend_from_slice(&piece.text);
+            }
+            also(piece);
+            heard(&piece.text);
+        })
+    };
+    let result = match &env.hooks {
+        Some(watch) => hook_run::followed(command, watch, cancelled, go),
+        None => go(command, cancelled, &|_| {}),
+    };
+    if let Some(left_out) = &env.left_out {
+        left_out.read(&String::from_utf8_lossy(&errors));
+    }
+    match result {
+        Err(failure) if cancelled.load(Ordering::Relaxed) && !failure.done => {
+            Err(GitFailure::default())
+        }
+        result => result,
+    }
 }
 
 fn end(child: &mut Child, stop: Stop) {
@@ -192,7 +211,7 @@ fn end(child: &mut Child, stop: Stop) {
 /// Reads a pipe to its end; `pieces` gets each part as it comes.
 fn read(
     pipe: Option<impl Read + Send + 'static>,
-    pieces: Option<mpsc::Sender<Vec<u8>>>,
+    pieces: Option<mpsc::Sender<Piece>>,
 ) -> mpsc::Receiver<String> {
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
@@ -205,7 +224,10 @@ fn read(
                     Ok(size) => {
                         said.extend_from_slice(&buffer[..size]);
                         if let Some(pieces) = &pieces {
-                            let _ = pieces.send(buffer[..size].to_vec());
+                            let _ = pieces.send(Piece {
+                                text: buffer[..size].to_vec(),
+                                at: SystemTime::now(),
+                            });
                         }
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
@@ -242,7 +264,7 @@ fn failure(said: &[String; 2]) -> GitFailure {
 }
 
 /// Drops the color codes a hook may print.
-fn without_colors(text: &str) -> String {
+pub(crate) fn without_colors(text: &str) -> String {
     let mut parts = text.split("\u{1b}[");
     let mut plain = parts.next().unwrap_or_default().to_owned();
     for part in parts {

@@ -18,6 +18,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use fluxio_git::actions::{GitAction, GitProblem, MergeMode, PullMode};
+use fluxio_git::hook_run::{FailedHook, RunningHook};
 use fluxio_git::identity::UserConfig;
 use fluxio_git::large_files::LargeFile;
 use fluxio_git::signature::Checked;
@@ -150,6 +151,10 @@ pub struct RepoView {
     pub(super) large_file: Option<LargeFile>,
     /// The large files that git went on without.
     pub(super) left_out: Option<GitProblem>,
+    /// The hook that git waits for, once it is long.
+    pub(super) hook: Option<RunningHook>,
+    /// The hook that failed once the work was done.
+    pub(super) late_hook: Option<Box<FailedHook>>,
     pub(super) _slow: Option<Task<()>>,
     pub(super) changing_index: bool,
     /// Set to stop git while it talks to a remote.
@@ -342,6 +347,8 @@ impl RepoView {
             acting_slowly: false,
             large_file: None,
             left_out: None,
+            hook: None,
+            late_hook: None,
             _slow: None,
             changing_index: false,
             network: None,

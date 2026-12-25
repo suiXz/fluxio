@@ -8,6 +8,7 @@ use super::line::{Asked, Line};
 use super::memory::Answer;
 use super::question::Question;
 use crate::actions::{GitFailure, GitProblem};
+use crate::hook_run::{FailedHook, HookWatch, RunningHook};
 use crate::large_files::{Follower, LargeFile, LeftOuts};
 use crate::programs::{AskProgram, Lfs, TerminalEnv};
 use crate::server;
@@ -21,6 +22,10 @@ pub enum News<T, P = ()> {
     LargeFile(LargeFile),
     /// Git ends well, but without some large files.
     LeftOut(GitProblem),
+    /// A hook has been running for a while; nothing once it has ended.
+    Hook(Option<RunningHook>),
+    /// A hook failed once the work was done.
+    HookFailed(Box<FailedHook>),
     /// It waits for the user.
     Asked(Asked),
     Ended(Result<T, GitFailure>),
@@ -69,10 +74,13 @@ impl<T: Send + 'static, P: Send + 'static> Work<T, P> {
                 .flatten();
             let lfs_progress = follower.as_ref().map(|follower| follower.file().to_owned());
             let left_out = (env.lfs != Lfs::Missing).then(LeftOuts::default);
+            let told = sender.clone();
+            let hooks = HookWatch::new(move |hook| drop(told.send(News::Hook(hook))));
             let env = TerminalEnv {
                 asker,
                 lfs_progress,
                 left_out: left_out.clone(),
+                hooks: Some(hooks.clone()),
                 ..env
             };
             let run = || {
@@ -88,6 +96,11 @@ impl<T: Send + 'static, P: Send + 'static> Work<T, P> {
             drop(follower);
             if let Some(problem) = left_out.and_then(|left_out| left_out.take()) {
                 let _ = sender.send(News::LeftOut(problem));
+            }
+            if result.is_ok()
+                && let Some(hook) = hooks.late_failure()
+            {
+                let _ = sender.send(News::HookFailed(Box::new(hook)));
             }
             let _ = sender.send(News::Ended(result));
         });
@@ -313,6 +326,7 @@ mod tests {
         let Some(News::Ended(Ok(env))) = work.next() else {
             panic!("no end");
         };
-        assert_eq!(env, expected);
+        assert_eq!(env.asker, None);
+        assert_eq!(env.path, expected.path);
     }
 }

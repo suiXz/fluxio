@@ -6,6 +6,7 @@ use std::path::Path;
 use fluxio_core::ReadError;
 use fluxio_git::OpenError;
 use fluxio_git::actions::GitProblem;
+use fluxio_git::hook_run::HookTrouble;
 use fluxio_git::server::Server;
 use fluxio_git::signing::SigningProblem;
 use gpui_kit::component::input::{Copy, Cut, InputState, Paste, SelectAll};
@@ -74,6 +75,14 @@ pub fn explain_open_error(error: &OpenError) -> String {
 /// What Fluxio refuses to do, in the current language.
 pub fn explain_git_problem(problem: &GitProblem) -> String {
     match problem {
+        GitProblem::Hook(hook) => match hook.why {
+            // Its own words say why.
+            HookTrouble::Refused | HookTrouble::Stopped => return String::new(),
+            HookTrouble::MissingProgram => t!("hook.why.missing_program"),
+            HookTrouble::BadFirstLine => t!("hook.why.first_line"),
+            HookTrouble::WindowsLines => t!("hook.why.windows_lines"),
+            HookTrouble::NeedsTerminal => t!("hook.why.terminal"),
+        },
         GitProblem::InvalidName(_) => t!("branch.invalid_name"),
         GitProblem::HeadMoved => t!("commit.amend.head_moved"),
         GitProblem::StashGone => t!("stash.gone"),

@@ -160,6 +160,21 @@ impl Git {
         Some(parse_todo(&text)?.1)
     }
 
+    /// What git has begun and not ended.
+    pub(crate) fn under_way(&self) -> Option<OperationKind> {
+        let folder = PathBuf::from(self.read(&["rev-parse", "--absolute-git-dir"])?);
+        [
+            ("rebase-merge", OperationKind::Rebase),
+            ("rebase-apply", OperationKind::Rebase),
+            ("CHERRY_PICK_HEAD", OperationKind::CherryPick),
+            ("REVERT_HEAD", OperationKind::Revert),
+            ("MERGE_HEAD", OperationKind::Merge),
+        ]
+        .into_iter()
+        .find(|(name, _)| folder.join(name).symlink_metadata().is_ok())
+        .map(|(_, kind)| kind)
+    }
+
     fn git_path(&self, name: &str) -> Option<PathBuf> {
         let path = self.read(&["rev-parse", "--git-path", name])?;
         Some(self.root.join(path))

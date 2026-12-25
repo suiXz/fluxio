@@ -2022,6 +2022,7 @@ dependencies = [
  "gix",
  "insta",
  "notify-debouncer-mini",
+ "serde_json",
  "sysinfo 0.40.5",
  "tempfile",
  "thiserror 2.0.21",
