@@ -300,6 +300,13 @@ pub enum GitAction {
         message: String,
         paths: Vec<String>,
     },
+    /// Puts files on disk as they are in a commit, not staged. Refused, unless `replace`, when
+    /// they have changes that no commit has.
+    TakeVersion {
+        commit: CommitId,
+        paths: Vec<String>,
+        replace: bool,
+    },
     /// Brings the files of a stash back; the stash stays.
     StashApply {
         stash: CommitId,
@@ -482,7 +489,8 @@ impl GitAction {
         match self {
             GitAction::Stage { paths }
             | GitAction::Unstage { paths }
-            | GitAction::Restore { paths } => Some(paths.join("\0").into_bytes()),
+            | GitAction::Restore { paths }
+            | GitAction::TakeVersion { paths, .. } => Some(paths.join("\0").into_bytes()),
             GitAction::Commit { message } | GitAction::Amend { message, .. } => {
                 Some(message.clone().into_bytes())
             }
@@ -528,6 +536,7 @@ impl GitAction {
             | GitAction::DeleteTag { object: commit, .. }
             | GitAction::RestoreTag { object: commit, .. }
             | GitAction::ResolveSubmodule { commit, .. }
+            | GitAction::TakeVersion { commit, .. }
             | GitAction::AddWorktree {
                 target:
                     WorktreeTarget::NewBranch { at: commit, .. } | WorktreeTarget::Detached(commit),
@@ -757,6 +766,17 @@ impl GitAction {
             GitAction::StashPush { message, .. } => {
                 vec!["stash", "push", "--include-untracked", "--message", message]
             }
+            // Even where a sparse checkout leaves the file out.
+            GitAction::TakeVersion { commit, .. } => vec![
+                "--literal-pathspecs",
+                "restore",
+                "--worktree",
+                "--ignore-skip-worktree-bits",
+                "--source",
+                commit.as_str(),
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+            ],
             // Followed by the current number of the stash.
             GitAction::StashApply { .. } => vec!["stash", "apply"],
             GitAction::StashPop { .. } => vec!["stash", "pop"],
@@ -857,6 +877,12 @@ pub enum GitProblem {
     NothingToStash,
     /// Files to put aside whose changes a stash would lose: they are only staged, or in conflict.
     CannotStash(Vec<String>),
+    /// Files to take from a commit have changes that no commit has.
+    ChangedHere(Vec<String>),
+    /// The commit does not have these files.
+    NotInCommit(Vec<String>),
+    /// A folder stands where a file has to be, or the other way round.
+    NameTaken(Vec<String>),
     /// The files are in the stash, but what was staged of them still is.
     StashedButStaged,
     /// The branch to pull is not the current one any more.
@@ -1002,7 +1028,7 @@ impl Git {
                 return Err(GitProblem::InvalidPlan.into());
             }
         }
-        if matches!(action, GitAction::Stage { paths } | GitAction::Unstage { paths } | GitAction::Restore { paths } | GitAction::Clean { paths } if paths.is_empty())
+        if matches!(action, GitAction::Stage { paths } | GitAction::Unstage { paths } | GitAction::Restore { paths } | GitAction::Clean { paths } | GitAction::TakeVersion { paths, .. } if paths.is_empty())
         {
             return Ok(());
         }
@@ -1010,6 +1036,14 @@ impl Git {
             && !paths.is_empty()
         {
             return self.stash_files(message, paths, cancelled);
+        }
+        if let GitAction::TakeVersion {
+            commit,
+            paths,
+            replace,
+        } = action
+        {
+            self.check_taken(commit, paths, *replace, cancelled)?;
         }
         if let GitAction::Amend { head, .. } = action
             && self.read(&["rev-parse", "HEAD"]).as_deref() != Some(head.as_str())

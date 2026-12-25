@@ -16,6 +16,7 @@ const MAX_MESSAGE_HEIGHT: f32 = 240.0;
 
 use super::file_history;
 use super::file_picks;
+use super::file_versions::FileVersions;
 use super::icons;
 use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
@@ -393,6 +394,7 @@ fn file_row(view: &RepoView, i: usize, index: usize, cx: &mut Context<RepoView>)
         button: found,
         area: None,
         chosen: false,
+        versions: view.listed_versions(change),
     };
     change_row(view, row, change, cx, move |view, _, window, cx| {
         view.open_diff(path.clone(), window, cx)
@@ -408,6 +410,8 @@ pub(super) struct FileRow {
     /// The group of an uncommitted file, whose menu acts on its changes.
     pub area: Option<ChangeArea>,
     pub chosen: bool,
+    /// Where the menu can take the file from, in a commit.
+    pub versions: Option<FileVersions>,
 }
 
 /// A changed file: its status, its path and its counts; a click runs `open` with the keys held.
@@ -425,7 +429,7 @@ pub(super) fn change_row(
         true => format!("{}, {}", change.path, t!("working.conflict")),
         false => change.path.clone(),
     };
-    let (has_history, area) = (row.has_history, row.area);
+    let (has_history, area, versions) = (row.has_history, row.area, row.versions);
     // A narrow panel cuts the folder before the name.
     let (folder, name) = change
         .path
@@ -513,6 +517,10 @@ pub(super) fn change_row(
                     (menu, true) => return menu,
                     (menu, false) => menu.separator(),
                 },
+                None => menu,
+            };
+            let menu = match &versions {
+                Some(versions) => versions.menu(menu, &entity).separator(),
                 None => menu,
             };
             menu.item(

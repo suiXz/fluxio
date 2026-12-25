@@ -20,6 +20,7 @@ pub mod reset;
 pub mod search;
 mod series;
 mod submodule;
+mod take_version;
 pub mod three_way;
 mod track;
 mod tracking;

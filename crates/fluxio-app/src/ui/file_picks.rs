@@ -67,7 +67,7 @@ impl RepoView {
     }
 
     /// Git makes no stash before the first commit.
-    fn has_commit(&self) -> bool {
+    pub(super) fn has_commit(&self) -> bool {
         self.snapshot().is_some_and(|s| s.head.target().is_some())
     }
 

@@ -194,6 +194,9 @@ impl RepoView {
 
     /// What a success of `action` says; several commits also say where they went.
     pub(super) fn done_message(&self, action: &GitAction) -> Option<(String, String)> {
+        if matches!(action, GitAction::TakeVersion { .. }) {
+            return self.taken_message();
+        }
         let (title, text) = done_message(action)?;
         if let GitAction::StashPush { message, paths } = action
             && !paths.is_empty()
@@ -441,6 +444,7 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         | GitAction::PushTag { .. }
         | GitAction::PushTags { .. }
         | GitAction::DeleteRemoteTag { .. }
+        | GitAction::TakeVersion { .. }
         | GitAction::UndoTo { .. }
         | GitAction::UndoReset { .. }
         | GitAction::RestoreBranch { .. }
@@ -700,6 +704,9 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
         | GitProblem::ChangedSince(files)
         | GitProblem::FilesInTheWay(files)
         | GitProblem::CannotStash(files)
+        | GitProblem::ChangedHere(files)
+        | GitProblem::NotInCommit(files)
+        | GitProblem::NameTaken(files)
         | GitProblem::IntentToAdd(files) = problem
         {
             body.push(code(("notification-files", id), first_files(files), cx));

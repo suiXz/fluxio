@@ -21,6 +21,7 @@ pub mod diff_view;
 pub mod file_commands;
 pub mod file_history;
 mod file_picks;
+mod file_versions;
 pub mod form;
 pub mod graph_cell;
 pub mod highlight;

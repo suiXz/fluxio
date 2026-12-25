@@ -18,6 +18,7 @@ use super::commit_form;
 use super::commit_list::row_frame;
 use super::detail_panel::{FileRow, change_row};
 use super::file_picks;
+use super::file_versions::Taking;
 use super::graph_cell::{CellContent, NodeStyle};
 use super::repo_view::RepoView;
 use super::theme::{muted_on, skin};
@@ -46,6 +47,8 @@ pub struct Working {
     pub(super) selection: FileSelection,
     /// How many files the running stash takes; 0 for all of them.
     pub(super) stashing: usize,
+    /// The version of a file being taken from a commit.
+    pub(super) taking: Option<Taking>,
     _load: Option<gpui_kit::Task<()>>,
 }
 
@@ -385,6 +388,7 @@ fn file_row(
         button: Some(button),
         area: Some(area),
         chosen: view.working.selection.holds(area, &change.path),
+        versions: None,
     };
     change_row(view, row, change, cx, move |view, keys, window, cx| {
         view.click_file(area, &path, keys, window, cx)
