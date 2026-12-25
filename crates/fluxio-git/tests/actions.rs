@@ -164,6 +164,22 @@ fn a_name_like_an_option_never_reaches_git() {
 }
 
 #[test]
+fn a_new_branch_is_refused_on_what_is_not_an_id() {
+    let (_dir, demo, user) = demo();
+    for (at, switch) in [("--list", false), ("--detach", true), ("main", false)] {
+        let refused = user.run(&GitAction::Create {
+            branch: "new".into(),
+            at: CommitId::new(at),
+            switch,
+        });
+        let problem = GitProblem::InvalidName(at.into());
+        assert_eq!(refused.unwrap_err().problem, Some(problem));
+    }
+    assert_eq!(current(&demo), "main");
+    assert_eq!(git(&demo, &["branch", "--list", "new"]), "");
+}
+
+#[test]
 fn branch_names_are_checked_like_git_does() {
     let (_dir, demo, _) = demo();
     let names = [

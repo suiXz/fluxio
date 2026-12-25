@@ -23,7 +23,7 @@ use crate::git_choice::{change_git, current_git, find_gits, known_gits, pick_git
 use crate::i18n::{change_language, current_language};
 use crate::model::skin::MAX_TRANSPARENCY;
 use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
-use crate::settings::{Appearance, Language, Settings, settings_dir};
+use crate::settings::{Appearance, Language, Settings, change_settings, settings_dir};
 
 const SIDEBAR: f32 = 204.0;
 const SLIDER: f32 = 200.0;
@@ -282,10 +282,7 @@ pub(super) fn transparency_slider<V: 'static>(cx: &mut Context<V>) -> Entity<Sli
 }
 
 fn change(cx: &mut App, change: impl FnOnce(&mut Settings)) {
-    let dir = settings_dir(cx);
-    let mut settings = Settings::load(&dir);
-    change(&mut settings);
-    let _ = settings.save(&dir);
+    change_settings(&settings_dir(cx), change, cx);
     cx.refresh_windows();
 }
 
@@ -506,6 +503,7 @@ impl Render for SettingsView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(self.page.name()),
                     )
+                    .children(shell::unsaved_settings(cx))
                     .children(self.content(cx))
                     .children(refused),
             )

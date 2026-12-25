@@ -6,7 +6,7 @@ use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeSet, try_parse_col
 use gpui_kit::{App, Global, Hsla, SharedString, WindowAppearance};
 
 use crate::model::skin::{LAGON, Shades, Skin};
-use crate::settings::{Appearance, Settings, SkinName, settings_dir};
+use crate::settings::{Appearance, SkinName, change_settings, settings_dir};
 
 /// The appearance chosen in Settings, kept so that windows know whether to follow macOS.
 pub struct CurrentAppearance(pub Appearance);
@@ -43,9 +43,7 @@ pub fn apply_dark(cx: &mut App) {
 /// Saves `appearance` then shows it at once in every window.
 pub fn change_appearance(appearance: Appearance, cx: &mut App) {
     let dir = settings_dir(cx);
-    let mut settings = Settings::load(&dir);
-    settings.appearance = appearance;
-    let _ = settings.save(&dir);
+    change_settings(&dir, |settings| settings.appearance = appearance, cx);
     apply_appearance(appearance, cx);
     cx.refresh_windows();
 }
@@ -108,9 +106,7 @@ pub fn apply_transparency(percent: Option<u8>, cx: &mut App) {
 /// Saves `percent` then shows it at once.
 pub fn change_transparency(percent: u8, cx: &mut App) {
     let dir = settings_dir(cx);
-    let mut settings = Settings::load(&dir);
-    settings.transparency = Some(percent);
-    let _ = settings.save(&dir);
+    change_settings(&dir, |settings| settings.transparency = Some(percent), cx);
     apply_transparency(Some(percent), cx);
 }
 
@@ -125,10 +121,7 @@ pub fn apply_skin(skin: &'static Skin, cx: &mut App) {
 
 /// Saves the theme then shows it at once in every window.
 pub fn change_skin(name: SkinName, cx: &mut App) {
-    let dir = settings_dir(cx);
-    let mut settings = Settings::load(&dir);
-    settings.theme = name;
-    let _ = settings.save(&dir);
+    change_settings(&settings_dir(cx), |settings| settings.theme = name, cx);
     apply_skin(name.skin(), cx);
 }
 

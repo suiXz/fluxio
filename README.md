@@ -30,8 +30,8 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
   good, such as a discard, asks first; a force push lists the commits the server would lose, and
   sends nothing if the server has moved since. Opening a repository writes nothing to
   it and runs none of its programs.
-- **Live.** The graph refreshes by itself when the repository changes (a commit from your
-  editor, a fetch or a checkout in your terminal).
+- **Live.** The graph and the uncommitted files refresh by themselves (a file saved or a commit
+  made in your editor, a fetch or a checkout in your terminal).
 - **Private.** No account and no telemetry. Only the clone, fetch, pull or push you ask for
   uses the network.
 - **Just Git.** No issue tracker, no hosting service, no AI features: a tool for Git itself.
@@ -263,11 +263,13 @@ Every text of the interface lives in `crates/fluxio-app/locales/`, one flat file
 (`en.yml`, `fr.yml`). To add a language:
 
 1. Copy `en.yml` to `<code>.yml` and translate every value, keeping the `%{…}` placeholders.
-2. In `crates/fluxio-app/src/settings.rs`, add a variant to `Language` with its code and its name
-   written in that language, and list it in `Language::ALL` (the Settings window and the key
-   test only see the languages listed there).
-3. Run `make check`: the tests fail if a language misses a key, or if the code uses a key that
-   does not exist.
+2. In `crates/fluxio-app/src/settings.rs`, add a variant to `Language` and list it in
+   `Language::ALL`. The compiler then asks for the rest: its code, its name written in that
+   language, and whether its dates start with the day.
+3. In `crates/fluxio-app/tests/i18n_keys.rs`, give `same_as_english` the keys whose text is
+   rightly the same as in English.
+4. Run `make check`: the tests fail if a text is missing or was left in English, or if the code
+   uses a key that does not exist.
 
 ## License
 
