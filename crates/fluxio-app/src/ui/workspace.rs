@@ -7,8 +7,8 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, Context, DispatchPhase, Entity, Global,
-    PathPromptOptions, ScrollEvent, Subscription, Window, WindowOptions, canvas, div, prelude::*,
-    px,
+    PathPromptOptions, ScrollEvent, Subscription, Task, Window, WindowOptions, canvas, div,
+    prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -33,12 +33,13 @@ pub fn open_workspace_window(
     settings_dir: PathBuf,
     repo: Option<PathBuf>,
     cx: &mut App,
-) -> gpui_kit::Result<AnyWindowHandle> {
+) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<Workspace>)>> {
     let options = WindowOptions {
         window_bounds: shell::first_bounds(cx),
         ..shell::window_options("Fluxio", cx)
     };
-    let (handle, _) = gpui_kit::open_window(options, cx, |window, cx| {
+    gpui_kit::open_window(options, cx, move |window, cx| {
+        shell::clear_background(window, cx);
         cx.new(|cx| {
             let mut workspace = Workspace::new(settings_dir, window, cx);
             match &repo {
@@ -48,9 +49,7 @@ pub fn open_workspace_window(
             workspace.start_setup(window, cx);
             workspace
         })
-    })?;
-    handle.update(cx, |_, window, cx| shell::clear_background(window, cx))?;
-    Ok(handle)
+    })
 }
 
 /// Open Repository from a window that is not a workspace (Settings): the folder opens in a new window.
@@ -64,7 +63,9 @@ pub fn prompt_open_in_new_window(cx: &mut App) {
         let Some(path) = paths.into_iter().next() else {
             return;
         };
-        let _ = cx.update(|cx| open_workspace_window(settings_dir, Some(path), cx));
+        let _ = cx
+            .update(|cx| open_workspace_window(settings_dir, Some(path), cx))
+            .await;
     })
     .detach();
 }
@@ -597,22 +598,24 @@ impl Render for Workspace {
         };
         let has_tabs = !self.tabs.is_empty() && self.setup.is_none();
         let tabs = has_tabs.then(|| tab_bar::render(self, cx));
+        let header = shell::header(cx);
+        let (fill, ink) = match has_tabs {
+            true => (header.fill, header.ink),
+            false => (None, cx.theme().foreground),
+        };
         let strip = match (shell::is_mac(cx), tabs) {
             (true, None) => shell::bare_strip(window, cx),
-            (true, Some(tabs)) => Some(shell::top_strip(tabs, window, cx)),
+            (true, Some(tabs)) => Some(shell::top_strip(tabs, ink, window, cx)),
             (false, tabs) => {
                 let content = div().size_full().flex().items_center();
                 let content = content.child(app_menu::button(self, has_tabs, cx));
                 let content = content.child(div().flex_1().min_w_0().children(tabs));
-                Some(shell::top_strip(content, window, cx))
+                Some(shell::top_strip(content, ink, window, cx))
             }
         };
         let strip = strip.map(|strip| {
-            let header = shell::header(cx);
-            let fill = header.fill.filter(|_| has_tabs);
             let strip = div().flex_none().w_full().child(strip);
-            let strip = strip.when_some(fill, |strip, fill| strip.bg(fill));
-            strip.when(has_tabs, |strip| strip.text_color(header.ink))
+            strip.when_some(fill, |strip, fill| strip.bg(fill))
         });
         div()
             .size_full()

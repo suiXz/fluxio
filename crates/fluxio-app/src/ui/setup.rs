@@ -85,13 +85,16 @@ impl Global for LastWorkspace {}
 pub fn show_setup_again(cx: &mut App) {
     let last = cx.try_global::<LastWorkspace>();
     let last = last.and_then(|last| last.0.upgrade());
-    let shown = last.is_some_and(|workspace| show_in(&workspace, cx));
-    if !shown && open_workspace_window(settings_dir(cx), None, cx).is_ok() {
-        let last = cx.try_global::<LastWorkspace>();
-        if let Some(workspace) = last.and_then(|last| last.0.upgrade()) {
-            show_in(&workspace, cx);
-        }
+    if last.is_some_and(|workspace| show_in(&workspace, cx)) {
+        return;
     }
+    let opening = open_workspace_window(settings_dir(cx), None, cx);
+    cx.spawn(async move |cx| {
+        if let Ok((_, workspace)) = opening.await {
+            cx.update(|cx| show_in(&workspace, cx));
+        }
+    })
+    .detach();
 }
 
 /// Whether the workspace still has a window.

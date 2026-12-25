@@ -3,16 +3,17 @@ mod common;
 use std::path::Path;
 use std::time::Duration;
 
-use common::{SYSTEMS, as_if_on, git, make_demo, open_test_window, resize};
+use common::{SYSTEMS, as_if_on, git, make_demo, open_test_window, resize, without_title_bar};
 use fluxio_app::settings::Settings;
 use fluxio_app::ui::actions::{bind_keys, install_menus};
 use fluxio_app::ui::settings_window::open_settings;
 use fluxio_app::ui::shell::first_bounds;
 use fluxio_app::ui::workspace::Workspace;
+use gpui_kit::base::test_support::texts;
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
 use gpui_kit::{
-    AnyWindowHandle, AppContext, Decorations, ElementId, Entity, MouseButton, OperatingSystem,
-    TestAppContext, Tiling, WindowBounds, px, size,
+    AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, OperatingSystem, TestAppContext,
+    WindowBounds, px, size,
 };
 
 /// The systems without a bar for the menus.
@@ -138,13 +139,6 @@ impl Fixture {
     }
 }
 
-/// As on a Linux desktop that draws no title bar.
-fn without_title_bar(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    let tiling = Tiling::default();
-    cx.simulate_window_decorations_change(handle, Decorations::Client { tiling });
-    cx.run_until_parked();
-}
-
 #[gpui_kit::test]
 fn one_button_holds_the_menus_where_the_system_has_no_bar(cx: &mut TestAppContext) {
     for os in SYSTEMS {
@@ -211,11 +205,28 @@ fn an_entry_with_nothing_to_act_on_is_grey(cx: &mut TestAppContext) {
     }
 }
 
+/// Fluxio writes them its own way, as in the rest of the app: the kit would add them as it spells them.
+#[gpui_kit::test]
+fn the_keys_of_an_entry_are_not_written_twice(cx: &mut TestAppContext) {
+    for os in WITHOUT_BAR {
+        let fixture = launch(cx, os);
+        fixture.click(cx, "app-menu");
+        cx.update_window(fixture.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let written_by_the_kit = texts(window);
+            let written_by_the_kit = written_by_the_kit.iter().map(|text| text.text());
+            assert_eq!(written_by_the_kit.collect::<Vec<_>>(), [""; 0], "{os:?}");
+        })
+        .unwrap();
+    }
+}
+
 #[gpui_kit::test]
 fn a_window_shows_its_title_where_the_system_does_not(cx: &mut TestAppContext) {
     for os in SYSTEMS {
         let main = launch(cx, os).handle;
         cx.update(open_settings);
+        cx.run_until_parked();
         let windows = cx.update(|cx| cx.windows());
         let settings = windows.into_iter().find(|window| *window != main).unwrap();
         let title = |cx: &mut TestAppContext| {

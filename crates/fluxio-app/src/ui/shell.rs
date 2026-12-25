@@ -66,10 +66,13 @@ pub fn first_bounds(cx: &App) -> Option<WindowBounds> {
     (!is_mac(cx)).then_some(WindowBounds::Windowed(bounds))
 }
 
-/// Lets what is behind the window show through: the root paints an opaque background otherwise.
+/// Lets what is behind a window being built show through: its root paints an opaque background otherwise.
 pub fn clear_background(window: &mut Window, cx: &mut App) {
-    Root::update(window, cx, |root, _, _| {
-        root.style().background = Some(transparent_black().into());
+    // The root is there once the content is built.
+    window.defer(cx, |window, cx| {
+        Root::update(window, cx, |root, _, _| {
+            root.style().background = Some(transparent_black().into());
+        });
     });
 }
 
@@ -128,9 +131,9 @@ pub fn header(cx: &App) -> Header {
     }
 }
 
-/// The strip at the top of a window: it moves the window, and has its buttons where the system draws
-/// none. The content that takes clicks is an obstacle (`occlude`).
-pub fn top_strip(content: impl IntoElement, window: &Window, cx: &App) -> AnyElement {
+/// The strip at the top of a window: it moves the window, and has its buttons, of the color `ink`,
+/// where the system draws none. The content that takes clicks is an obstacle (`occlude`).
+pub fn top_strip(content: impl IntoElement, ink: Hsla, window: &Window, cx: &App) -> AnyElement {
     let height = skin(cx).tab_bar_height;
     let left = match is_mac(cx) && !window.is_fullscreen() {
         true => WINDOW_BUTTONS_WIDTH,
@@ -144,6 +147,7 @@ pub fn top_strip(content: impl IntoElement, window: &Window, cx: &App) -> AnyEle
         .pl(px(left))
         .border_b_0()
         .bg(transparent_black())
+        .text_color(ink)
         .on_close_window(|_, window, cx| window.dispatch_action(Box::new(CloseWindow), cx))
         .child(content)
         .into_any_element()
@@ -151,7 +155,8 @@ pub fn top_strip(content: impl IntoElement, window: &Window, cx: &App) -> AnyEle
 
 /// On macOS, room for the buttons of a window that shows no tab.
 pub fn bare_strip(window: &Window, cx: &App) -> Option<AnyElement> {
-    is_mac(cx).then(|| top_strip(div(), window, cx))
+    let ink = cx.theme().foreground;
+    is_mac(cx).then(|| top_strip(div(), ink, window, cx))
 }
 
 /// The title of a window that has no other one, over its content.
@@ -171,7 +176,8 @@ pub fn title_strip(title: SharedString, window: &Window, cx: &App) -> Option<Any
         .px_4()
         .text_size(zoomed(skin(cx).text))
         .child(title);
-    is_drawn.then(|| top_strip(title, window, cx))
+    let ink = cx.theme().foreground;
+    is_drawn.then(|| top_strip(title, ink, window, cx))
 }
 
 /// A line across a window that tells what is wrong, for as long as it is.

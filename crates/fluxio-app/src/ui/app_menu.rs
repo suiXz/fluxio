@@ -51,16 +51,18 @@ impl Workspace {
         let from = window.focused(cx);
         let view = PopupMenu::build(window, cx, |menu, window, cx| {
             let menu = menu.min_w(px(MIN_WIDTH));
+            // The keyboard goes back there when the menus close.
             let menu = match from.clone() {
                 Some(from) => menu.action_context(from),
                 None => menu,
             };
             let menu = menus.fold(menu, |menu, next| {
+                let from = from.clone();
                 menu.submenu(next.name, window, cx, move |menu, window, cx| {
-                    fill(menu.min_w(px(MIN_WIDTH)), &next.items, window, cx)
+                    fill(menu.min_w(px(MIN_WIDTH)), &next.items, &from, window, cx)
                 })
             });
-            fill(menu.separator(), &own.items, window, cx)
+            fill(menu.separator(), &own.items, &from, window, cx)
         });
         let closing = cx.subscribe(&view, |workspace, _, _: &DismissEvent, cx| {
             workspace.menu = None;
@@ -75,10 +77,12 @@ impl Workspace {
     }
 }
 
-/// Adds the entries of a menu, each with its keys, grey when it has nothing to act on.
+/// Adds the entries of a menu, each with its keys, grey when it has nothing to act on; an entry acts
+/// where the keyboard was.
 fn fill(
     menu: PopupMenu,
     items: &[OwnedMenuItem],
+    from: &Option<FocusHandle>,
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
@@ -97,8 +101,15 @@ fn fill(
                     .child(shown.clone())
                     .children(keys.clone().map(|keys| div().opacity(0.6).child(keys)))
             });
-            let entry = entry.accessibility_label(name.clone());
-            menu.item(entry.action(action.boxed_clone()).disabled(!works))
+            // Its action itself would write the keys a second time, as the kit spells them.
+            let (action, from) = (action.boxed_clone(), from.clone());
+            let entry = entry.on_click(move |_, window, cx| {
+                if let Some(from) = &from {
+                    from.focus(window, cx);
+                }
+                window.dispatch_action(action.boxed_clone(), cx);
+            });
+            menu.item(entry.accessibility_label(name.clone()).disabled(!works))
         }
         OwnedMenuItem::Submenu(_) | OwnedMenuItem::SystemMenu(_) => menu,
     })

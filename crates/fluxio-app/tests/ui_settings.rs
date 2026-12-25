@@ -34,6 +34,17 @@ fn settings_command_opens_one_window(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn settings_asked_for_twice_at_once_open_one_window(cx: &mut TestAppContext) {
+    let (_dir, _demo, _handle, _view) = open_demo(cx);
+    cx.update(|cx| {
+        open_settings(cx);
+        open_settings(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(window_count(cx), 2);
+}
+
+#[gpui_kit::test]
 fn settings_command_inside_settings_keeps_one_window(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, _view) = open_demo(cx);
     cx.update(register_app_actions);

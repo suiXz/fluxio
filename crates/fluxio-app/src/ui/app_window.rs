@@ -4,15 +4,15 @@ use std::any::TypeId;
 use std::collections::HashMap;
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext, Bounds, Context, Entity, Global, Pixels, Render,
+    AnyWindowHandle, App, AppContext, Bounds, Context, DisplayId, Entity, Global, Pixels, Render,
     SharedString, Size, TitlebarOptions, Window, WindowBounds, WindowOptions, div, prelude::*,
 };
 
 use super::shell;
 
-/// The window opened last for each content.
+/// The window opened last for each content, none while it is on its way.
 #[derive(Default)]
-struct Opened(HashMap<TypeId, AnyWindowHandle>);
+struct Opened(HashMap<TypeId, Option<AnyWindowHandle>>);
 
 impl Global for Opened {}
 
@@ -57,23 +57,11 @@ pub fn show<V: Render>(
     cx: &mut App,
 ) {
     let screen = cx.active_display().map(|display| display.id());
-    let opened = cx.default_global::<Opened>().0.get(&TypeId::of::<V>());
-    // The handle may be busy (the command came from that window): only its existence counts.
-    if let Some(handle) = opened.copied()
-        && cx.windows().contains(&handle)
-    {
-        let stays = handle.update(cx, |_, window, cx| {
-            let shown_on = window.display(cx).map(|display| display.id());
-            if screen.is_some() && shown_on != screen {
-                window.remove_window();
-                return false;
-            }
-            window.activate_window();
-            true
-        });
-        if stays.unwrap_or(true) {
-            return;
-        }
+    let content = TypeId::of::<V>();
+    match cx.default_global::<Opened>().0.get(&content).copied() {
+        Some(None) => return,
+        Some(Some(handle)) if bring_forward(handle, screen, cx) => return,
+        _ => {}
     }
     let is_own = matches!(frame, Frame::Own) || !shell::is_mac(cx);
     let options = match is_own {
@@ -91,16 +79,42 @@ pub fn show<V: Render>(
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(screen, size, cx))),
         ..options
     };
-    let framed = |window: &mut Window, cx: &mut App| {
+    let framed = move |window: &mut Window, cx: &mut App| {
+        if is_own {
+            shell::clear_background(window, cx);
+        }
         let content = cx.new(|cx| build(window, cx));
         cx.new(|_| Framed { title, content })
     };
-    if let Ok((handle, _)) = gpui_kit::open_window(options, cx, framed) {
-        if is_own {
-            let _ = handle.update(cx, |_, window, cx| shell::clear_background(window, cx));
-        }
-        cx.default_global::<Opened>()
-            .0
-            .insert(TypeId::of::<V>(), handle);
+    cx.default_global::<Opened>().0.insert(content, None);
+    let opening = gpui_kit::open_window(options, cx, framed);
+    cx.spawn(async move |cx| {
+        let handle = opening.await.ok().map(|(handle, _)| handle);
+        cx.update(|cx| {
+            let opened = &mut cx.default_global::<Opened>().0;
+            match handle {
+                Some(_) => opened.insert(content, handle),
+                None => opened.remove(&content),
+            };
+        });
+    })
+    .detach();
+}
+
+/// Whether the window is still there, and stays: on another screen it is closed, to open again on this one.
+fn bring_forward(handle: AnyWindowHandle, screen: Option<DisplayId>, cx: &mut App) -> bool {
+    if !cx.windows().contains(&handle) {
+        return false;
     }
+    let stays = handle.update(cx, |_, window, cx| {
+        let shown_on = window.display(cx).map(|display| display.id());
+        if screen.is_some() && shown_on != screen {
+            window.remove_window();
+            return false;
+        }
+        window.activate_window();
+        true
+    });
+    // The handle is busy when the command came from that window.
+    stays.unwrap_or(true)
 }

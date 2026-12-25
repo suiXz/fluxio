@@ -46,7 +46,7 @@ fn launch(
     settings.save(&settings_dir).unwrap();
     let installed = Arc::new(Mutex::new(installed.to_vec()));
     let gits = installed.clone();
-    let handle = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         set_up(cx);
         cx.set_global(SettingsDir(settings_dir.clone()));
         cx.set_global(GitSearch {
@@ -68,8 +68,9 @@ fn launch(
         apply_language(settings.language);
         theme::apply_appearance(settings.appearance, cx);
         actions::bind_keys(cx);
-        open_workspace_window(settings_dir, None, cx).unwrap()
+        open_workspace_window(settings_dir, None, cx)
     });
+    let (handle, _) = cx.foreground_executor().block_test(opening).unwrap();
     cx.run_until_parked();
     Fixture {
         _guard: guard,
