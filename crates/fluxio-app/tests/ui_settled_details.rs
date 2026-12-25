@@ -1,7 +1,7 @@
 mod common;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use common::{git, open_repo};
@@ -12,12 +12,17 @@ use fluxio_core::{
 };
 use fluxio_git::GixRepository;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AnyWindowHandle, AppContext, Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext, BackgroundExecutor, Entity, TestAppContext};
 
-/// Reads a real repository and counts the commits whose details are asked for.
+/// Reads a real repository and counts what is asked for.
 struct CountingReader {
     inner: GixRepository,
+    /// Commits whose details were read.
     details: AtomicUsize,
+    /// Readings of the changed files; each takes one second of `clock` once `slow` is set.
+    files: AtomicUsize,
+    slow: AtomicBool,
+    clock: BackgroundExecutor,
 }
 
 impl RepositoryReader for CountingReader {
@@ -70,6 +75,10 @@ impl RepositoryReader for CountingReader {
         self.inner.rebase_plan(base)
     }
     fn working_changes(&self) -> Result<fluxio_core::WorkingChanges, ReadError> {
+        self.files.fetch_add(1, Ordering::SeqCst);
+        if self.slow.load(Ordering::SeqCst) {
+            self.clock.advance_clock(Duration::from_secs(1));
+        }
         self.inner.working_changes()
     }
     fn partial_patch(
@@ -110,6 +119,9 @@ fn open_counted(
     let reader = Arc::new(CountingReader {
         inner: GixRepository::open(dir.path()).unwrap(),
         details: AtomicUsize::new(0),
+        files: AtomicUsize::new(0),
+        slow: AtomicBool::new(false),
+        clock: cx.executor(),
     });
     let settings = dir.path().join("settings");
     let (handle, view) = open_repo(cx, reader.clone(), dir.path(), &settings);
@@ -195,4 +207,23 @@ fn going_fast_through_search_results_reads_only_the_first_and_the_last(cx: &mut 
     wait(cx);
     assert_eq!(reader.details.load(Ordering::SeqCst), before + 2);
     assert_eq!(shown(cx, &view).as_deref(), Some("c19"));
+}
+
+#[gpui_kit::test]
+fn the_files_rest_ten_times_as_long_as_their_reading(cx: &mut TestAppContext) {
+    let (_dir, reader, handle, view) = open_counted(cx);
+    let changed = |cx: &mut TestAppContext| {
+        cx.update(|cx| view.update(cx, |view, cx| view.reload(cx)));
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        cx.run_until_parked();
+        reader.files.load(Ordering::SeqCst)
+    };
+    reader.slow.store(true, Ordering::SeqCst);
+    let first = changed(cx);
+    cx.executor().advance_clock(Duration::from_secs(9));
+    assert_eq!(changed(cx), first, "still resting");
+    cx.executor().advance_clock(Duration::from_secs(1));
+    assert_eq!(changed(cx), first + 1);
 }
