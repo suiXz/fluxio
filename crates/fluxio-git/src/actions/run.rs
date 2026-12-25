@@ -133,6 +133,12 @@ impl Git {
                 kept,
                 ..
             } => self.undo_reset([from, to], *mode, kept, cancelled),
+            GitAction::Push { branch, target } | GitAction::ForcePush { branch, target, .. } => {
+                let forgotten = self.large_files_forgotten(branch, &target.remote);
+                self.one_command(action, cancelled)?;
+                self.tell_not_sent(forgotten);
+                Ok(())
+            }
             GitAction::PushTag { .. }
             | GitAction::PushTags { .. }
             | GitAction::DeleteRemoteTag { .. } => self.push_tags(action, cancelled).map(drop),
@@ -147,6 +153,12 @@ impl Git {
             | GitAction::RemoveSubmodule { .. }
             | GitAction::RestoreSubmodule { .. }
             | GitAction::ResolveSubmodule { .. } => self.submodule(action, cancelled),
+            GitAction::SendLargeFiles {
+                remote,
+                ids,
+                in_hook,
+            } => self.send_large_files(remote, ids, *in_hook, cancelled),
+            GitAction::PullLargeFiles => self.pull_large_files(cancelled),
             GitAction::Switch { .. }
             | GitAction::Track { .. }
             | GitAction::Create { .. }
@@ -163,8 +175,6 @@ impl Git {
             | GitAction::SetRemoteAddress { .. }
             | GitAction::RemoveRemote { .. }
             | GitAction::Fetch { .. }
-            | GitAction::Push { .. }
-            | GitAction::ForcePush { .. }
             | GitAction::Stage { .. }
             | GitAction::Unstage { .. }
             | GitAction::Restore { .. }
@@ -284,7 +294,15 @@ impl Git {
         cancelled: &AtomicBool,
         keep: bool,
     ) -> Result<[String; 2], GitFailure> {
-        process::run(command, input, cancelled, keep, Stop::Kill, |_| {})
+        process::run_whole(
+            command,
+            &self.env,
+            input,
+            cancelled,
+            keep,
+            Stop::Kill,
+            |_| {},
+        )
     }
 
     /// Whether `branch` is still checked out, on `head`: nothing was started.

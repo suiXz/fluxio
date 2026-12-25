@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use fluxio_git::GixRepository;
+use fluxio_git::actions::GitProblem;
 use fluxio_git::create::CloneRequest;
 use gpui_kit::{Context, Entity, Window, prelude::*};
 use rust_i18n::t;
@@ -131,7 +132,9 @@ impl Workspace {
             return;
         };
         match event {
-            CloneEvent::Done { missing } => self.open_clone(index, missing.clone(), window, cx),
+            CloneEvent::Done { missing, left_out } => {
+                self.open_clone(index, missing.clone(), left_out.clone(), window, cx)
+            }
             CloneEvent::Close => self.drop_clone(index, window, cx),
             CloneEvent::Asks => self.on_ask_changed(window, cx),
             CloneEvent::Edit => {
@@ -153,6 +156,7 @@ impl Workspace {
         &mut self,
         index: usize,
         missing: Option<String>,
+        left_out: Option<GitProblem>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -166,6 +170,10 @@ impl Workspace {
             if let Some(why) = missing {
                 let title = t!("clone.without_submodules").into_owned();
                 view.update(cx, |view, cx| view.show_failure(title, why, cx));
+            }
+            if let Some(problem) = left_out {
+                let title = t!("clone.incomplete").into_owned();
+                view.update(cx, |view, cx| view.tell_left_out(title, problem, cx));
             }
             self.tabs[index].view = Some(view);
             self.change_settings(|settings| settings.remember(&path), cx);

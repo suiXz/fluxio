@@ -282,6 +282,7 @@ fn alone(cx: &mut TestAppContext) -> Alone {
     cx.update(|cx| {
         cx.set_global(GitSearch {
             find: Arc::new(|_| GitPrograms {
+                lfs: None,
                 programs: vec![GitProgram {
                     path: "git".into(),
                     version: "test".into(),

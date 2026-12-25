@@ -10,6 +10,7 @@ use fluxio_core::{
 };
 use fluxio_git::actions::{Git, GitAction, GitProblem, MergeMode, PushReport, is_branch_name};
 use fluxio_git::ask::Work;
+use fluxio_git::large_files::LargeFile;
 use fluxio_git::reset::Kept;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -190,6 +191,8 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::RemoveWorktree { .. } => t!("worktree.failed.remove"),
         GitAction::PruneWorktrees => t!("worktree.failed.prune"),
         GitAction::UpdateSubmodules { .. } => t!("submodule.failed.update"),
+        GitAction::SendLargeFiles { .. } => t!("lfs.send_failed"),
+        GitAction::PullLargeFiles => t!("lfs.failed"),
         GitAction::SyncSubmodules => t!("submodule.failed.sync"),
         GitAction::AddSubmodule { .. } => t!("submodule.failed.add"),
         GitAction::RemoveSubmodule { .. } => t!("submodule.failed.remove"),
@@ -729,6 +732,8 @@ impl RepoView {
                 view._action = None;
                 view._slow = None;
                 view.acting_slowly = false;
+                view.large_file = None;
+                let left_out = view.left_out.take();
                 view.network = None;
                 let gave_up = std::mem::take(&mut view.gave_up);
                 view.read_files_now(cx);
@@ -809,6 +814,13 @@ impl RepoView {
                             view.open_added = None;
                             view.open_worktree(path, cx);
                         }
+                        if let Some(problem) = left_out {
+                            let title = match problem {
+                                GitProblem::LargeFilesNotSent { .. } => t!("lfs.not_sent.title"),
+                                _ => t!("lfs.incomplete"),
+                            };
+                            view.tell_left_out(title.into_owned(), problem, cx);
+                        }
                         if let Some(next) = view.queue.pop_front() {
                             view.run_action(next, cx);
                         }
@@ -834,7 +846,9 @@ impl RepoView {
                         if let Some(failure) = &mut failure
                             && let Some(problem) = &failure.problem
                         {
-                            if problem.server().is_some() {
+                            let is_left_out =
+                                matches!(problem, GitProblem::LargeFilesLeftOut { .. });
+                            if problem.server().is_some() || is_left_out {
                                 said = failure.said().to_owned();
                                 again = view.way_again(&asked, problem);
                             }
@@ -905,6 +919,15 @@ impl Asks for RepoView {
         cx.notify();
     }
 
+    fn large_file(&mut self, file: LargeFile, cx: &mut Context<Self>) {
+        self.large_file = Some(file);
+        cx.notify();
+    }
+
+    fn left_out(&mut self, problem: GitProblem) {
+        self.left_out = Some(problem);
+    }
+
     /// An action without the network goes on without its answer: stopped, it could leave files
     /// half written.
     fn give_up(&mut self, _: &mut Context<Self>) {
@@ -946,6 +969,8 @@ impl RepoView {
             GitAction::AddSubmodule { .. } | GitAction::UpdateSubmodules { .. } => {
                 t!("ask.for.submodules")
             }
+            GitAction::SendLargeFiles { .. } => t!("ask.for.send_large_files"),
+            GitAction::PullLargeFiles => t!("ask.for.large_files"),
             GitAction::Commit { .. } | GitAction::Amend { .. } => t!("ask.for.commit"),
             _ => t!("ask.for.action"),
         }
@@ -973,7 +998,10 @@ impl RepoView {
 
     /// How to do again an action that a server refused, or could not hear.
     fn way_again(&self, action: &GitAction, problem: &GitProblem) -> Option<Again> {
-        if let GitProblem::Unreachable(_) | GitProblem::KeyChanged(_) = problem {
+        if let GitProblem::Unreachable(_)
+        | GitProblem::KeyChanged(_)
+        | GitProblem::LargeFilesLeftOut { .. } = problem
+        {
             return Some(Again::Retry(action.clone()));
         }
         if let GitProblem::KeyRefused { .. } = problem {

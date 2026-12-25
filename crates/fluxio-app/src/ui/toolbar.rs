@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::ask_card::large_file_text;
 use super::commands::{RepoCommand, item_of, pull_mode_name};
 use super::repo_view::RepoView;
 use super::shell;
@@ -206,7 +207,10 @@ fn running(view: &RepoView, cx: &Context<RepoView>) -> Option<impl IntoElement> 
             .gap_2()
             .text_xs()
             .text_color(shell::header(cx).quiet)
-            .child(t!("branch.running"))
+            .child(match &view.large_file {
+                Some(file) => large_file_text(file),
+                None => t!("branch.running").into_owned(),
+            })
             .when(view.is_on_network(), |status| {
                 status.child(
                     div()

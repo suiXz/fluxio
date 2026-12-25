@@ -561,11 +561,13 @@ fn git_choices(cx: &App) -> AnyElement {
             .into_any_element();
     };
     let current = current_git(cx).map(|git| git.path);
+    let lfs = known_gits(cx).lfs().is_some_and(|lfs| lfs.is_bundled);
     let rows = programs.iter().enumerate().map(|(i, program)| {
         let path = program.path.clone();
         let name = format!("Git {}", program.version);
         let selected = current.as_ref() == Some(&path);
         let place = match is_bundled(&path) {
+            true if lfs => t!("setup.bundled_with_lfs").into_owned(),
             true => t!("setup.bundled").into_owned(),
             false => path.display().to_string(),
         };

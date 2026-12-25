@@ -9,7 +9,7 @@ use gix::submodule::config::Ignore;
 
 use crate::convert::{commit_id, object_id, text};
 use crate::walk::read_commit;
-use crate::working::{SearchPath, make_safe};
+use crate::working::{Terminal, make_safe};
 
 /// Most commits listed on each side of a change of submodule.
 const LOG_LIMIT: usize = 200;
@@ -22,10 +22,7 @@ fn fail(err: impl std::fmt::Display) -> ReadError {
 }
 
 /// Every submodule the repository declares, by path; one that cannot be read is skipped.
-pub fn submodules(
-    repo: &gix::Repository,
-    terminal: SearchPath,
-) -> Result<Vec<Submodule>, ReadError> {
+pub fn submodules(repo: &gix::Repository, terminal: Terminal) -> Result<Vec<Submodule>, ReadError> {
     let Some(modules) = repo.submodules().map_err(fail)? else {
         return Ok(Vec::new());
     };
@@ -40,7 +37,7 @@ pub fn submodules(
 fn read(
     module: &gix::Submodule<'_>,
     index: &gix::index::State,
-    terminal: SearchPath,
+    terminal: Terminal,
 ) -> Result<Submodule, ReadError> {
     let path = text(&module.path().map_err(fail)?);
     let state = module.state().map_err(fail)?;
@@ -109,7 +106,7 @@ fn branch(module: &gix::Submodule<'_>) -> Option<String> {
 }
 
 /// Whether the submodule has staged, changed or new files.
-fn has_changes(mut sub: gix::Repository, terminal: SearchPath) -> bool {
+fn has_changes(mut sub: gix::Repository, terminal: Terminal) -> bool {
     if make_safe(&mut sub, terminal).is_err() {
         return false;
     }

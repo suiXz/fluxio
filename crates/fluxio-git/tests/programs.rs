@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use fluxio_git::programs::{
-    GitProgram, TerminalEnv, bundled_git, check_program, find_programs, is_bundled,
+    GitProgram, Lfs, TerminalEnv, bundled_git, check_program, find_programs, is_bundled,
 };
 
 /// A computer with several gits: `new`, `old`, and `other`, whose git is another program.
@@ -138,4 +138,41 @@ fn the_git_of_the_app_comes_last() {
     let found = find_programs(env, Some(&bundled), &[], Some(&last));
     let paths: Vec<_> = found.programs.into_iter().map(|git| git.path).collect();
     assert_eq!(paths, [computer.git("new"), last]);
+}
+
+#[test]
+fn what_the_app_comes_with_is_found_after_what_is_installed() {
+    let computer = Computer::new();
+    let bundled = computer.path("app/Resources/git/bin/git");
+    let folders = |env: &TerminalEnv| -> Vec<PathBuf> {
+        std::env::split_paths(env.path.as_ref().unwrap()).collect()
+    };
+    let env = computer.search_path(&["new"]);
+    let found = find_programs(env, None, &[], Some(&bundled));
+    let lfs = computer.path("app/Resources/git/lfs");
+    assert_eq!(folders(&found.env), [computer.path("new"), lfs]);
+    assert_eq!(found.env.lfs, Lfs::Missing);
+
+    let installed = computer
+        .path("new")
+        .join(format!("git-lfs{}", std::env::consts::EXE_SUFFIX));
+    std::fs::write(installed, "").unwrap();
+    let env = computer.search_path(&["new"]);
+    // This git answers to everything: its settings have Git LFS.
+    let found = find_programs(env, None, &[], None);
+    assert_eq!(found.env.lfs, Lfs::Ready);
+    assert!(!found.lfs.unwrap().is_bundled);
+}
+
+#[test]
+fn the_git_lfs_of_the_app_says_its_version() {
+    let computer = Computer::new();
+    let lfs = computer.path("app/Resources/git/lfs");
+    std::fs::create_dir_all(&lfs).unwrap();
+    let says = "echo 'git-lfs/3.8.1 (GitHub; darwin arm64; go 1.27.3)'";
+    fluxio_testkit::program(&lfs.join("git-lfs"), says);
+    let env = computer.search_path(&["new"]);
+    let bundled = computer.path("app/Resources/git/bin/git");
+    let found = find_programs(env, None, &[], Some(&bundled)).lfs.unwrap();
+    assert_eq!((&*found.version, found.is_bundled), ("3.8.1", true));
 }

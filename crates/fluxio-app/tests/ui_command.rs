@@ -198,6 +198,7 @@ fn open(
     cx.update(|cx| {
         cx.set_global(GitSearch {
             find: std::sync::Arc::new(move |_| GitPrograms {
+                lfs: None,
                 env: TerminalEnv {
                     path: Some(path.clone()),
                     ..Default::default()

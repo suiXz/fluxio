@@ -14,6 +14,8 @@ use crate::programs::{TerminalEnv, own_env, shell_env};
 
 /// File name of git.
 pub const GIT: &str = "git";
+/// File name of Git LFS.
+pub const GIT_LFS: &str = "git-lfs";
 
 /// A profile that loads many tools can take a few seconds.
 const SHELL_TIMEOUT: Duration = Duration::from_secs(10);

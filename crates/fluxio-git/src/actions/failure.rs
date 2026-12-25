@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use super::SubmoduleWork;
+use crate::large_files::LeftOut;
 use crate::server::Server;
 
 /// What went wrong.
@@ -143,11 +144,32 @@ pub enum GitProblem {
     },
     /// The key of the SSH server is not the one known on this computer.
     KeyChanged(Server),
+    /// Large files that did not come; `missing` when the server does not have them.
+    LargeFilesLeftOut {
+        files: Vec<String>,
+        missing: bool,
+    },
+    /// A push went without its large files, as the `pre-push` hook of the user does not call Git
+    /// LFS; `can_add` when the line that does can be added.
+    LargeFilesNotSent {
+        remote: String,
+        /// The id and the path of each.
+        files: Vec<(String, String)>,
+        can_add: bool,
+    },
     /// The passphrase does not open the SSH key that signs.
     WrongPassphrase,
 }
 
 impl GitProblem {
+    /// What to say of the large files that a command went on without.
+    pub(crate) fn of_left_out(files: Vec<LeftOut>) -> Self {
+        GitProblem::LargeFilesLeftOut {
+            missing: files.iter().all(|file| file.is_missing),
+            files: files.into_iter().map(|file| file.path).collect(),
+        }
+    }
+
     /// The server that did not do what was asked.
     pub fn server(&self) -> Option<&Server> {
         match self {

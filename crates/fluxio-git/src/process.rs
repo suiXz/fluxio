@@ -8,9 +8,11 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::actions::{GitFailure, GitProblem};
-use crate::programs::{TerminalEnv, bundled_env};
-use crate::{ask, host};
+use crate::programs::{Lfs, TerminalEnv, bundled_env};
+use crate::{ask, host, large_files, lfs};
 
+/// How long the last errors of a git that succeeded are waited for.
+const LAST_ERRORS: Duration = Duration::from_millis(50);
 const CHECK_EVERY: Duration = Duration::from_millis(20);
 const LAST_WORDS: Duration = Duration::from_secs(1);
 /// What git gets to clean up after itself before it is killed.
@@ -57,6 +59,18 @@ pub fn git(program: &Path, env: &TerminalEnv, folder: &Path) -> Command {
     if env.without_helpers {
         // An empty name drops the helpers of every settings file.
         command.args(["-c", "credential.helper="]);
+    }
+    if env.lfs == Lfs::NotSetUp {
+        for (key, value) in lfs::SETTINGS {
+            command.arg("-c");
+            command.arg(format!("filter.{}.{key}={value}", lfs::FILTER));
+        }
+    }
+    if let Some(file) = &env.lfs_progress {
+        command.env(large_files::VARIABLE, file);
+    }
+    if env.left_out.is_some() {
+        command.env(large_files::GO_ON, "1");
     }
     if let Some(asker) = &env.asker {
         // Git turns to it last: a program the user chose, in `core.askPass`, comes before.
@@ -117,6 +131,10 @@ pub fn run(
             None => std::thread::sleep(CHECK_EVERY),
         }
     };
+    let limit = Instant::now() + LAST_ERRORS;
+    while let Ok(piece) = news.recv_timeout(limit.saturating_duration_since(Instant::now())) {
+        heard(&piece);
+    }
     if status.success() && !keep {
         return Ok(Default::default());
     }
@@ -126,6 +144,28 @@ pub fn run(
         true => Ok(said),
         false => Err(failure(&said)),
     }
+}
+
+/// Like `run`, and keeps the large files that git went on without.
+pub fn run_whole(
+    command: &mut Command,
+    env: &TerminalEnv,
+    input: Option<Vec<u8>>,
+    cancelled: &AtomicBool,
+    keep: bool,
+    stop: Stop,
+    mut heard: impl FnMut(&[u8]),
+) -> Result<[String; 2], GitFailure> {
+    let Some(left_out) = &env.left_out else {
+        return run(command, input, cancelled, keep, stop, heard);
+    };
+    let mut errors = Vec::new();
+    let result = run(command, input, cancelled, keep, stop, |piece| {
+        errors.extend_from_slice(piece);
+        heard(piece);
+    });
+    left_out.read(&String::from_utf8_lossy(&errors));
+    result
 }
 
 fn end(child: &mut Child, stop: Stop) {
@@ -224,5 +264,18 @@ mod tests {
         let expected = folder.join("libexec/git-core").into_os_string();
         assert_eq!(told(&folder.join("bin/git")), Some(expected));
         assert_eq!(told(Path::new("/usr/bin/git")), None);
+    }
+
+    #[test]
+    fn git_lfs_is_given_its_settings_only_when_git_has_none() {
+        for (lfs, given) in [(Lfs::Missing, 0), (Lfs::NotSetUp, 4), (Lfs::Ready, 0)] {
+            let env = TerminalEnv {
+                lfs,
+                ..Default::default()
+            };
+            let command = git(Path::new("git"), &env, Path::new("."));
+            let settings = command.get_args().filter(|arg| *arg != "-c");
+            assert_eq!(settings.count(), given, "{lfs:?}");
+        }
     }
 }

@@ -21,6 +21,16 @@ pub struct FileChange {
     pub additions: u32,
     pub deletions: u32,
     pub is_binary: bool,
+    /// Sizes of a file kept by Git LFS, which is binary for Fluxio.
+    pub lfs: Option<LfsSizes>,
+}
+
+/// Bytes of a file before and after a change, when Git LFS keeps it: git only has a reference to it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LfsSizes {
+    /// `None` where there is no file.
+    pub old: Option<u64>,
+    pub new: Option<u64>,
 }
 
 /// Where an uncommitted change is.
@@ -90,6 +100,7 @@ pub struct FileDiff {
     pub path: String,
     pub old_path: Option<String>,
     pub is_binary: bool,
+    pub lfs: Option<LfsSizes>,
     pub hunks: Vec<Hunk>,
 }
 
@@ -167,6 +178,7 @@ mod tests {
             path: "libs/parser".into(),
             old_path: None,
             is_binary: false,
+            lfs: None,
             hunks: vec![Hunk {
                 old_start: 1,
                 old_lines: 1,

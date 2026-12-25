@@ -16,8 +16,10 @@ test -s "$work/Fluxio.app/Contents/Resources/licenses.txt"
 
 # Only the libraries of macOS: anything else would be missing on another Mac.
 binary="$work/Fluxio.app/Contents/MacOS/fluxio"
-core="$work/Fluxio.app/Contents/Resources/git/libexec/git-core"
-for program in "$binary" "$core/git" "$core/git-remote-http" "$core/git-sh-i18n--envsubst"; do
+git="$work/Fluxio.app/Contents/Resources/git"
+core="$git/libexec/git-core"
+for program in "$binary" "$core/git" "$core/git-remote-http" "$core/git-sh-i18n--envsubst" \
+    "$git/lfs/git-lfs"; do
     codesign --verify "$program"
     if otool -L "$program" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/)'; then
         echo "$program needs the libraries above, which macOS does not have" >&2

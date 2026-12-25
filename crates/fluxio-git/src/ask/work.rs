@@ -8,7 +8,8 @@ use super::line::{Asked, Line};
 use super::memory::Answer;
 use super::question::Question;
 use crate::actions::{GitFailure, GitProblem};
-use crate::programs::{AskProgram, TerminalEnv};
+use crate::large_files::{Follower, LargeFile, LeftOuts};
+use crate::programs::{AskProgram, Lfs, TerminalEnv};
 use crate::server;
 
 /// What is heard from work under way: `Ended` comes last.
@@ -16,6 +17,10 @@ use crate::server;
 pub enum News<T, P = ()> {
     /// How far it is.
     Progress(P),
+    /// How far Git LFS is with a file.
+    LargeFile(LargeFile),
+    /// Git ends well, but without some large files.
+    LeftOut(GitProblem),
     /// It waits for the user.
     Asked(Asked),
     Ended(Result<T, GitFailure>),
@@ -58,7 +63,18 @@ impl<T: Send + 'static, P: Send + 'static> Work<T, P> {
                 path: program.clone(),
                 line: line.address(),
             });
-            let env = TerminalEnv { asker, ..env };
+            let told = sender.clone();
+            let follower = (env.lfs != Lfs::Missing)
+                .then(|| Follower::start(move |file| drop(told.send(News::LargeFile(file)))))
+                .flatten();
+            let lfs_progress = follower.as_ref().map(|follower| follower.file().to_owned());
+            let left_out = (env.lfs != Lfs::Missing).then(LeftOuts::default);
+            let env = TerminalEnv {
+                asker,
+                lfs_progress,
+                left_out: left_out.clone(),
+                ..env
+            };
             let run = || {
                 work(env.clone(), &|progress| {
                     let _ = sender.send(News::Progress(progress));
@@ -69,6 +85,10 @@ impl<T: Send + 'static, P: Send + 'static> Work<T, P> {
                 None => run(),
             };
             drop(line);
+            drop(follower);
+            if let Some(problem) = left_out.and_then(|left_out| left_out.take()) {
+                let _ = sender.send(News::LeftOut(problem));
+            }
             let _ = sender.send(News::Ended(result));
         });
         Self { news }

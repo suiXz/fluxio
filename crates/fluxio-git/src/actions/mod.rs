@@ -7,6 +7,7 @@ mod args;
 mod checks;
 mod facts;
 mod failure;
+mod large_files;
 mod merge;
 mod pull;
 mod push;
@@ -337,6 +338,17 @@ pub enum GitAction {
     },
     /// Forgets the worktrees whose folder does not exist any more.
     PruneWorktrees,
+
+    // Git LFS.
+    /// Gets the large files of the current commit that are not there yet.
+    PullLargeFiles,
+    /// Sends large files that a push went without; `in_hook` first makes the `pre-push` hook of
+    /// the user call Git LFS.
+    SendLargeFiles {
+        remote: String,
+        ids: Vec<String>,
+        in_hook: bool,
+    },
 
     // Submodules.
     /// Clones `url` in `path`, a folder of the repository that is missing or empty, and stages it.

@@ -10,7 +10,7 @@ mod system;
 mod system;
 
 pub use system::{
-    GIT, SystemWatcher, ask_group_to_end, caller, git_places, is_executable, kill_group,
+    GIT, GIT_LFS, SystemWatcher, ask_group_to_end, caller, git_places, is_executable, kill_group,
     lead_group, link_support, make_private_folder, terminal_env, watch_limit, with_search_path,
     without_window,
 };

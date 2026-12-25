@@ -1,11 +1,10 @@
 //! Uncommitted changes, read without writing anything: not even the index, as `git status` does.
 
-use std::ffi::OsString;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use fluxio_core::{
-    ChangeArea, ChangeStatus, DiffLine, FileChange, FileDiff, Hunk, LineEnding, LineKind,
+    ChangeArea, ChangeStatus, DiffLine, FileChange, FileDiff, Hunk, LfsSizes, LineEnding, LineKind,
     ReadError, WorkingChanges,
 };
 use gix::bstr::{BStr, BString, ByteSlice};
@@ -21,6 +20,8 @@ use gix::submodule::config::Ignore;
 use crate::convert::{backend, text};
 use crate::diff::{Contents, Side, content, hunks, is_binary, submodule_content};
 use crate::host;
+use crate::lfs;
+use crate::programs::{Lfs, TerminalEnv};
 
 /// A larger file on disk is not read: it is shown like a binary one.
 const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024;
@@ -42,10 +43,7 @@ struct Found {
     new: Place,
 }
 
-pub fn changes(
-    mut repo: gix::Repository,
-    terminal: SearchPath,
-) -> Result<WorkingChanges, ReadError> {
+pub fn changes(mut repo: gix::Repository, terminal: Terminal) -> Result<WorkingChanges, ReadError> {
     make_safe(&mut repo, terminal)?;
     let mut changes = WorkingChanges::default();
     let found = find(&repo)?;
@@ -66,7 +64,7 @@ pub fn changes(
 
 pub fn file_diff(
     mut repo: gix::Repository,
-    terminal: SearchPath,
+    terminal: Terminal,
     area: ChangeArea,
     path: &str,
 ) -> Result<FileDiff, ReadError> {
@@ -89,12 +87,13 @@ fn file_change(
     Ok(contents.change(text(&found.path), old_path, found.status))
 }
 
-/// Gives the search path of the terminal; it may take seconds, so it is asked only when needed.
-pub type SearchPath<'a> = &'a dyn Fn() -> Option<OsString>;
+/// Gives what the terminal sets; it may take seconds, so it is asked only when needed.
+pub type Terminal<'a> = &'a dyn Fn() -> TerminalEnv;
 
 /// Changes the configuration in memory, so that reading a repository stays harmless, and finds the
 /// programs of the user.
-pub fn make_safe(repo: &mut gix::Repository, terminal: SearchPath) -> Result<(), ReadError> {
+pub fn make_safe(repo: &mut gix::Repository, terminal: Terminal) -> Result<(), ReadError> {
+    let uses_lfs = lfs::is_used(repo);
     let mut config = repo.config_snapshot_mut();
     // A filter is a program: only those the user set up for all repositories may run.
     let (from_repository, from_user): (Vec<_>, Vec<_>) = config
@@ -108,8 +107,21 @@ pub fn make_safe(repo: &mut gix::Repository, terminal: SearchPath) -> Result<(),
     for id in from_repository {
         config.remove_section_by_id(id);
     }
+    let has_lfs = config.sections_by_name("filter").into_iter().flatten();
+    let has_lfs = has_lfs
+        .filter_map(|section| section.header().subsection_name())
+        .any(|name| name == lfs::FILTER);
+    let mut from_user = from_user;
+    if !has_lfs && uses_lfs && terminal().lfs != Lfs::Missing {
+        for (key, value) in lfs::SETTINGS {
+            config
+                .set_raw_value_by("filter", Some(lfs::FILTER.into()), key, value)
+                .map_err(backend)?;
+        }
+        from_user.extend(config.sections_and_ids().last().map(|(_, id)| id));
+    }
     // gix starts them itself, with the search path of this application.
-    let path = (!from_user.is_empty()).then(terminal).flatten();
+    let path = (!from_user.is_empty()).then(|| terminal().path).flatten();
     if let Some(path) = path.filter(|path| std::env::var_os("PATH").as_ref() != Some(path)) {
         for id in from_user {
             let Some(mut filter) = config.section_mut_by_id(id) else {
@@ -287,6 +299,16 @@ fn contents(
     disk: &mut Disk<'_>,
     found: &Found,
 ) -> Result<Contents, ReadError> {
+    let path = found.path.as_ref();
+    if matches!(found.new, Place::Disk) && lfs::keeps(&mut disk.attributes, path) {
+        // Not read: Git LFS is there for files that are too large.
+        let old = match &found.old {
+            Place::Git(side) => lfs::size(&content(repo, Some(*side))?),
+            _ => None,
+        };
+        let new = lfs::size_on_disk(&disk.file(path)?);
+        return Ok(Contents::Lfs(LfsSizes { old, new }));
+    }
     Ok(match raw_contents(repo, disk, found)? {
         (Some(old), Some(new)) => Contents::new(old, new),
         _ => Contents::unreadable(),
@@ -314,6 +336,7 @@ fn raw_contents(
 /// Reads files of the work tree the way git would store them.
 struct Disk<'r> {
     filters: gix::filter::Pipeline<'r>,
+    attributes: gix::AttributeStack<'r>,
     index: gix::worktree::IndexPersistedOrInMemory,
     root: &'r Path,
 }
@@ -321,11 +344,20 @@ struct Disk<'r> {
 impl<'r> Disk<'r> {
     fn new(repo: &'r gix::Repository) -> Result<Self, ReadError> {
         let (filters, index) = repo.filter_pipeline(None).map_err(backend)?;
+        let attributes = repo.attributes_only(
+            &index,
+            gix::worktree::stack::state::attributes::Source::WorktreeThenIdMapping,
+        );
         Ok(Self {
             filters,
+            attributes: attributes.map_err(backend)?,
             index,
             root: repo.workdir().unwrap_or_else(|| repo.git_dir()),
         })
+    }
+
+    fn file(&self, path: &BStr) -> Result<PathBuf, ReadError> {
+        Ok(self.root.join(gix::path::from_bstr(path).map_err(backend)?))
     }
 
     /// Nothing for a file that is too large; empty for one that has just gone, or a folder.
@@ -368,7 +400,7 @@ impl<'r> Disk<'r> {
 /// is to stage them, in reverse to unstage them. `None` when they are the whole change.
 pub fn partial_patch(
     mut repo: gix::Repository,
-    terminal: SearchPath,
+    terminal: Terminal,
     area: ChangeArea,
     path: &str,
     selected: &[DiffLine],

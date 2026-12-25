@@ -102,7 +102,15 @@ impl Creator {
                 progress(news);
             }
         };
-        let result = process::run(&mut command, None, cancelled, false, Stop::Ask, heard);
+        let result = process::run_whole(
+            &mut command,
+            &self.env,
+            None,
+            cancelled,
+            false,
+            Stop::Ask,
+            heard,
+        );
         let Err(mut failure) = result else {
             return Ok(());
         };

@@ -261,6 +261,9 @@ impl GitAction {
                 args.extend(paths.iter().map(String::as_str));
                 args
             }
+            // Followed by the remote and the ids, a part at a time.
+            GitAction::SendLargeFiles { .. } => vec!["lfs", "push", "--object-id"],
+            GitAction::PullLargeFiles => vec!["lfs", "pull"],
             GitAction::SyncSubmodules => vec!["submodule", "sync", "--recursive"],
             GitAction::AddSubmodule { url, path, branch } => {
                 let mut args = vec!["submodule", "add"];

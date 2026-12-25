@@ -107,6 +107,7 @@ fn very_long_diffs_are_not_highlighted() {
         path: "big.php".into(),
         old_path: None,
         is_binary: false,
+        lfs: None,
         hunks: vec![Hunk {
             old_start: 0,
             old_lines: 0,

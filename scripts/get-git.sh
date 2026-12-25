@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Downloads and checks the git put in the app: get-git.sh <macOS-arm64|ubuntu-x64> <folder>.
+# Downloads and checks the git and the Git LFS put in the app: get-git.sh <macOS-arm64|ubuntu-x64> <folder>.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=packaging/git.env
@@ -34,6 +34,9 @@ core="$folder/libexec/git-core"
 rm -rf "$folder/etc" "$folder/share/bash-completion" "$folder/share/gitweb" "$folder/share/locale" \
     "$folder/share/perl5"
 find "$core" -mindepth 1 -maxdepth 1 -type d ! -name mergetools -exec rm -r {} +
+# Apart: it is only used when the user has none.
+mkdir "$folder/lfs"
+mv "$core/git-lfs" "$folder/lfs/git-lfs"
 find "$core" -maxdepth 1 -type f | while read -r file; do
     case "$(basename "$file")" in
     git | git-remote-http | git-sh-i18n--envsubst) ;;
