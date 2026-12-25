@@ -610,6 +610,106 @@ fn a_diff_asks_before_dropping_choices(cx: &mut TestAppContext) {
     assert_eq!(f.label(cx, "conflict-editor"), None);
 }
 
+impl Fixture {
+    /// The blame of a file, as its menu in the side panel opens it.
+    fn blame(&self, cx: &mut TestAppContext, file: &str) {
+        cx.update_window(self.handle, |_, window, cx| {
+            let view = self.view.clone();
+            view.update(cx, |view, cx| view.open_blame(file, window, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn a_blame_takes_the_place_of_the_editor(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.blame(cx, "README.md");
+    assert!(f.label(cx, "blame-view").is_some());
+    f.press(cx, "escape");
+    assert_eq!(f.label(cx, "blame-view"), None);
+    assert_eq!(f.label(cx, "conflict-editor"), None);
+}
+
+#[gpui_kit::test]
+fn a_blame_asks_before_dropping_choices(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    f.blame(cx, "README.md");
+    assert_eq!(f.blocks(cx), [BlockState::Taken(Side::Left)]);
+    let titles = f.notification_titles(cx);
+    assert!(titles.iter().any(|t| t == "Unsaved choices"), "{titles:?}");
+    f.blame(cx, "README.md");
+    assert!(f.label(cx, "blame-view").is_some());
+}
+
+#[gpui_kit::test]
+fn a_search_takes_the_place_of_the_editor(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.press(cx, "secondary-f");
+    assert_eq!(f.label(cx, "conflict-editor"), None);
+    assert!(f.label(cx, "search-bar").is_some());
+}
+
+#[gpui_kit::test]
+fn a_search_asks_before_dropping_choices(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    // From another field: with the cursor in the text, these keys search the text.
+    f.click(cx, "commit-title");
+    f.press(cx, "secondary-f");
+    assert_eq!(f.blocks(cx), [BlockState::Taken(Side::Left)]);
+    let titles = f.notification_titles(cx);
+    assert!(titles.iter().any(|t| t == "Unsaved choices"), "{titles:?}");
+    f.press(cx, "secondary-f");
+    assert!(f.label(cx, "search-bar").is_some());
+}
+
+#[gpui_kit::test]
+fn the_branch_filter_asks_before_dropping_choices(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    f.press(cx, "secondary-alt-f");
+    assert_eq!(f.blocks(cx), [BlockState::Taken(Side::Left)]);
+    f.press(cx, "secondary-alt-f");
+    assert_eq!(f.label(cx, "conflict-editor"), None);
+    assert!(f.label(cx, "refs-filter").is_some());
+}
+
+#[gpui_kit::test]
+fn the_editor_takes_the_keyboard_back_with_its_tab(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    cx.update_window(f.handle, |_, window, cx| {
+        window.render_frame(cx);
+        f.view.update(cx, |view, cx| view.activate(window, cx));
+    })
+    .unwrap();
+    f.press(cx, "escape");
+    assert_eq!(f.label(cx, "conflict-editor"), None);
+}
+
+#[gpui_kit::test]
+fn the_editor_takes_the_keyboard_back_after_a_question(cx: &mut TestAppContext) {
+    let f = open(cx, &["README.md"]);
+    f.click(cx, "operation-resolve");
+    cx.update_window(f.handle, |_, window, cx| {
+        f.view
+            .update(cx, |view, cx| view.ask_new_remote(window, cx));
+        window.render_frame(cx);
+        window.press("escape", cx);
+    })
+    .unwrap();
+    f.press(cx, TAKE_KEYS[0]);
+    assert_eq!(f.blocks(cx), [BlockState::Taken(Side::Left)]);
+}
+
 #[gpui_kit::test]
 fn a_new_choice_asks_again(cx: &mut TestAppContext) {
     let f = open(cx, &["README.md"]);

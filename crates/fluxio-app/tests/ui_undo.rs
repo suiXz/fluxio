@@ -184,6 +184,27 @@ fn undoing_a_commit_keeps_what_was_typed_since(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_graph_drawn_again_before_the_history_is_read_keeps_the_undo(cx: &mut TestAppContext) {
+    let fixture = open(cx, staged_change);
+    let before = fixture.at("HEAD");
+    fixture.type_title(cx, "Change the README");
+    cx.update_window(fixture.handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("commit-button", cx);
+    })
+    .unwrap();
+    // Git has ended, but the commits on screen are still the ones before it.
+    while cx.update(|cx| fixture.view.read(cx).is_acting()) {
+        assert!(cx.executor().tick());
+    }
+    assert_ne!(fixture.at("HEAD"), before);
+    fixture.update(cx, |view, cx| view.hide_ref("gh-pages", cx));
+    fixture.undo(cx);
+    assert_eq!(fixture.at("main"), before);
+    assert_eq!(fixture.said(cx).as_deref(), Some("Commit undone"));
+}
+
+#[gpui_kit::test]
 fn an_amend_is_undone(cx: &mut TestAppContext) {
     let fixture = open(cx, |demo| {
         staged_change(demo);

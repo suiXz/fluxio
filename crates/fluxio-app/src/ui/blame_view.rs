@@ -67,7 +67,7 @@ impl BlameDocument {
 impl RepoView {
     /// Path of the file whose blame is open.
     pub fn blame_path(&self) -> Option<&str> {
-        self.blame.as_ref().map(|blame| blame.path.as_str())
+        self.center.blame().map(|blame| blame.path.as_str())
     }
 
     /// Whether the open blame's syntax colors were made for a dark background.
@@ -76,7 +76,7 @@ impl RepoView {
     }
 
     fn blame_document(&self) -> Option<&BlameDocument> {
-        self.blame.as_ref()?.document.as_ref()?.as_ref().ok()
+        self.center.blame()?.document.as_ref()?.as_ref().ok()
     }
 
     pub(super) fn blame_line(&self, row: usize) -> Option<&str> {
@@ -106,7 +106,10 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.blame = Some(OpenBlame {
+        if !self.may_leave_conflict(cx) {
+            return;
+        }
+        self.center.show_blame(OpenBlame {
             commit: commit.clone(),
             path: path.clone(),
             line,
@@ -126,7 +129,7 @@ impl RepoView {
         self._blame_load = Some(cx.spawn(async move |this, cx| {
             let document = task.await;
             let _ = this.update(cx, |view, cx| {
-                if let Some(open) = &mut view.blame {
+                if let Some(open) = view.center.blame_mut() {
                     open.document = Some(document);
                     scroll_to_row(
                         &view.blame_scroll,
@@ -140,14 +143,6 @@ impl RepoView {
         cx.notify();
     }
 
-    pub fn close_blame(&mut self, cx: &mut Context<Self>) {
-        if self.blame.take().is_some() {
-            self.code_selection.clear();
-            self.refocus_list = self.diff_path().is_none();
-            cx.notify();
-        }
-    }
-
     /// Colors the open blame again after a theme change, keeping its scroll.
     pub(super) fn recolor_blame(&mut self, dark: bool, cx: &mut Context<Self>) {
         let Some(doc) = self.blame_document().filter(|doc| doc.dark != dark) else {
@@ -158,7 +153,7 @@ impl RepoView {
         self._blame_load = Some(cx.spawn(async move |this, cx| {
             let document = task.await;
             let _ = this.update(cx, |view, cx| {
-                if let Some(open) = &mut view.blame {
+                if let Some(open) = view.center.blame_mut() {
                     open.document = Some(Ok(document));
                 }
                 cx.notify();
@@ -173,14 +168,14 @@ impl RepoView {
             self.snapshot()?.row_of(&origin.commit.id)
         });
         if let Some(row) = row {
-            self.forget_diff();
+            self.center.forget_diff();
             self.select_row(row, cx);
         }
     }
 }
 
 pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> AnyElement {
-    let Some(open) = &view.blame else {
+    let Some(open) = view.center.blame() else {
         return div().into_any_element();
     };
     view.code_selection.start_frame();

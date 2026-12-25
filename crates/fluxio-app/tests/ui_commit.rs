@@ -553,6 +553,21 @@ fn discarding_everything_keeps_what_is_staged(cx: &mut TestAppContext) {
     assert_eq!(fixture.label(cx, "discard-all"), None);
 }
 
+#[gpui_kit::test]
+fn a_diff_takes_the_keyboard_back_after_a_question(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        edit(demo);
+        git(demo, &["add", "-A"]);
+        std::fs::write(demo.join("other.txt"), "other\n").unwrap();
+    });
+    fixture.click(cx, ("staged-file", 0usize));
+    fixture.click(cx, "discard-all");
+    fixture.click(cx, "prompt-confirm");
+    assert!(fixture.label(cx, "diff-view").is_some());
+    fixture.press(cx, "escape");
+    assert_eq!(fixture.label(cx, "diff-view"), None);
+}
+
 impl Fixture {
     /// Moves the pointer over a line, which shows the button of its margin, then clicks it.
     fn click_margin(&self, cx: &mut TestAppContext, line: &'static str, row: usize) {
