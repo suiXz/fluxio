@@ -31,7 +31,7 @@ const SLIDER: f32 = 200.0;
 /// Brings the settings window forward on the screen in use, opening it first if needed.
 pub fn open_settings(cx: &mut App) {
     app_window::show(
-        t!("settings.title").into(),
+        || t!("settings.title").into(),
         size(px(880.), px(560.)),
         app_window::Frame::Own,
         SettingsView::new,

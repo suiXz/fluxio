@@ -43,7 +43,8 @@ actions!(
         SaveConflict,
         UndoLast,
         ShowReflog,
-        TogglePalette
+        TogglePalette,
+        ToggleMenu
     ]
 );
 
@@ -132,6 +133,9 @@ pub fn bind_keys(cx: &mut App) {
         shortcut("secondary-c", Copy, Some(CODE_VIEW), cx),
         shortcut("secondary-a", SelectAll, Some(CODE_VIEW), cx),
     ]);
+    if !mac {
+        cx.bind_keys([shortcut("f10", ToggleMenu, None, cx)]);
+    }
     for (digit, on_mac, on_pc, tab) in TAB_KEYS {
         let azerty = if mac { on_mac } else { on_pc };
         cx.bind_keys([digit, azerty].map(|keys| shortcut(keys, SelectTab(tab), None, cx)));
