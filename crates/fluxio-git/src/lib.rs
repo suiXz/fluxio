@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod ask;
 mod blame;
+mod commit_files;
 mod conflict;
 mod convert;
 pub mod create;
@@ -27,6 +28,7 @@ mod refs;
 mod rename_stash;
 pub mod reset;
 pub mod rules;
+mod save_copy;
 pub mod search;
 mod series;
 pub mod server;
@@ -55,9 +57,9 @@ pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
     ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, FileBlame, FileChange,
-    FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RebasePlan, ReflogEntry, Remote,
-    RepositoryReader, Submodule, SubmoduleLog, TagInfo, Tracking, WithoutLines, WorkingChanges,
-    Worktree,
+    FileContent, FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RebasePlan,
+    ReflogEntry, Remote, RepositoryReader, Submodule, SubmoduleLog, TagInfo, Tracking, TreeEntry,
+    WithoutLines, WorkingChanges, Worktree,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -230,6 +232,18 @@ impl RepositoryReader for GixRepository {
 
     fn blame(&self, id: &CommitId, path: &str) -> Result<FileBlame, ReadError> {
         blame::blame(&self.local(), id, path)
+    }
+
+    fn commit_folder(&self, id: &CommitId, folder: &str) -> Result<Vec<TreeEntry>, ReadError> {
+        commit_files::folder(&self.local(), id, folder)
+    }
+
+    fn commit_files(&self, id: &CommitId) -> Result<Vec<String>, ReadError> {
+        commit_files::all(&self.local(), id)
+    }
+
+    fn file_content(&self, id: &CommitId, path: &str) -> Result<FileContent, ReadError> {
+        commit_files::content(&self.local(), id, path)
     }
 
     fn rebase_plan(&self, base: &CommitId) -> Result<RebasePlan, ReadError> {

@@ -251,6 +251,12 @@ pub enum GitAction {
         stash: CommitId,
         paths: Vec<String>,
     },
+    /// Writes a file of a commit somewhere else, as a checkout would.
+    SaveCopy {
+        commit: CommitId,
+        path: String,
+        to: PathBuf,
+    },
     /// Gives a stash another name; it keeps its place in the list.
     RenameStash {
         stash: CommitId,

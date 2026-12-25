@@ -11,6 +11,7 @@ use crate::rebase::RebasePlan;
 use crate::reflog::ReflogEntry;
 use crate::refs::{GitRef, Head, Remote, TagInfo, Tracking};
 use crate::submodule::{Submodule, SubmoduleLog};
+use crate::tree::{FileContent, TreeEntry};
 use crate::worktree::Worktree;
 
 #[derive(Debug, thiserror::Error)]
@@ -116,6 +117,21 @@ pub trait RepositoryReader: Send + Sync {
     /// Who last changed each line of a file, as of commit `id`; a file that `id` deletes is read
     /// as it was just before.
     fn blame(&self, id: &CommitId, path: &str) -> Result<FileBlame, ReadError>;
+    /// What a folder of a commit holds, its folders first; the root when `folder` is empty.
+    fn commit_folder(&self, _id: &CommitId, _folder: &str) -> Result<Vec<TreeEntry>, ReadError> {
+        Ok(Vec::new())
+    }
+    /// Path of every file of a commit, sorted; submodules are left out.
+    fn commit_files(&self, _id: &CommitId) -> Result<Vec<String>, ReadError> {
+        Ok(Vec::new())
+    }
+    /// A file as it is in a commit, whether that commit changed it or not.
+    fn file_content(&self, id: &CommitId, path: &str) -> Result<FileContent, ReadError> {
+        Err(ReadError::FileNotInCommit {
+            commit: id.clone(),
+            path: path.to_owned(),
+        })
+    }
     /// The commits after `base` up to HEAD, newest first, all picked; refused across a merge.
     fn rebase_plan(&self, base: &CommitId) -> Result<RebasePlan, ReadError>;
     /// Asks what the readings of files need only once, and that may take seconds.

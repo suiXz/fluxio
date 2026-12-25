@@ -15,6 +15,7 @@ use rust_i18n::t;
 /// A longer message scrolls, to leave room for the files.
 const MAX_MESSAGE_HEIGHT: f32 = 240.0;
 
+use super::commit_files;
 use super::file_history;
 use super::file_picks;
 use super::file_tree::{FilePlace, folder_row, indent, layout_switch};
@@ -66,7 +67,7 @@ pub(super) fn status_mark(status: ChangeStatus) -> &'static str {
     }
 }
 
-fn status_color(status: ChangeStatus, cx: &App) -> Hsla {
+pub(super) fn status_color(status: ChangeStatus, cx: &App) -> Hsla {
     let theme = cx.theme();
     match status {
         ChangeStatus::Added => theme.success,
@@ -245,6 +246,11 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                         .id(("detail-message-scroll", row)),
                 ),
         )
+        .children(commit_files::choice(view, &details.changes, cx));
+    if view.shows_all_files() {
+        return commit_files::render(view, panel, cx);
+    }
+    panel
         .child(
             div()
                 .id("detail-summary")
@@ -262,8 +268,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                         .child(changes_summary(&details.changes)),
                 )
                 .child(layout_switch(view, cx)),
-        );
-    panel
+        )
         .when(is_stash, |panel| {
             panel.child(
                 div()

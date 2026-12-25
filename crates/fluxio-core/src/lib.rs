@@ -11,6 +11,7 @@ mod rebase;
 mod reflog;
 mod refs;
 mod submodule;
+mod tree;
 mod worktree;
 
 pub use address::{
@@ -31,4 +32,5 @@ pub use refs::{
     Annotation, GitRef, Head, PushTarget, RefKind, Remote, TagInfo, Tracking, Upstream,
 };
 pub use submodule::{Submodule, SubmoduleLog, SubmoduleState, newly_outdated};
+pub use tree::{EntryKind, FileContent, TreeEntry};
 pub use worktree::{Worktree, WorktreeHead};

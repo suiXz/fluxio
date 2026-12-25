@@ -266,6 +266,11 @@ impl GitAction {
                 paths: _,
                 replace: _,
             } => Facts::default().ids([commit]),
+            GitAction::SaveCopy {
+                commit,
+                path: _,
+                to: _,
+            } => Facts::default().ids([commit]),
             GitAction::Amend { message: _, head } => {
                 Facts::default().ids([head]).seen(Seen::Head(head))
             }

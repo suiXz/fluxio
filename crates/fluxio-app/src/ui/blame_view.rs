@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use fluxio_core::{CommitId, FileBlame};
+use fluxio_core::{BlamedLine, CommitId, FileBlame, FileContent};
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, v_virtual_list};
@@ -20,7 +20,7 @@ use super::repo_view::RepoView;
 use super::theme::code_font;
 use super::{scrolling, zoomed};
 use crate::i18n::explain_read_error;
-use crate::model::format::{now_seconds, relative_date};
+use crate::model::format::{now_seconds, relative_date, size_text};
 use crate::model::text_selection::Pane;
 
 const MARGIN_WIDTH: f32 = 290.0;
@@ -35,7 +35,9 @@ pub struct OpenBlame {
     path: String,
     /// Line to show first, from 0.
     line: usize,
-    /// `None` while loading, or why the file cannot be read.
+    /// Only the file as it was: nothing says who changed its lines.
+    plain: bool,
+    /// `None` while loading, or why there is nothing to show.
     document: Option<Result<BlameDocument, String>>,
 }
 
@@ -113,19 +115,81 @@ impl RepoView {
             commit: commit.clone(),
             path: path.clone(),
             line,
+            plain: false,
             document: None,
         });
+        let reader = self.reader.clone();
+        let dark = cx.theme().is_dark();
+        let read = move || match reader.blame(&commit, &path) {
+            Ok(blame) if blame.is_binary => Err(t!("blame.binary").into_owned()),
+            Ok(blame) => Ok(BlameDocument::new(blame, dark)),
+            Err(err) => Err(t!("blame.error", error = explain_read_error(&err)).into_owned()),
+        };
+        self.load_blame(read, window, cx);
+    }
+
+    /// The path of the file shown as it was in a commit.
+    pub(super) fn open_content(&self) -> Option<&str> {
+        let open = self.center.blame().filter(|open| open.plain)?;
+        Some(&open.path)
+    }
+
+    /// Shows a file as it is in the selected commit, in place of the commit list.
+    pub fn open_file_content(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(commit) = self.selected_commit_id() else {
+            return;
+        };
+        if !self.may_leave_conflict(cx) {
+            return;
+        }
+        let path = path.to_owned();
+        self.center.show_blame(OpenBlame {
+            commit: commit.clone(),
+            path: path.clone(),
+            line: 0,
+            plain: true,
+            document: None,
+        });
+        // Closing the file goes back to the graph.
+        self.center.forget_diff();
+        let reader = self.reader.clone();
+        let dark = cx.theme().is_dark();
+        let read = move || match reader.file_content(&commit, &path) {
+            Ok(FileContent::Text(lines)) => {
+                let line = |content| BlamedLine {
+                    content,
+                    origin: None,
+                };
+                let file = FileBlame {
+                    path,
+                    is_binary: false,
+                    lines: lines.into_iter().map(line).collect(),
+                    origins: Vec::new(),
+                };
+                Ok(BlameDocument::new(file, dark))
+            }
+            Ok(FileContent::Binary) => Err(t!("file_content.binary").into_owned()),
+            Ok(FileContent::Large(size)) => {
+                Err(t!("file_content.large", size = size_text(size)).into_owned())
+            }
+            Err(err) => {
+                Err(t!("file_content.error", error = explain_read_error(&err)).into_owned())
+            }
+        };
+        self.load_blame(read, window, cx);
+    }
+
+    /// Reads what was just opened, in the background.
+    fn load_blame(
+        &mut self,
+        read: impl FnOnce() -> Result<BlameDocument, String> + Send + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.code_selection.clear();
         self.blame_scroll = VirtualListScrollHandle::new();
         self.diff_focus.focus(window, cx);
-        let reader = self.reader.clone();
-        let dark = cx.theme().is_dark();
-        let task = cx.background_spawn(async move {
-            reader
-                .blame(&commit, &path)
-                .map(|blame| BlameDocument::new(blame, dark))
-                .map_err(|err| explain_read_error(&err))
-        });
+        let task = cx.background_spawn(async move { read() });
         self._blame_load = Some(cx.spawn(async move |this, cx| {
             let document = task.await;
             let _ = this.update(cx, |view, cx| {
@@ -200,6 +264,22 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .text_color(muted)
                 .child(t!("blame.as_of", sha = open.commit.short())),
         )
+        .when(open.plain, |header| {
+            let (listed, blamed) = (open.path.clone(), open.path.clone());
+            header
+                .child(button(
+                    "content-history",
+                    t!("history.open"),
+                    cx,
+                    move |view, _, cx| view.open_history(&listed, cx),
+                ))
+                .child(button(
+                    "content-blame",
+                    t!("blame.open"),
+                    cx,
+                    move |view, window, cx| view.open_blame(&blamed, window, cx),
+                ))
+        })
         .child(button("blame-close", "✕", cx, |view, _, cx| {
             view.close_blame(cx)
         }));
@@ -215,8 +295,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
     };
     let body = match &open.document {
         None => message(t!("status.loading").into_owned()),
-        Some(Err(err)) => message(t!("blame.error", error = err).into_owned()),
-        Some(Ok(doc)) if doc.blame.is_binary => message(t!("blame.binary").into_owned()),
+        Some(Err(err)) => message(err.clone()),
         Some(Ok(doc)) => {
             let sizes = Rc::new(vec![
                 size(px(1.), px(LINE_HEIGHT * view.zoom()));
@@ -265,6 +344,7 @@ fn blame_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> AnyEl
         theme.border,
         theme.muted_foreground,
     );
+    let plain = view.open_content().is_some();
     let origin = line.origin.map(|origin| &doc.blame.origins[origin]);
     let starts_block = index == 0 || doc.blame.lines[index - 1].origin != line.origin;
     let selected = origin.is_some_and(|o| view.selected_commit_id().as_ref() == Some(&o.commit.id));
@@ -319,7 +399,7 @@ fn blame_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> AnyEl
             row.border_t_1().border_color(border)
         })
         .when(selected, |row| row.bg(active))
-        .child(margin)
+        .when(!plain, |row| row.child(margin))
         .child(
             starts_selection(div(), Pane::Blame, cx)
                 .h_full()

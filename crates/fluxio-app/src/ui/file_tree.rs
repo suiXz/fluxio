@@ -6,8 +6,8 @@ use fluxio_core::{ChangeArea, ChangeStatus, FileChange};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Modifiers, ScrollStrategy, TestSupportExt, Window, div,
-    prelude::*,
+    AnyElement, App, Context, Div, ElementId, Modifiers, ScrollStrategy, Stateful, TestSupportExt,
+    Window, div, prelude::*,
 };
 use rust_i18n::t;
 
@@ -298,14 +298,57 @@ pub(super) fn indent(depth: usize) -> f32 {
     depth as f32 * INDENT
 }
 
+/// The row of a folder: how many files it holds, if known, is shown when it is folded.
+pub(super) fn folder_line(
+    id: ElementId,
+    path: &str,
+    name: &str,
+    depth: usize,
+    open: bool,
+    count: Option<String>,
+    cx: &App,
+) -> Stateful<Div> {
+    let theme = cx.theme();
+    let (muted, hover) = (theme.muted_foreground, theme.list_hover);
+    let chevron = match open {
+        true => icons::UNFOLDED,
+        false => icons::FOLDED,
+    };
+    let label = match &count {
+        Some(count) => format!("{path}, {count}"),
+        None => path.to_owned(),
+    };
+    div()
+        .id(id)
+        .aria_label(label)
+        .aria_expanded(open)
+        .h(zoomed(skin(cx).file_row))
+        .w_full()
+        .pl(zoomed(8. + indent(depth)))
+        .pr(zoomed(8.))
+        .rounded(zoomed(skin(cx).row_radius))
+        .cursor_pointer()
+        .hover(move |row| row.bg(hover))
+        .flex()
+        .gap_2()
+        .items_center()
+        .child(Icon::new(chevron).xsmall().text_color(muted))
+        .child(Icon::new(icons::FOLDER).small().text_color(muted))
+        .child(div().flex_1().min_w_0().truncate().child(name.to_owned()))
+        .children(
+            count
+                .filter(|_| !open)
+                .map(|count| div().flex_none().text_xs().text_color(muted).child(count)),
+        )
+}
+
 pub(super) fn folder_row(
     view: &RepoView,
     place: FilePlace,
     folder: Folder,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let (muted, hover) = (theme.muted_foreground, theme.list_hover);
+    let hover = cx.theme().list_hover;
     let (kind, area) = match place {
         FilePlace::Commit => ("folder", None),
         FilePlace::Group(ChangeArea::Unstaged) => ("unstaged-folder", Some(ChangeArea::Unstaged)),
@@ -328,38 +371,23 @@ pub(super) fn folder_row(
             move |view, _, cx| view.toggle_folder_files(area, &path, cx),
         )
     });
-    let chevron = match folder.open {
-        true => icons::UNFOLDED,
-        false => icons::FOLDED,
-    };
     let count = files_label(folder.count);
     let clicked = folder.clone();
     let (entity, path) = (cx.entity().downgrade(), folder.path.clone());
-    let row = div()
-        .id(ElementId::Name(format!("{kind}:{}", folder.path).into()))
+    let id = ElementId::Name(format!("{kind}:{}", folder.path).into());
+    let Folder {
+        path: whole,
+        name,
+        depth,
+        open,
+        ..
+    } = &folder;
+    let row = folder_line(id, whole, name, *depth, *open, Some(count), cx)
         .test_support()
-        .aria_label(format!("{}, {count}", folder.path))
-        .aria_expanded(folder.open)
-        .h(zoomed(skin(cx).file_row))
-        .w_full()
-        .pl(zoomed(8. + indent(folder.depth)))
-        .pr(zoomed(8.))
-        .rounded(zoomed(skin(cx).row_radius))
-        .cursor_pointer()
-        .when(view.folders.is_on(place, &folder.path), |row| row.bg(hover))
-        .hover(move |row| row.bg(hover))
+        .when(view.folders.is_on(place, whole), |row| row.bg(hover))
         .on_click(
             cx.listener(move |view, _, window, cx| view.click_folder(place, &clicked, window, cx)),
         )
-        .flex()
-        .gap_2()
-        .items_center()
-        .child(Icon::new(chevron).xsmall().text_color(muted))
-        .child(Icon::new(icons::FOLDER).small().text_color(muted))
-        .child(div().flex_1().min_w_0().truncate().child(folder.name))
-        .when(!folder.open, |row| {
-            row.child(div().flex_none().text_xs().text_color(muted).child(count))
-        })
         .children(button);
     let Some(area) = area else {
         return row.into_any_element();
