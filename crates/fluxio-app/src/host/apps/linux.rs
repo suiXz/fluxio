@@ -389,7 +389,7 @@ mod tests {
         // Windows has nothing that tells a script from a program.
         #[cfg(unix)]
         {
-            let script = computer.dir.path().join("notes.sh");
+            let script = computer.dir.path().join("notes");
             std::fs::write(&script, "").unwrap();
             assert_eq!(picked(&script), None);
         }
