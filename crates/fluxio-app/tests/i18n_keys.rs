@@ -207,11 +207,12 @@ fn literals(line: &str) -> Vec<String> {
     found
 }
 
-/// File names written like keys in the code.
-const FILE_NAMES: [&str; 5] = [
+/// Names written like keys in the code: files, and Fluxio itself for the desktops of Linux.
+const NAMES: [&str; 6] = [
     "cargo.lock",
     "cmakelists.txt",
     "composer.lock",
+    "io.github.suixz.fluxio",
     "settings.backup.json",
     "settings.json",
 ];
@@ -219,8 +220,8 @@ const FILE_NAMES: [&str; 5] = [
 /// How the programs of Windows end: their names are written like keys too.
 const PROGRAMS: [&str; 2] = [".bat", ".exe"];
 
-fn is_a_file(literal: &str) -> bool {
-    FILE_NAMES.contains(&literal) || PROGRAMS.iter().any(|end| literal.ends_with(end))
+fn is_a_name(literal: &str) -> bool {
+    NAMES.contains(&literal) || PROGRAMS.iter().any(|end| literal.ends_with(end))
 }
 
 /// Whether `key` fits `pattern`, where a `{…}` segment stands for any segment.
@@ -253,7 +254,7 @@ fn every_literal_written_like_a_key_exists() {
     let (mut checked, mut unknown) = (BTreeSet::new(), Vec::new());
     for (path, text) in sources("src") {
         for literal in text.lines().flat_map(literals) {
-            if !looks_like_a_key(&literal) || is_a_file(&literal) {
+            if !looks_like_a_key(&literal) || is_a_name(&literal) {
                 continue;
             }
             if !en.iter().any(|key| fits(key, &literal)) {
