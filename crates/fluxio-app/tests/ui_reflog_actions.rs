@@ -27,7 +27,7 @@ fn open(cx: &mut TestAppContext, prepare: impl FnOnce(&Path)) -> Fixture {
         view,
     };
     fixture.reload(cx);
-    fixture.press(cx, "cmd-y");
+    fixture.press(cx, "secondary-y");
     fixture
 }
 

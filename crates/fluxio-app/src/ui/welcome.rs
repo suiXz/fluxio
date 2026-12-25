@@ -1,10 +1,12 @@
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::Input;
-use gpui_kit::{AnyElement, App, Context, TestSupportExt, Window, div, prelude::*};
+use gpui_kit::{Action, AnyElement, App, Context, TestSupportExt, Window, div, prelude::*};
 use rust_i18n::t;
 
+use super::actions::{CloneRepo, NewRepo, OpenRepo};
 use super::logo::logo;
 use super::shell;
+use super::shortcuts::written_for;
 use super::theme::skin;
 use super::workspace::Workspace;
 use super::zoomed;
@@ -15,6 +17,10 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
     let theme = cx.theme();
     let (muted, danger, hover) = (shell::quiet_text(cx), theme.danger, theme.list_hover);
 
+    let keys = |action: &dyn Action| written_for(action, cx).unwrap_or_default();
+    let open = t!("welcome.open_repo", keys = keys(&OpenRepo));
+    let clone = t!("welcome.clone_repo", keys = keys(&CloneRepo));
+    let new = t!("welcome.new_repo", keys = keys(&NewRepo));
     let mut recent = Vec::new();
     for (i, path) in workspace.settings.recent.iter().enumerate() {
         let shown = path.display().to_string();
@@ -100,17 +106,15 @@ pub fn render(workspace: &Workspace, _: &mut Window, cx: &mut Context<Workspace>
             div()
                 .flex()
                 .gap_2()
-                .child(entry("open-repo", t!("welcome.open_repo"), cx).on_click(
+                .child(entry("open-repo", open, cx).on_click(
                     cx.listener(|workspace, _, window, cx| workspace.prompt_open(window, cx)),
                 ))
-                .child(entry("clone-repo", t!("welcome.clone_repo"), cx).on_click(
+                .child(entry("clone-repo", clone, cx).on_click(
                     cx.listener(|workspace, _, window, cx| workspace.ask_clone(window, cx)),
                 ))
-                .child(
-                    entry("new-repo", t!("welcome.new_repo"), cx).on_click(cx.listener(
-                        |workspace, _, window, cx| workspace.ask_new_repo(None, window, cx),
-                    )),
-                ),
+                .child(entry("new-repo", new, cx).on_click(cx.listener(
+                    |workspace, _, window, cx| workspace.ask_new_repo(None, window, cx),
+                ))),
         )
         .when_some(workspace.error.as_ref(), |page, error| {
             page.child(
@@ -162,6 +166,7 @@ fn entry(
     div()
         .id(id)
         .test_support()
+        .aria_label(text.clone())
         .px_4()
         .py_2()
         .rounded(zoomed(skin(cx).button_radius))

@@ -110,10 +110,7 @@ impl Fixture {
     }
 
     fn type_in(&self, cx: &mut TestAppContext, field: &'static str, text: &str) {
-        let select_all = match cfg!(target_os = "macos") {
-            true => "cmd-a",
-            false => "ctrl-a",
-        };
+        let select_all = "secondary-a";
         self.click(cx, field);
         cx.update_window(self.handle, |_, window, cx| {
             window.render_frame(cx);
@@ -190,7 +187,7 @@ fn a_folder_that_cannot_be_used_is_refused(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn escape_closes_the_window_and_the_shortcut_opens_it(cx: &mut TestAppContext) {
     let f = open(cx);
-    f.key(cx, "cmd-shift-o");
+    f.key(cx, "secondary-shift-o");
     assert!(f.shows(cx, "clone-address"));
     f.key(cx, "escape");
     assert!(!f.shows(cx, "clone-address") && f.shows(cx, "welcome"));
@@ -275,7 +272,7 @@ fn a_clone_goes_on_behind_another_tab(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.run_until_parked();
-    f.key(cx, "cmd-shift-o");
+    f.key(cx, "secondary-shift-o");
     f.type_in(cx, "clone-address", &f.path("lib"));
     f.type_in(cx, "clone-parent", &f.path("new"));
     f.type_in(cx, "clone-name", "copy");

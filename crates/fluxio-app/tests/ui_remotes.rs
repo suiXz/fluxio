@@ -62,10 +62,7 @@ impl Fixture {
     }
 
     fn type_in(&self, cx: &mut TestAppContext, field: &'static str, text: &str) {
-        let select_all = match cfg!(target_os = "macos") {
-            true => "cmd-a",
-            false => "ctrl-a",
-        };
+        let select_all = "secondary-a";
         self.click(cx, field);
         cx.update_window(self.handle, |_, window, cx| {
             window.render_frame(cx);

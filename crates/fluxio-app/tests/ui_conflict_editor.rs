@@ -2,11 +2,11 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use common::{git, open_demo, with_git};
+use common::{SYSTEMS, as_if_on, git, open_demo, with_git};
 use fluxio_app::model::merge_result::{BlockState, Side};
 use fluxio_app::ui::repo_view::RepoView;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, OperatingSystem, TestAppContext};
 
 pub struct Fixture {
     pub _dir: tempfile::TempDir,
@@ -548,13 +548,6 @@ fn new_versions_from_a_terminal_replace_the_open_ones(cx: &mut TestAppContext) {
     );
 }
 
-/// Undo, as the text field binds it on this system.
-const UNDO: &str = if cfg!(target_os = "macos") {
-    "cmd-z"
-} else {
-    "ctrl-z"
-};
-
 impl Fixture {
     fn notification_titles(&self, cx: &mut TestAppContext) -> Vec<String> {
         (0..5usize)
@@ -634,7 +627,7 @@ fn an_undone_choice_leaves_without_asking(cx: &mut TestAppContext) {
     f.click(cx, "operation-resolve");
     f.click(cx, ("conflict-take-left", 0usize));
     f.click(cx, "conflict-result");
-    f.press(cx, UNDO);
+    f.press(cx, "secondary-z");
     assert_eq!(f.blocks(cx), [BlockState::Open]);
     f.press(cx, "escape");
     assert_eq!(f.label(cx, "conflict-editor"), None);
@@ -737,52 +730,70 @@ fn alt_down_goes_to_the_next_conflict(cx: &mut TestAppContext) {
     assert_eq!(f.current(cx), Some(1));
 }
 
+/// The keys that take the left, the right and both.
+fn take_keys(os: OperatingSystem) -> [&'static str; 3] {
+    match os {
+        OperatingSystem::Mac => ["alt-cmd-left", "alt-cmd-right", "alt-cmd-b"],
+        _ => ["alt-left", "alt-right", "alt-b"],
+    }
+}
+
 #[gpui_kit::test]
 fn keys_take_a_side_of_the_current_conflict(cx: &mut TestAppContext) {
-    let f = two_conflicts(cx);
-    f.press(cx, "alt-down");
-    f.press(cx, "alt-down");
-    f.press(cx, "alt-cmd-right");
-    assert_eq!(
-        f.blocks(cx),
-        [BlockState::Open, BlockState::Taken(Side::Right)]
-    );
-    f.press(cx, "alt-up");
-    f.press(cx, "alt-cmd-left");
-    assert_eq!(
-        f.blocks(cx),
-        [
-            BlockState::Taken(Side::Left),
-            BlockState::Taken(Side::Right)
-        ]
-    );
-    // Nothing typed by the keys themselves.
-    assert_eq!(f.text(cx).as_deref(), Some("a\nB1\nc\nd\ne\nF2\ng\n"));
+    for os in SYSTEMS {
+        as_if_on(cx, os);
+        let [left, right, _] = take_keys(os);
+        let f = two_conflicts(cx);
+        f.press(cx, "alt-down");
+        f.press(cx, "alt-down");
+        f.press(cx, right);
+        assert_eq!(
+            f.blocks(cx),
+            [BlockState::Open, BlockState::Taken(Side::Right)],
+            "{os:?}"
+        );
+        f.press(cx, "alt-up");
+        f.press(cx, left);
+        assert_eq!(
+            f.blocks(cx),
+            [
+                BlockState::Taken(Side::Left),
+                BlockState::Taken(Side::Right)
+            ]
+        );
+        // Nothing typed by the keys themselves.
+        assert_eq!(f.text(cx).as_deref(), Some("a\nB1\nc\nd\ne\nF2\ng\n"));
+    }
 }
 
 #[gpui_kit::test]
 fn keys_take_both_then_the_other_order(cx: &mut TestAppContext) {
-    let f = two_conflicts(cx);
-    f.press(cx, "alt-down");
-    f.press(cx, "alt-cmd-b");
-    assert_eq!(f.blocks(cx)[0], BlockState::Both(Side::Left));
-    f.press(cx, "alt-cmd-b");
-    assert_eq!(f.blocks(cx)[0], BlockState::Both(Side::Right));
-    let text = f.text(cx).unwrap();
-    assert!(text.starts_with("a\nB2\nB1\nc\n"), "{text}");
+    for os in SYSTEMS {
+        as_if_on(cx, os);
+        let [_, _, both] = take_keys(os);
+        let f = two_conflicts(cx);
+        f.press(cx, "alt-down");
+        f.press(cx, both);
+        assert_eq!(f.blocks(cx)[0], BlockState::Both(Side::Left), "{os:?}");
+        f.press(cx, both);
+        assert_eq!(f.blocks(cx)[0], BlockState::Both(Side::Right));
+        let text = f.text(cx).unwrap();
+        assert!(text.starts_with("a\nB2\nB1\nc\n"), "{text}");
+    }
 }
 
 #[gpui_kit::test]
 fn cmd_s_saves_when_every_conflict_is_chosen(cx: &mut TestAppContext) {
     let f = two_conflicts(cx);
     let before = f.on_disk("two.txt");
-    f.press(cx, "cmd-s");
+    f.press(cx, "secondary-s");
     assert_eq!(f.on_disk("two.txt"), before);
+    let [left, ..] = take_keys(cx.read(|cx| cx.platform_info().os));
     f.press(cx, "alt-down");
-    f.press(cx, "alt-cmd-left");
+    f.press(cx, left);
     f.press(cx, "alt-down");
-    f.press(cx, "alt-cmd-left");
-    f.press(cx, "cmd-s");
+    f.press(cx, left);
+    f.press(cx, "secondary-s");
     assert_eq!(f.on_disk("two.txt"), "a\nB1\nc\nd\ne\nF1\ng\n");
 }
 
@@ -857,15 +868,10 @@ fn scrolling_one_column_scrolls_the_others(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_text_of_a_read_only_side_is_copied(cx: &mut TestAppContext) {
     let fixture = open(cx, &["README.md"]);
-    let command = if cfg!(target_os = "macos") {
-        "cmd"
-    } else {
-        "ctrl"
-    };
     fixture.click(cx, ("unstaged-file", 0usize));
     fixture.click(cx, "conflict-left");
-    fixture.press(cx, &format!("{command}-a"));
-    fixture.press(cx, &format!("{command}-c"));
+    fixture.press(cx, "secondary-a");
+    fixture.press(cx, "secondary-c");
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert_eq!(copied.as_deref(), Some("a\nmine\nc\n"));
 }

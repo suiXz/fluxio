@@ -205,10 +205,7 @@ fn the_keyboard_commits_and_the_new_commit_is_selected(cx: &mut TestAppContext) 
     let fixture = open(cx, edit);
     fixture.click(cx, "stage-all");
     fixture.type_title(cx, "Everything");
-    let keys = match cfg!(target_os = "macos") {
-        true => "cmd-enter",
-        false => "ctrl-enter",
-    };
+    let keys = "secondary-enter";
     cx.update_window(fixture.handle, |_, window, cx| window.press(keys, cx))
         .unwrap();
     cx.run_until_parked();

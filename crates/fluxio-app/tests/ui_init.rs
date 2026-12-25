@@ -76,10 +76,7 @@ impl Fixture {
     }
 
     fn type_in(&self, cx: &mut TestAppContext, field: &'static str, text: &str) {
-        let select_all = match cfg!(target_os = "macos") {
-            true => "cmd-a",
-            false => "ctrl-a",
-        };
+        let select_all = "secondary-a";
         self.click(cx, field);
         cx.update_window(self.handle, |_, window, cx| {
             window.render_frame(cx);
@@ -117,7 +114,7 @@ fn the_files_of_the_folder_are_told_and_kept(cx: &mut TestAppContext) {
     let folder = f.root.join("notes");
     std::fs::create_dir(&folder).unwrap();
     std::fs::write(folder.join("a.txt"), "a").unwrap();
-    f.key(cx, "cmd-n");
+    f.key(cx, "secondary-n");
     f.type_folder(cx, &folder);
     assert!(
         f.label(cx, "init-note")

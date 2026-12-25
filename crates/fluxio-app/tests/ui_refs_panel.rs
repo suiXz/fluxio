@@ -62,13 +62,13 @@ fn filter_narrows_the_tree(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn cmd_j_toggles_the_panel(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, view) = open_demo(cx);
-    cx.update_window(handle, |_, window, cx| window.press("cmd-j", cx))
+    cx.update_window(handle, |_, window, cx| window.press("secondary-j", cx))
         .unwrap();
     cx.update(|cx| assert!(!view.read(cx).refs_panel_visible()));
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("refs-panel").is_none());
-        window.press("cmd-j", cx);
+        window.press("secondary-j", cx);
     })
     .unwrap();
     cx.update(|cx| assert!(view.read(cx).refs_panel_visible()));
@@ -122,9 +122,9 @@ fn clicking_a_folder_opens_and_closes_it(cx: &mut TestAppContext) {
 fn cmd_alt_f_shows_the_panel_and_types_in_its_filter(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, view) = open_demo(cx);
     cx.update_window(handle, |_, window, cx| {
-        window.press("cmd-j", cx);
+        window.press("secondary-j", cx);
         window.render_frame(cx);
-        window.press("cmd-alt-f", cx);
+        window.press("secondary-alt-f", cx);
     })
     .unwrap();
     cx.update(|cx| assert!(view.read(cx).refs_panel_visible()));

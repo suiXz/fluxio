@@ -9,6 +9,7 @@ use fluxio_app::open_with::OpenWith;
 use fluxio_app::settings::{Column, Settings, SkinName, settings_dir};
 use fluxio_app::ui::actions::{bind_keys, install_menus, register_app_actions};
 use fluxio_app::ui::repo_view::RepoView;
+use fluxio_app::ui::shortcuts::written;
 use fluxio_app::ui::theme::skin;
 use fluxio_app::ui::workspace::Workspace;
 use fluxio_core::Head;
@@ -84,7 +85,7 @@ impl Fixture {
 
     /// Opens the palette, then types.
     fn ask(&self, cx: &mut TestAppContext, text: &str) {
-        self.press(cx, "cmd-p");
+        self.press(cx, "secondary-p");
         assert!(self.is_open(cx));
         self.type_text(cx, text);
     }
@@ -159,8 +160,8 @@ fn the_shortcut_opens_and_closes_it_and_the_keyboard_goes_back(cx: &mut TestAppC
     let row = |cx: &mut TestAppContext| cx.update(|cx| repo.read(cx).selected_row());
     f.press(cx, "down");
     let before = row(cx);
-    for close in ["escape", "cmd-p"] {
-        f.press(cx, "cmd-p");
+    for close in ["escape", "secondary-p"] {
+        f.press(cx, "secondary-p");
         assert!(f.is_open(cx));
         // The field keeps ⇥ and the arrows, the graph does not move.
         f.press(cx, "tab");
@@ -180,7 +181,7 @@ fn escape_closes_it_even_with_a_text_and_so_does_a_click_beside(cx: &mut TestApp
     f.ask(cx, "pull");
     f.press(cx, "escape");
     assert!(!f.is_open(cx));
-    f.press(cx, "cmd-p");
+    f.press(cx, "secondary-p");
     // On the field, then beside.
     f.click_at(cx, 600., 95.);
     assert!(f.is_open(cx));
@@ -194,7 +195,7 @@ fn an_empty_field_lists_the_toolbar(cx: &mut TestAppContext) {
         git(demo, &["stash", "-q", "-u"]);
         git(demo, &["stash", "clear"]);
     });
-    f.press(cx, "cmd-p");
+    f.press(cx, "secondary-p");
     let lines = f.lines(cx);
     assert_eq!(lines[0], "Fetch All Remotes");
     assert_eq!(lines[3], "Create a Branch Here…");
@@ -289,7 +290,7 @@ fn more_than_five_lines_are_folded(cx: &mut TestAppContext) {
 fn typing_chooses_the_first_line_again(cx: &mut TestAppContext) {
     // Without a remote, the second line is the first that can be used.
     let f = open(cx, |demo| drop(git(demo, &["remote", "remove", "origin"])));
-    f.press(cx, "cmd-p");
+    f.press(cx, "secondary-p");
     assert_eq!(f.lines(cx)[0], "Fetch All Remotes — no remote");
     let zoom = |cx: &mut TestAppContext| cx.update(|cx| f.workspace.read(cx).zoom());
     let before = zoom(cx);
@@ -326,7 +327,7 @@ fn the_window_of_a_command_keeps_the_keyboard(cx: &mut TestAppContext) {
     let repo = f.repo(cx);
     cx.update(|cx| assert!(repo.read(cx).prompt().is_some()));
     // A question on screen comes first.
-    f.press(cx, "cmd-p");
+    f.press(cx, "secondary-p");
     assert!(!f.is_open(cx));
     f.type_text(cx, "from-palette");
     f.press(cx, "enter");
@@ -364,7 +365,7 @@ fn the_selected_commit_can_be_picked_and_its_id_typed(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_operation_in_progress_comes_first(cx: &mut TestAppContext) {
     let f = open(cx, conflict);
-    f.press(cx, "cmd-p");
+    f.press(cx, "secondary-p");
     let lines = f.lines(cx);
     assert_eq!(lines[0], "Resolve in Fluxio");
     assert_eq!(lines[1], "Continue — 1 file in conflict");
@@ -377,7 +378,7 @@ fn the_operation_in_progress_comes_first(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn what_runs_git_waits_for_the_end_of_an_action(cx: &mut TestAppContext) {
     let f = open(cx, |_| {});
-    f.press(cx, "cmd-p");
+    f.press(cx, "secondary-p");
     let repo = f.repo(cx);
     cx.update(|cx| repo.update(cx, |repo, cx| repo.fetch(cx)));
     cx.update(|cx| assert!(repo.read(cx).is_acting()));
@@ -410,7 +411,7 @@ fn the_text_goes_to_the_search_of_commits(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn without_a_repository_it_offers_the_application(cx: &mut TestAppContext) {
     let f = blank(cx);
-    f.press(cx, "cmd-p");
+    f.press(cx, "secondary-p");
     let lines = f.lines(cx);
     assert_eq!(lines[0], "Open Repository…");
     assert!(!lines.iter().any(|line| line.contains("Fetch")));
@@ -422,7 +423,7 @@ fn without_a_repository_it_offers_the_application(cx: &mut TestAppContext) {
     f.ask(cx, "clone");
     f.press(cx, "enter");
     // The window that asks what to clone is open.
-    f.press(cx, "cmd-p");
+    f.press(cx, "secondary-p");
     assert!(!f.is_open(cx));
 }
 
@@ -435,7 +436,11 @@ fn a_conflict_not_saved_keeps_its_place(cx: &mut TestAppContext) {
     let path =
         |cx: &mut TestAppContext| cx.update(|cx| repo.read(cx).conflict_path().map(str::to_owned));
     assert_eq!(path(cx).as_deref(), Some("clash.txt"));
-    f.press(cx, "alt-cmd-left");
+    let take_left = match cfg!(target_os = "macos") {
+        true => "alt-cmd-left",
+        false => "alt-left",
+    };
+    f.press(cx, take_left);
     cx.update(|cx| assert!(repo.read(cx).conflict_unsaved(cx)));
     f.ask(cx, "xyz");
     f.press(cx, "enter");
@@ -463,22 +468,21 @@ fn a_branch_is_shown_and_only_checked_out_with_command(cx: &mut TestAppContext) 
     f.ask(cx, "topic/a");
     assert_eq!(f.lines(cx)[0], "topic/a");
     let keys = f.label_of(cx, "palette-keys").unwrap();
-    assert_eq!(
-        keys,
-        "↵ show in the graph, ⌘↵ checkout, ⇥ actions, Esc close"
-    );
+    let second = cx.update(|cx| written("secondary-enter", cx));
+    let expected = format!("↵ show in the graph, {second} checkout, ⇥ actions, Esc close");
+    assert_eq!(keys, expected);
     f.press(cx, "enter");
     assert!(!f.is_open(cx));
     assert_eq!(place(&f, cx), ("main".into(), "Topic a".into()));
     f.ask(cx, "topic/b");
-    f.press(cx, "cmd-enter");
+    f.press(cx, "secondary-enter");
     assert!(!f.is_open(cx));
     assert_eq!(git(&f.demo, &["branch", "--show-current"]), "topic/b");
     // The current branch has nothing to check out.
     f.ask(cx, "topic/b");
     let keys = f.label_of(cx, "palette-keys").unwrap();
     assert_eq!(keys, "↵ show in the graph, ⇥ actions, Esc close");
-    f.press(cx, "cmd-enter");
+    f.press(cx, "secondary-enter");
     assert!(f.is_open(cx));
 }
 
@@ -487,7 +491,7 @@ fn a_tag_still_asks_before_its_checkout(cx: &mut TestAppContext) {
     let f = open(cx, |_| {});
     f.ask(cx, "v1.0");
     assert_eq!(f.lines(cx)[0], "v1.0");
-    f.press(cx, "cmd-enter");
+    f.press(cx, "secondary-enter");
     let repo = f.repo(cx);
     cx.update(|cx| assert!(repo.read(cx).prompt().is_some()));
     assert_eq!(git(&f.demo, &["branch", "--show-current"]), "main");
@@ -516,8 +520,8 @@ fn a_branch_of_another_worktree_opens_it(cx: &mut TestAppContext) {
     });
     f.ask(cx, "topic/a");
     let keys = f.label_of(cx, "palette-keys").unwrap();
-    assert!(keys.contains("⌘↵ go to the worktree"), "{keys}");
-    f.press(cx, "cmd-enter");
+    assert!(keys.contains("↵ go to the worktree"), "{keys}");
+    f.press(cx, "secondary-enter");
     let repo = f.repo(cx);
     cx.update(|cx| {
         let head = &repo.read(cx).snapshot().unwrap().head;
@@ -581,7 +585,7 @@ fn an_action_asks_for_its_branch(cx: &mut TestAppContext) {
     cx.update(|cx| assert!(repo.read(cx).prompt().is_some()));
     f.press(cx, "escape");
     // The next time, the branch is asked again.
-    f.press(cx, "cmd-p");
+    f.press(cx, "secondary-p");
     assert_eq!(f.lines(cx)[0], "Merge a Branch into main…");
 }
 
@@ -617,7 +621,7 @@ fn an_empty_field_starts_with_the_last_choices(cx: &mut TestAppContext) {
         f.ask(cx, text);
         f.press(cx, "enter");
     }
-    f.press(cx, "cmd-p");
+    f.press(cx, "secondary-p");
     let lines = f.lines(cx);
     // Once each, the last one first, and the toolbar is already below.
     let expected = ["topic/a", "topic/b", "Author Column", "Fetch All Remotes"];
@@ -627,7 +631,7 @@ fn an_empty_field_starts_with_the_last_choices(cx: &mut TestAppContext) {
     let repo = f.repo(cx);
     cx.update(|cx| repo.update(cx, |repo, cx| repo.reload(cx)));
     cx.run_until_parked();
-    f.press(cx, "cmd-p");
+    f.press(cx, "secondary-p");
     assert_eq!(f.lines(cx)[0], "topic/b");
 }
 
@@ -678,10 +682,9 @@ fn a_file_opens_its_history_from_head(cx: &mut TestAppContext) {
     f.ask(cx, "kept");
     assert_eq!(f.lines(cx)[0], "palette/kept.txt");
     let keys = f.label_of(cx, "palette-keys").unwrap();
-    assert_eq!(
-        keys,
-        "↵ history, ⌘↵ open in the editor, ⇥ actions, Esc close"
-    );
+    let second = cx.update(|cx| written("secondary-enter", cx));
+    let expected = format!("↵ history, {second} open in the editor, ⇥ actions, Esc close");
+    assert_eq!(keys, expected);
     f.press(cx, "enter");
     cx.update(|cx| {
         let history = repo.read(cx).file_history().unwrap();
@@ -709,7 +712,7 @@ fn a_file_never_committed_opens_its_diff(cx: &mut TestAppContext) {
 fn command_enter_opens_a_file_in_the_editor(cx: &mut TestAppContext) {
     let (f, opened) = open_files(cx);
     f.ask(cx, "kept");
-    f.press(cx, "cmd-enter");
+    f.press(cx, "secondary-enter");
     assert!(!f.is_open(cx));
     assert_eq!(opened.borrow().len(), 1);
     assert!(opened.borrow()[0].ends_with("palette/kept.txt"));
@@ -749,7 +752,7 @@ fn tab_opens_the_actions_of_a_file(cx: &mut TestAppContext) {
     assert_eq!(blame(cx), None);
     cx.update(|cx| assert_eq!(repo.read(cx).diff_path(), Some("palette/changed.txt")));
     // Then the last choices, with the file they are about.
-    f.press(cx, "cmd-p");
+    f.press(cx, "secondary-p");
     assert_eq!(f.lines(cx)[..2], ["Uncommitted Changes", "Blame"]);
 }
 

@@ -3,13 +3,14 @@ mod common;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use common::{menu_items, open_demo};
+use common::{SYSTEMS, as_if_on, menu_items, open_demo};
 use fluxio_app::i18n::{apply_language, apply_saved_language, change_language, current_language};
 use fluxio_app::model::format::{full_date, relative_date};
 use fluxio_app::settings::{Language, Settings};
 use fluxio_app::ui::actions::{install_menus, register_app_actions};
 use fluxio_app::ui::detail_panel::changes_summary;
 use fluxio_app::ui::search_bar::count_label;
+use fluxio_app::ui::shortcuts::written;
 use fluxio_core::{ChangeStatus, FileChange, Timestamp};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, TestAppContext};
@@ -68,6 +69,18 @@ fn french_texts_match_the_current_interface() {
 }
 
 #[gpui_kit::test]
+fn keys_have_their_french_names(cx: &mut TestAppContext) {
+    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    apply_language(Language::Fr);
+    let names = SYSTEMS.map(|os| {
+        as_if_on(cx, os);
+        cx.update(|cx| written("secondary-shift-o", cx))
+    });
+    assert_eq!(names, ["⇧⌘O", "Ctrl+Maj+O", "Ctrl+Maj+O"]);
+    apply_language(Language::En);
+}
+
+#[gpui_kit::test]
 fn switching_language_updates_open_windows(cx: &mut TestAppContext) {
     let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
     let (dir, _demo, handle, view) = open_demo(cx);
@@ -77,7 +90,7 @@ fn switching_language_updates_open_windows(cx: &mut TestAppContext) {
     saved.save(&settings_dir).unwrap();
     cx.update(install_menus);
     cx.update_window(handle, |_, window, cx| {
-        window.press("cmd-f", cx);
+        window.press("secondary-f", cx);
         window.render_frame(cx);
     })
     .unwrap();
@@ -116,7 +129,7 @@ fn choosing_french_in_the_settings_window(cx: &mut TestAppContext) {
     let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
     let (dir, _demo, handle, _view) = open_demo(cx);
     cx.update(register_app_actions);
-    cx.update_window(handle, |_, window, cx| window.press("cmd-,", cx))
+    cx.update_window(handle, |_, window, cx| window.press("secondary-,", cx))
         .unwrap();
     cx.run_until_parked();
     let settings = cx

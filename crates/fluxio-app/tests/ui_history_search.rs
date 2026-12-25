@@ -143,7 +143,7 @@ impl Fixture {
 
     /// Opens the search in a mode, then types and confirms.
     fn ask(&self, cx: &mut TestAppContext, mode: &'static str, text: &str) {
-        self.press(cx, "cmd-f");
+        self.press(cx, "secondary-f");
         self.click(cx, mode);
         self.type_text(cx, text);
         self.press(cx, "enter");
@@ -184,7 +184,7 @@ impl Fixture {
 #[gpui_kit::test]
 fn a_content_is_searched_with_enter(cx: &mut TestAppContext) {
     let f = open(cx, |_| {});
-    f.press(cx, "cmd-f");
+    f.press(cx, "secondary-f");
     f.click(cx, "search-mode-content");
     f.type_text(cx, "check_email");
     assert_eq!(f.count(cx), "↵ to search");
@@ -208,7 +208,7 @@ fn a_content_is_searched_after_a_pause_in_the_typing(cx: &mut TestAppContext) {
         cx.executor().advance_clock(Duration::from_millis(millis));
         f.settle(cx);
     };
-    f.press(cx, "cmd-f");
+    f.press(cx, "secondary-f");
     f.click(cx, "search-mode-content");
     f.type_text(cx, "check");
     pause(cx, 300);
@@ -224,7 +224,7 @@ fn a_content_is_searched_after_a_pause_in_the_typing(cx: &mut TestAppContext) {
     pause(cx, 800);
     assert_eq!(f.count(cx), "0 results");
     // A single letter is too little to start alone.
-    f.press(cx, "cmd-f");
+    f.press(cx, "secondary-f");
     f.type_text(cx, "a");
     pause(cx, 2_000);
     assert_eq!(f.count(cx), "↵ to search");
@@ -322,7 +322,7 @@ fn a_file_or_a_folder_is_searched(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_description_is_searched_at_each_letter(cx: &mut TestAppContext) {
     let f = open(cx, |_| {});
-    f.press(cx, "cmd-f");
+    f.press(cx, "secondary-f");
     f.type_text(cx, "FILTER visible");
     assert_eq!(f.found(cx), ["Notes"]);
     assert_eq!(f.count(cx), "1/1");
@@ -332,7 +332,7 @@ fn the_description_is_searched_at_each_letter(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn filters_add_up(cx: &mut TestAppContext) {
     let f = open(cx, |_| {});
-    f.press(cx, "cmd-f");
+    f.press(cx, "secondary-f");
     f.click(cx, "search-filters");
     f.act(cx, |view, _, cx| {
         view.set_search_author(Some("Leo".to_owned()), cx)
@@ -375,7 +375,7 @@ fn filters_add_up(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_text_and_a_file_are_searched_together(cx: &mut TestAppContext) {
     let f = open(cx, |_| {});
-    f.press(cx, "cmd-f");
+    f.press(cx, "secondary-f");
     f.type_text(cx, "filter");
     f.click(cx, "search-filters");
     f.click(cx, "search-path");
@@ -423,7 +423,7 @@ fn a_commit_that_comes_later_is_searched_too(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_search_can_be_stopped(cx: &mut TestAppContext) {
     let f = open(cx, |_| {});
-    f.press(cx, "cmd-f");
+    f.press(cx, "secondary-f");
     f.click(cx, "search-mode-content");
     f.type_text(cx, "check_email");
     let progress = |cx: &mut TestAppContext| {
@@ -455,12 +455,12 @@ fn the_last_search_is_offered_again(cx: &mut TestAppContext) {
     let f = open(cx, |_| {});
     f.ask(cx, "search-mode-content", "check_email");
     f.press(cx, "escape");
-    f.press(cx, "cmd-f");
+    f.press(cx, "secondary-f");
     assert_eq!(f.count(cx), "↵ to search");
     f.press(cx, "enter");
     assert_eq!(f.count(cx), "1/3");
     // The whole text is selected: typing replaces it.
-    f.press(cx, "cmd-f");
+    f.press(cx, "secondary-f");
     f.type_text(cx, "nowhere");
     f.press(cx, "enter");
     assert_eq!(f.count(cx), "0 results");
@@ -486,7 +486,7 @@ fn a_partial_clone_is_not_searched_for_content(cx: &mut TestAppContext) {
         view.search_for("x", window, cx);
         view.set_search_mode(SearchMode::File, window, cx);
     });
-    f.press(cx, "cmd-f");
+    f.press(cx, "secondary-f");
     f.type_text(cx, "form.rs");
     f.press(cx, "enter");
     assert_eq!(f.found(cx).len(), 2);

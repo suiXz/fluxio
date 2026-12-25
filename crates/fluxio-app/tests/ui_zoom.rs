@@ -2,13 +2,14 @@ mod common;
 
 use std::path::Path;
 
-use common::{git, make_demo, open_test_window};
+use common::{SYSTEMS, as_if_on, git, make_demo, open_test_window};
 use fluxio_app::settings::{Column, Settings, WheelZoom};
 use fluxio_app::ui::actions::{ZoomOut, ZoomReset};
 use fluxio_app::ui::workspace::Workspace;
-use gpui_kit::test::TestWindowExt;
+use gpui_kit::test::{TestEventExt, TestWindowExt};
 use gpui_kit::{
-    AnyWindowHandle, AppContext, Bounds, ElementId, Entity, Pixels, TestAppContext, px,
+    AnyWindowHandle, AppContext, Bounds, ElementId, Entity, Modifiers, OperatingSystem, Pixels,
+    ScrollDelta, TestAppContext, point, px,
 };
 
 fn open_workspace(
@@ -58,19 +59,48 @@ fn zoom_keys_work_in_a_repository_window(cx: &mut TestAppContext) {
     let demo = make_demo(dir.path());
     let settings = dir.path().join("settings");
     let (handle, workspace) = open_workspace(cx, &settings, Some(&demo));
-    cx.update_window(handle, |_, window, cx| window.press("cmd-=", cx))
+    cx.update_window(handle, |_, window, cx| window.press("secondary-=", cx))
         .unwrap();
     assert_eq!(zoom(cx, &workspace), 1.1);
     cx.update_window(handle, |_, window, cx| {
-        window.press("cmd--", cx);
-        window.press("cmd--", cx);
+        window.press("secondary--", cx);
+        window.press("secondary--", cx);
     })
     .unwrap();
     assert_eq!(zoom(cx, &workspace), 0.9);
-    cx.update_window(handle, |_, window, cx| window.press("cmd-à", cx))
+    cx.update_window(handle, |_, window, cx| window.press("secondary-à", cx))
         .unwrap();
     assert_eq!(zoom(cx, &workspace), 1.0);
     assert_eq!(Settings::load(&settings).zoom, 1.0);
+}
+
+#[gpui_kit::test]
+fn the_wheel_zooms_with_the_key_of_the_system(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    for os in SYSTEMS {
+        as_if_on(cx, os);
+        let (handle, workspace) = open_workspace(cx, &dir.path().join(format!("{os:?}")), None);
+        let turn = |cx: &mut TestAppContext, keys: Modifiers| {
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                window.change_modifiers(keys, cx);
+                let up = ScrollDelta::Pixels(point(px(0.), px(45.)));
+                window.scroll("welcome", up, cx);
+                window.change_modifiers(Modifiers::default(), cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            zoom(cx, &workspace)
+        };
+        let command = cx.update(|cx| Modifiers::secondary_key(cx));
+        let other = match os {
+            OperatingSystem::Mac => Modifiers::control(),
+            _ => Modifiers::super_key(),
+        };
+        assert_eq!(turn(cx, Modifiers::default()), 1.0, "{os:?}");
+        assert_eq!(turn(cx, other), 1.0, "{os:?}");
+        assert_eq!(turn(cx, command), 1.1, "{os:?}");
+    }
 }
 
 #[test]
@@ -152,7 +182,7 @@ fn the_whole_layout_follows_the_zoom(cx: &mut TestAppContext) {
         all
     };
     let normal = measure(cx);
-    for (key, times, zoom) in [("cmd-=", 5, 1.5), ("cmd--", 8, 0.7)] {
+    for (key, times, zoom) in [("secondary-=", 5, 1.5), ("secondary--", 8, 0.7)] {
         press(cx, handle, key, times);
         for ((name, before), (_, after)) in normal.iter().zip(measure(cx)) {
             assert!(
@@ -192,7 +222,7 @@ fn zooming_stays_on_the_same_commits(cx: &mut TestAppContext) {
     };
     let before = top(cx);
     assert!(before > 30, "{before}");
-    for (key, times) in [("cmd-=", 4), ("cmd-0", 1)] {
+    for (key, times) in [("secondary-=", 4), ("secondary-0", 1)] {
         press(cx, handle, key, times);
         let after = top(cx);
         assert!(before.abs_diff(after) <= 1, "{before} then {after}");
@@ -219,7 +249,7 @@ fn the_diff_and_its_navigation_follow_the_zoom(cx: &mut TestAppContext) {
     let settings = dir.path().join("settings");
     let (handle, workspace) = open_workspace(cx, &settings, Some(&repo));
     let view = cx.update(|cx| workspace.read(cx).active_repo().unwrap().clone());
-    press(cx, handle, "cmd-=", 5);
+    press(cx, handle, "secondary-=", 5);
     click(cx, handle, ("detail-file", 0usize));
     assert_eq!(
         bounds(cx, handle, ("diff-hunk", 0usize)).size.height,
@@ -248,7 +278,7 @@ fn the_message_stays_readable_beside_every_column(cx: &mut TestAppContext) {
     for column in [Column::Author, Column::Date, Column::Sha] {
         cx.update(|cx| view.update(cx, |view, cx| view.toggle_column(column, cx)));
     }
-    press(cx, handle, "cmd-=", 5);
+    press(cx, handle, "secondary-=", 5);
     let message = bounds(cx, handle, ("commit-message", 3usize));
     let header = bounds(cx, handle, "header-message");
     assert!(message.size.width >= px(240.), "{message:?}");

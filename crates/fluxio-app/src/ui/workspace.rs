@@ -512,7 +512,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// ⌘ + scroll wheel: up zooms in, down zooms out.
+    /// ⌘, or Ctrl, + scroll wheel: up zooms in, down zooms out.
     pub fn wheel_zoom(&mut self, delta_y: f32, cx: &mut Context<Self>) {
         let steps = self.wheel.feed(delta_y);
         let change = if steps > 0 {
@@ -564,12 +564,12 @@ impl Render for Workspace {
             cx,
         );
         let this = cx.entity().downgrade();
-        // Captured before any scrollable child, so ⌘ + wheel zooms instead of scrolling.
+        // Captured before any scrollable child, so that ⌘ or Ctrl + wheel zooms instead of scrolling.
         let wheel_zoom = canvas(
             |_, _, _| {},
             move |_, _, window, _| {
                 window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
-                    if phase == DispatchPhase::Capture && event.modifiers.platform {
+                    if phase == DispatchPhase::Capture && event.modifiers.secondary(cx) {
                         let delta_y: f32 = event.delta.pixel_delta(px(20.)).y.into();
                         let _ = this.update(cx, |workspace, cx| workspace.wheel_zoom(delta_y, cx));
                         cx.stop_propagation();

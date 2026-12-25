@@ -17,13 +17,14 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::actions::{REPO_VIEW, Search, TogglePalette};
+use super::actions::{Search, TogglePalette};
 use super::branch_actions::backdrop;
 use super::commands::{Command, CommandId, RepoCommand, app_commands};
 use super::file_commands::{FileAction, FileApps, FileList};
 use super::operation_banner::operation_title;
 use super::ref_commands::{BranchChoice, RefAction};
 use super::repo_view::RepoView;
+use super::shortcuts::{written, written_for};
 use super::theme::skin;
 use super::workspace::Workspace;
 use super::{icons, zoomed};
@@ -476,7 +477,7 @@ impl CommandPalette {
             "backspace" if self.page.is_some() && self.state.read(cx).query(cx).is_empty() => {
                 self.leave_page(window, cx);
             }
-            "enter" if modifiers.platform => {
+            "enter" if modifiers.secondary(cx) => {
                 let command = self.chosen(cx).and_then(|line| self.second(line, cx));
                 if let Some(command) = command.filter(|c| c.reason.is_none()) {
                     self.finish(Choice::Run(command.id), cx);
@@ -550,7 +551,7 @@ impl CommandPalette {
         Some(page)
     }
 
-    /// What ⌘↵ does.
+    /// What ⌘↵, or Ctrl+↵, does.
     fn second(&self, line: &Line, cx: &App) -> Option<Command> {
         let Choice::Run(CommandId::Repo(command)) = &line.choice else {
             return None;
@@ -597,7 +598,7 @@ impl CommandPalette {
                     CommandId::Repo(RepoCommand::File(..)) => t!("palette.key.edit"),
                     _ => t!("palette.key.checkout"),
                 };
-                keys.push(("⌘↵".to_owned(), what.into_owned()));
+                keys.push((written("secondary-enter", cx), what.into_owned()));
             }
             if self.opens(line).is_some() {
                 keys.push(("⇥".to_owned(), t!("palette.key.actions").into_owned()));
@@ -743,11 +744,11 @@ fn item(line: Line) -> CommandItem {
     CommandItem::new()
         .label(spoken)
         .disabled(line.reason.is_some())
-        .child(move |window, cx| row(&line, window, cx))
+        .child(move |_, cx| row(&line, cx))
 }
 
 /// The icon, the name with the letters found, then what is to know about it.
-fn row(line: &Line, window: &Window, cx: &App) -> AnyElement {
+fn row(line: &Line, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let action: Option<Box<dyn Action>> = match &line.choice {
         Choice::Run(id) => id.action(),
@@ -787,9 +788,9 @@ fn row(line: &Line, window: &Window, cx: &App) -> AnyElement {
                 .child(note.clone())
         }))
         .children(
-            action.and_then(|action| {
-                Kbd::binding_for_action(action.as_ref(), Some(REPO_VIEW), window)
-            }),
+            action
+                .and_then(|action| written_for(action.as_ref(), cx))
+                .map(Kbd::label),
         )
         .into_any_element()
 }

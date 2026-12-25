@@ -323,14 +323,7 @@ impl Fixture {
     fn write_message(&self, cx: &mut TestAppContext, label: &str, text: &str) {
         self.choose(cx, label);
         cx.update_window(self.handle, |_, window, cx| {
-            window.press(
-                if cfg!(target_os = "macos") {
-                    "cmd-a"
-                } else {
-                    "ctrl-a"
-                },
-                cx,
-            );
+            window.press("secondary-a", cx);
             window.input(text, cx);
         })
         .unwrap();

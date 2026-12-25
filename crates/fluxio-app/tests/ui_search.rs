@@ -9,7 +9,7 @@ use gpui_kit::{AppContext, TestAppContext};
 fn typing_a_query_selects_the_first_match(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, view) = open_demo(cx);
     cx.update_window(handle, |_, window, cx| {
-        window.press("cmd-f", cx);
+        window.press("secondary-f", cx);
         window.render_frame(cx);
         window.input("report", cx);
     })
@@ -40,7 +40,7 @@ fn typing_a_query_selects_the_first_match(cx: &mut TestAppContext) {
 fn escape_closes_the_search(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, view) = open_demo(cx);
     cx.update_window(handle, |_, window, cx| {
-        window.press("cmd-f", cx);
+        window.press("secondary-f", cx);
         window.render_frame(cx);
         assert!(window.find("search-bar").visible());
         window.press("escape", cx);
@@ -61,7 +61,7 @@ fn no_match_reads_zero_results() {
 fn arrows_in_the_search_field_move_between_matches(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, _view) = open_demo(cx);
     cx.update_window(handle, |_, window, cx| {
-        window.press("cmd-f", cx);
+        window.press("secondary-f", cx);
         window.render_frame(cx);
         window.input("report", cx);
     })

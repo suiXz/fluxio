@@ -404,10 +404,7 @@ fn with_the_setting_a_modified_submodule_is_left_and_named(cx: &mut TestAppConte
 impl Fixture {
     /// Types in a field of the open window, over what is there.
     fn type_in(&self, cx: &mut TestAppContext, field: &'static str, text: &str) {
-        let select_all = match cfg!(target_os = "macos") {
-            true => "cmd-a",
-            false => "ctrl-a",
-        };
+        let select_all = "secondary-a";
         self.click(cx, field);
         cx.update_window(self.handle, |_, window, cx| {
             window.render_frame(cx);

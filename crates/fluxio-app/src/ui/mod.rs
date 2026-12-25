@@ -45,6 +45,7 @@ pub mod selection_panel;
 pub mod settings_window;
 pub mod setup;
 pub mod shell;
+pub mod shortcuts;
 pub mod submodule_actions;
 pub mod tab_bar;
 pub mod tag_actions;

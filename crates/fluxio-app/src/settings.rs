@@ -425,7 +425,7 @@ pub fn config_dir() -> PathBuf {
     System::HERE.config_dir(&home, |name| std::env::var_os(name))
 }
 
-/// Turns ⌘ + scroll-wheel distance into zoom steps (positive: zoom in).
+/// Turns scroll-wheel distance into zoom steps (positive: zoom in).
 #[derive(Debug, Default)]
 pub struct WheelZoom {
     pending: f32,

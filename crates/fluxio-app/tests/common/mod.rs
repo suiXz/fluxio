@@ -4,9 +4,23 @@ use std::path::{Path, PathBuf};
 
 pub use fluxio_testkit::{git, make_demo};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext, Bounds, Entity, Point, Render, TestAppContext, Window,
-    WindowBounds, WindowOptions, px, size,
+    AnyWindowHandle, App, AppContext, Bounds, Entity, OperatingSystem, PlatformInfo,
+    PlatformTarget, Point, Render, TestAppContext, Window, WindowBounds, WindowOptions, px, size,
 };
+
+/// The systems Fluxio is made for.
+pub const SYSTEMS: [OperatingSystem; 3] = [
+    OperatingSystem::Mac,
+    OperatingSystem::Linux,
+    OperatingSystem::Windows,
+];
+
+/// The next windows open as if on another system: every computer checks the keys of the three.
+pub fn as_if_on(cx: &mut TestAppContext, os: OperatingSystem) {
+    let target = PlatformTarget::Native;
+    cx.set_platform_info(PlatformInfo { os, target });
+    cx.update(|cx| cx.clear_key_bindings());
+}
 
 /// Finds no git program: a real search would run the profile of the user's shell.
 pub fn without_git(cx: &mut App) {

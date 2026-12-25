@@ -11,10 +11,12 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::actions::OpenRepo;
 use super::clone_view::CloneView;
 use super::icons;
 use super::repo_view::RepoView;
 use super::shell;
+use super::shortcuts::written_for;
 use super::theme::skin;
 use super::workspace::Workspace;
 use super::zoomed;
@@ -177,6 +179,8 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
         ..
     } = shell::header(cx);
     let radius = skin(cx).row_radius;
+    let keys = written_for(&OpenRepo, cx).unwrap_or_default();
+    let open = SharedString::from(t!("tabs.open_repo", keys = keys));
     div()
         .id("tab-bar")
         .test_support()
@@ -196,7 +200,7 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
             div()
                 .id("tab-open")
                 .test_support()
-                .aria_label(t!("tabs.open_repo"))
+                .aria_label(open.clone())
                 .flex_none()
                 .h(zoomed(TAB_HEIGHT))
                 .px_2()
@@ -207,9 +211,7 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
                 .cursor_pointer()
                 .on_mouse_down(MouseButton::Left, keep_window)
                 .hover(move |d| d.bg(hover))
-                .tooltip(|window, cx| {
-                    Tooltip::new(SharedString::from(t!("tabs.open_repo"))).build(window, cx)
-                })
+                .tooltip(move |window, cx| Tooltip::new(open.clone()).build(window, cx))
                 .on_click(cx.listener(|workspace, _, window, cx| workspace.prompt_open(window, cx)))
                 .on_drop(cx.listener(|workspace, dragged: &DraggedTab, _, cx| {
                     workspace.move_tab(&dragged.path, 0, cx)

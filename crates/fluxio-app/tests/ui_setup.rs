@@ -418,8 +418,10 @@ fn after_an_update_the_tabs_come_back_once_the_screen_is_left(cx: &mut TestAppCo
     assert!(fixture.label(cx, "commit-list").is_some());
     assert_eq!(fixture.settings().session.tabs.len(), 1);
     // The keyboard goes to the repository.
-    cx.update_window(fixture.handle, |_, window, cx| window.press("cmd-f", cx))
-        .unwrap();
+    cx.update_window(fixture.handle, |_, window, cx| {
+        window.press("secondary-f", cx)
+    })
+    .unwrap();
     assert!(fixture.label(cx, "search-bar").is_some());
 }
 

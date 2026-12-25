@@ -108,7 +108,7 @@ impl Fixture {
     }
 
     fn copy(&self, cx: &mut TestAppContext) -> Option<String> {
-        self.press(cx, "cmd-c");
+        self.press(cx, "secondary-c");
         copied(cx)
     }
 
@@ -162,7 +162,7 @@ fn a_double_click_selects_a_word(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn everything_is_selected_with_the_keyboard(cx: &mut TestAppContext) {
     let fixture = open(cx, BEFORE, AFTER, true);
-    fixture.press(cx, "cmd-a");
+    fixture.press(cx, "secondary-a");
     assert_eq!(
         fixture.copy(cx).as_deref(),
         Some("start\n  old one\n  old two\n  new one\n\n  new two\nend")
