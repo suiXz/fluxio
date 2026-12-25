@@ -22,7 +22,7 @@ use super::selection_panel::selection_menu;
 use super::tag_actions::tag_entries;
 use super::theme::{lane_hsla, muted_on, rgb_hex, selection, skin};
 use super::worktree_actions::WorktreeSource;
-use super::{scrolling, tall, working, zoomed};
+use super::{roomy, scrolling, working, zoomed};
 use crate::model::column_widths::{ColumnWidths, SizedColumn};
 use crate::model::format::{display_summary, initials, now_seconds, relative_date, tag_summary};
 use crate::model::graph_column::GraphColumn;
@@ -646,7 +646,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             }),
         )
         .context_menu(move |menu, window, cx| {
-            let menu = tall(menu, window);
+            let menu = roomy(menu, window);
             if let Some(view) = entity.upgrade()
                 && view.read(cx).has_several()
             {
