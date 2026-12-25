@@ -326,6 +326,22 @@ impl GitAction {
         self.facts().sends
     }
 
+    /// Whether git may sign what the action makes.
+    pub(super) fn signs(&self) -> bool {
+        self.can_go_unsigned() || self.facts().conflicts == Conflicts::Operation
+    }
+
+    /// Whether the action, stopped by its signature, can run again as it is without one.
+    pub fn can_go_unsigned(&self) -> bool {
+        matches!(
+            self,
+            GitAction::Commit { .. }
+                | GitAction::Amend { .. }
+                | GitAction::CreateTag { .. }
+                | GitAction::Continue(_)
+        )
+    }
+
     /// Whether the action only changes the index.
     pub fn is_index_only(&self) -> bool {
         self.facts().index_only

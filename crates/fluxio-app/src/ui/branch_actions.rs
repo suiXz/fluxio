@@ -633,7 +633,7 @@ impl RepoView {
 
     /// Runs git in the background, one action at a time.
     pub fn run_action(&mut self, action: GitAction, cx: &mut Context<Self>) {
-        self.start_action(action, None, cx);
+        self.start_action(action, Way::Usual, cx);
     }
 
     /// Runs `action` again once git has forgotten the login it has for the repository at `refused`.
@@ -644,10 +644,15 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         forget_logins(&refused, cx);
-        self.start_action(action, Some(refused), cx);
+        self.start_action(action, Way::OtherLogin(refused), cx);
     }
 
-    fn start_action(&mut self, action: GitAction, refused: Option<String>, cx: &mut Context<Self>) {
+    /// Runs `action` again without the signature that could not be made.
+    pub(super) fn run_unsigned(&mut self, action: GitAction, cx: &mut Context<Self>) {
+        self.start_action(action, Way::Unsigned, cx);
+    }
+
+    fn start_action(&mut self, action: GitAction, way: Way, cx: &mut Context<Self>) {
         if matches!(action, GitAction::Merge { .. }) && !self.is_acting() {
             self.last_merge = Some(action.clone());
         }
@@ -723,8 +728,10 @@ impl RepoView {
                         Work::<_>::start(asker, &program.path.clone(), env, move |env, _| {
                             let (program, root) = (program.path.clone(), root.clone());
                             let mut git = Git { program, env, root };
-                            if let Some(refused) = &refused {
-                                git = git.forget_login(refused);
+                            match &way {
+                                Way::Usual => {}
+                                Way::OtherLogin(refused) => git = git.forget_login(refused),
+                                Way::Unsigned => git.env.unsigned = true,
                             }
                             match is_reported(&action) {
                                 true => git.push_report(&action, &stop).map(Outcome::Pushed),
@@ -856,7 +863,8 @@ impl RepoView {
                         {
                             let is_left_out =
                                 matches!(problem, GitProblem::LargeFilesLeftOut { .. });
-                            if problem.server().is_some() || is_left_out {
+                            let is_unsigned = matches!(problem, GitProblem::CannotSign(_));
+                            if problem.server().is_some() || is_left_out || is_unsigned {
                                 said = failure.said().to_owned();
                                 again = view.way_again(&asked, problem);
                             }
@@ -915,6 +923,14 @@ impl RepoView {
         }));
         cx.notify();
     }
+}
+
+/// How an action runs, when it runs again after a failure.
+enum Way {
+    Usual,
+    /// Once git has forgotten its login for the repository at this address.
+    OtherLogin(String),
+    Unsigned,
 }
 
 impl Asks for RepoView {
@@ -1011,6 +1027,10 @@ impl RepoView {
         | GitProblem::LargeFilesLeftOut { .. } = problem
         {
             return Some(Again::Retry(action.clone()));
+        }
+        if let GitProblem::CannotSign(_) = problem {
+            let unsigned = || Again::Unsigned(action.clone());
+            return action.can_go_unsigned().then(unsigned);
         }
         if let GitProblem::KeyRefused { .. } = problem {
             return Some(Again::Keys);

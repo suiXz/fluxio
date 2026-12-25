@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use super::SubmoduleWork;
 use crate::large_files::LeftOut;
 use crate::server::Server;
+use crate::signing::SigningProblem;
 
 /// What went wrong.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -96,6 +97,8 @@ pub enum GitProblem {
     InvalidPlan,
     /// The program, and why it does not run.
     CannotRun(String, String),
+    /// What was to be signed is not.
+    CannotSign(SigningProblem),
     /// A tag of that name exists here already.
     TagExists,
     /// The tag is not on the object it was seen on any more.

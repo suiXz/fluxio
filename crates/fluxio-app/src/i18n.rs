@@ -7,11 +7,13 @@ use fluxio_core::ReadError;
 use fluxio_git::OpenError;
 use fluxio_git::actions::GitProblem;
 use fluxio_git::server::Server;
+use fluxio_git::signing::SigningProblem;
 use gpui_kit::component::input::{Copy, Cut, InputState, Paste, SelectAll};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{App, Entity, Window};
 use rust_i18n::t;
 
+use crate::host::{self, System};
 use crate::settings::{Language, Settings, change_settings, settings_dir};
 use crate::ui::actions::install_menus;
 
@@ -99,6 +101,22 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::SeriesBlocked => t!("pick.series.blocked"),
         GitProblem::CannotFastForward => t!("merge.diverged"),
         GitProblem::InvalidPlan => t!("rebase.invalid_plan"),
+        GitProblem::CannotSign(problem) => match problem {
+            SigningProblem::NoKey(key) if key.is_empty() => t!("signing.failed.no_key"),
+            SigningProblem::NoKey(key) => {
+                let key = System::HERE.shown_path(Path::new(key), host::home().as_deref());
+                t!("signing.failed.key_gone", key = key)
+            }
+            SigningProblem::NoGpg => t!("signing.failed.no_gpg"),
+            SigningProblem::CannotAsk => {
+                t!(
+                    "signing.failed.cannot_ask",
+                    pinentry = System::HERE.pinentry()
+                )
+            }
+            SigningProblem::GaveUp => t!("signing.failed.gave_up"),
+            SigningProblem::Other => t!("signing.failed.other"),
+        },
         GitProblem::TagExists => t!("tag.exists"),
         GitProblem::TagMoved => t!("tag.moved"),
         GitProblem::TagExistsOnRemote => t!("tag.exists_on_remote"),

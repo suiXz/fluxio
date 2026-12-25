@@ -1,7 +1,9 @@
+use fluxio_app::host::System;
 use fluxio_app::i18n::{apply_language, explain_git_problem};
 use fluxio_app::settings::Language;
 use fluxio_git::actions::GitProblem;
 use fluxio_git::server::Server;
+use fluxio_git::signing::SigningProblem;
 
 fn problems() -> Vec<GitProblem> {
     let server = |user: Option<&str>| Server {
@@ -29,6 +31,12 @@ fn problems() -> Vec<GitProblem> {
         GitProblem::ChangedSince(vec!["a.txt".into()]),
         GitProblem::FilesInTheWay(vec!["a.txt".into()]),
         GitProblem::IntentToAdd(vec!["a.txt".into()]),
+        GitProblem::CannotSign(SigningProblem::NoKey(String::new())),
+        GitProblem::CannotSign(SigningProblem::NoKey("/keys/a.pub".into())),
+        GitProblem::CannotSign(SigningProblem::NoGpg),
+        GitProblem::CannotSign(SigningProblem::CannotAsk),
+        GitProblem::CannotSign(SigningProblem::GaveUp),
+        GitProblem::CannotSign(SigningProblem::Other),
         GitProblem::OtherBranch,
         GitProblem::Diverged,
         GitProblem::UpstreamGone,
@@ -87,6 +95,15 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
             "These files were changed since, or are in the way. Nothing was changed: put them aside, then undo again.",
             "Git would replace these files for good. Nothing was changed: move them first, or start again to see them all.",
             "Git cannot keep these files, added without their content: undoing would be impossible. Nothing was changed: stage or unstage them first.",
+            "No key was chosen to sign. Choose one in the settings. Your message and your files are untouched.",
+            "The signing key /keys/a.pub cannot be found. Choose another one.",
+            "GPG, which signs your commits, cannot be run. Install it, or sign with an SSH key.",
+            &format!(
+                "GPG could not ask for your passphrase. Install {}, then try again. Your message and your files are untouched.",
+                System::HERE.pinentry()
+            ),
+            "GPG did not get your passphrase: nothing was signed. Your message and your files are untouched.",
+            "GPG could not sign. Your message and your files are untouched.",
             "Another branch was checked out in the meantime: nothing was changed.",
             "Your branch and the remote one both have new commits. Your branch was not changed.",
             "The followed branch does not exist any more on the remote.",

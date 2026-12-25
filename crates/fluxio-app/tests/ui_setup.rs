@@ -7,6 +7,7 @@ use common::{as_if_on, choose_in_menu, make_demo, set_up};
 use fluxio_app::git_choice::{GitSearch, current_git};
 use fluxio_app::i18n::{apply_language, current_language};
 use fluxio_app::settings::{Appearance, Language, Settings, SettingsDir, SkinName};
+use fluxio_app::ui::connections::SshFolder;
 use fluxio_app::ui::settings_window::open_settings;
 use fluxio_app::ui::workspace::open_workspace_window;
 use fluxio_app::ui::{actions, theme};
@@ -563,4 +564,44 @@ fn the_git_of_the_app_is_chosen_in_settings_and_follows_the_app(cx: &mut TestApp
     cx.update(fluxio_app::git_choice::search_again);
     cx.run_until_parked();
     cx.update(|cx| assert_eq!(current_git(cx).unwrap().path, Path::new(BUNDLED)));
+}
+
+#[gpui_kit::test]
+fn commits_are_signed_with_the_key_chosen_in_settings(cx: &mut TestAppContext) {
+    let git = git_with(SIGNED);
+    let fixture = launch(cx, &[git.1], |settings, _| settings.welcomed = true);
+    let keys = git.0.path().join("keys");
+    std::fs::create_dir(&keys).unwrap();
+    cx.update(|cx| cx.set_global(SshFolder(keys.clone())));
+    let settings = fixture.settings_window(cx, 2);
+    let choice = |i: usize| ("settings-signing", i);
+    assert_eq!(settings.label(cx, choice(0)).unwrap(), "No ✓");
+    assert_eq!(settings.label(cx, "settings-signing-key"), None);
+    // Without any key, there is nothing to write yet.
+    settings.click(cx, choice(1));
+    assert_eq!(config(&git), SIGNED);
+    assert!(settings.label(cx, "settings-signing-make").is_some());
+    let made = std::process::Command::new("ssh-keygen")
+        .args(["-q", "-t", "ed25519", "-N", "", "-C", "alice", "-f"])
+        .arg(keys.join("id_test"))
+        .status();
+    assert!(made.unwrap().success());
+    for page in [3usize, 2] {
+        settings.click(cx, ("settings-page", page));
+    }
+    settings.click(cx, choice(1));
+    assert_eq!(settings.label(cx, choice(1)).unwrap(), "SSH key ✓");
+    let shown = settings.label(cx, "settings-signing-key");
+    assert_eq!(shown.unwrap(), "id_test, alice");
+    assert_eq!(settings.label(cx, "settings-sign-tags").unwrap(), "off");
+    settings.click(cx, "settings-signing-copy");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert!(copied.unwrap().starts_with("ssh-ed25519 "));
+    let written = config(&git);
+    for line in ["format = ssh", "id_test.pub", "gpgSign = true"] {
+        assert!(written.contains(line), "{line} in {written}");
+    }
+    settings.click(cx, choice(0));
+    assert!(config(&git).contains("gpgSign = false"));
+    assert_eq!(settings.label(cx, "settings-signing-copy"), None);
 }

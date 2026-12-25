@@ -47,6 +47,8 @@ pub struct TerminalEnv {
     pub english: bool,
     /// Git asks for a login even when its helpers have one.
     pub without_helpers: bool,
+    /// Commits and tags are not signed, whatever the settings of git say.
+    pub unsigned: bool,
     pub lfs: Lfs,
     /// Where Git LFS writes how far it is.
     pub lfs_progress: Option<PathBuf>,

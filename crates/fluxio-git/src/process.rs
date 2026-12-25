@@ -60,6 +60,11 @@ pub fn git(program: &Path, env: &TerminalEnv, folder: &Path) -> Command {
         // An empty name drops the helpers of every settings file.
         command.args(["-c", "credential.helper="]);
     }
+    if env.unsigned {
+        for key in ["commit.gpgSign", "tag.gpgSign", "tag.forceSignAnnotated"] {
+            command.args(["-c", &format!("{key}=false")]);
+        }
+    }
     if env.lfs == Lfs::NotSetUp {
         for (key, value) in lfs::SETTINGS {
             command.arg("-c");
