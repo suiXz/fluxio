@@ -1237,7 +1237,7 @@ fn stashed_files(prompt: &NamePrompt, cx: &Context<RepoView>) -> Option<impl Int
         .p_2()
         .rounded(zoomed(skin(cx).row_radius))
         .bg(cx.theme().muted)
-        .font_family("Monaco")
+        .font_family(code_font(cx))
         .text_xs()
         .children(files.names.clone());
     let notes = div()
