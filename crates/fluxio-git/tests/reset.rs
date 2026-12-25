@@ -316,6 +316,28 @@ fn files_replaced_for_good_are_named_before_a_hard_reset() {
 }
 
 #[test]
+fn a_hard_reset_to_what_is_not_an_id_never_reaches_git() {
+    let fixture = fixture();
+    // As an option, it would have git write over that file.
+    let to = CommitId::new("--output=a.txt");
+    let refused = Some(GitProblem::InvalidName(to.to_string()));
+    let named = fixture.user.replaced_by(&to);
+    assert_eq!(
+        named.map_err(|failure| failure.problem),
+        Err(refused.clone())
+    );
+    let action = GitAction::ResetBranch {
+        branch: "main".into(),
+        from: fixture.id("HEAD"),
+        to,
+        mode: ResetMode::Hard,
+        replaced: Vec::new(),
+    };
+    assert_eq!(problem(&fixture, &action), refused);
+    assert_eq!(fixture.status(), Vec::<String>::new());
+}
+
+#[test]
 fn a_hard_reset_without_undo_is_refused() {
     let fixture = fixture();
     fixture.write("a.txt", "changed\n");

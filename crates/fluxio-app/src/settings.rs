@@ -137,6 +137,14 @@ impl Language {
             Language::Fr => "Français",
         }
     }
+
+    /// Whether a day can also be typed as `24/12/2026`; `2026-12-24` works in every language.
+    pub fn day_first(self) -> bool {
+        match self {
+            Language::En => false,
+            Language::Fr => true,
+        }
+    }
 }
 
 /// Light or dark colors; follows macOS unless the user picks one.

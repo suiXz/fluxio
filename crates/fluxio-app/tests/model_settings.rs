@@ -279,6 +279,28 @@ fn each_theme_is_saved_by_its_name() {
     }
 }
 
+/// The values the file accepts for a choice, as the error about any other one lists them.
+fn accepted<T: serde::de::DeserializeOwned>() -> Vec<String> {
+    let error = serde_json::from_str::<T>(r#""?""#).err().unwrap();
+    let error = error.to_string();
+    error
+        .split('`')
+        .skip(3)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn every_language_and_every_look_is_listed_under_its_code() {
+    assert_eq!(accepted::<Language>(), Language::ALL.map(Language::code));
+    assert_eq!(
+        accepted::<Appearance>(),
+        Appearance::ALL.map(Appearance::code)
+    );
+    assert_eq!(accepted::<SkinName>(), SkinName::ALL.map(SkinName::code));
+}
+
 #[test]
 fn column_widths_are_first_widths_until_chosen_and_are_saved() {
     let dir = tempfile::tempdir().unwrap();
