@@ -127,16 +127,27 @@ impl RepoView {
 
     pub(super) fn on_extend_down(
         &mut self,
-        _: &ExtendDown,
-        _: &mut Window,
+        extend: &ExtendDown,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.on_working() {
+            return self.on_extend_files_down(extend, window, cx);
+        }
         self.change_selection(cx, |selection, snapshot, current| {
             selection.step(snapshot, current, true)
         });
     }
 
-    pub(super) fn on_extend_up(&mut self, _: &ExtendUp, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_extend_up(
+        &mut self,
+        extend: &ExtendUp,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.on_working() {
+            return self.on_extend_files_up(extend, window, cx);
+        }
         self.change_selection(cx, |selection, snapshot, current| {
             selection.step(snapshot, current, false)
         });

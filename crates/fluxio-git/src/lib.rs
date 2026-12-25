@@ -10,6 +10,7 @@ mod files;
 mod history;
 pub mod identity;
 mod operation;
+mod partial_stash;
 mod process;
 pub mod programs;
 mod rebase;

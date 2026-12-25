@@ -500,6 +500,7 @@ fn stashes(root: &Path) -> Vec<CommitId> {
 fn push(message: &str) -> GitAction {
     GitAction::StashPush {
         message: message.into(),
+        paths: Vec::new(),
     }
 }
 

@@ -294,9 +294,11 @@ pub enum GitAction {
         message: String,
         head: CommitId,
     },
-    /// Puts every uncommitted file aside, new ones included; ignored files stay.
+    /// Puts files aside, new ones included: these ones alone, or every one but the ignored files
+    /// when `paths` is empty.
     StashPush {
         message: String,
+        paths: Vec<String>,
     },
     /// Brings the files of a stash back; the stash stays.
     StashApply {
@@ -748,10 +750,11 @@ impl GitAction {
             }
             GitAction::Commit { .. } => vec!["commit", "--file=-"],
             GitAction::Amend { .. } => vec!["commit", "--amend", "--file=-"],
-            GitAction::StashPush { message } if message.is_empty() => {
+            // A few files take more than one command.
+            GitAction::StashPush { message, .. } if message.is_empty() => {
                 vec!["stash", "push", "--include-untracked"]
             }
-            GitAction::StashPush { message } => {
+            GitAction::StashPush { message, .. } => {
                 vec!["stash", "push", "--include-untracked", "--message", message]
             }
             // Followed by the current number of the stash.
@@ -850,6 +853,12 @@ pub enum GitProblem {
     /// Files added without their content: git cannot put them aside.
     IntentToAdd(Vec<String>),
     StashGone,
+    /// The files to put aside have no change any more.
+    NothingToStash,
+    /// Files to put aside whose changes a stash would lose: they are only staged, or in conflict.
+    CannotStash(Vec<String>),
+    /// The files are in the stash, but what was staged of them still is.
+    StashedButStaged,
     /// The branch to pull is not the current one any more.
     OtherBranch,
     /// Both the branch and the one it follows have commits of their own.
@@ -996,6 +1005,11 @@ impl Git {
         if matches!(action, GitAction::Stage { paths } | GitAction::Unstage { paths } | GitAction::Restore { paths } | GitAction::Clean { paths } if paths.is_empty())
         {
             return Ok(());
+        }
+        if let GitAction::StashPush { message, paths } = action
+            && !paths.is_empty()
+        {
+            return self.stash_files(message, paths, cancelled);
         }
         if let GitAction::Amend { head, .. } = action
             && self.read(&["rev-parse", "HEAD"]).as_deref() != Some(head.as_str())
