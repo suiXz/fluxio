@@ -15,12 +15,13 @@ absolute() { cygpath --windows --absolute "$1"; }
 
 # Inno Setup, which makes the installer: kept with the build, like the licenses.
 inno=target/inno-setup-7.1.1
+# Not $inno.exe: the shell of git would take one for the other.
 if [ ! -f "$inno/ISCC.exe" ]; then
-    curl -fsSLo "$inno.exe" https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
-    echo "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0  $inno.exe" | sha256sum --check --quiet
-    chmod +x "$inno.exe"
+    curl -fsSLo "$inno-installer.exe" https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
+    echo "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0  $inno-installer.exe" | sha256sum --check --quiet
+    chmod +x "$inno-installer.exe"
     # It says nothing by itself when it fails.
-    if ! "$inno.exe" /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /PORTABLE=1 \
+    if ! "$inno-installer.exe" /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /PORTABLE=1 \
         "/DIR=$(absolute "$inno")" "/LOG=$(absolute "$inno.log")"; then
         cat "$inno.log" >&2
         exit 1
