@@ -409,3 +409,119 @@ fn another_branch_is_put_back_while_it_has_not_moved() {
     let failure = fixture.user.run(&back).unwrap_err();
     assert_eq!(failure.problem, Some(GitProblem::HeadMoved));
 }
+
+/// `main` and `apart`, which change different files.
+fn apart() -> Fixture {
+    let fixture = fixture();
+    git(&fixture.demo, &["switch", "-q", "-c", "apart", "main~1"]);
+    write_commit(&fixture.demo, "one.txt", "one\n", "One");
+    write_commit(&fixture.demo, "two.txt", "two\n", "Two");
+    git(&fixture.demo, &["switch", "-q", "main"]);
+    fixture
+}
+
+const CHOSEN: &str = "All of it\n\n- One\n#12 is kept";
+
+fn message(fixture: &Fixture) -> String {
+    git(&fixture.demo, &["log", "-1", "--format=%B"])
+        .trim()
+        .to_owned()
+}
+
+fn problem(fixture: &Fixture, action: &GitAction) -> GitProblem {
+    fixture.user.run(action).unwrap_err().problem.unwrap()
+}
+
+#[test]
+fn a_squash_makes_a_single_commit() {
+    let fixture = apart();
+    // Git refuses this setting next to a squash.
+    git(&fixture.demo, &["config", "merge.ff", "false"]);
+    let before = fixture.id("main");
+    let action = merge(&fixture, "apart", MergeMode::Squash, CHOSEN);
+    fixture.user.run(&action).unwrap();
+    assert_eq!(message(&fixture), CHOSEN);
+    assert_eq!(fixture.id("main~1"), before);
+    assert_eq!(
+        git(&fixture.demo, &["log", "-1", "--format=%P"]),
+        before.as_str()
+    );
+    assert!(fixture.demo.join("one.txt").exists());
+    assert!(fixture.operation().is_none());
+    assert!(fixture.clean());
+}
+
+#[test]
+fn a_squash_refuses_staged_files_and_leaves_them() {
+    let fixture = apart();
+    std::fs::write(fixture.demo.join("mine.txt"), "mine\n").unwrap();
+    git(&fixture.demo, &["add", "mine.txt"]);
+    let action = merge(&fixture, "apart", MergeMode::Squash, CHOSEN);
+    assert_eq!(problem(&fixture, &action), GitProblem::StagedChanges);
+    assert!(!fixture.demo.join("one.txt").exists());
+    assert!(fixture.operation().is_none());
+}
+
+#[test]
+fn a_squash_that_brings_nothing_says_so() {
+    let fixture = apart();
+    let action = merge(&fixture, "apart", MergeMode::Squash, CHOSEN);
+    fixture.user.run(&action).unwrap();
+    let made = fixture.id("main");
+    assert_eq!(problem(&fixture, &action), GitProblem::NothingToMerge);
+    assert_eq!(fixture.id("main"), made);
+    assert!(!fixture.demo.join(".git/SQUASH_MSG").exists());
+}
+
+#[test]
+fn a_conflicting_squash_waits_then_keeps_its_message() {
+    let fixture = fixture();
+    let action = merge(&fixture, "side", MergeMode::Squash, CHOSEN);
+    let failure = fixture.user.run(&action).unwrap_err();
+    assert!(failure.done, "{}", failure.message);
+    assert_eq!(failure.files, ["README.md"]);
+    let operation = fixture.operation().unwrap();
+    assert_eq!(operation.kind, OperationKind::Squash);
+    assert_eq!(operation.commit, Some(fixture.id("side")));
+    let repo = GixRepository::open(&fixture.demo).unwrap();
+    let conflict = repo.conflict("README.md").unwrap();
+    assert_eq!(conflict.right.name, "side");
+    std::fs::write(fixture.demo.join("README.md"), "both\n").unwrap();
+    git(&fixture.demo, &["add", "README.md"]);
+    assert_eq!(fixture.operation().unwrap().kind, OperationKind::Squash);
+    let go_on = GitAction::Continue(OperationKind::Squash);
+    fixture.user.run(&go_on).unwrap();
+    assert_eq!(message(&fixture), CHOSEN);
+    assert!(fixture.operation().is_none());
+    assert!(fixture.clean());
+}
+
+#[test]
+fn an_aborted_squash_leaves_everything_as_it_was() {
+    let fixture = fixture();
+    let before = fixture.id("main");
+    std::fs::write(fixture.demo.join("mine.txt"), "mine\n").unwrap();
+    let action = merge(&fixture, "side", MergeMode::Squash, CHOSEN);
+    fixture.user.run(&action).unwrap_err();
+    let abort = GitAction::Abort(OperationKind::Squash);
+    fixture.user.run(&abort).unwrap();
+    assert_eq!(fixture.id("main"), before);
+    assert!(fixture.operation().is_none());
+    assert_eq!(
+        git(&fixture.demo, &["status", "--porcelain"]),
+        "?? mine.txt"
+    );
+    let left = std::fs::read_dir(fixture.demo.join(".git")).unwrap();
+    let left = left.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    assert_eq!(left.filter(|name| name.contains("SQUASH")).count(), 0);
+}
+
+#[test]
+fn a_squash_started_elsewhere_is_ended_with_the_message_of_git() {
+    let fixture = apart();
+    git(&fixture.demo, &["merge", "-q", "--squash", "apart"]);
+    assert_eq!(fixture.operation().unwrap().kind, OperationKind::Squash);
+    let go_on = GitAction::Continue(OperationKind::Squash);
+    fixture.user.run(&go_on).unwrap();
+    assert_eq!(fixture.subject(), "Squashed commit of the following:");
+}

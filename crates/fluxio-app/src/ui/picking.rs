@@ -11,6 +11,7 @@ use rust_i18n::t;
 use super::branch_actions::{Confirm, Prompt};
 use super::notifications::Failure;
 use super::repo_view::RepoView;
+use super::squash_prompt::Gathered;
 
 /// What an entry of the commit menu does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -341,7 +342,8 @@ impl RepoView {
         let Some(head) = snapshot.head.target() else {
             return;
         };
-        let count = snapshot.only_in(&commit, head).len();
+        let brought = snapshot.only_in(&commit, head);
+        let (count, mut gathered) = (brought.len(), Gathered::new(&brought));
         let remote = |name: &str| {
             let refs = snapshot.refs.iter();
             refs.filter(|r| matches!(r.kind, RefKind::RemoteBranch { .. }))
@@ -358,7 +360,8 @@ impl RepoView {
             message.push_str(&format!(" into {current}"));
         }
         let shown = name.unwrap_or_else(|| commit.short().to_owned());
-        self.ask_merge(commit, shown, count, message, window, cx);
+        gathered.message = message;
+        self.ask_merge(commit, shown, count, gathered, window, cx);
     }
 
     pub(super) fn commit_of(&self, id: &CommitId) -> Option<&fluxio_core::Commit> {

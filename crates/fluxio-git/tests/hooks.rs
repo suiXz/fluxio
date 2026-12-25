@@ -458,3 +458,37 @@ fn a_hook_that_fails_when_tried_says_why() {
     let (hook, _) = try_hook(&fixture, "post-checkout").refusal();
     assert_eq!((hook.code, hook.said.as_str()), (2, "flag 1"));
 }
+
+fn squash(commit: CommitId) -> GitAction {
+    GitAction::Merge {
+        commit,
+        mode: MergeMode::Squash,
+        message: "Side at once".into(),
+    }
+}
+
+#[test]
+fn a_refused_squash_can_be_ended_all_the_same() {
+    let fixture = Fixture::new();
+    let side = fixture.side();
+    fixture.hook("pre-commit", "exit 1");
+    let again = squash(side.clone()).despite("pre-commit").unwrap();
+    fixture.run(squash(side)).refusal();
+    assert!(fixture.run_despite(again).is_done());
+    let root = &fixture.root;
+    assert_eq!(git(root, &["log", "-1", "--format=%s"]), "Side at once");
+}
+
+#[test]
+fn a_squash_whose_hook_is_stopped_leaves_nothing_behind() {
+    let fixture = Fixture::new();
+    let side = fixture.side();
+    fixture.hook("pre-commit", LONG);
+    let head = fixture.head();
+    let heard = fixture.run_until(squash(side), Arc::default(), RunningHook::stop);
+    let (hook, _) = heard.refusal();
+    assert_eq!(hook.why, HookTrouble::Stopped);
+    assert_eq!(fixture.head(), head);
+    assert!(!fixture.root.join(".git/SQUASH_MSG").exists());
+    assert!(!fixture.root.join("side.txt").exists());
+}

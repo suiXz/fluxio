@@ -3,8 +3,11 @@
 use std::path::Path;
 
 use fluxio_core::{CommitId, Operation, OperationKind, Stop};
+use gix::diff::index::Action;
 use gix::state::InProgress;
+use gix::status::tree_index::TrackRenames;
 
+use crate::actions::squashed_branch;
 use crate::series::Sequence;
 
 pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
@@ -17,7 +20,11 @@ pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
         Some(InProgress::CherryPick | InProgress::CherryPickSequence) => OperationKind::CherryPick,
         Some(InProgress::Revert | InProgress::RevertSequence) => OperationKind::Revert,
         // Between two commits of a series, only its list of commits is left.
-        _ => sequence.as_ref()?.kind,
+        _ => match &sequence {
+            Some(sequence) => sequence.kind,
+            None if is_squashing(repo) => OperationKind::Squash,
+            None => return None,
+        },
     };
     let git_dir = repo.git_dir();
     let step = match kind {
@@ -27,6 +34,7 @@ pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
     let commit = match kind {
         OperationKind::CherryPick => head_file(git_dir, "CHERRY_PICK_HEAD"),
         OperationKind::Revert => head_file(git_dir, "REVERT_HEAD"),
+        OperationKind::Squash => squashed_branch(git_dir),
         _ => None,
     };
     let sequence = sequence.filter(|sequence| sequence.kind == kind);
@@ -42,6 +50,26 @@ pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
         series: sequence.map(|sequence| sequence.series(repo)),
         stopped,
     })
+}
+
+/// Whether the changes of a branch wait for their commit. What git wrote then may outlive them.
+fn is_squashing(repo: &gix::Repository) -> bool {
+    if squashed_branch(repo.git_dir()).is_none() {
+        return false;
+    }
+    let (Ok(index), Ok(tree)) = (repo.index_or_empty(), repo.head_tree_id_or_empty()) else {
+        return false;
+    };
+    if index.entries().iter().any(|entry| entry.stage_raw() != 0) {
+        return true;
+    }
+    let mut changed = false;
+    let compared =
+        repo.tree_index_status(&tree, &index, None, TrackRenames::Disabled, |_, _, _| {
+            changed = true;
+            Ok(Action::Break(()))
+        });
+    compared.is_ok() && changed
 }
 
 /// Git notes the commit to amend only when it stops on an `edit`.

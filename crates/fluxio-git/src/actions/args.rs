@@ -2,7 +2,7 @@
 
 use fluxio_core::{CommitId, OperationKind, PushTarget};
 
-use super::{GitAction, GitStage, WorktreeTarget};
+use super::{GitAction, GitStage, MergeMode, WorktreeTarget};
 
 impl GitAction {
     pub(super) fn args(&self) -> Vec<&str> {
@@ -50,7 +50,10 @@ impl GitAction {
             } => vec!["fetch", "--", remote],
             // Followed by the merge.
             GitAction::Pull { remote, .. } => vec!["fetch", remote],
+            // Git has no `merge --abort` for it.
+            GitAction::Abort(OperationKind::Squash) => vec!["reset", "--merge"],
             GitAction::Abort(kind) => vec![command_of(*kind), "--abort"],
+            GitAction::Continue(OperationKind::Squash) => vec!["commit"],
             GitAction::Continue(kind) => vec![command_of(*kind), "--continue"],
             GitAction::SkipCommit(kind) => vec![command_of(*kind), "--skip"],
             GitAction::KeepEmpty => vec!["commit", "--allow-empty", "--no-edit"],
@@ -78,6 +81,12 @@ impl GitAction {
                 vec!["branch", "--force", branch, to.as_str()]
             }
             // The message is the value of -m, whatever it starts with.
+            // `--ff` for the settings that ask for a merge commit: git refuses both together.
+            GitAction::Merge {
+                commit,
+                mode: MergeMode::Squash,
+                message: _,
+            } => vec!["merge", "--ff", "--squash", commit.as_str()],
             GitAction::Merge {
                 commit,
                 mode,
@@ -368,7 +377,7 @@ fn parent_number(mainline: Option<u8>) -> Option<&'static str> {
 /// The git command that runs an operation.
 fn command_of(kind: OperationKind) -> &'static str {
     match kind {
-        OperationKind::Merge => "merge",
+        OperationKind::Merge | OperationKind::Squash => "merge",
         OperationKind::Rebase => "rebase",
         OperationKind::CherryPick => "cherry-pick",
         OperationKind::Revert => "revert",
