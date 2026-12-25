@@ -1,5 +1,6 @@
 //! Uncommitted changes, read without writing anything: not even the index, as `git status` does.
 
+use std::ffi::OsString;
 use std::io::Read;
 use std::path::Path;
 
@@ -41,8 +42,11 @@ struct Found {
     new: Place,
 }
 
-pub fn changes(mut repo: gix::Repository) -> Result<WorkingChanges, ReadError> {
-    make_safe(&mut repo)?;
+pub fn changes(
+    mut repo: gix::Repository,
+    terminal: SearchPath,
+) -> Result<WorkingChanges, ReadError> {
+    make_safe(&mut repo, terminal)?;
     let mut changes = WorkingChanges::default();
     let found = find(&repo)?;
     if found.is_empty() {
@@ -62,10 +66,11 @@ pub fn changes(mut repo: gix::Repository) -> Result<WorkingChanges, ReadError> {
 
 pub fn file_diff(
     mut repo: gix::Repository,
+    terminal: SearchPath,
     area: ChangeArea,
     path: &str,
 ) -> Result<FileDiff, ReadError> {
-    make_safe(&mut repo)?;
+    make_safe(&mut repo, terminal)?;
     let found = find(&repo)?
         .into_iter()
         .find(|found| found.area == area && text(&found.path) == path)
@@ -84,20 +89,39 @@ fn file_change(
     Ok(contents.change(text(&found.path), old_path, found.status))
 }
 
-/// Changes the configuration in memory, so that opening a repository stays harmless.
-fn make_safe(repo: &mut gix::Repository) -> Result<(), ReadError> {
+/// Gives the search path of the terminal; it may take seconds, so it is asked only when needed.
+pub type SearchPath<'a> = &'a dyn Fn() -> Option<OsString>;
+
+/// Changes the configuration in memory, so that reading a repository stays harmless, and finds the
+/// programs of the user.
+pub fn make_safe(repo: &mut gix::Repository, terminal: SearchPath) -> Result<(), ReadError> {
     let mut config = repo.config_snapshot_mut();
     // A filter is a program: only those the user set up for all repositories may run.
-    let from_repository: Vec<_> = config
+    let (from_repository, from_user): (Vec<_>, Vec<_>) = config
         .sections_and_ids()
-        .filter(|(section, _)| {
-            section.header().name().eq_ignore_ascii_case(b"filter")
-                && matches!(section.meta().source, Source::Local | Source::Worktree)
-        })
-        .map(|(_, id)| id)
-        .collect();
+        .filter(|(section, _)| section.header().name().eq_ignore_ascii_case(b"filter"))
+        .partition(|(section, _)| {
+            matches!(section.meta().source, Source::Local | Source::Worktree)
+        });
+    let ids = |sections: Vec<(_, _)>| sections.into_iter().map(|(_, id)| id).collect::<Vec<_>>();
+    let (from_repository, from_user) = (ids(from_repository), ids(from_user));
     for id in from_repository {
         config.remove_section_by_id(id);
+    }
+    // gix starts them itself, with the search path of this application.
+    let path = (!from_user.is_empty()).then(terminal).flatten();
+    if let Some(path) = path.filter(|path| std::env::var_os("PATH").as_ref() != Some(path)) {
+        for id in from_user {
+            let Some(mut filter) = config.section_mut_by_id(id) else {
+                continue;
+            };
+            for key in ["clean", "smudge", "process"] {
+                if let Some(command) = filter.value(key).filter(|command| !command.is_empty()) {
+                    let command = host::with_search_path(&command, &path);
+                    filter.set(key, command.as_bstr()).map_err(backend)?;
+                }
+            }
+        }
     }
     // Without an answer, gix may create a link in the work tree to find out.
     let links = config.boolean("core.symlinks").ok().flatten();
@@ -344,11 +368,12 @@ impl<'r> Disk<'r> {
 /// is to stage them, in reverse to unstage them. `None` when they are the whole change.
 pub fn partial_patch(
     mut repo: gix::Repository,
+    terminal: SearchPath,
     area: ChangeArea,
     path: &str,
     selected: &[DiffLine],
 ) -> Result<Option<Vec<u8>>, ReadError> {
-    make_safe(&mut repo)?;
+    make_safe(&mut repo, terminal)?;
     let found = find(&repo)?
         .into_iter()
         .find(|found| found.area == area && text(&found.path) == path)

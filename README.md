@@ -52,6 +52,10 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 - Select text with the mouse in a diff or a blame and copy it (⌘C, ⌘A or right click), without the line
   numbers and the + and − signs; side by side, only the side you started on is taken.
 - Stage, unstage or discard files; stage hunks or single lines from the diff; commit and amend.
+- Choose several files with ⌘ click or ⇧ click, then stash, stage or discard them alone.
+- Take a file as it was in a commit, or just before it (right click); changes never committed can go to
+  a stash first.
+- Ignore a new file, the files of its kind or its folder (right click), with *Undo*.
 - Stash, pop, apply and drop.
 - Side panel with local branches grouped in folders, remotes, stashes and tags, plus a filter.
 - Check out a branch with a double click on it in the side panel or on its label in the graph;
@@ -130,7 +134,7 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 
 ## Status
 
-Early days: **v0.25**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+Early days: **v0.26**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
 macOS. The code also builds and passes its tests on Linux and Windows, but the app is not polished there
 yet and has no download.
 

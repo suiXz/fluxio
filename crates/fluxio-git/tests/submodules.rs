@@ -145,6 +145,20 @@ fn changed_or_new_files_inside_make_it_modified() {
 }
 
 #[test]
+fn a_program_configured_by_a_submodule_is_never_run() {
+    let f = fixture();
+    let (sub, trace) = (f.sub(), f.main.join("trace"));
+    let command = format!("touch '{}'; cat", fluxio_testkit::slashed(&trace));
+    git(&sub, &["config", "filter.evil.clean", &command]);
+    let info = f.main.join(".git/modules/vendor/lib/info");
+    std::fs::create_dir_all(&info).unwrap();
+    std::fs::write(info.join("attributes"), "*.txt filter=evil\n").unwrap();
+    std::fs::write(sub.join("a.txt"), "b").unwrap();
+    assert!(f.only().modified);
+    assert!(!trace.exists(), "the filter was run");
+}
+
+#[test]
 fn a_submodule_not_cloned_is_not_initialized() {
     let f = fixture();
     let clone = f.clone_of_main();

@@ -57,6 +57,8 @@ pub struct Kept {
     pub message: Option<String>,
     /// The stash just made of a few files.
     pub stashed: Option<CommitId>,
+    /// The files taken from a commit were already so in the last one.
+    pub same: bool,
 }
 
 /// A remote and its branch, as the settings of git write them.
@@ -107,6 +109,11 @@ impl Git {
         }
         if matches!(action, GitAction::StashPush { paths, .. } if !paths.is_empty()) {
             kept.stashed = self.read(&["rev-parse", "refs/stash"]).map(CommitId::new);
+        }
+        if let GitAction::TakeVersion { paths, .. } = action {
+            kept.same = self
+                .changed_here(paths, cancelled)
+                .is_ok_and(|changed| changed.is_empty());
         }
         Ok(kept)
     }
@@ -236,7 +243,8 @@ impl Git {
         Ok(found)
     }
 
-    fn file_above(&self, path: &str) -> Option<String> {
+    /// The file that stands where a folder of `path` has to be.
+    pub(crate) fn file_above(&self, path: &str) -> Option<String> {
         let above = path.match_indices('/').map(|(end, _)| &path[..end]);
         let is_file = |path: &&str| {
             let found = self.root.join(path).symlink_metadata();

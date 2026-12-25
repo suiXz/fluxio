@@ -1,0 +1,353 @@
+//! Acts on a repository with the user's own git, as a command typed in a terminal would.
+//!
+//! A new action starts in `GitAction`: the compiler then asks for what it is (`facts`), its
+//! command (`args`) and the way it goes (`run`).
+
+mod args;
+mod checks;
+mod facts;
+mod failure;
+mod merge;
+mod pull;
+mod push;
+mod rebase;
+mod run;
+mod submodule;
+mod worktree;
+
+use std::path::PathBuf;
+
+use fluxio_core::{CommitId, OperationKind, PushTarget, RebasePlan};
+
+pub use checks::is_branch_name;
+pub(crate) use checks::{check_id, check_names};
+pub use failure::{GitFailure, GitProblem};
+pub use merge::MergeMode;
+pub use pull::PullMode;
+pub use push::PushReport;
+pub use run::Git;
+pub use submodule::SubmoduleWork;
+pub use worktree::WorktreeTarget;
+
+use crate::reset::{Followed, Kept, ResetMode};
+
+/// A version of a file in conflict, as git numbers them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitStage {
+    Ours,
+    Theirs,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GitAction {
+    // Branches.
+    /// Checks out a local branch.
+    Switch {
+        branch: String,
+    },
+    /// Creates a local branch that follows a remote one, and checks it out.
+    Track {
+        branch: String,
+        remote_ref: String,
+    },
+    /// Creates a branch on a commit, and checks it out if asked.
+    Create {
+        branch: String,
+        at: CommitId,
+        switch: bool,
+    },
+    Rename {
+        from: String,
+        to: String,
+    },
+    /// Deletes a branch still on `at`, merged or not.
+    Delete {
+        branch: String,
+        at: CommitId,
+    },
+    /// Creates again a branch deleted on `at`, with what it followed.
+    RestoreBranch {
+        branch: String,
+        at: CommitId,
+        upstream: Option<Followed>,
+    },
+    /// Puts back `branch`, not the current one, from `from` to `to`; refused once it has moved.
+    MoveBranch {
+        branch: String,
+        from: CommitId,
+        to: CommitId,
+    },
+
+    // Where the current branch is.
+    /// Brings `branch` back from `from` to `to`, keeping the uncommitted changes; refused when
+    /// the branch is not current or has moved since, or when a change would be lost.
+    UndoTo {
+        branch: String,
+        from: CommitId,
+        to: CommitId,
+    },
+    /// Moves the current `branch` without touching the index or the files, to take a commit back
+    /// or put it again; `None` is a branch without any commit. Refused like `UndoTo`.
+    MoveHead {
+        branch: String,
+        from: Option<CommitId>,
+        to: Option<CommitId>,
+    },
+    /// Moves the current `branch` from `from` to another commit; refused like `UndoTo`. A hard
+    /// one must know the files it replaces for good, and goes through `run_keeping`.
+    ResetBranch {
+        branch: String,
+        from: CommitId,
+        to: CommitId,
+        mode: ResetMode,
+        replaced: Vec<String>,
+    },
+    /// Undoes a `ResetBranch` of this mode, with what was kept before it; refused like `UndoTo`.
+    UndoReset {
+        branch: String,
+        from: CommitId,
+        to: CommitId,
+        mode: ResetMode,
+        kept: Kept,
+    },
+
+    // Remotes.
+    /// Adds a remote, without fetching from it.
+    AddRemote {
+        name: String,
+        address: String,
+    },
+    /// Renames a remote, its branches here and what follows them.
+    RenameRemote {
+        from: String,
+        to: String,
+    },
+    /// Changes where fetches come from, or where pushes go.
+    SetRemoteAddress {
+        name: String,
+        address: String,
+        push: bool,
+    },
+    /// Forgets a remote and its branches here; nothing changes on the server.
+    RemoveRemote {
+        name: String,
+    },
+    /// Reads one remote again, or all of them; the local branches and the files do not change.
+    Fetch {
+        remote: Option<String>,
+    },
+    /// Fetches from the remote, then brings the commits of the followed branch to the current one.
+    Pull {
+        branch: String,
+        remote: String,
+        /// Full name of the followed branch, as seen here.
+        upstream: String,
+        mode: PullMode,
+        /// Puts the changed files aside during a rebase, then brings them back.
+        stash: bool,
+    },
+    /// Sends one branch; git refuses when the remote has commits the branch does not.
+    Push {
+        branch: String,
+        target: PushTarget,
+    },
+    /// Sends one branch in place of the remote one, if that is still `expected`: `None` when it
+    /// was never seen here, and must not exist.
+    ForcePush {
+        branch: String,
+        target: PushTarget,
+        expected: Option<CommitId>,
+    },
+
+    // Files and commits.
+    /// Puts files in the index as they are on disk, deleted ones included.
+    Stage {
+        paths: Vec<String>,
+    },
+    /// Puts files back in the index as they are in HEAD; the disk does not change.
+    Unstage {
+        paths: Vec<String>,
+    },
+    /// Puts files on disk back as they are in the index: their unstaged changes are lost.
+    Restore {
+        paths: Vec<String>,
+    },
+    /// Deletes new files; git leaves the ones it already follows, and the ignored ones.
+    Clean {
+        paths: Vec<String>,
+    },
+    /// Applies a patch to the index alone; git refuses one that does not match.
+    Patch {
+        patch: Vec<u8>,
+        reverse: bool,
+    },
+    /// Puts files on disk as they are in a commit, not staged. Refused, unless `replace`, when
+    /// they have changes that no commit has.
+    TakeVersion {
+        commit: CommitId,
+        paths: Vec<String>,
+        replace: bool,
+    },
+    /// Commits the index.
+    Commit {
+        message: String,
+    },
+    /// Replaces the last commit, which must still be `head`, by one with the index and this message.
+    Amend {
+        message: String,
+        head: CommitId,
+    },
+
+    // Stashes.
+    /// Puts files aside, new ones included: these ones alone, or every one but the ignored files
+    /// when `paths` is empty.
+    StashPush {
+        message: String,
+        paths: Vec<String>,
+    },
+    /// Brings the files of a stash back; the stash stays.
+    StashApply {
+        stash: CommitId,
+    },
+    /// Brings the files of a stash back, then drops it unless there is a conflict.
+    StashPop {
+        stash: CommitId,
+    },
+    /// Deletes a stash.
+    StashDrop {
+        stash: CommitId,
+    },
+    /// Lists a dropped stash again, first.
+    RestoreStash {
+        stash: CommitId,
+        message: String,
+    },
+
+    // Commits brought from elsewhere, which can stop on a conflict.
+    /// Applies the changes of commits on the current branch, in this order, each as a new commit.
+    /// A merge commit goes alone, with the number of the parent its changes are taken against.
+    CherryPick {
+        commits: Vec<CommitId>,
+        mainline: Option<u8>,
+    },
+    /// Undoes the changes of commits, in this order, each with a new commit; a merge commit goes
+    /// alone, against the parent given.
+    Revert {
+        commits: Vec<CommitId>,
+        mainline: Option<u8>,
+    },
+    /// Joins a commit to the current branch; `message` is the one of the merge commit, if any.
+    Merge {
+        commit: CommitId,
+        mode: MergeMode,
+        message: String,
+    },
+    /// Replays the current branch on `onto`, every commit as it is.
+    Rebase {
+        onto: CommitId,
+        autostash: bool,
+    },
+    /// Replays the current branch on `onto` as the plan says; `branches` are moved along with
+    /// the commits they are on; `autostash` puts the changed files aside meanwhile.
+    RebaseInteractive {
+        onto: CommitId,
+        plan: RebasePlan,
+        branches: Vec<(String, CommitId)>,
+        autostash: bool,
+    },
+    /// Resolves a file in conflict with one whole version, or by deleting it.
+    ResolveWhole {
+        path: String,
+        keep: Option<GitStage>,
+    },
+    /// Goes on with an operation once its conflicts are resolved and staged.
+    Continue(OperationKind),
+    /// Drops the commit a rebase, cherry-pick or revert stopped on, and goes on.
+    SkipCommit(OperationKind),
+    /// Commits a cherry-pick that has become empty, as it is.
+    KeepEmpty,
+    /// Stops an operation and puts everything back as it was before.
+    Abort(OperationKind),
+
+    // Tags.
+    /// Puts a tag on a commit: annotated with `message`, lightweight without.
+    CreateTag {
+        name: String,
+        at: CommitId,
+        message: Option<String>,
+    },
+    /// Deletes a tag while it is still `object`, its tag object or its commit.
+    DeleteTag {
+        name: String,
+        object: CommitId,
+    },
+    /// Puts a deleted tag back on `object`; refused once a tag of that name exists again.
+    RestoreTag {
+        name: String,
+        object: CommitId,
+    },
+    /// Checks out the commit of a tag, on no branch.
+    Detach {
+        tag: String,
+        at: CommitId,
+    },
+    /// Sends one tag; git refuses when the remote has a tag of that name elsewhere.
+    PushTag {
+        name: String,
+        remote: String,
+    },
+    /// Sends every tag the remote does not have.
+    PushTags {
+        remote: String,
+    },
+    /// Deletes a tag on the remote; one the remote does not have is no failure.
+    DeleteRemoteTag {
+        name: String,
+        remote: String,
+    },
+
+    // Worktrees.
+    /// Adds a worktree in `path`, a folder that is missing or empty.
+    AddWorktree {
+        path: PathBuf,
+        target: WorktreeTarget,
+    },
+    /// Deletes a worktree and its folder; `force` loses its changes, `locked` lifts its lock.
+    RemoveWorktree {
+        path: PathBuf,
+        force: bool,
+        locked: bool,
+    },
+    /// Forgets the worktrees whose folder does not exist any more.
+    PruneWorktrees,
+
+    // Submodules.
+    /// Clones `url` in `path`, a folder of the repository that is missing or empty, and stages it.
+    AddSubmodule {
+        url: String,
+        path: String,
+        branch: Option<String>,
+    },
+    /// Clones the submodules not cloned yet and checks out the commit the repository expects,
+    /// nested ones included; every submodule when `paths` is empty.
+    UpdateSubmodules {
+        paths: Vec<String>,
+    },
+    /// Copies the URLs of `.gitmodules` to the settings, after one of them has changed.
+    SyncSubmodules,
+    /// Takes a submodule out of the repository and deletes its folder; refused when work would be
+    /// lost, unless `force`.
+    RemoveSubmodule {
+        path: String,
+        force: bool,
+    },
+    /// Brings back a submodule removed and not committed, from the clone git keeps.
+    RestoreSubmodule {
+        path: String,
+    },
+    /// Resolves a submodule in conflict with this commit.
+    ResolveSubmodule {
+        path: String,
+        commit: CommitId,
+    },
+}

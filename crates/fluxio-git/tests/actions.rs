@@ -180,6 +180,52 @@ fn a_new_branch_is_refused_on_what_is_not_an_id() {
 }
 
 #[test]
+fn every_id_an_action_holds_is_checked() {
+    let (_dir, demo, user) = demo();
+    let branch = || "main".to_owned();
+    let head = || CommitId::new(git(&demo, &["rev-parse", "HEAD"]));
+    let wrong = || CommitId::new("--all");
+    let actions = [
+        GitAction::Delete {
+            branch: branch(),
+            at: wrong(),
+        },
+        GitAction::MoveBranch {
+            branch: branch(),
+            from: wrong(),
+            to: head(),
+        },
+        GitAction::MoveHead {
+            branch: branch(),
+            from: Some(wrong()),
+            to: None,
+        },
+        GitAction::UndoTo {
+            branch: branch(),
+            from: wrong(),
+            to: head(),
+        },
+        GitAction::Amend {
+            message: "Again".into(),
+            head: wrong(),
+        },
+        GitAction::TakeVersion {
+            commit: wrong(),
+            paths: vec!["README.md".into()],
+            replace: true,
+        },
+        GitAction::StashApply { stash: wrong() },
+        GitAction::StashPop { stash: wrong() },
+        GitAction::StashDrop { stash: wrong() },
+    ];
+    for action in actions {
+        let refused = user.run(&action).unwrap_err().problem;
+        let problem = GitProblem::InvalidName("--all".into());
+        assert_eq!(refused, Some(problem), "{action:?}");
+    }
+}
+
+#[test]
 fn branch_names_are_checked_like_git_does() {
     let (_dir, demo, _) = demo();
     let names = [

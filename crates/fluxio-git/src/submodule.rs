@@ -9,6 +9,7 @@ use gix::submodule::config::Ignore;
 
 use crate::convert::{commit_id, object_id, text};
 use crate::walk::read_commit;
+use crate::working::{SearchPath, make_safe};
 
 /// Most commits listed on each side of a change of submodule.
 const LOG_LIMIT: usize = 200;
@@ -21,19 +22,26 @@ fn fail(err: impl std::fmt::Display) -> ReadError {
 }
 
 /// Every submodule the repository declares, by path; one that cannot be read is skipped.
-pub fn submodules(repo: &gix::Repository) -> Result<Vec<Submodule>, ReadError> {
+pub fn submodules(
+    repo: &gix::Repository,
+    terminal: SearchPath,
+) -> Result<Vec<Submodule>, ReadError> {
     let Some(modules) = repo.submodules().map_err(fail)? else {
         return Ok(Vec::new());
     };
     let index = repo.index_or_empty().map_err(fail)?;
     let mut list: Vec<Submodule> = modules
-        .filter_map(|module| read(&module, &index).ok())
+        .filter_map(|module| read(&module, &index, terminal).ok())
         .collect();
     list.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(list)
 }
 
-fn read(module: &gix::Submodule<'_>, index: &gix::index::State) -> Result<Submodule, ReadError> {
+fn read(
+    module: &gix::Submodule<'_>,
+    index: &gix::index::State,
+    terminal: SearchPath,
+) -> Result<Submodule, ReadError> {
     let path = text(&module.path().map_err(fail)?);
     let state = module.state().map_err(fail)?;
     let work_dir = module.work_dir().map_err(fail)?;
@@ -49,7 +57,10 @@ fn read(module: &gix::Submodule<'_>, index: &gix::index::State) -> Result<Submod
         .and_then(|sub| sub.head_id().ok())
         .map(|id| commit_id(id.detach()));
     let ignored = matches!(module.ignore(), Ok(Some(Ignore::All | Ignore::Dirty)));
-    let modified = !ignored && opened.as_ref().is_some_and(has_changes);
+    let modified = !ignored
+        && opened
+            .as_ref()
+            .is_some_and(|sub| has_changes(sub.clone(), terminal));
     let relation = match (&opened, &expected, &current) {
         (Some(sub), Some(expected), Some(current)) => relation(sub, expected, current),
         _ => None,
@@ -98,7 +109,10 @@ fn branch(module: &gix::Submodule<'_>) -> Option<String> {
 }
 
 /// Whether the submodule has staged, changed or new files.
-fn has_changes(sub: &gix::Repository) -> bool {
+fn has_changes(mut sub: gix::Repository, terminal: SearchPath) -> bool {
+    if make_safe(&mut sub, terminal).is_err() {
+        return false;
+    }
     let Ok(status) = sub.status(gix::progress::Discard) else {
         return false;
     };
