@@ -1,4 +1,6 @@
 //! Tabs of a window: one per open repository, plus a blank one while the welcome screen is shown.
+//!
+//! The bar moves the window; what takes clicks in it hides it from the pointer (`occlude`).
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -6,8 +8,8 @@ use std::path::{Path, PathBuf};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Entity, FontWeight, MouseButton, MouseDownEvent,
-    SharedString, TestSupportExt, Window, div, prelude::*,
+    AnyElement, Context, ElementId, Entity, FontWeight, SharedString, TestSupportExt, Window, div,
+    prelude::*,
 };
 use rust_i18n::t;
 
@@ -23,11 +25,6 @@ use super::zoomed;
 
 const MAX_TAB_WIDTH: f32 = 220.0;
 const TAB_HEIGHT: f32 = 28.0;
-
-/// The bar moves the window; what takes clicks in it does not.
-fn keep_window(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
-    window.prevent_default();
-}
 
 /// A repository open in a window.
 pub struct RepoTab {
@@ -112,6 +109,16 @@ pub fn submodule_of(path: &Path) -> Option<String> {
     Some(parent.file_name()?.to_string_lossy().into_owned())
 }
 
+/// A tab dropped beside the others goes after them.
+fn drop_last(
+    workspace: &mut Workspace,
+    dragged: &DraggedTab,
+    _: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    workspace.move_tab(&dragged.path, usize::MAX, cx)
+}
+
 pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let names = workspace.tab_titles(cx);
     let shown = workspace.shown_tab();
@@ -171,7 +178,8 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
             }))
             .into_any_element();
         let name = t!("tabs.new").into_owned();
-        tabs.push(tab("tab-blank".into(), name, true, None, close, cx).into_any_element());
+        let blank = tab("tab-blank".into(), name, true, None, close, cx);
+        tabs.push(blank.on_drop(cx.listener(drop_last)).into_any_element());
     }
     let shell::Header {
         hover,
@@ -192,10 +200,7 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
         .items_center()
         .gap_1()
         .text_size(zoomed(skin(cx).text))
-        // Anywhere else in the bar: after the other tabs.
-        .on_drop(cx.listener(|workspace, dragged: &DraggedTab, _, cx| {
-            workspace.move_tab(&dragged.path, usize::MAX, cx)
-        }))
+        .on_drop(cx.listener(drop_last))
         .child(
             div()
                 .id("tab-open")
@@ -209,7 +214,7 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
                 .rounded(zoomed(radius))
                 .text_color(muted)
                 .cursor_pointer()
-                .on_mouse_down(MouseButton::Left, keep_window)
+                .occlude()
                 .hover(move |d| d.bg(hover))
                 .tooltip(move |window, cx| Tooltip::new(open.clone()).build(window, cx))
                 .on_click(cx.listener(|workspace, _, window, cx| workspace.prompt_open(window, cx)))
@@ -233,8 +238,9 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
                     .rounded(zoomed(radius))
                     .text_color(muted)
                     .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, keep_window)
+                    .occlude()
                     .hover(move |d| d.bg(hover))
+                    .on_drop(cx.listener(drop_last))
                     .on_click(
                         cx.listener(|workspace, _, window, cx| workspace.show_welcome(window, cx)),
                     )
@@ -287,7 +293,7 @@ fn tab(
         .gap_1()
         .rounded(zoomed(skin(cx).row_radius))
         .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, keep_window)
+        .occlude()
         .when(shown, |tab| tab.bg(active).font_weight(FontWeight::MEDIUM))
         .when(!shown, |tab| {
             tab.text_color(muted).hover(move |d| d.bg(hover))

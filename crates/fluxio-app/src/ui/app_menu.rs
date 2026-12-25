@@ -1,0 +1,153 @@
+//! The menus of the application behind one button, where the system has no bar for them.
+
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable};
+use gpui_kit::{
+    AnyElement, Context, DismissEvent, Entity, FocusHandle, Focusable, MouseButton, OwnedMenuItem,
+    Role, Subscription, TestSupportExt, Window, anchored, deferred, div, prelude::*, px,
+};
+use rust_i18n::t;
+
+use super::actions::ToggleMenu;
+use super::shortcuts::written_for;
+use super::theme::skin;
+use super::workspace::Workspace;
+use super::{icons, shell, zoomed};
+
+const MIN_WIDTH: f32 = 240.0;
+
+/// The menus while they are on screen.
+pub(super) struct OpenMenu {
+    view: Entity<PopupMenu>,
+    /// Where the keyboard was: an entry acts there.
+    from: Option<FocusHandle>,
+    _closing: Subscription,
+}
+
+impl Workspace {
+    pub(super) fn on_toggle_menu(
+        &mut self,
+        _: &ToggleMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_menu(window, cx);
+    }
+
+    /// Opens the menus of the application, or closes them.
+    fn toggle_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        if let Some(open) = self.menu.take() {
+            if let Some(from) = open.from {
+                from.focus(window, cx);
+            }
+            return;
+        }
+        let mut menus = cx.get_menus().unwrap_or_default().into_iter();
+        // The one named after the application: its entries come last, not one level further.
+        let Some(own) = menus.next() else {
+            return;
+        };
+        let from = window.focused(cx);
+        let view = PopupMenu::build(window, cx, |menu, window, cx| {
+            let menu = menu.min_w(px(MIN_WIDTH));
+            let menu = match from.clone() {
+                Some(from) => menu.action_context(from),
+                None => menu,
+            };
+            let menu = menus.fold(menu, |menu, next| {
+                menu.submenu(next.name, window, cx, move |menu, window, cx| {
+                    fill(menu.min_w(px(MIN_WIDTH)), &next.items, window, cx)
+                })
+            });
+            fill(menu.separator(), &own.items, window, cx)
+        });
+        let closing = cx.subscribe(&view, |workspace, _, _: &DismissEvent, cx| {
+            workspace.menu = None;
+            cx.notify();
+        });
+        view.focus_handle(cx).focus(window, cx);
+        self.menu = Some(OpenMenu {
+            view,
+            from,
+            _closing: closing,
+        });
+    }
+}
+
+/// Adds the entries of a menu, each with its keys, grey when it has nothing to act on.
+fn fill(
+    menu: PopupMenu,
+    items: &[OwnedMenuItem],
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    items.iter().fold(menu, |menu, item| match item {
+        OwnedMenuItem::Separator => menu.separator(),
+        OwnedMenuItem::Action { name, action, .. } => {
+            let works =
+                window.is_action_available(&**action, cx) || cx.is_action_available(&**action);
+            let (shown, keys) = (name.clone(), written_for(&**action, cx));
+            let entry = PopupMenuItem::element(move |_, _| {
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_between()
+                    .gap_6()
+                    .child(shown.clone())
+                    .children(keys.clone().map(|keys| div().opacity(0.6).child(keys)))
+            });
+            let entry = entry.accessibility_label(name.clone());
+            menu.item(entry.action(action.boxed_clone()).disabled(!works))
+        }
+        OwnedMenuItem::Submenu(_) | OwnedMenuItem::SystemMenu(_) => menu,
+    })
+}
+
+/// The button of the menus, with what it opens; it lies on the color of the tabs, if any.
+pub(super) fn button(
+    workspace: &Workspace,
+    has_tabs: bool,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let header = shell::header(cx);
+    let (quiet, hover) = match has_tabs {
+        true => (header.quiet, header.hover),
+        false => (shell::quiet_text(cx), cx.theme().list_hover),
+    };
+    let button = div()
+        .id("app-menu")
+        .test_support()
+        .role(Role::Button)
+        .aria_label(t!("menu.button"))
+        .occlude()
+        .h(zoomed(28.))
+        .px_2()
+        .flex()
+        .items_center()
+        .rounded(zoomed(skin(cx).row_radius))
+        .text_color(quiet)
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
+        .when(workspace.menu.is_some(), |button| button.bg(hover))
+        // On the press: a click ends after the press has closed the menus.
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|workspace, _, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+                workspace.toggle_menu(window, cx);
+            }),
+        )
+        .child(Icon::new(icons::MENU).small());
+    let menus = workspace.menu.as_ref().map(|menu| {
+        let menus = div().occlude().pt_1().child(menu.view.clone());
+        deferred(anchored().snap_to_window_with_margin(px(8.)).child(menus))
+    });
+    div()
+        .flex_none()
+        .pl(zoomed(skin(cx).gutter))
+        .child(button)
+        .children(menus)
+        .into_any_element()
+}
