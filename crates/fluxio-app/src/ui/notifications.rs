@@ -225,13 +225,7 @@ impl RepoView {
             };
             return Some((title, text.into_owned()));
         }
-        let several = match action {
-            GitAction::CherryPick { commits, .. } | GitAction::Revert { commits, .. } => {
-                commits.len() > 1
-            }
-            _ => false,
-        };
-        let text = match several {
+        let text = match action.is_series() {
             true => t!("pick.series.on", name = self.head_name()).into_owned(),
             false => text,
         };
