@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use fluxio_core::{has_password, without_secrets};
-use fluxio_git::actions::GitFailure;
+use fluxio_git::actions::{GitFailure, GitProblem};
 use fluxio_git::ask::Work;
 use fluxio_git::create::{CloneProgress, CloneRequest, CloneStage, Creator};
 use gpui_kit::component::ActiveTheme;
@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::ask_card::{self, AskCard, Asks, asker};
+use super::ask_card::{self, AskCard, Asks, asker, copyable, forget_key};
 use super::branch_actions::{Look, button};
 use super::notifications::home_path;
 use super::theme::{code_font, skin};
@@ -53,6 +53,8 @@ struct CloneFailure {
     said: String,
     /// The address of the repository that another login could open.
     refused: Option<String>,
+    /// What to type in a terminal before the next try.
+    command: Option<String>,
 }
 
 pub struct CloneView {
@@ -166,7 +168,7 @@ impl CloneView {
                 let _ = this.update(cx, |view, cx| view.fail(failure, cx));
                 return;
             };
-            let work = Work::start(asker, env, move |env, tell| {
+            let work = Work::start(asker, &program.path.clone(), env, move |env, tell| {
                 let program = program.path.clone();
                 let mut creator = Creator { program, env };
                 if let Some(refused) = &refused {
@@ -205,6 +207,10 @@ impl CloneView {
                 let failure = CloneFailure {
                     explained,
                     said: failure.said().to_owned(),
+                    command: match problem {
+                        Some(GitProblem::KeyChanged(server)) => forget_key(server),
+                        _ => None,
+                    },
                     refused: refused.map(|server| server.address.clone()),
                 };
                 self.fail(failure, cx);
@@ -310,6 +316,12 @@ impl CloneView {
                         .child(explained.to_owned()),
                 )
             })
+            .children(
+                failure
+                    .command
+                    .clone()
+                    .map(|line| copyable("forget-key", line, cx)),
+            )
             .when(!said.is_empty(), |body| {
                 body.child(
                     div()

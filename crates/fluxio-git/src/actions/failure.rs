@@ -132,13 +132,24 @@ pub enum GitProblem {
     NotOnServer(Server),
     /// The server does not answer.
     Unreachable(Server),
+    /// The SSH server accepts no key of the user, nor the password when it takes one.
+    KeyRefused {
+        server: Server,
+        by_password: bool,
+    },
+    /// The key of the SSH server is not the one known on this computer.
+    KeyChanged(Server),
+    /// The passphrase does not open the SSH key that signs.
+    WrongPassphrase,
 }
 
 impl GitProblem {
     /// The server that did not do what was asked.
     pub fn server(&self) -> Option<&Server> {
         match self {
-            GitProblem::Unreachable(server) => Some(server),
+            GitProblem::Unreachable(server)
+            | GitProblem::KeyChanged(server)
+            | GitProblem::KeyRefused { server, .. } => Some(server),
             _ => self.refusing_server(),
         }
     }

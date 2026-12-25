@@ -75,11 +75,12 @@ pub const APPS: IconName = IconName::LayoutGrid;
 pub const MENU: IconName = IconName::Menu;
 pub const SHOW: IconName = IconName::Eye;
 pub const HIDE: IconName = IconName::EyeOff;
+pub const COPY: IconName = IconName::Copy;
 /// Leads out of Fluxio, to a web page.
 pub const OUTSIDE: IconName = IconName::ExternalLink;
 
 /// Every icon the app draws; each must be in `AppAssets`.
-pub const ALL: [IconName; 30] = [
+pub const ALL: [IconName; 31] = [
     STASH,
     COLUMNS_MENU,
     OPEN_REPO,
@@ -109,5 +110,6 @@ pub const ALL: [IconName; 30] = [
     MENU,
     SHOW,
     HIDE,
+    COPY,
     OUTSIDE,
 ];

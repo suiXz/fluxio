@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::ask_card::{copyable, forget_key};
 use super::branch_actions::{Look, button};
 use super::repo_view::RepoView;
 use super::theme::{code_font, skin};
@@ -711,6 +712,9 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
         | GitProblem::IntentToAdd(files) = problem
         {
             shown.push(code(("notification-files", id), first_files(files), cx));
+        }
+        if let GitProblem::KeyChanged(server) = problem {
+            shown.extend(forget_key(server).map(|line| copyable("forget-key", line, cx)));
         }
         type Act = fn(&mut RepoView, &mut Window, &mut Context<RepoView>);
         let offers: &[(&'static str, &str, Act)] = match problem {

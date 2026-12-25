@@ -41,6 +41,16 @@ fn problems() -> Vec<GitProblem> {
         GitProblem::NotOnServer(server(Some("alice"))),
         GitProblem::NotOnServer(server(None)),
         GitProblem::Unreachable(server(None)),
+        GitProblem::KeyRefused {
+            server: server(None),
+            by_password: false,
+        },
+        GitProblem::KeyRefused {
+            server: server(None),
+            by_password: true,
+        },
+        GitProblem::KeyChanged(server(None)),
+        GitProblem::WrongPassphrase,
         GitProblem::CannotRun("git".into(), "not found".into()),
     ]
 }
@@ -81,6 +91,10 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
             "example.test does not find this repository. The address is wrong, or alice may not see it.",
             "example.test does not find this repository. The address is wrong, or you may not see it.",
             "example.test does not answer. Check your connection, or the VPN if this server needs one.",
+            "example.test accepts none of your SSH keys. Add yours to your account, or create one.",
+            "example.test accepted none of your SSH keys, nor a password.",
+            "The key of example.test has changed: it is not the one your computer knows. Nothing was sent. The server may have been reinstalled, or somebody pretends to be it. If its administrator confirms the change, run this command, then try again:",
+            "This is not the passphrase of the SSH key that signs your commits. Nothing was changed.",
             "Cannot run git: not found",
         ]
     );

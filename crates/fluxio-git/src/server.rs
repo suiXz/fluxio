@@ -82,6 +82,21 @@ pub(crate) fn explain(message: &str, writes: bool) -> Option<GitProblem> {
 
 fn read(line: &str, writes: bool) -> Option<GitProblem> {
     let says = |words: &str| line.contains(words);
+    if let Some(name) = between(line, "Host key for ", " has changed") {
+        return Some(GitProblem::KeyChanged(Server::at(name)));
+    }
+    if let Some((account, ways)) = line.split_once(": Permission denied (") {
+        let (user, name) = account.rsplit_once('@')?;
+        let server = Server {
+            user: Some(user.to_owned()),
+            ..Server::at(name)
+        };
+        let by_password = ways.contains("password") || ways.contains("keyboard-interactive");
+        return Some(GitProblem::KeyRefused {
+            server,
+            by_password,
+        });
+    }
     if says("Host key verification failed") {
         return Some(GitProblem::UnknownHost);
     }
@@ -120,6 +135,20 @@ fn read(line: &str, writes: bool) -> Option<GitProblem> {
         .iter()
         .find_map(|(start, end)| between(line, start, end))?;
     Some(GitProblem::Unreachable(Server::at(name)))
+}
+
+/// Whether an SSH server has hung up, as one does on a user who takes their time.
+pub(crate) fn was_cut(message: &str) -> bool {
+    const ENDS: [&str; 4] = [
+        "Connection closed by ",
+        "closed by remote host",
+        "Connection reset by ",
+        ": Broken pipe",
+    ];
+    message
+        .lines()
+        .filter(|line| !line.starts_with("remote:"))
+        .any(|line| ENDS.iter().any(|end| line.contains(end)))
 }
 
 /// The account GitHub names: `Permission to team/app.git denied to alice.`
@@ -295,6 +324,34 @@ mod tests {
         ] {
             assert_eq!(explain(said, false), None, "{said}");
         }
+    }
+
+    #[test]
+    fn what_ssh_says_of_keys_is_recognized() {
+        let end = "\nfatal: Could not read from remote repository.";
+        for (ways, by_password) in [("publickey", false), ("publickey,password", true)] {
+            let said = format!("git@example.test: Permission denied ({ways}).{end}");
+            let mut server = at("example.test");
+            server.user = Some("git".into());
+            let expected = GitProblem::KeyRefused {
+                server,
+                by_password,
+            };
+            assert_eq!(explain(&said, false), Some(expected));
+        }
+        let said = format!(
+            "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n\
+             Host key for [example.test]:2222 has changed and you have requested strict checking.\n\
+             Host key verification failed.{end}"
+        );
+        let changed = GitProblem::KeyChanged(at("[example.test]:2222"));
+        assert_eq!(explain(&said, false), Some(changed));
+    }
+
+    #[test]
+    fn a_server_that_hangs_up_is_recognized() {
+        assert!(was_cut("Connection closed by 192.0.2.1 port 22\nfatal: …"));
+        assert!(!was_cut("remote: Connection closed by us\nfatal: …"));
     }
 
     #[test]

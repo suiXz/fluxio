@@ -119,6 +119,8 @@ pub struct RepoView {
     pub(super) prompt_focus: FocusHandle,
     /// What git asks while it acts, over everything else.
     pub(super) ask: Option<Entity<AskCard>>,
+    /// The user has not answered during the action under way.
+    pub(super) gave_up: bool,
     /// Git acting on the repository.
     pub(super) _action: Option<Task<()>>,
     pub(super) line_selection: LineSelection,
@@ -302,6 +304,7 @@ impl RepoView {
             prompt: None,
             prompt_focus: cx.focus_handle(),
             ask: None,
+            gave_up: false,
             _action: None,
             line_selection: LineSelection::default(),
             code_selection: CodeSelection::default(),

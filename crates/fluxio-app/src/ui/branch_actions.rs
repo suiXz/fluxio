@@ -779,17 +779,18 @@ impl RepoView {
         self._action = Some(cx.spawn(async move |this, cx| {
             let result = match git.await {
                 Some((program, env)) => {
-                    let work = Work::<_>::start(asker, env, move |env, _| {
-                        let (program, root) = (program.path.clone(), root.clone());
-                        let mut git = Git { program, env, root };
-                        if let Some(refused) = &refused {
-                            git = git.forget_login(refused);
-                        }
-                        match is_tag_push(&action) {
-                            true => git.push_report(&action, &stop).map(Outcome::Pushed),
-                            false => git.run_keeping(&action, &stop).map(Outcome::Done),
-                        }
-                    });
+                    let work =
+                        Work::<_>::start(asker, &program.path.clone(), env, move |env, _| {
+                            let (program, root) = (program.path.clone(), root.clone());
+                            let mut git = Git { program, env, root };
+                            if let Some(refused) = &refused {
+                                git = git.forget_login(refused);
+                            }
+                            match is_tag_push(&action) {
+                                true => git.push_report(&action, &stop).map(Outcome::Pushed),
+                                false => git.run_keeping(&action, &stop).map(Outcome::Done),
+                            }
+                        });
                     let result = ask_card::follow(work, &this, purpose, |_, (), _| {}, cx);
                     result.await.map_err(Some)
                 }
@@ -800,6 +801,7 @@ impl RepoView {
                 view._slow = None;
                 view.acting_slowly = false;
                 view.network = None;
+                let gave_up = std::mem::take(&mut view.gave_up);
                 view.read_files_now(cx);
                 if result.is_ok() && news.is_some() {
                     view.news = news;
@@ -874,6 +876,14 @@ impl RepoView {
                         if cancelled.load(Ordering::Relaxed)
                             && failure.message.is_empty()
                             && failure.problem.is_none() => {}
+                    // Nothing was changed: the message and the files are still there.
+                    Err(Some(failure))
+                        if gave_up
+                            && !failure.done
+                            && matches!(
+                                asked,
+                                GitAction::Commit { .. } | GitAction::Amend { .. }
+                            ) => {}
                     Err(mut failure) => {
                         if view.ask_to_replace(&asked, failure.as_ref()) {
                             cx.notify();
@@ -942,6 +952,7 @@ impl Asks for RepoView {
     /// An action without the network goes on without its answer: stopped, it could leave files
     /// half written.
     fn give_up(&mut self, _: &mut Context<Self>) {
+        self.gave_up = true;
         self.stop_network();
     }
 }
@@ -973,6 +984,7 @@ impl RepoView {
             GitAction::AddSubmodule { .. } | GitAction::UpdateSubmodules { .. } => {
                 t!("ask.for.submodules")
             }
+            GitAction::Commit { .. } | GitAction::Amend { .. } => t!("ask.for.commit"),
             _ => t!("ask.for.action"),
         }
         .into_owned()
@@ -999,7 +1011,7 @@ impl RepoView {
 
     /// How to do again an action that a server refused, or could not hear.
     fn way_again(&self, action: &GitAction, problem: &GitProblem) -> Option<Again> {
-        if let GitProblem::Unreachable(_) = problem {
+        if let GitProblem::Unreachable(_) | GitProblem::KeyChanged(_) = problem {
             return Some(Again::Retry(action.clone()));
         }
         let address = &problem.refusing_server()?.address;

@@ -51,11 +51,18 @@ struct Desk {
     closed: AtomicBool,
     memory: Mutex<Memory>,
     show: Box<dyn Fn(Asked) + Send + Sync>,
+    is_right: Box<IsRight>,
 }
+
+/// Whether an answer can be the right one: what is known to be wrong is asked again at once.
+type IsRight = dyn Fn(&Question, &Answer) -> bool + Send + Sync;
 
 impl Line {
     /// Opens a line that only this computer can reach; `show` gets what only the user can answer.
-    pub fn open(show: impl Fn(Asked) + Send + Sync + 'static) -> io::Result<Self> {
+    pub fn open(
+        show: impl Fn(Asked) + Send + Sync + 'static,
+        is_right: impl Fn(&Question, &Answer) -> bool + Send + Sync + 'static,
+    ) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
@@ -64,6 +71,7 @@ impl Line {
             closed: AtomicBool::new(false),
             memory: Mutex::default(),
             show: Box::new(show),
+            is_right: Box::new(is_right),
         });
         let open = desk.clone();
         std::thread::spawn(move || {
@@ -131,35 +139,41 @@ impl Desk {
         if self.is_closed() || is_gone(stream) {
             return None;
         }
-        let (refused, user) = match memory.recall(caller, &question) {
+        let (mut refused, user) = match memory.recall(caller, &question) {
             Recall::Known(answer) => return Some(answer),
             Recall::Refuse => return None,
             Recall::Ask { refused, user } => (refused, user),
         };
-        let (sender, answers) = mpsc::channel();
-        let over = Arc::new(AtomicBool::new(false));
-        (self.show)(Asked {
-            question: question.clone(),
-            refused,
-            user,
-            answer: sender,
-            over: over.clone(),
-        });
-        let said = loop {
-            match answers.recv_timeout(CHECK_EVERY) {
-                Ok(answer) => break memory.learn(caller, &question, answer),
-                Err(RecvTimeoutError::Timeout) if self.is_closed() || is_gone(stream) => {
-                    break None;
+        loop {
+            let (sender, answers) = mpsc::channel();
+            let over = Arc::new(AtomicBool::new(false));
+            (self.show)(Asked {
+                question: question.clone(),
+                refused,
+                user: user.clone(),
+                answer: sender,
+                over: over.clone(),
+            });
+            let answer = loop {
+                match answers.recv_timeout(CHECK_EVERY) {
+                    Ok(answer) => break Some(answer),
+                    Err(RecvTimeoutError::Timeout) if self.is_closed() || is_gone(stream) => {
+                        break None;
+                    }
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => {
+                        memory.stop();
+                        break None;
+                    }
                 }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => {
-                    memory.stop();
-                    break None;
-                }
+            };
+            over.store(true, Ordering::Relaxed);
+            let answer = answer?;
+            if (self.is_right)(&question, &answer) {
+                return memory.learn(caller, &question, answer);
             }
-        };
-        over.store(true, Ordering::Relaxed);
-        said
+            refused = true;
+        }
     }
 }
 
@@ -201,7 +215,8 @@ mod tests {
 
     fn open() -> (Line, Receiver<Asked>) {
         let (sender, asked) = mpsc::channel();
-        let line = Line::open(move |question| drop(sender.send(question))).unwrap();
+        let show = move |question| drop(sender.send(question));
+        let line = Line::open(show, |_, answer| *answer != text("never")).unwrap();
         (line, asked)
     }
 
@@ -254,6 +269,18 @@ mod tests {
             question.answer(text(answer));
             assert_eq!(said.recv_timeout(LIMIT).unwrap().unwrap(), answer);
         }
+    }
+
+    #[test]
+    fn an_answer_known_to_be_wrong_goes_no_further() {
+        let (line, asked) = open();
+        let said = call(&line, 1, KEY);
+        for (refused, answer) in [(false, "never"), (true, "never"), (true, "right")] {
+            let question = asked.recv_timeout(LIMIT).unwrap();
+            assert_eq!(question.refused, refused);
+            question.answer(text(answer));
+        }
+        assert_eq!(said.recv_timeout(LIMIT).unwrap().unwrap(), "right");
     }
 
     #[test]

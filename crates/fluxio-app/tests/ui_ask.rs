@@ -99,6 +99,38 @@ exec git "$@""#
         self.use_git(cx, program(&self.root.join("git-that-asks"), &script));
     }
 
+    /// Makes git ask `question` during a fetch or a commit, then write the answer in `told`.
+    fn ask_text(&self, cx: &mut TestAppContext, question: &str) {
+        let asked = self.root.join("question");
+        std::fs::write(&asked, question).unwrap();
+        let (asked, told) = (slashed(&asked), slashed(&self.root.join("told")));
+        let script = format!(
+            r#"for arg; do
+  if [ "$arg" = fetch ] || [ "$arg" = commit ]; then
+    said=$("$SSH_ASKPASS" "$(cat '{asked}')") || {{ echo refused >&2; exit 128; }}
+    echo "<$said>" > '{told}'
+    exit 0
+  fi
+done
+exec git "$@""#
+        );
+        self.use_git(cx, program(&self.root.join("git-that-asks"), &script));
+    }
+
+    /// Makes a fetch fail with these words.
+    fn fail_with(&self, cx: &mut TestAppContext, words: &str) {
+        let said = self.root.join("words");
+        std::fs::write(&said, words).unwrap();
+        let said = slashed(&said);
+        let script = format!(
+            r#"for arg; do
+  if [ "$arg" = fetch ] || [ "$arg" = clone ]; then cat '{said}' >&2; exit 128; fi
+done
+exec git "$@""#
+        );
+        self.use_git(cx, program(&self.root.join("git-that-fails"), &script));
+    }
+
     fn with_window<R>(
         &self,
         cx: &mut TestAppContext,
@@ -472,4 +504,120 @@ fn a_clone_can_be_tried_with_another_login(cx: &mut TestAppContext) {
     f.click(cx, "clone-login");
     f.answer(cx, "me", "token");
     assert!(f.root.join("copy/.git").exists());
+}
+
+/// What SSH says of a server never seen.
+fn new_server(name: &str, fingerprint: &str) -> String {
+    format!(
+        "The authenticity of host '{name} (192.0.2.1)' can't be established.\n\
+         ED25519 key fingerprint is {fingerprint}.\n\
+         Are you sure you want to continue connecting (yes/no/[fingerprint])? "
+    )
+}
+
+const GITHUB: &str = "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU";
+
+#[gpui_kit::test]
+fn a_passphrase_is_asked_for_its_key(cx: &mut TestAppContext) {
+    let f = open(cx);
+    // As the SSH of Git for Windows names it.
+    f.ask_text(cx, "Enter passphrase for key '/c/Users/me/.ssh/id_test': ");
+    f.fetch(cx);
+    assert_eq!(f.label(cx, "prompt-title"), "Passphrase of your SSH key");
+    let purpose = "Key id_test, for the fetch of origin.";
+    assert_eq!(f.label(cx, "ask-purpose"), purpose);
+    assert!(!f.shows(cx, "ask-user") && !f.shows(cx, "ask-make-token"));
+    f.type_here(cx, " open sésame ");
+    f.press(cx, "enter");
+    assert_eq!(f.told(), "< open sésame >");
+}
+
+#[gpui_kit::test]
+fn a_password_is_asked_for_its_account(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.ask_text(cx, "git@example.test's password: ");
+    f.fetch(cx);
+    assert_eq!(f.label(cx, "prompt-title"), "Password of git@example.test");
+    f.type_here(cx, "secret");
+    f.click(cx, "ask-confirm");
+    assert_eq!(f.told(), "<secret>");
+}
+
+#[gpui_kit::test]
+fn a_known_site_is_trusted_from_its_fingerprint(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.ask_text(cx, &new_server("github.com", GITHUB));
+    f.fetch(cx);
+    let title = "First connection to github.com";
+    assert_eq!(f.label(cx, "prompt-title"), title);
+    assert_eq!(f.label(cx, "ask-code"), GITHUB);
+    let note = f.label(cx, ("ask-note", 0usize));
+    assert!(note.ends_with("published by GitHub."), "{note}");
+    f.press(cx, "enter");
+    assert_eq!(f.told(), "<yes>");
+}
+
+#[gpui_kit::test]
+fn an_unknown_server_is_not_trusted_in_passing(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.ask_text(cx, &new_server("example.test", "SHA256:abc"));
+    f.fetch(cx);
+    f.click(cx, "copy-code");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("SHA256:abc"));
+    f.press(cx, "enter");
+    assert!(f.is_asked(cx));
+    f.click(cx, "ask-confirm");
+    assert_eq!(f.told(), "<yes>");
+}
+
+#[gpui_kit::test]
+fn a_false_site_cannot_be_trusted(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.ask_text(cx, &new_server("github.com", "SHA256:abc"));
+    f.fetch(cx);
+    assert!(f.shows(cx, "ask-code") && !f.is_asked(cx));
+    f.press(cx, "enter");
+    assert!(f.shows(cx, "ask-code"));
+    f.click(cx, "ask-cancel");
+    assert!(!f.shows(cx, "ask-code") && f.told().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_code_is_asked_in_the_words_of_the_server(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.ask_text(cx, "(git@example.test) Verification code:");
+    f.fetch(cx);
+    assert_eq!(f.label(cx, "prompt-title"), "example.test asks");
+    assert_eq!(f.label(cx, "ask-code"), "Verification code:");
+    f.type_here(cx, "123456");
+    f.press(cx, "enter");
+    assert_eq!(f.told(), "<123456>");
+}
+
+#[gpui_kit::test]
+fn a_commit_given_up_changes_nothing_and_says_nothing(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.ask_text(cx, "Enter passphrase: ");
+    let message = "signed".to_owned();
+    f.run(cx, GitAction::Commit { message });
+    assert_eq!(f.label(cx, "ask-purpose"), "To sign the commit.");
+    f.press(cx, "escape");
+    assert!(!f.is_asked(cx) && !f.shows(cx, title(0)));
+}
+
+#[gpui_kit::test]
+fn a_server_whose_key_has_changed_says_what_to_do(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.fail_with(
+        cx,
+        "Host key for [example.test]:2222 has changed and you have requested strict checking.\n\
+         Host key verification failed.\n",
+    );
+    f.fetch(cx);
+    let command = "ssh-keygen -R \"[example.test]:2222\"";
+    assert_eq!(f.label(cx, "forget-key"), command);
+    assert!(f.shows(cx, ("notification-retry", 0usize)));
+    f.clone(cx, "git@example.test:a.git".into());
+    assert_eq!(f.label(cx, "forget-key"), command);
 }
