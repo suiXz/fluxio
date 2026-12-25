@@ -11,6 +11,7 @@ mod history;
 mod host;
 pub mod identity;
 mod operation;
+mod partial_stash;
 mod process;
 pub mod programs;
 mod rebase;

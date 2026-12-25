@@ -100,6 +100,8 @@ pub fn bind_keys(cx: &mut App) {
         shortcut("k", SelectPrevious, Some(COMMIT_LIST), cx),
         shortcut("shift-down", ExtendDown, Some(COMMIT_LIST), cx),
         shortcut("shift-up", ExtendUp, Some(COMMIT_LIST), cx),
+        shortcut("shift-down", ExtendDown, Some(REPO_VIEW), cx),
+        shortcut("shift-up", ExtendUp, Some(REPO_VIEW), cx),
         shortcut("secondary-o", OpenRepo, None, cx),
         shortcut("secondary-shift-o", CloneRepo, None, cx),
         shortcut("secondary-n", NewRepo, None, cx),
