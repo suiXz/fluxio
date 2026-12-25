@@ -17,6 +17,7 @@ const MAX_MESSAGE_HEIGHT: f32 = 240.0;
 
 use super::file_history;
 use super::file_picks;
+use super::file_tree::{FilePlace, folder_row, indent, layout_switch};
 use super::file_versions::FileVersions;
 use super::icons;
 use super::reflog_panel;
@@ -26,11 +27,13 @@ use super::stash_files;
 use super::theme::{muted_on, selection, skin};
 use super::working::small_button;
 use super::{PANEL_PADDING, scrolling, selection_panel, working, zoomed};
+use crate::model::file_tree::TreeRow;
 use crate::model::format::{
     display_summary, full_date, initials, short_tag_message, size_text, tagged_by,
 };
 use crate::model::search::is_found;
 use crate::open_with::{AppKind, containing_folder, current_app, working_file};
+use crate::settings::FileLayout;
 
 /// Summary of the changes in the current language, e.g. "1 added, 2 modified".
 pub fn changes_summary(changes: &[FileChange]) -> String {
@@ -247,9 +250,18 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .id("detail-summary")
                 .test_support()
                 .aria_label(changes_summary(&details.changes))
-                .text_xs()
-                .text_color(muted)
-                .child(changes_summary(&details.changes)),
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(changes_summary(&details.changes)),
+                )
+                .child(layout_switch(view, cx)),
         );
     panel
         .when(is_stash, |panel| {
@@ -261,7 +273,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
             )
         })
         .children(stash_files::take_chosen(view, cx).map(|button| div().flex().child(button)))
-        .child(file_list(view, details.changes.len(), cx))
+        .child(file_list(view, cx))
         .into_any_element()
 }
 
@@ -384,20 +396,25 @@ fn tag_block(i: usize, tag: &TagInfo, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn file_list(view: &RepoView, count: usize, cx: &mut Context<RepoView>) -> impl IntoElement {
+fn file_list(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
+    let rows = view.file_rows(FilePlace::Commit);
     let sizes = Rc::new(vec![
         size(px(1.), px(skin(cx).file_row * view.zoom()));
-        count
+        rows.len()
     ]);
-    let order = view.file_order();
+    let is_tree = view.file_layout() == FileLayout::Tree;
     let list = v_virtual_list(
         cx.entity(),
         "detail-files",
         sizes,
         move |view, range, _, cx| {
-            range
-                .map(|i| file_row(view, i, order.get(i).copied().unwrap_or(i), cx))
-                .collect()
+            let row = |i: usize| match &rows[i] {
+                TreeRow::Folder(folder) => folder_row(view, FilePlace::Commit, folder.clone(), cx),
+                TreeRow::File { index, depth } => {
+                    file_row(view, i, *index, is_tree.then_some(*depth), cx)
+                }
+            };
+            range.map(row).collect()
         },
     );
     scrolling(
@@ -479,16 +496,31 @@ fn render_comparison(
                 .id("compare-summary")
                 .test_support()
                 .aria_label(summary.clone())
-                .text_xs()
-                .text_color(muted)
-                .child(summary),
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(summary),
+                )
+                .child(layout_switch(view, cx)),
         )
-        .child(file_list(view, changes.len(), cx))
+        .child(file_list(view, cx))
         .into_any_element()
 }
 
 /// The `i`th row, for the change at `index`.
-fn file_row(view: &RepoView, i: usize, index: usize, cx: &mut Context<RepoView>) -> AnyElement {
+fn file_row(
+    view: &RepoView,
+    i: usize,
+    index: usize,
+    depth: Option<usize>,
+    cx: &mut Context<RepoView>,
+) -> AnyElement {
     let change = view.listed_changes().and_then(|changes| changes.get(index));
     let Some(change) = change else {
         return div().into_any_element();
@@ -512,8 +544,9 @@ fn file_row(view: &RepoView, i: usize, index: usize, cx: &mut Context<RepoView>)
         has_history: true,
         button: found.or_else(|| stash_files::take_button(view, i, &change.path, cx)),
         area: None,
-        chosen: view.is_picked_in_stash(&change.path),
+        chosen: view.is_picked_in_stash(&change.path) || view.is_open_in_commit(&change.path),
         versions: view.listed_versions(change),
+        depth,
     };
     change_row(view, row, change, cx, move |view, keys, window, cx| {
         if !keys.secondary(cx) || !view.pick_in_stash(&path, cx) {
@@ -533,6 +566,8 @@ pub(super) struct FileRow {
     pub chosen: bool,
     /// Where the menu can take the file from, in a commit.
     pub versions: Option<FileVersions>,
+    /// How deep the file is under its folders, when they have rows of their own.
+    pub depth: Option<usize>,
 }
 
 /// A changed file: its status, its path and its counts; a click runs `open` with the keys held.
@@ -555,7 +590,11 @@ pub(super) fn change_row(
     let (folder, name) = change
         .path
         .split_at(change.path.rfind('/').map_or(0, |i| i + 1));
-    let (folder, name) = (folder.to_owned(), name.to_owned());
+    let folder = match row.depth {
+        Some(_) => String::new(),
+        None => folder.to_owned(),
+    };
+    let name = name.to_owned();
     let (entity, menu_path) = (cx.entity().downgrade(), change.path.clone());
     let root = view.path().to_path_buf();
     div()
@@ -564,7 +603,8 @@ pub(super) fn change_row(
         .aria_label(label)
         .h(zoomed(skin(cx).file_row))
         .w_full()
-        .px(zoomed(8.))
+        .pl(zoomed(8. + indent(row.depth.unwrap_or(0))))
+        .pr(zoomed(8.))
         .rounded(zoomed(skin(cx).row_radius))
         .cursor_pointer()
         .map(|item| match row.chosen {
