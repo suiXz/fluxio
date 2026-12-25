@@ -5,6 +5,7 @@ pub mod actions;
 pub mod app_window;
 pub mod blame_view;
 pub mod branch_actions;
+mod center;
 pub mod clone_form;
 pub mod clone_view;
 pub mod cloning;
