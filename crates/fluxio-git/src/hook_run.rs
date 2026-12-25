@@ -95,6 +95,16 @@ impl FailedHook {
     }
 }
 
+/// How a hook ended, well or not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HookRun {
+    pub name: String,
+    pub lasted: Duration,
+    pub ended: SystemTime,
+    /// Nothing when it ended well.
+    pub why: Option<HookTrouble>,
+}
+
 type Tell = Box<dyn Fn(Option<RunningHook>) + Send>;
 
 /// Follows the hooks of an action, shared by the copies of an environment.
@@ -105,6 +115,7 @@ struct Shared {
     stop: Arc<AtomicBool>,
     tell: Mutex<Tell>,
     failed: Mutex<Vec<FailedHook>>,
+    runs: Mutex<Vec<HookRun>>,
 }
 
 impl HookWatch {
@@ -114,6 +125,7 @@ impl HookWatch {
             stop: Arc::default(),
             tell: Mutex::new(Box::new(tell)),
             failed: Mutex::default(),
+            runs: Mutex::default(),
         }))
     }
 
@@ -133,6 +145,11 @@ impl HookWatch {
     pub(crate) fn late_failure(&self) -> Option<FailedHook> {
         let failed = lock(&self.0.failed);
         failed.iter().rfind(|hook| hook.is_after()).cloned()
+    }
+
+    /// Every hook that ran, in order.
+    pub(crate) fn runs(&self) -> Vec<HookRun> {
+        std::mem::take(&mut lock(&self.0.runs))
     }
 
     fn tell(&self, hook: Option<RunningHook>) {
@@ -175,7 +192,7 @@ pub(crate) fn followed<T>(
     let written = Mutex::new(Written::default());
     let kill = AtomicBool::new(false);
     let (end, ended) = mpsc::channel::<()>();
-    let (result, failed) = std::thread::scope(|scope| {
+    let (result, ended) = std::thread::scope(|scope| {
         let following = scope.spawn(|| {
             let ended = ended;
             let mut follower = Follower {
@@ -184,21 +201,21 @@ pub(crate) fn followed<T>(
                 events: None,
                 begun: Vec::new(),
                 hooks: Hooks::default(),
-                failed: Vec::new(),
+                ended: Vec::new(),
                 told: None,
                 asked_to_stop: None,
             };
             while ended.recv_timeout(READ_EVERY) == Err(RecvTimeoutError::Timeout) {
-                follower.read(&file);
                 let cancelled = cancelled.load(Ordering::Relaxed);
+                follower.read(&file, cancelled);
                 if cancelled && !follower.hooks.is_running() {
                     kill.store(true, Ordering::Relaxed);
                 }
                 follower.tell_and_stop(cancelled);
             }
-            follower.read(&file);
+            follower.read(&file, cancelled.load(Ordering::Relaxed));
             follower.close();
-            follower.failed
+            follower.ended
         });
         let result = git(command, &kill, &|piece| lock(&written).add(piece));
         drop(end);
@@ -206,20 +223,32 @@ pub(crate) fn followed<T>(
     });
     let written = written.into_inner().unwrap_or_else(PoisonError::into_inner);
     let root = command.get_current_dir().unwrap_or(Path::new(""));
-    let failed = failed.into_iter().map(|(end, is_stopped)| {
+    let mut failed = Vec::new();
+    for (end, is_stopped, at) in ended {
         let file = root.join(&end.file);
-        let said = written.between(end.began, end.ended);
-        FailedHook {
-            why: match is_stopped {
+        let mut run = HookRun {
+            name: end.name.clone(),
+            lasted: end.lasted,
+            ended: at,
+            why: None,
+        };
+        if end.code != 0 {
+            let said = written.between(end.began, end.ended);
+            let why = match is_stopped {
                 true => HookTrouble::Stopped,
                 false => why(&file, end.code, &said),
-            },
-            name: end.name,
-            file,
-            code: end.code,
-            said,
+            };
+            run.why = Some(why);
+            failed.push(FailedHook {
+                why,
+                name: end.name,
+                file,
+                code: end.code,
+                said,
+            });
         }
-    });
+        lock(&watch.0.runs).push(run);
+    }
     // What ends with a cancelled action has not failed.
     if !cancelled.load(Ordering::Relaxed) {
         lock(&watch.0.failed).extend(failed);
@@ -246,15 +275,15 @@ struct Follower<'a> {
     /// The start of a line that git is writing.
     begun: Vec<u8>,
     hooks: Hooks,
-    /// Those that did not end well, and whether the user had stopped them.
-    failed: Vec<(HookEnd, bool)>,
+    /// Those that ended, whether the user had stopped them, and when.
+    ended: Vec<(HookEnd, bool, SystemTime)>,
     /// The seconds last told of.
     told: Option<u64>,
     asked_to_stop: Option<Instant>,
 }
 
 impl Follower<'_> {
-    fn read(&mut self, file: &Path) {
+    fn read(&mut self, file: &Path, cancelled: bool) {
         if self.events.is_none() {
             self.events = std::fs::File::open(file).ok().map(BufReader::new);
         }
@@ -271,8 +300,9 @@ impl Follower<'_> {
             let event = serde_json::from_slice(&self.begun);
             self.begun.clear();
             let Ok(event) = event else { continue };
-            if let Some(end) = self.hooks.hear(&event).filter(|end| end.code != 0) {
-                self.failed.push((end, self.watch.is_stopped()));
+            if let Some(end) = self.hooks.hear(&event) {
+                let is_stopped = cancelled || self.watch.is_stopped();
+                self.ended.push((end, is_stopped, SystemTime::now()));
             }
         }
     }
@@ -364,8 +394,12 @@ impl Moment {
     }
 
     /// Midnight may have passed between the two.
+    fn since(self, other: Self) -> u64 {
+        (self.0 + 2 * DAY - other.0) % DAY
+    }
+
     fn is_since(self, other: Self) -> bool {
-        (self.0 + 2 * DAY - other.0) % DAY < DAY / 2
+        self.since(other) < DAY / 2
     }
 }
 
@@ -421,11 +455,22 @@ struct Running {
     began: Option<Moment>,
 }
 
+impl Running {
+    fn lasted(&self, ended: Option<Moment>) -> Duration {
+        let micros = self
+            .began
+            .zip(ended)
+            .map(|(began, ended)| ended.since(began));
+        micros.map_or_else(|| self.since.elapsed(), Duration::from_micros)
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct HookEnd {
     name: String,
     file: PathBuf,
     code: i32,
+    lasted: Duration,
     began: Option<Moment>,
     ended: Option<Moment>,
 }
@@ -461,6 +506,7 @@ impl Hooks {
                 let code = event["code"].as_i64().and_then(|code| code.try_into().ok());
                 let hook = self.running.take()?;
                 Some(HookEnd {
+                    lasted: hook.lasted(at),
                     name: hook.name,
                     file: hook.file,
                     code: code.unwrap_or(-1),
@@ -547,10 +593,16 @@ mod tests {
             name: "pre-merge-commit".into(),
             file: ".git/hooks/pre-merge-commit".into(),
             code: 3,
+            lasted: Duration::ZERO,
             began: None,
             ended: None,
         };
-        assert_eq!(hooks.hear(&exit(&merge, 2, 3)), Some(end));
+        let heard = hooks.hear(&exit(&merge, 2, 3)).unwrap();
+        let end = HookEnd {
+            lasted: heard.lasted,
+            ..end
+        };
+        assert_eq!(heard, end);
         assert!(!hooks.is_running());
     }
 

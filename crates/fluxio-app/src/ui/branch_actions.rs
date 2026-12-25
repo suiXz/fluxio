@@ -9,7 +9,7 @@ use fluxio_git::actions::{
     Git, GitAction, GitFailure, GitProblem, MergeMode, PushReport, is_branch_name,
 };
 use fluxio_git::ask::Work;
-use fluxio_git::hook_run::{FailedHook, HookTrouble, RunningHook};
+use fluxio_git::hook_run::{FailedHook, HookRun, HookTrouble, RunningHook};
 use fluxio_git::large_files::LargeFile;
 use fluxio_git::reset::Kept;
 use gpui_kit::component::ActiveTheme;
@@ -978,6 +978,10 @@ impl Asks for RepoView {
 
     fn hook_failed(&mut self, hook: Box<FailedHook>) {
         self.late_hook = Some(hook);
+    }
+
+    fn hooks_ran(&mut self, runs: Vec<HookRun>, cx: &mut Context<Self>) {
+        self.remember_hooks(runs, cx);
     }
 
     /// An action without the network goes on without its answer: stopped, it could leave files

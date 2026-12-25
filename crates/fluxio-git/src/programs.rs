@@ -28,6 +28,18 @@ pub struct GitProgram {
     pub version: String,
 }
 
+impl GitProgram {
+    /// Whether it is at least of this version.
+    pub fn is_since(&self, major: u32, minor: u32) -> bool {
+        let mut parts = self
+            .version
+            .split('.')
+            .map(|part| part.parse().unwrap_or(0));
+        let mut next = || parts.next().unwrap_or(0);
+        (next(), next()) >= (major, minor)
+    }
+}
+
 /// The Git LFS that git runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitLfs {

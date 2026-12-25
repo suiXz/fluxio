@@ -7,7 +7,7 @@ mod args;
 mod checks;
 mod facts;
 mod failure;
-mod large_files;
+pub(crate) mod large_files;
 mod merge;
 mod pull;
 mod push;

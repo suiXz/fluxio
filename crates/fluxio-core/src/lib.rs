@@ -5,6 +5,7 @@ mod commit;
 mod conflict;
 mod diff;
 pub mod graph;
+mod hooks;
 mod operation;
 mod reader;
 mod rebase;
@@ -24,6 +25,7 @@ pub use diff::{
     FileRevision, Hunk, LfsSizes, LineEnding, LineKind, WithoutLines, WorkingChanges,
 };
 pub use graph::{GraphBuilder, GraphRow, Segment, layout, order_commits, render_ascii};
+pub use hooks::{HOOK_NAMES, Hook, HookPlace, HookSet, HookSource};
 pub use operation::{Operation, OperationKind, Series, Stop};
 pub use reader::{ReadError, RepositoryReader};
 pub use rebase::{PlanProblem, PlanSummary, RebaseAction, RebasePlan, RebaseStep};

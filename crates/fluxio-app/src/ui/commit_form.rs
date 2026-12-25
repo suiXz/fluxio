@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::actions::{COMMIT_FORM, CommitAndPush};
+use super::actions::{COMMIT_FORM, CommitAndPush, ShowHooks};
 use super::icons;
 use super::repo_view::RepoView;
 use super::shortcuts::written;
@@ -540,4 +540,6 @@ fn commit_menu(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &App) -> PopupM
             menu.separator()
                 .item(item(label.into_owned(), String::new(), ready, act))
         })
+        .separator()
+        .menu(t!("hook.window.menu"), Box::new(ShowHooks))
 }

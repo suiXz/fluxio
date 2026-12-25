@@ -59,7 +59,7 @@ pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
     ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, FileBlame, FileChange,
-    FileContent, FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RebasePlan,
+    FileContent, FileDiff, FileRevision, GitRef, Head, HookSet, Operation, ReadError, RebasePlan,
     ReflogEntry, Remote, RepositoryReader, Submodule, SubmoduleLog, TagInfo, Tracking, TreeEntry,
     WithoutLines, WorkingChanges, Worktree,
 };
@@ -80,6 +80,11 @@ pub struct GixRepository {
 }
 
 impl GixRepository {
+    /// Opened again: the settings are only read at the opening, and git changes them.
+    fn reopened(&self) -> Result<gix::Repository, ReadError> {
+        gix::open(self.repo.git_dir()).map_err(convert::backend)
+    }
+
     /// Searches upward from `path` for a repository.
     pub fn open(path: &Path) -> Result<Self, OpenError> {
         // Absolute paths keep git_dir and common_dir valid whatever the current directory.
@@ -175,15 +180,11 @@ impl RepositoryReader for GixRepository {
     }
 
     fn tracking(&self) -> Result<Vec<Tracking>, ReadError> {
-        // Opened again: the settings are only read at the opening, and git changes them.
-        let repo = gix::open(self.repo.git_dir()).map_err(convert::backend)?;
-        tracking::tracking(&repo)
+        tracking::tracking(&self.reopened()?)
     }
 
     fn remotes(&self) -> Result<Vec<Remote>, ReadError> {
-        // Opened again, as for `tracking`.
-        let repo = gix::open(self.repo.git_dir()).map_err(convert::backend)?;
-        Ok(tracking::remotes(&repo))
+        Ok(tracking::remotes(&self.reopened()?))
     }
 
     fn conflict(&self, path: &str) -> Result<ConflictFile, ReadError> {
@@ -248,8 +249,14 @@ impl RepositoryReader for GixRepository {
         commit_files::content(&self.local(), id, path)
     }
 
+    fn hooks(&self) -> HookSet {
+        self.reopened()
+            .map_or_else(|_| HookSet::default(), |repo| hooks::all(&repo))
+    }
+
     fn active_hooks(&self) -> Vec<String> {
-        hooks::active(&self.local())
+        self.reopened()
+            .map_or_else(|_| Vec::new(), |repo| hooks::active(&repo))
     }
 
     fn rebase_plan(&self, base: &CommitId) -> Result<RebasePlan, ReadError> {

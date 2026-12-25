@@ -138,13 +138,13 @@ impl Git {
     }
 }
 
-fn calls_lfs(hook: &str) -> bool {
+pub(crate) fn calls_lfs(hook: &str) -> bool {
     hook.contains("git lfs") || hook.contains("git-lfs")
 }
 
 /// The hook, once it calls Git LFS before the rest; nothing when it does already, or is not
 /// written for a shell.
-fn with_call(hook: &str) -> Option<String> {
+pub(crate) fn with_call(hook: &str) -> Option<String> {
     let end = hook.find('\n').unwrap_or(hook.len());
     let (first, rest) = hook.split_at(end);
     let mut words = first.trim_end().strip_prefix("#!")?.split_whitespace();

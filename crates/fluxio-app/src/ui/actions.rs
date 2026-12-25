@@ -48,6 +48,7 @@ actions!(
         CommitAndPush,
         UndoLast,
         ShowReflog,
+        ShowHooks,
         TogglePalette,
         ToggleMenu
     ]
@@ -220,6 +221,7 @@ pub fn install_menus(cx: &mut App) {
             MenuItem::action(t!("menu.repo.undo"), UndoLast),
             MenuItem::separator(),
             MenuItem::action(t!("reflog.menu"), ShowReflog),
+            MenuItem::action(t!("hook.window.menu"), ShowHooks),
         ]),
     ]);
 }

@@ -231,6 +231,9 @@ impl RepoView {
         if self.prompt.is_some() {
             return self.close_prompt(cx);
         }
+        if let Some(hooks) = &self.hooks {
+            return hooks.close(cx);
+        }
         match self.center.shown() {
             Shown::Conflict => {
                 self.leave_file(cx);
