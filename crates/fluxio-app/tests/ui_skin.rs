@@ -43,8 +43,6 @@ static OTHER: Skin = Skin {
     strong_messages: false,
     lane_ink: None,
     vivid: None,
-    link_opacity: 0.6,
-    bar_opacity: 1.0,
     label_opacity: 1.0,
     selection: Shades {
         on_dark: 0x333333,
@@ -113,27 +111,6 @@ fn an_open_repository_takes_the_sizes_and_colors_of_another_theme(cx: &mut TestA
     })
     .unwrap();
     cx.update(|cx| assert_eq!(lane_hsla(3, cx), rgb_hex(0x4DA3FF)));
-}
-
-#[gpui_kit::test]
-fn a_theme_may_link_a_label_to_its_node(cx: &mut TestAppContext) {
-    let (_dir, _demo, handle, view) = open_demo(cx);
-    let report = row_of(cx, &view, "Report polish");
-    let plain = row_of(cx, &view, "Fix date format");
-    let link = |cx: &mut TestAppContext, row: usize| {
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            let node = window.find(("graph-node", row)).bounds();
-            let link = window.try_find(("label-link", row))?;
-            Some((link.bounds().right() - node.center().x).abs())
-        })
-        .unwrap()
-    };
-    assert_eq!(link(cx, report), None);
-    cx.update(|cx| apply_skin(&OTHER, cx));
-    let gap = link(cx, report).expect("a line to the node");
-    assert!(gap <= px(1.), "link ends {gap:?} away from the node");
-    assert_eq!(link(cx, plain), None);
 }
 
 #[gpui_kit::test]

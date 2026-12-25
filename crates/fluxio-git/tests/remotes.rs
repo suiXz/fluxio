@@ -575,6 +575,16 @@ fn a_force_push_is_refused_when_the_remote_moved_since() {
 }
 
 #[test]
+fn a_force_push_needs_the_id_of_what_it_replaces() {
+    let fixture = fixture();
+    commit(&fixture.demo, "Mine");
+    // Git takes a name too, and would replace whatever it is by then.
+    let named = fixture.force_push(Some("origin/main"));
+    let problem = fixture.user.run(&named).unwrap_err().problem;
+    assert_eq!(problem, Some(GitProblem::InvalidName("origin/main".into())));
+}
+
+#[test]
 fn a_force_push_of_a_branch_never_seen_needs_it_to_be_absent() {
     let fixture = fixture();
     let target = fixture.tracking("gh-pages").push.unwrap();

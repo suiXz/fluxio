@@ -55,7 +55,7 @@ impl RepoView {
 
     /// Makes `mode` the choice of the Pull button, and pulls.
     pub fn choose_pull_mode(&mut self, mode: PullMode, cx: &mut Context<Self>) {
-        self.keep_pull_mode(mode);
+        self.keep_pull_mode(mode, cx);
         self.pull(cx);
     }
 

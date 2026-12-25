@@ -101,9 +101,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.settings = Settings::load(&self.settings_dir);
-        self.settings.clone_folder = request.folder.parent().map(Path::to_path_buf);
-        let _ = self.settings.save(&self.settings_dir);
+        let parent = request.folder.parent().map(Path::to_path_buf);
+        self.change_settings(|settings| settings.clone_folder = parent, cx);
         let path = request.folder.clone();
         let clone = cx.new(|cx| CloneView::new(request, cx));
         cx.observe(&clone, |_, _, cx| cx.notify()).detach();
@@ -164,14 +163,12 @@ impl Workspace {
                 view.update(cx, |view, cx| view.show_failure(title, why, cx));
             }
             self.tabs[index].view = Some(view);
-            self.settings = Settings::load(&self.settings_dir);
-            self.settings.remember(&path);
-            let _ = self.settings.save(&self.settings_dir);
+            self.change_settings(|settings| settings.remember(&path), cx);
         }
         match shown {
             true => self.show_tab(index, window, cx),
             false => {
-                self.save_session();
+                self.save_session(cx);
                 cx.notify();
             }
         }
@@ -180,7 +177,7 @@ impl Workspace {
     /// Removes the tab of a clone that has ended; the window stays, even without any tab.
     fn drop_clone(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let shown = self.shown_tab() == Some(index);
-        self.remove_tab(index);
+        self.remove_tab(index, cx);
         if self.tabs.is_empty() {
             self.show_welcome(window, cx);
         } else if shown {

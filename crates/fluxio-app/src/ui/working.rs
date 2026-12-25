@@ -259,7 +259,6 @@ pub(super) fn render_row(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElem
     let content = CellContent {
         node: NodeStyle::Working,
         dotted: snapshot.working_dotted(),
-        labelled: false,
         dimmed: false,
     };
     let muted = muted_on(view.on_working(), cx);

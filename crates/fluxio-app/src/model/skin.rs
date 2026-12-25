@@ -51,10 +51,6 @@ pub struct Skin {
     pub lane_ink: Option<u32>,
     /// A strong color behind the tabs, the actions and the current branch.
     pub vivid: Option<Vivid>,
-    /// Strength of the line from the label of a ref to its node.
-    pub link_opacity: f32,
-    /// Strength of the bar of the lane color before a message.
-    pub bar_opacity: f32,
     /// Strength of the lane color behind the label of a ref.
     pub label_opacity: f32,
     /// Behind a selected row.
@@ -180,8 +176,6 @@ pub static LAGON: Skin = Skin {
     strong_messages: false,
     lane_ink: None,
     vivid: None,
-    link_opacity: 0.0,
-    bar_opacity: 0.0,
     label_opacity: 0.22,
     selection: Shades {
         on_dark: 0x1C4A86,
@@ -229,8 +223,6 @@ pub static GALET: Skin = Skin {
     strong_messages: false,
     lane_ink: None,
     vivid: None,
-    link_opacity: 0.0,
-    bar_opacity: 0.0,
     label_opacity: 0.0,
     selection: Shades {
         on_dark: 0x2C2B29,
@@ -281,8 +273,6 @@ pub static RECIF: Skin = Skin {
         fill: 0xFF7F5C,
         ink: 0x1D0F09,
     }),
-    link_opacity: 0.0,
-    bar_opacity: 0.0,
     label_opacity: 1.0,
     selection: Shades {
         on_dark: 0x3A2D27,
