@@ -11,8 +11,8 @@ mod system;
 
 pub use system::{
     GIT, GIT_LFS, SystemWatcher, ask_group_to_end, caller, git_places, is_executable, kill_group,
-    lead_group, link_support, make_private_folder, terminal_env, watch_limit, with_search_path,
-    without_window,
+    lead_group, link_support, make_link, make_private_folder, set_executable, terminal_env,
+    watch_limit, with_search_path, without_window,
 };
 
 /// The full path, without links. Windows would also write it `\\?\C:\…`, which git refuses.

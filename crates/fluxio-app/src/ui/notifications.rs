@@ -17,6 +17,7 @@ use rust_i18n::t;
 
 use super::ask_card::{copyable, forget_key};
 use super::branch_actions::{Look, button};
+use super::discarding::discarded_message;
 use super::repo_view::RepoView;
 use super::settings_window::{open_connections, open_git_settings};
 use super::theme::{code_font, skin};
@@ -496,6 +497,11 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::Detach { tag, .. } => (t!("branch.done.switch"), tag.clone()),
         GitAction::AddWorktree { path, .. } => (t!("worktree.done.add"), home_path(path)),
         GitAction::RemoveWorktree { path, .. } => (t!("worktree.done.remove"), home_path(path)),
+        GitAction::Discard {
+            changed,
+            new,
+            unkept,
+        } => return Some(discarded_message(changed, new, unkept)),
         GitAction::PruneWorktrees => (t!("worktree.done.prune"), String::new()),
         GitAction::UpdateSubmodules { .. } => (t!("submodule.done.update"), String::new()),
         GitAction::SendLargeFiles { .. } => (t!("lfs.sent"), String::new()),
@@ -542,17 +548,16 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         | GitAction::TakeVersion { .. }
         | GitAction::UndoTo { .. }
         | GitAction::UndoReset { .. }
+        | GitAction::BringBack { .. }
         | GitAction::RestoreBranch { .. }
         | GitAction::RestoreStash { .. }
         | GitAction::MoveBranch { .. }
         | GitAction::Rebase { .. }
         | GitAction::RebaseInteractive { .. } => return None,
         // These show in the lists of files.
-        GitAction::Stage { .. }
-        | GitAction::Unstage { .. }
-        | GitAction::Restore { .. }
-        | GitAction::Clean { .. }
-        | GitAction::Patch { .. } => return None,
+        GitAction::Stage { .. } | GitAction::Unstage { .. } | GitAction::Patch { .. } => {
+            return None;
+        }
     };
     Some((title.into_owned(), text))
 }
@@ -796,6 +801,7 @@ fn failure_body(
         shown.push(plain_text(id, failure.message.clone().into(), cx));
         if let GitProblem::ChangedFilesInSeries(files)
         | GitProblem::ChangedSince(files)
+        | GitProblem::DiscardedSince(files)
         | GitProblem::FilesInTheWay(files)
         | GitProblem::CannotStash(files)
         | GitProblem::ChangedHere(files)
@@ -838,6 +844,11 @@ fn failure_body(
             GitProblem::RemoteMoved | GitProblem::DeletedMoved => {
                 &[("notification-fetch", "fetch.button", |view, _, cx| {
                     view.fetch(cx)
+                })]
+            }
+            GitProblem::DiscardedSince(_) => {
+                &[("notification-discarded", "discard.show", |view, _, cx| {
+                    view.show_discarded(cx)
                 })]
             }
             GitProblem::CannotFastForward => &[(

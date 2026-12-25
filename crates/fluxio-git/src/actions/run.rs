@@ -80,8 +80,6 @@ impl Git {
         match action {
             GitAction::Stage { paths }
             | GitAction::Unstage { paths }
-            | GitAction::Restore { paths }
-            | GitAction::Clean { paths }
             | GitAction::TakeVersion { paths, .. }
                 if paths.is_empty() =>
             {
@@ -95,6 +93,8 @@ impl Git {
                 self.check_taken(commit, paths, *replace, cancelled)?;
                 self.one_command(action, cancelled)
             }
+            GitAction::Discard { changed, new, .. } => self.discard(changed, new, cancelled),
+            GitAction::BringBack { files } => self.bring_back(files, cancelled),
             GitAction::StashPush { message, paths } if !paths.is_empty() => {
                 self.stash_files(message, paths, cancelled)
             }
@@ -181,8 +181,6 @@ impl Git {
             | GitAction::Fetch { .. }
             | GitAction::Stage { .. }
             | GitAction::Unstage { .. }
-            | GitAction::Restore { .. }
-            | GitAction::Clean { .. }
             | GitAction::Patch { .. }
             | GitAction::Commit { .. }
             | GitAction::Amend { .. }
@@ -280,7 +278,7 @@ impl Git {
     }
 
     /// Runs a command until its end, or until `cancelled` is set.
-    pub(super) fn launch(
+    pub(crate) fn launch(
         &self,
         command: &mut Command,
         input: Option<Vec<u8>>,

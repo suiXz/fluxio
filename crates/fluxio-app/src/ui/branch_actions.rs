@@ -4,11 +4,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use fluxio_core::{
-    ChangeArea, ChangeStatus, Commit, CommitId, FileChange, GitRef, OperationKind, RefKind,
-    has_password, safe_to_copy,
+use fluxio_core::{Commit, CommitId, GitRef, OperationKind, RefKind, has_password, safe_to_copy};
+use fluxio_git::actions::{
+    Git, GitAction, GitFailure, GitProblem, MergeMode, PushReport, is_branch_name,
 };
-use fluxio_git::actions::{Git, GitAction, GitProblem, MergeMode, PushReport, is_branch_name};
 use fluxio_git::ask::Work;
 use fluxio_git::large_files::LargeFile;
 use fluxio_git::reset::Kept;
@@ -22,6 +21,7 @@ use rust_i18n::t;
 
 use super::ask_card::{self, AskCard, Asks, asker, reason};
 use super::commit_form::CommitPush;
+use super::discarding::{self, DiscardedPrompt};
 use super::file_picks::StashFiles;
 use super::lfs_prompts::{PatternsPrompt, TrackPrompt, patterns_card, track_card};
 use super::notifications::{Again, Failure};
@@ -46,7 +46,6 @@ use crate::settings::Draft;
 const CARD_WIDTH: f32 = 440.0;
 /// Of a card with three buttons.
 const WIDE_CARD: f32 = 540.0;
-const NAMES_AT_ONCE: usize = 500;
 /// More commits than this are counted, not listed.
 const MAX_LISTED: usize = 20;
 /// An action shorter than this is not announced.
@@ -66,6 +65,7 @@ pub enum Prompt {
     Upstream(UpstreamPrompt),
     Track(TrackPrompt),
     Patterns(PatternsPrompt),
+    Discarded(DiscardedPrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -166,7 +166,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Detach { tag, .. } => t!("branch.failed.switch", name = tag),
         GitAction::Stage { .. } | GitAction::Patch { reverse: false, .. } => t!("stage.failed"),
         GitAction::Unstage { .. } | GitAction::Patch { .. } => t!("unstage.failed"),
-        GitAction::Restore { .. } | GitAction::Clean { .. } => t!("discard.failed"),
+        GitAction::Discard { .. } => t!("discard.failed"),
         GitAction::Commit { .. } => t!("commit.failed"),
         GitAction::Amend { .. } => t!("commit.amend.failed"),
         GitAction::StashPush { .. } => t!("stash.push.failed"),
@@ -187,6 +187,7 @@ fn failure_title(action: &GitAction) -> String {
         }
         GitAction::ResetBranch { .. } => t!("reflog.reset_failed"),
         GitAction::UndoReset { .. }
+        | GitAction::BringBack { .. }
         | GitAction::RestoreBranch { .. }
         | GitAction::RestoreStash { .. } => t!("undo.failed"),
         GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => t!("rebase.failed"),
@@ -386,73 +387,6 @@ impl RepoView {
         self.ask(confirm, window, cx);
     }
 
-    /// Asks before losing the unstaged changes of a file, or of all of them.
-    pub fn ask_discard(&mut self, path: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-        let files = self.working.files(ChangeArea::Unstaged).iter();
-        let files: Vec<&FileChange> = files
-            .filter(|file| path.is_none_or(|path| file.path == path))
-            .filter(|file| file.status != ChangeStatus::Conflicted)
-            .collect();
-        let (title, text) = match (path, files.as_slice()) {
-            (_, []) => return,
-            (Some(path), [file]) if file.status == ChangeStatus::Added => (
-                t!("discard.file.title", path = path),
-                t!("discard.file.new"),
-            ),
-            (Some(path), _) => (
-                t!("discard.file.title", path = path),
-                t!("discard.file.changed"),
-            ),
-            (None, files) => (
-                t!("discard.all.title"),
-                t!("discard.all.text", files = files_label(files.len())),
-            ),
-        };
-        let (title, text) = (title.into_owned(), text.into_owned());
-        let files: Vec<FileChange> = files.into_iter().cloned().collect();
-        self.confirm_discard(&files, title, text, window, cx);
-    }
-
-    /// Asks before losing the unstaged changes of `files`.
-    pub(super) fn confirm_discard(
-        &mut self,
-        files: &[FileChange],
-        title: String,
-        text: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let paths = |new: bool| -> Vec<String> {
-            let files = files
-                .iter()
-                .filter(|f| (f.status == ChangeStatus::Added) == new);
-            files.map(|f| f.path.clone()).collect()
-        };
-        // A submodule goes back to the commit the repository expects: git has no file to restore.
-        let (submodules, restored): (Vec<String>, Vec<String>) = paths(false)
-            .into_iter()
-            .partition(|path| self.is_submodule(path));
-        let update =
-            (!submodules.is_empty()).then_some(GitAction::UpdateSubmodules { paths: submodules });
-        let restore = (!restored.is_empty()).then_some(GitAction::Restore { paths: restored });
-        let restore = restore.into_iter().chain(update);
-        let new = paths(true);
-        // Names are arguments there: a command line only holds so many.
-        let clean = new.chunks(NAMES_AT_ONCE).map(|paths| GitAction::Clean {
-            paths: paths.to_vec(),
-        });
-        let confirm = Confirm {
-            warning: None,
-            other: None,
-            lines: Vec::new(),
-            title,
-            text,
-            button: t!("discard.confirm").into_owned(),
-            actions: restore.chain(clean).collect(),
-        };
-        self.ask(confirm, window, cx);
-    }
-
     pub(super) fn ask(&mut self, confirm: Confirm, window: &mut Window, cx: &mut Context<Self>) {
         self.prompt = Some(Prompt::Confirm(confirm));
         self.prompt_focus.focus(window, cx);
@@ -497,6 +431,8 @@ impl RepoView {
             Prompt::Destination(_) => None,
             // They change a file of the repository, without git.
             Prompt::Track(_) | Prompt::Patterns(_) => None,
+            // Only shown.
+            Prompt::Discarded(_) => None,
             Prompt::PushTo(prompt) => self.prompted_push(prompt, cx),
             Prompt::Upstream(prompt) => self.prompted_upstream(prompt),
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
@@ -896,6 +832,9 @@ impl RepoView {
                                 view.close_commit_note(note, cx);
                                 t!("commit.push.failed").into_owned()
                             }
+                            None if view.is_not_back(failure.as_ref()) => {
+                                t!("discard.not_back").into_owned()
+                            }
                             None if done => done_title,
                             None => title,
                         };
@@ -1020,6 +959,11 @@ impl RepoView {
         }
     }
 
+    fn is_not_back(&self, failure: Option<&GitFailure>) -> bool {
+        let problem = failure.and_then(|failure| failure.problem.as_ref());
+        matches!(problem, Some(GitProblem::DiscardedSince(_)))
+    }
+
     /// How to do again an action that a server refused, or could not hear.
     fn way_again(&self, action: &GitAction, problem: &GitProblem) -> Option<Again> {
         if let GitProblem::Unreachable(_)
@@ -1051,7 +995,11 @@ pub(super) fn render_prompt(
     // A confirmation takes the keyboard when it is first shown.
     if matches!(
         prompt,
-        Prompt::Confirm(_) | Prompt::Reset(_) | Prompt::Destination(_) | Prompt::Track(_)
+        Prompt::Confirm(_)
+            | Prompt::Reset(_)
+            | Prompt::Destination(_)
+            | Prompt::Track(_)
+            | Prompt::Discarded(_)
     ) && !view.is_asking()
         && !view.prompt_focus.is_focused(window)
     {
@@ -1059,6 +1007,7 @@ pub(super) fn render_prompt(
     }
     let width = match prompt {
         Prompt::Confirm(confirm) if confirm.other.is_some() => WIDE_CARD,
+        Prompt::Discarded(_) => WIDE_CARD,
         _ => CARD_WIDTH,
     };
     let theme = cx.theme();
@@ -1110,6 +1059,9 @@ pub(super) fn render_prompt(
         Prompt::PushTo(prompt) => push_to_card(view, prompt, card, cx).into_any_element(),
         Prompt::Upstream(prompt) => upstream_card(view, prompt, card, cx).into_any_element(),
         Prompt::Track(prompt) => track_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Discarded(prompt) => {
+            discarding::discarded_card(prompt, card, cx).into_any_element()
+        }
         Prompt::Patterns(prompt) => patterns_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
             .child(title(confirm.title.clone()))

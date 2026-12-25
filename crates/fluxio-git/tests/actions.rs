@@ -632,8 +632,10 @@ fn a_restore_loses_only_the_unstaged_changes_of_the_given_files() {
         std::fs::write(demo.join(name), "unstaged\n").unwrap();
     }
     std::fs::remove_file(demo.join("src/login.php")).unwrap();
-    user.run(&GitAction::Restore {
-        paths: paths(&["README.md", "src/login.php"]),
+    user.run(&GitAction::Discard {
+        changed: paths(&["README.md", "src/login.php"]),
+        new: Vec::new(),
+        unkept: Vec::new(),
     })
     .unwrap();
     assert_eq!(status(&demo), [" M NOTES.md", "M  README.md"]);
@@ -657,8 +659,10 @@ fn a_clean_deletes_only_the_given_new_files() {
     ] {
         std::fs::write(demo.join(name), "x\n").unwrap();
     }
-    user.run(&GitAction::Clean {
-        paths: paths(&["[ab].txt", "new/b.txt", "keep.log", "README.md", "--all"]),
+    user.run(&GitAction::Discard {
+        changed: Vec::new(),
+        new: paths(&["[ab].txt", "new/b.txt", "keep.log", "README.md", "--all"]),
+        unkept: Vec::new(),
     })
     .unwrap();
     for (name, kept) in [
@@ -680,8 +684,12 @@ fn nothing_is_lost_when_no_file_is_given() {
     let (_dir, demo, user) = demo();
     edit_and_add(&demo);
     let before = status(&demo);
-    user.run(&GitAction::Restore { paths: Vec::new() }).unwrap();
-    user.run(&GitAction::Clean { paths: Vec::new() }).unwrap();
+    user.run(&GitAction::Discard {
+        changed: Vec::new(),
+        new: Vec::new(),
+        unkept: Vec::new(),
+    })
+    .unwrap();
     assert_eq!(status(&demo), before);
 }
 

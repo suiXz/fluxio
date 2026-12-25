@@ -30,6 +30,7 @@ pub use run::Git;
 pub use submodule::SubmoduleWork;
 pub use worktree::WorktreeTarget;
 
+use crate::discard::Discarded;
 use crate::reset::{Followed, Kept, ResetMode};
 
 /// A version of a file in conflict, as git numbers them.
@@ -186,13 +187,17 @@ pub enum GitAction {
     Unstage {
         paths: Vec<String>,
     },
-    /// Puts files on disk back as they are in the index: their unstaged changes are lost.
-    Restore {
-        paths: Vec<String>,
+    /// Puts files on disk back as they are in the index, and deletes new ones: git leaves the ones
+    /// it already follows, and the ignored ones.
+    Discard {
+        changed: Vec<String>,
+        new: Vec<String>,
+        /// Of these, the ones too large to be brought back.
+        unkept: Vec<String>,
     },
-    /// Deletes new files; git leaves the ones it already follows, and the ignored ones.
-    Clean {
-        paths: Vec<String>,
+    /// Brings back what was discarded, beside what was changed since.
+    BringBack {
+        files: Vec<Discarded>,
     },
     /// Applies a patch to the index alone; git refuses one that does not match.
     Patch {
