@@ -102,18 +102,19 @@ impl Columns {
 
 impl RepoView {
     pub fn conflict_path(&self) -> Option<&str> {
-        self.conflict.as_ref().map(|open| open.path.as_str())
+        self.center.conflict().map(|open| open.path.as_str())
     }
 
     /// The state of each conflict of the open file, in order.
     pub fn conflict_blocks(&self) -> Vec<BlockState> {
-        let result = self.conflict.as_ref().and_then(|open| open.result.as_ref());
+        let open = self.center.conflict();
+        let result = open.and_then(|open| open.result.as_ref());
         result.map_or_else(Vec::new, |r| r.blocks().iter().map(|b| b.state).collect())
     }
 
     /// The text of the result column.
     pub fn conflict_text(&self, cx: &gpui_kit::App) -> Option<String> {
-        let columns = self.conflict.as_ref()?.columns.as_ref()?;
+        let columns = self.center.conflict()?.columns.as_ref()?;
         Some(columns.middle.read(cx).value().to_string())
     }
 
@@ -126,10 +127,8 @@ impl RepoView {
 
     /// The result was changed since the file was opened, and not saved.
     pub fn conflict_unsaved(&self, cx: &gpui_kit::App) -> bool {
-        let columns = self
-            .conflict
-            .as_ref()
-            .and_then(|open| open.columns.as_ref());
+        let open = self.center.conflict();
+        let columns = open.and_then(|open| open.columns.as_ref());
         columns.is_some_and(|c| c.middle.read(cx).value().as_ref() as &str != c.opened)
     }
 
@@ -138,7 +137,7 @@ impl RepoView {
         if !self.conflict_unsaved(cx) {
             return true;
         }
-        let Some(open) = self.conflict.as_mut() else {
+        let Some(open) = self.center.conflict_mut() else {
             return true;
         };
         if open.leave_asked {
@@ -155,14 +154,14 @@ impl RepoView {
         if !self.may_leave_conflict(cx) {
             return;
         }
-        self.close_diff(cx);
+        self.code_selection.clear();
         self.load_conflict(path, cx);
         self.diff_focus.focus(window, cx);
     }
 
     /// Reads the file again, from scratch, when git changed its versions.
     pub(super) fn recheck_conflict(&mut self, cx: &mut Context<Self>) {
-        let Some(open) = self.conflict.as_ref() else {
+        let Some(open) = self.center.conflict() else {
             return;
         };
         let Some(Ok(shown)) = &open.file else {
@@ -197,7 +196,8 @@ impl RepoView {
             let (file, disk) = task.await;
             let _ = this.update(cx, |view, cx| {
                 let file = file.map(|file| view.named_sides(file));
-                let Some(open) = view.conflict.as_mut().filter(|o| o.path == wanted) else {
+                let open = view.center.conflict_mut();
+                let Some(open) = open.filter(|open| open.path == wanted) else {
                     return;
                 };
                 // Without markers, the file was already worked on elsewhere.
@@ -208,13 +208,13 @@ impl RepoView {
                 open.outside = disk.as_deref().is_some_and(|text| !markers(text));
                 open.disk = disk;
                 match file {
-                    Err(ReadError::NotInConflict(_)) => view.conflict = None,
+                    Err(ReadError::NotInConflict(_)) => view.close_conflict(cx),
                     file => open.file = Some(file.map_err(|err| explain_read_error(&err))),
                 }
                 cx.notify();
             });
         });
-        self.conflict = Some(OpenConflict {
+        self.center.show_conflict(OpenConflict {
             path,
             file: None,
             disk: None,
@@ -235,13 +235,6 @@ impl RepoView {
         }
     }
 
-    pub fn close_conflict(&mut self, cx: &mut Context<Self>) {
-        if self.conflict.take().is_some() {
-            self.refocus_list = true;
-            cx.notify();
-        }
-    }
-
     /// Closes the editor once its file is not in conflict any more.
     pub(super) fn drop_stale_conflict(&mut self, cx: &mut Context<Self>) {
         let Some(path) = self.conflict_path() else {
@@ -255,7 +248,7 @@ impl RepoView {
 
     /// Makes the editors once the file is read: they need the window.
     fn make_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = self.conflict.as_mut() else {
+        let Some(open) = self.center.conflict_mut() else {
             return;
         };
         if open.columns.is_some() {
@@ -316,7 +309,7 @@ impl RepoView {
     }
 
     fn three(&self) -> Option<&fluxio_core::ThreeWay> {
-        match &self.conflict.as_ref()?.file.as_ref()?.as_ref().ok()?.shape {
+        match &self.center.conflict()?.file.as_ref()?.as_ref().ok()?.shape {
             ConflictShape::Text(three) => Some(three),
             _ => None,
         }
@@ -324,7 +317,7 @@ impl RepoView {
 
     /// The first row shown in each column, with its fraction scrolled past.
     pub fn conflict_top_rows(&self, cx: &gpui_kit::App) -> Option<[f64; 3]> {
-        let columns = self.conflict.as_ref()?.columns.as_ref()?;
+        let columns = self.center.conflict()?.columns.as_ref()?;
         let mut rows = [0.; 3];
         for (row, state) in rows.iter_mut().zip(columns.states()) {
             let state = state.read(cx);
@@ -336,7 +329,7 @@ impl RepoView {
     /// The rows that face each other: the edges of every chunk, in the three columns.
     fn line_map(&self, cx: &gpui_kit::App) -> Option<LineMap> {
         let three = self.three()?;
-        let open = self.conflict.as_ref()?;
+        let open = self.center.conflict()?;
         let (columns, result) = (open.columns.as_ref()?, open.result.as_ref()?);
         let rope = columns.middle.read(cx).text();
         let row = |offset: usize| rope.offset_to_point(offset).row;
@@ -362,7 +355,8 @@ impl RepoView {
 
     /// When the user scrolls one column, the two others follow to the lines facing its top.
     fn follow_scroll(&mut self, column: usize, cx: &mut Context<Self>) {
-        let Some(columns) = self.conflict.as_ref().and_then(|o| o.columns.as_ref()) else {
+        let open = self.center.conflict();
+        let Some(columns) = open.and_then(|open| open.columns.as_ref()) else {
             return;
         };
         let states = columns.states();
@@ -408,7 +402,7 @@ impl RepoView {
         let Some(three) = self.three().cloned() else {
             return;
         };
-        let Some(open) = self.conflict.as_mut() else {
+        let Some(open) = self.center.conflict_mut() else {
             return;
         };
         let (Some(columns), Some(result)) = (open.columns.as_mut(), open.result.as_mut()) else {
@@ -439,7 +433,7 @@ impl RepoView {
 
     /// The conflict the cursor of the result is in, else the next one, else the last one.
     pub fn current_conflict(&self, cx: &gpui_kit::App) -> Option<usize> {
-        let open = self.conflict.as_ref()?;
+        let open = self.center.conflict()?;
         let (columns, result) = (open.columns.as_ref()?, open.result.as_ref()?);
         let cursor = columns.middle.read(cx).cursor();
         let blocks = result.blocks();
@@ -455,7 +449,7 @@ impl RepoView {
 
     /// Puts the cursor of the result at the start of the conflict after, or before, the current one.
     fn step_conflict(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = self.conflict.as_ref() else {
+        let Some(open) = self.center.conflict() else {
             return;
         };
         let (Some(columns), Some(result)) = (open.columns.as_ref(), open.result.as_ref()) else {
@@ -500,7 +494,7 @@ impl RepoView {
     /// Writes the result and marks the file resolved, then goes to the next file in conflict.
     pub fn save_conflict(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = self.path().to_path_buf();
-        let Some(open) = self.conflict.as_ref() else {
+        let Some(open) = self.center.conflict() else {
             return;
         };
         let complete = open.result.as_ref().is_some_and(MergeResult::is_complete);
@@ -512,7 +506,7 @@ impl RepoView {
             self.say_busy(cx);
             return;
         }
-        let Some(open) = self.conflict.as_mut() else {
+        let Some(open) = self.center.conflict_mut() else {
             return;
         };
         let Some(columns) = open.columns.as_ref() else {
@@ -560,7 +554,7 @@ impl RepoView {
         match next {
             // Saved: nothing is lost by leaving.
             Some(next) => {
-                self.conflict = None;
+                self.close_conflict(cx);
                 self.open_conflict(next, window, cx)
             }
             None => self.close_conflict(cx),
@@ -569,7 +563,7 @@ impl RepoView {
 
     /// Resolves the open file with one whole version, or deletes it, then goes to the next file.
     fn resolve_whole(&mut self, keep: Option<Side>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = self.conflict.as_ref() else {
+        let Some(open) = self.center.conflict() else {
             return;
         };
         let Some(Ok(file)) = &open.file else {
@@ -640,7 +634,7 @@ impl RepoView {
 
     /// Follows what the user typed in the result.
     fn on_result_edited(&mut self, event: &InputEditsEvent, cx: &mut Context<Self>) {
-        let Some(open) = self.conflict.as_mut() else {
+        let Some(open) = self.center.conflict_mut() else {
             return;
         };
         // A warning is about the result it saw.
@@ -677,7 +671,7 @@ impl RepoView {
             }
             .opacity(0.18)
         };
-        let Some(open) = self.conflict.as_ref() else {
+        let Some(open) = self.center.conflict() else {
             return;
         };
         let (Some(columns), Some(result), Some(Ok(file))) =
@@ -836,7 +830,7 @@ pub(super) fn render(
 ) -> AnyElement {
     view.make_columns(window, cx);
     let theme = cx.theme();
-    let Some(open) = view.conflict.as_ref() else {
+    let Some(open) = view.center.conflict() else {
         return div().into_any_element();
     };
     let body: AnyElement = match (&open.file, &open.columns) {
