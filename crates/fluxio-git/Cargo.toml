@@ -11,9 +11,13 @@ repository.workspace = true
 [dependencies]
 dunce = "1.0.5"
 fluxio-core.workspace = true
+getrandom = "0.4"
 gix = { version = "0.91", default-features = false, features = ["sha1", "parallel", "blob-diff", "status"] }
 notify-debouncer-mini = "0.8.0"
 thiserror = "2"
+
+[target.'cfg(windows)'.dependencies]
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 
 [lints]
 workspace = true

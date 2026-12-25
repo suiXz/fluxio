@@ -8,8 +8,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::actions::{GitFailure, GitProblem};
-use crate::host;
 use crate::programs::TerminalEnv;
+use crate::{ask, host};
 
 const CHECK_EVERY: Duration = Duration::from_millis(20);
 const LAST_WORDS: Duration = Duration::from_secs(1);
@@ -32,7 +32,7 @@ pub enum Stop {
     Ask,
 }
 
-/// The user's git, about to run in `folder` and unable to ask anything.
+/// The user's git, about to run in `folder`; what it asks goes to the asker of `env`, or fails.
 pub fn git(program: &Path, env: &TerminalEnv, folder: &Path) -> Command {
     let mut command = Command::new(program);
     host::without_window(&mut command)
@@ -49,6 +49,15 @@ pub fn git(program: &Path, env: &TerminalEnv, folder: &Path) -> Command {
         if let Some(value) = value {
             command.env(name, value);
         }
+    }
+    if let Some(asker) = &env.asker {
+        // Git turns to it last: a program the user chose, in `core.askPass`, comes before.
+        command
+            .env_remove("GIT_ASKPASS")
+            .env("SSH_ASKPASS", &asker.path)
+            // SSH would look for a terminal first.
+            .env("SSH_ASKPASS_REQUIRE", "force")
+            .env(ask::VARIABLE, &asker.line);
     }
     command
 }
