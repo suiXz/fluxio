@@ -41,6 +41,7 @@ actions!(
         TakeRight,
         TakeBoth,
         SaveConflict,
+        CommitAndPush,
         UndoLast,
         ShowReflog,
         TogglePalette,
@@ -81,6 +82,8 @@ pub const COMMIT_LIST: &str = "CommitList";
 pub const REPO_VIEW: &str = "RepoView";
 /// Key context of the conflict editor; its keys are free in the text field.
 pub const CONFLICT_EDITOR: &str = "ConflictEditor";
+/// Key context of the message of the next commit.
+pub const COMMIT_FORM: &str = "CommitForm";
 /// Key context of the diff and the blame, whose text can be selected.
 pub const CODE_VIEW: &str = "CodeView";
 
@@ -132,6 +135,12 @@ pub fn bind_keys(cx: &mut App) {
         shortcut(right, TakeRight, Some(CONFLICT_EDITOR), cx),
         shortcut(both, TakeBoth, Some(CONFLICT_EDITOR), cx),
         shortcut("secondary-s", SaveConflict, Some(CONFLICT_EDITOR), cx),
+        shortcut(
+            "secondary-shift-enter",
+            CommitAndPush,
+            Some(COMMIT_FORM),
+            cx,
+        ),
         shortcut("secondary-c", Copy, Some(CODE_VIEW), cx),
         shortcut("secondary-a", SelectAll, Some(CODE_VIEW), cx),
     ]);

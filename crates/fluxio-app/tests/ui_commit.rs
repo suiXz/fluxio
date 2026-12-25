@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{git, make_demo, open_repo};
+use common::{choose_in_menu, git, make_demo, open_repo};
 use fluxio_app::git_choice::GitSearch;
 use fluxio_app::settings::{Draft, Settings};
 use fluxio_app::ui::repo_view::RepoView;
@@ -624,4 +624,118 @@ fn the_margin_stages_and_unstages_one_line(cx: &mut TestAppContext) {
     assert_eq!(label.as_deref(), Some("Unstage line"));
     fixture.click_margin(cx, "diff-line", end);
     assert_eq!(fixture.staged_lines(), ["-first", "+FIRST"]);
+}
+
+fn on_origin(demo: &Path) -> String {
+    let origin = demo.parent().unwrap().join("origin.git");
+    git(&origin, &["log", "-1", "--format=%s", "main"])
+}
+
+impl Fixture {
+    /// The title of each message shown.
+    fn told(&self, cx: &mut TestAppContext) -> Vec<String> {
+        let titles = (0..5usize).filter_map(|i| self.label(cx, ("notification-title", i)));
+        titles.collect()
+    }
+}
+
+#[gpui_kit::test]
+fn a_commit_is_pushed_in_one_gesture(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    fixture.click(cx, ("stage-file", 0usize));
+    fixture.type_title(cx, "First");
+    choose_in_menu(cx, fixture.handle, "commit-menu", "Commit and Push");
+    assert_eq!(on_origin(&fixture.demo), "First");
+    assert_eq!(fixture.told(cx), ["Commit and push done"]);
+    let text = fixture.label(cx, ("notification-text", 1usize));
+    assert_eq!(text.as_deref(), Some("2 commits sent to origin/main."));
+
+    fixture.click(cx, "stage-all");
+    fixture.type_title(cx, "Second");
+    fixture.press(cx, "secondary-shift-enter");
+    assert_eq!(on_origin(&fixture.demo), "Second");
+    assert_eq!(fixture.draft(cx), Draft::default());
+
+    // A push asked later is a push only.
+    git(
+        &fixture.demo,
+        &["commit", "-q", "--allow-empty", "-m", "Third"],
+    );
+    cx.update(|cx| fixture.view.update(cx, |view, cx| view.reload(cx)));
+    cx.run_until_parked();
+    fixture.click(cx, "push");
+    assert_eq!(fixture.told(cx).last().unwrap(), "Push done");
+}
+
+#[gpui_kit::test]
+fn nothing_is_pushed_when_the_commit_fails(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    let before = on_origin(&fixture.demo);
+    fixture.click(cx, "stage-all");
+    fixture.type_title(cx, "Refused");
+    let lock = fixture.demo.join(".git/index.lock");
+    std::fs::write(&lock, "").unwrap();
+    fixture.press(cx, "secondary-shift-enter");
+    assert_eq!(fixture.told(cx), ["The commit failed"]);
+    std::fs::remove_file(&lock).unwrap();
+    // The one made later with the other key stays here.
+    fixture.click(cx, "commit-title");
+    fixture.press(cx, "secondary-enter");
+    assert_eq!(fixture.last_message(), "Refused");
+    assert_eq!(on_origin(&fixture.demo), before);
+}
+
+#[gpui_kit::test]
+fn a_commit_that_cannot_be_pushed_is_kept(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    let gone = ["remote", "set-url", "origin", "/gone/origin.git"];
+    git(&fixture.demo, &gone);
+    fixture.click(cx, "stage-all");
+    fixture.type_title(cx, "Kept");
+    fixture.press(cx, "secondary-shift-enter");
+    assert_eq!(fixture.last_message(), "Kept");
+    assert_eq!(fixture.told(cx), ["Commit done, but not pushed"]);
+}
+
+#[gpui_kit::test]
+fn a_commit_is_not_pushed_when_the_question_is_closed(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        edit(demo);
+        git(
+            demo,
+            &["switch", "-q", "--track", "-c", "started", "origin/main"],
+        );
+    });
+    fixture.click(cx, "stage-all");
+    fixture.type_title(cx, "Mine");
+    fixture.press(cx, "secondary-shift-enter");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("Where should started go?"));
+    fixture.click(cx, "prompt-cancel");
+    assert_eq!(fixture.told(cx), ["Commit done"]);
+    let origin = fixture.demo.parent().unwrap().join("origin.git");
+    let sent = ["for-each-ref", "refs/heads/started"];
+    assert_eq!(git(&origin, &sent), "");
+}
+
+#[gpui_kit::test]
+fn an_amend_already_pushed_or_a_lost_branch_is_not_pushed(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(demo, &["push", "-q", "origin", "main"]);
+        edit(demo);
+    });
+    let reason =
+        |cx: &mut TestAppContext| cx.update(|cx| fixture.view.read(cx).commit_push_reason());
+    assert_eq!(reason(cx), None);
+    fixture.click(cx, "commit-amend");
+    let why = "already pushed: it takes a force push";
+    assert_eq!(reason(cx).as_deref(), Some(why));
+    let before = git(&fixture.demo, &["rev-parse", "HEAD"]);
+    fixture.press(cx, "secondary-shift-enter");
+    assert_eq!(git(&fixture.demo, &["rev-parse", "HEAD"]), before);
+    git(&fixture.demo, &["switch", "-q", "--detach"]);
+    fixture.click(cx, "commit-amend");
+    cx.update(|cx| fixture.view.update(cx, |view, cx| view.reload(cx)));
+    cx.run_until_parked();
+    assert_eq!(reason(cx).as_deref(), Some("HEAD is not on a branch"));
 }
