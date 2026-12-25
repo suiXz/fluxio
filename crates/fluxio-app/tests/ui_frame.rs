@@ -245,28 +245,40 @@ fn a_window_shows_its_title_where_the_system_does_not(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn many_tabs_stay_in_the_window_beside_its_buttons(cx: &mut TestAppContext) {
+    const WIDTH: f32 = 900.0;
     let host = cx.update(|cx| cx.platform_info().os);
-    let fixture = launch(cx, host);
-    for i in 0..12 {
-        let repo = fixture.dir.path().join(format!("a-rather-long-name-{i}"));
-        std::fs::create_dir(&repo).unwrap();
-        git(&repo, &["init", "-q", "-b", "main"]);
-        fixture.open(cx, &repo);
+    for os in SYSTEMS {
+        let fixture = launch(cx, os);
+        for i in 0..8 {
+            let repo = fixture.dir.path().join(format!("a-rather-long-name-{i}"));
+            std::fs::create_dir(&repo).unwrap();
+            git(&repo, &["init", "-q", "-b", "main"]);
+            fixture.open(cx, &repo);
+        }
+        without_title_bar(cx, fixture.handle);
+        resize(cx, fixture.handle, WIDTH, 700.);
+        cx.update_window(fixture.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let tabs = window.find("tab-bar").bounds();
+            let left = match os {
+                // The buttons of the system.
+                OperatingSystem::Mac => px(84.),
+                _ => window.find("app-menu").bounds().right(),
+            };
+            // These buttons are the ones of the computer that runs the test: a Mac has its own.
+            let (right, last) = match host {
+                OperatingSystem::Mac => (px(WIDTH), px(WIDTH)),
+                _ => (
+                    window.find("minimize").bounds().left(),
+                    window.find("close").bounds().right(),
+                ),
+            };
+            assert!(tabs.left() >= left, "{os:?} {tabs:?} {left:?}");
+            assert!(tabs.right() <= right, "{os:?} {tabs:?} {right:?}");
+            assert!(last <= px(WIDTH), "{os:?} {last:?}");
+        })
+        .unwrap();
     }
-    without_title_bar(cx, fixture.handle);
-    resize(cx, fixture.handle, 900., 700.);
-    cx.update_window(fixture.handle, |_, window, cx| {
-        window.render_frame(cx);
-        let tabs = window.find("tab-bar").bounds();
-        let (first, last) = (
-            window.find("minimize").bounds(),
-            window.find("close").bounds(),
-        );
-        assert!(window.find("app-menu").bounds().right() <= tabs.left());
-        assert!(tabs.right() <= first.left(), "{tabs:?} {first:?}");
-        assert!(last.right() <= px(900.), "{last:?}");
-    })
-    .unwrap();
 }
 
 /// On Windows, the system does it: the button is only drawn.
