@@ -430,3 +430,37 @@ fn a_file_that_cannot_be_opened_is_left_alone() {
     assert!(Settings::default().save(dir.path()).is_err());
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
+
+#[test]
+fn favorites_keep_the_order_the_user_chose() {
+    let [a, b, c] = ["a", "b", "c"].map(PathBuf::from);
+    let mut settings = Settings::default();
+    for path in [&a, &b, &c, &a] {
+        settings.add_favorite(path);
+    }
+    assert_eq!(settings.favorites, [&a, &b, &c].map(Clone::clone));
+    settings.move_favorite(&c, 0);
+    assert_eq!(settings.favorites, [&c, &a, &b].map(Clone::clone));
+    settings.move_favorite(&c, 9);
+    settings.move_favorite(&PathBuf::from("unknown"), 0);
+    assert_eq!(settings.favorites, [&a, &b, &c].map(Clone::clone));
+}
+
+#[test]
+fn a_favorite_never_leaves_alone() {
+    let kept = PathBuf::from("kept");
+    let mut settings = Settings::default();
+    settings.remember(&kept);
+    settings.add_favorite(&kept);
+    for i in 0..20 {
+        settings.remember(&PathBuf::from(format!("r{i}")));
+    }
+    settings.forget(&kept);
+    assert!(settings.is_favorite(&kept));
+    settings.remove_favorite(&kept);
+    assert!(!settings.is_favorite(&kept));
+    assert_eq!(settings.recent[0], kept, "it is found again there");
+    settings.remember(&PathBuf::from("other"));
+    settings.remove_favorite(&kept);
+    assert_eq!(settings.recent[1], kept, "nothing to do, nothing moved");
+}

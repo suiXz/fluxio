@@ -31,6 +31,7 @@ mod diff_display;
 pub mod diff_view;
 mod diff_wrap;
 mod discarding;
+pub mod favorites;
 pub mod file_commands;
 pub mod file_history;
 mod file_picks;

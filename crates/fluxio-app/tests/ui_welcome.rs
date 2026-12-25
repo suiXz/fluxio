@@ -120,3 +120,103 @@ fn a_folder_that_is_no_longer_a_repository_can_be_removed(cx: &mut TestAppContex
     cx.run_until_parked();
     assert!(Settings::load(&settings_dir).recent.is_empty());
 }
+
+fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, id: (&'static str, usize)) {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(id, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+/// Names of the rows of a list on screen.
+fn rows(cx: &mut TestAppContext, handle: AnyWindowHandle, list: &'static str) -> Vec<String> {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        (0..9usize)
+            .filter_map(|i| Some(window.try_find((list, i))?.label()?.to_owned()))
+            .collect()
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn a_star_puts_a_repository_above_the_recent_ones(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let settings_dir = dir.path().join("settings");
+    let paths = ["/gone/a", "/gone/b", "/gone/c"].map(PathBuf::from);
+    let (handle, _) = open_welcome(cx, &settings_dir, &paths);
+    assert!(rows(cx, handle, "favorite-repo").is_empty());
+    click(cx, handle, ("recent-star", 2));
+    click(cx, handle, ("recent-star", 0));
+    assert_eq!(rows(cx, handle, "favorite-repo"), ["/gone/c", "/gone/a"]);
+    assert_eq!(rows(cx, handle, "recent-repo"), ["/gone/b"]);
+    cx.update_window(handle, |_, window, _| {
+        let missing = window.try_find(("favorite-missing", 0usize));
+        assert!(missing.is_some(), "it stays, and says it is not found");
+    })
+    .unwrap();
+
+    click(cx, handle, ("favorite-down", 0));
+    assert_eq!(rows(cx, handle, "favorite-repo"), ["/gone/a", "/gone/c"]);
+    click(cx, handle, ("favorite-up", 1));
+    assert_eq!(rows(cx, handle, "favorite-repo"), ["/gone/c", "/gone/a"]);
+    let saved = Settings::load(&settings_dir).favorites;
+    assert_eq!(saved, ["/gone/c", "/gone/a"].map(PathBuf::from));
+
+    click(cx, handle, ("favorite-star", 0));
+    assert_eq!(rows(cx, handle, "favorite-repo"), ["/gone/a"]);
+    assert_eq!(rows(cx, handle, "recent-repo"), ["/gone/b", "/gone/c"]);
+}
+
+#[gpui_kit::test]
+fn a_favorite_is_dragged_to_its_place(cx: &mut TestAppContext) {
+    use gpui_kit::MouseButton;
+    use gpui_kit::test::TestEventExt;
+    let dir = tempfile::tempdir().unwrap();
+    let settings_dir = dir.path().join("settings");
+    let paths = ["/gone/a", "/gone/b", "/gone/c"].map(PathBuf::from);
+    let mut settings = Settings::default();
+    paths.iter().for_each(|path| settings.add_favorite(path));
+    settings.save(&settings_dir).unwrap();
+    let (handle, _) = open_test_window(cx, |window, cx| {
+        cx.new(|cx| Workspace::new(settings_dir.clone(), window, cx))
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let from = window.find(("favorite-repo", 0usize)).bounds().center();
+        let to = window.find(("favorite-repo", 2usize)).bounds().center();
+        window.pointer_move(from, None, cx);
+        window.pointer_down(from, MouseButton::Left, cx);
+        for place in [from + (to - from) * 0.5, to] {
+            window.pointer_move(place, Some(MouseButton::Left), cx);
+            window.render_frame(cx);
+        }
+        window.pointer_up(to, MouseButton::Left, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let moved = ["/gone/b", "/gone/c", "/gone/a"];
+    assert_eq!(rows(cx, handle, "favorite-repo"), moved);
+}
+
+#[gpui_kit::test]
+fn the_search_filters_the_favorites_too(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let settings_dir = dir.path().join("settings");
+    let paths = ["/gone/site", "/gone/api", "/gone/site-old"].map(PathBuf::from);
+    let (handle, _) = open_welcome(cx, &settings_dir, &paths);
+    click(cx, handle, ("recent-star", 0));
+    click(cx, handle, ("recent-star", 1));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("welcome-search", cx);
+        window.input("SITE", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(rows(cx, handle, "favorite-repo"), ["/gone/site"]);
+    assert_eq!(rows(cx, handle, "recent-repo"), ["/gone/site-old"]);
+    assert!(rows(cx, handle, "favorite-down").is_empty());
+}
