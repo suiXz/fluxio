@@ -12,6 +12,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::CloseWindow;
+use super::logo::window_icon;
 use super::theme::{frame_opacity, rgb_hex, skin};
 use super::zoomed;
 use crate::model::skin::quiet_text_boost;
@@ -36,6 +37,9 @@ const GRIP: f32 = 4.0;
 /// The most a first window takes of a screen: Linux does not tell what its bars leave free.
 const SCREEN_SHARE: f32 = 0.9;
 
+/// How the desktops of Linux know the windows of Fluxio, whose menu entry has this name.
+pub const APP_ID: &str = "io.github.suixz.fluxio";
+
 /// Options of a window that draws its own top strip.
 pub fn window_options(title: impl Into<SharedString>, cx: &App) -> WindowOptions {
     let top = (skin(cx).tab_bar_height - WINDOW_BUTTONS_HEIGHT) / 2.0;
@@ -51,6 +55,8 @@ pub fn window_options(title: impl Into<SharedString>, cx: &App) -> WindowOptions
         },
         // Some Linux desktops give a window no title bar at all: the strip has its buttons then.
         window_decorations: Some(WindowDecorations::Client),
+        app_id: Some(APP_ID.to_owned()),
+        icon: window_icon(cx),
         ..TitleBar::window_options()
     }
 }

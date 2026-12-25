@@ -1,6 +1,11 @@
-<!-- The icon, with the margins macOS expects. After a change, draw both images again:
+<!-- The icon, with the margins macOS expects. After a change, draw the images again:
      rsvg-convert packaging/icon.svg -o packaging/icon.png
-     rsvg-convert packaging/icon.svg -w 318 -h 318 | convert - -background none -gravity center -extent 256x256 crates/fluxio-app/assets/icon.png -->
+     for size in 16 20 24 32 40 48 64 256; do
+         rsvg-convert packaging/icon.svg -w $((size * 1024 / 824)) -h $((size * 1024 / 824)) |
+             convert - -background none -gravity center -extent ${size}x$size /tmp/icon-$size.png
+     done
+     cp /tmp/icon-256.png crates/fluxio-app/assets/icon.png
+     convert $(ls -v /tmp/icon-*.png) crates/fluxio-app/assets/icon.ico -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-100 -100 1024 1024">
   <defs>
     <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
