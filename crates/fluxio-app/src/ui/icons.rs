@@ -23,7 +23,8 @@ icon_assets!(
         Laptop,
         Settings,
         Palette,
-        LayoutGrid
+        LayoutGrid,
+        Menu
     ]
 );
 
@@ -71,9 +72,10 @@ pub const CLOSE: IconName = IconName::X;
 pub const GENERAL: IconName = IconName::Settings;
 pub const APPEARANCE: IconName = IconName::Palette;
 pub const APPS: IconName = IconName::LayoutGrid;
+pub const MENU: IconName = IconName::Menu;
 
 /// Every icon the app draws; each must be in `AppAssets`.
-pub const ALL: [IconName; 26] = [
+pub const ALL: [IconName; 27] = [
     STASH,
     COLUMNS_MENU,
     OPEN_REPO,
@@ -100,4 +102,5 @@ pub const ALL: [IconName; 26] = [
     GENERAL,
     APPEARANCE,
     APPS,
+    MENU,
 ];

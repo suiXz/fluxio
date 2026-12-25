@@ -2,14 +2,15 @@ mod common;
 
 use std::path::Path;
 
-use common::{menu_items, open_demo};
+use common::{SYSTEMS, as_if_on, menu_items, open_demo};
 use fluxio_app::settings::{Settings, SkinName};
 use fluxio_app::ui::actions::{install_menus, register_app_actions};
 use fluxio_app::ui::settings_window::open_settings;
-use fluxio_app::ui::shell::NativeFrame;
 use fluxio_app::ui::theme::{apply_transparency, frame_opacity, skin, transparency};
 use gpui_kit::test::{TestEventExt, TestWindowExt};
-use gpui_kit::{AnyWindowHandle, AppContext, ElementId, MouseButton, TestAppContext, point, px};
+use gpui_kit::{
+    AnyWindowHandle, AppContext, ElementId, MouseButton, OperatingSystem, TestAppContext, point, px,
+};
 
 fn window_count(cx: &mut TestAppContext) -> usize {
     cx.update(|cx| cx.windows().len())
@@ -175,8 +176,8 @@ fn the_choices_about_git_are_saved(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_transparency_follows_the_slider_and_is_saved_once_released(cx: &mut TestAppContext) {
+    as_if_on(cx, OperatingSystem::Mac);
     let (dir, _demo, handle, _view) = open_demo(cx);
-    cx.update(|cx| cx.set_global(NativeFrame(true)));
     let settings = settings_of(cx, handle);
     click(cx, settings, ("settings-page", 1usize));
     let value = |cx: &mut TestAppContext| label(cx, settings, "settings-transparency-value");
@@ -206,12 +207,20 @@ fn the_transparency_follows_the_slider_and_is_saved_once_released(cx: &mut TestA
 
 #[gpui_kit::test]
 fn the_transparency_is_offered_only_where_the_desktop_shows(cx: &mut TestAppContext) {
-    let (_dir, _demo, handle, _view) = open_demo(cx);
-    cx.update(|cx| cx.set_global(NativeFrame(false)));
-    let settings = settings_of(cx, handle);
-    click(cx, settings, ("settings-page", 1usize));
-    assert!(label(cx, settings, ("settings-appearance", 0usize)).is_some());
-    assert_eq!(label(cx, settings, "settings-transparency"), None);
+    for os in SYSTEMS {
+        as_if_on(cx, os);
+        let (_dir, _demo, handle, _view) = open_demo(cx);
+        let settings = settings_of(cx, handle);
+        click(cx, settings, ("settings-page", 1usize));
+        assert!(label(cx, settings, ("settings-appearance", 0usize)).is_some());
+        let transparency = label(cx, settings, "settings-transparency");
+        assert_eq!(transparency.is_some(), os == OperatingSystem::Mac, "{os:?}");
+        for window in [settings, handle] {
+            cx.update_window(window, |_, window, _| window.remove_window())
+                .unwrap();
+        }
+        cx.run_until_parked();
+    }
 }
 
 #[gpui_kit::test]
@@ -230,8 +239,8 @@ fn a_transparency_out_of_bounds_is_brought_back(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_theme_is_chosen_by_its_picture(cx: &mut TestAppContext) {
+    as_if_on(cx, OperatingSystem::Mac);
     let (dir, _demo, handle, _view) = open_demo(cx);
-    cx.update(|cx| cx.set_global(NativeFrame(true)));
     let settings = settings_of(cx, handle);
     click(cx, settings, ("settings-page", 1usize));
     let theme = |name: SkinName| ("theme", name as usize);

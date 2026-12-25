@@ -1,5 +1,6 @@
 menu.app.settings: "Réglages…"
 menu.app.quit: "Quitter Fluxio"
+menu.button: "Menu de l'application"
 menu.file.title: "Fichier"
 menu.file.new_tab: "Nouvel onglet"
 menu.file.open_repo: "Ouvrir un dépôt…"
