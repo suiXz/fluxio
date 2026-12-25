@@ -10,6 +10,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::{ExtendDown, ExtendUp};
+use super::ignoring;
 use super::repo_view::{DiffSource, RepoView};
 use super::theme::{selection, skin};
 use super::working::{files_label, index_action, small_button};
@@ -67,7 +68,7 @@ impl RepoView {
     }
 
     /// Git makes no stash before the first commit.
-    fn has_commit(&self) -> bool {
+    pub(super) fn has_commit(&self) -> bool {
         self.snapshot().is_some_and(|s| s.head.target().is_some())
     }
 
@@ -313,7 +314,8 @@ pub(super) fn menu(
     entity: &WeakEntity<RepoView>,
     area: ChangeArea,
     path: &str,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
 ) -> (PopupMenu, bool) {
     let Some(view) = entity.upgrade() else {
         return (menu, false);
@@ -343,6 +345,7 @@ pub(super) fn menu(
         };
     let can_stash = view.has_commit() && files.iter().any(|file| view.can_stash(file));
     let stash = named(t!("stash.files.menu").into(), "stash.files.menu_some");
+    let ignorable = !several && view.can_ignore(area, path);
     let discard = named(t!("discard.file.menu").into(), "discard.some.menu");
     let menu = menu
         .item(item(toggle, |view, area, path, _, cx| {
@@ -353,11 +356,15 @@ pub(super) fn menu(
                 view.ask_stash_files(area, path, window, cx)
             })
             .disabled(!can_stash),
-        )
-        .when(area == ChangeArea::Unstaged, |menu| {
-            menu.item(item(discard, |view, _, path, window, cx| {
-                view.discard_files(path, window, cx)
-            }))
-        });
+        );
+    let menu = match ignorable {
+        true => ignoring::submenu(menu, entity, path, window, cx),
+        false => menu,
+    };
+    let menu = menu.when(area == ChangeArea::Unstaged, |menu| {
+        menu.item(item(discard, |view, _, path, window, cx| {
+            view.discard_files(path, window, cx)
+        }))
+    });
     (menu, several)
 }

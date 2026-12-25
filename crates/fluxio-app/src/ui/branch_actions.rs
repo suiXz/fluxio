@@ -135,6 +135,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Commit { .. } => t!("commit.failed"),
         GitAction::Amend { .. } => t!("commit.amend.failed"),
         GitAction::StashPush { .. } => t!("stash.push.failed"),
+        GitAction::TakeVersion { .. } => t!("version.failed"),
         GitAction::StashApply { .. } => t!("stash.apply.failed"),
         GitAction::StashPop { .. } => t!("stash.pop.failed"),
         GitAction::StashDrop { .. } => t!("stash.drop.failed"),
@@ -809,6 +810,11 @@ impl RepoView {
                             Outcome::Done(kept) => kept.stashed.clone(),
                             Outcome::Pushed(_) => None,
                         };
+                        if let Outcome::Done(kept) = &outcome
+                            && let Some(taking) = &mut view.working.taking
+                        {
+                            taking.same = kept.same;
+                        }
                         if let Outcome::Done(kept) = outcome {
                             view.keep_for_undo(&asked, kept);
                         }
@@ -859,6 +865,10 @@ impl RepoView {
                     }
                     Err(_) if cancelled.load(Ordering::Relaxed) => {}
                     Err(mut failure) => {
+                        if view.ask_to_replace(&asked, failure.as_ref()) {
+                            cx.notify();
+                            return;
+                        }
                         if let Some(failure) = &mut failure
                             && let Some(problem) = &failure.problem
                         {
@@ -999,11 +1009,14 @@ pub(super) fn render_prompt(
                     |view, _, cx| view.close_prompt(cx),
                 )]
                 .into_iter()
-                .chain(confirm.other.as_ref().map(|(text, _)| {
+                .chain(confirm.other.as_ref().map(|(text, actions)| {
                     button(
                         "prompt-other",
                         text.clone(),
-                        Look::Plain,
+                        match actions.first() {
+                            Some(GitAction::TakeVersion { .. }) => Look::Danger,
+                            _ => Look::Plain,
+                        },
                         cx,
                         |view, window, cx| view.confirm_other(window, cx),
                     )
@@ -1015,6 +1028,7 @@ pub(super) fn render_prompt(
                         Some(
                             GitAction::Push { .. }
                             | GitAction::Detach { .. }
+                            | GitAction::StashPush { .. }
                             | GitAction::MoveHead { .. }
                             | GitAction::CherryPick { .. }
                             | GitAction::Revert { .. },

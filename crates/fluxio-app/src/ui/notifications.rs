@@ -7,6 +7,7 @@ use std::time::Duration;
 use fluxio_core::OperationKind;
 use fluxio_core::{CommitId, GitRef, RefKind};
 use fluxio_git::actions::{GitAction, GitFailure, GitProblem, PullMode};
+use fluxio_git::ignore::AddedRule;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
     AnyElement, Context, ElementId, SharedString, Task, TestSupportExt, Window, div, prelude::*,
@@ -43,6 +44,8 @@ struct Notification {
     retry: Option<GitAction>,
     /// Offers to bring back the files of this stash.
     pop: Option<CommitId>,
+    /// Offers to take back this line of `.gitignore`.
+    ignored: Option<AddedRule>,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -108,6 +111,7 @@ impl Notifications {
             submodules: None,
             retry: None,
             pop: None,
+            ignored: None,
             left,
             hovered: false,
         });
@@ -193,8 +197,18 @@ impl RepoView {
         }
     }
 
+    /// Adds a button that takes back the line just ignored to the last message.
+    pub(super) fn offer_unignore_on_last(&mut self, ignored: AddedRule) {
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.ignored = Some(ignored);
+        }
+    }
+
     /// What a success of `action` says; several commits also say where they went.
     pub(super) fn done_message(&self, action: &GitAction) -> Option<(String, String)> {
+        if matches!(action, GitAction::TakeVersion { .. }) {
+            return self.taken_message();
+        }
         let (title, text) = done_message(action)?;
         if let GitAction::StashPush { message, paths } = action
             && !paths.is_empty()
@@ -442,6 +456,7 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         | GitAction::PushTag { .. }
         | GitAction::PushTags { .. }
         | GitAction::DeleteRemoteTag { .. }
+        | GitAction::TakeVersion { .. }
         | GitAction::UndoTo { .. }
         | GitAction::UndoReset { .. }
         | GitAction::RestoreBranch { .. }
@@ -633,6 +648,18 @@ fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
                 },
             ))
         }))
+        .children(item.ignored.clone().map(|ignored| {
+            button_row(button(
+                ("notification-unignore", id),
+                t!("undo.button"),
+                Look::Plain,
+                cx,
+                move |view, _, cx| {
+                    view.close_notification(id, cx);
+                    view.unignore(ignored.clone(), cx);
+                },
+            ))
+        }))
         .children(item.submodules.clone().map(|offer| {
             let label = match offer {
                 SubmoduleOffer::Update(_) => t!("submodule.update"),
@@ -694,6 +721,9 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
         | GitProblem::ChangedSince(files)
         | GitProblem::FilesInTheWay(files)
         | GitProblem::CannotStash(files)
+        | GitProblem::ChangedHere(files)
+        | GitProblem::NotInCommit(files)
+        | GitProblem::NameTaken(files)
         | GitProblem::IntentToAdd(files) = problem
         {
             body.push(code(("notification-files", id), first_files(files), cx));

@@ -26,7 +26,7 @@ pub enum UndoKind {
 /// The last action started here, with what undoes it: a new one takes its place.
 #[derive(Clone, Debug)]
 pub enum LastAction {
-    Moved(Undoable),
+    Moved(Box<Undoable>),
     Tag(DeletedTag),
     /// A submodule removed, until it is committed.
     Submodule(String),
@@ -157,7 +157,8 @@ impl RepoView {
             _ => {
                 if let Some(kind) = UndoKind::of(action) {
                     let undoable = self.new_undoable(kind, action);
-                    self.last_action = undoable.map(LastAction::Moved);
+                    self.last_action =
+                        undoable.map(|undoable| LastAction::Moved(Box::new(undoable)));
                 }
             }
         }
