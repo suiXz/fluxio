@@ -2,11 +2,11 @@
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
-use std::io::Read;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::host;
 
@@ -92,8 +92,8 @@ pub fn check_program(path: &Path) -> Option<GitProgram> {
     }
     let mut command = Command::new(path);
     command.arg("--version");
-    let output = output_within(command, VERSION_TIMEOUT)?;
-    let version = output.lines().next()?.strip_prefix(VERSION_PREFIX)?;
+    let line = first_line(command)?;
+    let version = line.strip_prefix(VERSION_PREFIX)?;
     Some(GitProgram {
         path: path.to_path_buf(),
         version: version.trim().to_owned(),
@@ -107,7 +107,7 @@ fn can_run(path: &Path) -> bool {
     }
     let mut command = Command::new("/usr/bin/xcode-select");
     command.arg("-p");
-    output_within(command, VERSION_TIMEOUT).is_some_and(|folder| !folder.trim().is_empty())
+    first_line(command).is_some_and(|folder| !folder.trim().is_empty())
 }
 
 /// What this program was given.
@@ -131,7 +131,13 @@ pub fn shell_env(shell: &Path, timeout: Duration) -> TerminalEnv {
         "-c".as_ref(),
         script.as_ref(),
     ]);
-    let output = output_within(command, timeout).unwrap_or_default();
+    let mut marks = 0;
+    // Not until the end of the output: a program the profile starts can keep it open.
+    let output = output_until(command, timeout, |line| {
+        marks += line.matches(MARK).count();
+        marks >= 3
+    })
+    .unwrap_or_default();
     let value = |index| {
         let value = output.split(MARK).nth(index)?.trim();
         (!value.is_empty()).then(|| value.into())
@@ -142,29 +148,46 @@ pub fn shell_env(shell: &Path, timeout: Duration) -> TerminalEnv {
     }
 }
 
-/// What a command prints, if it ends well and in time.
-fn output_within(mut command: Command, timeout: Duration) -> Option<String> {
+fn first_line(command: Command) -> Option<String> {
+    output_until(command, VERSION_TIMEOUT, |_| true)
+}
+
+/// What a command prints up to the line that `is_last` recognizes, if that one comes in time.
+fn output_until(
+    mut command: Command,
+    timeout: Duration,
+    mut is_last: impl FnMut(&str) -> bool,
+) -> Option<String> {
     let mut child = host::without_window(&mut command)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let mut stdout = child.stdout.take()?;
+    let stdout = BufReader::new(child.stdout.take()?);
     let (sender, receiver) = mpsc::channel();
-    // Read apart: a program left behind by the command can keep its output open.
+    // Read to its end in any case: a program left behind by the command may still write there.
     std::thread::spawn(move || {
-        let mut output = Vec::new();
-        let _ = stdout.read_to_end(&mut output);
-        let _ = sender.send(output);
+        for line in stdout.split(b'\n').map_while(Result::ok) {
+            let _ = sender.send(String::from_utf8_lossy(&line).into_owned());
+        }
     });
-    let Ok(output) = receiver.recv_timeout(timeout) else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return None;
-    };
-    let status = child.wait().ok()?;
-    status
-        .success()
-        .then(|| String::from_utf8_lossy(&output).into_owned())
+    let deadline = Instant::now() + timeout;
+    let mut output = String::new();
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Ok(line) = receiver.recv_timeout(left) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        };
+        output.push_str(&line);
+        output.push('\n');
+        if is_last(&line) {
+            break;
+        }
+    }
+    // Its end delays nobody: a profile may have a logout script.
+    std::thread::spawn(move || child.wait());
+    Some(output)
 }
