@@ -1,18 +1,20 @@
 //! Ignoring a new file, its kind or its folder, from its menu.
 
 use fluxio_core::{ChangeArea, ChangeStatus};
-use fluxio_git::ignore::{AddedRule, IgnoreScope};
+use fluxio_git::rules::{RuleChange, RuleScope};
+use fluxio_git::{ignore, lfs_track};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{App, AppContext, Context, WeakEntity, Window};
 use rust_i18n::t;
 
+use super::notifications::RuleKind;
 use super::repo_view::RepoView;
 
-fn scope_label(scope: IgnoreScope, target: &str) -> String {
+fn scope_label(scope: RuleScope, target: &str) -> String {
     match scope {
-        IgnoreScope::File => t!("ignore.file"),
-        IgnoreScope::Extension => t!("ignore.extension", name = target),
-        IgnoreScope::Folder => t!("ignore.folder", name = target),
+        RuleScope::File => t!("ignore.file"),
+        RuleScope::Extension => t!("ignore.extension", name = target),
+        RuleScope::Folder => t!("ignore.folder", name = target),
     }
     .into_owned()
 }
@@ -27,7 +29,7 @@ pub(super) fn submenu(
 ) -> PopupMenu {
     let (entity, path) = (entity.clone(), path.to_owned());
     menu.submenu(t!("ignore.menu"), window, cx, move |menu, _, _| {
-        IgnoreScope::ALL.into_iter().fold(menu, |menu, scope| {
+        RuleScope::ALL.into_iter().fold(menu, |menu, scope| {
             let Some(target) = scope.target(&path) else {
                 return menu;
             };
@@ -50,20 +52,20 @@ impl RepoView {
     }
 
     /// Adds a line to `.gitignore`, and offers to take it back.
-    fn ignore(&mut self, path: &str, scope: IgnoreScope, cx: &mut Context<Self>) {
-        let Some(line) = scope.line(path) else {
+    fn ignore(&mut self, path: &str, scope: RuleScope, cx: &mut Context<Self>) {
+        let Some(line) = ignore::line(scope, path) else {
             return;
         };
         let root = self.path().to_path_buf();
         let written = line.clone();
-        let task = cx.background_spawn(async move { AddedRule::add(&root, &written) });
-        self.working._ignoring = Some(cx.spawn(async move |this, cx| {
+        let task = cx.background_spawn(async move { ignore::add(&root, &written) });
+        self.working._rules = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |view, cx| match result {
                 Ok(ignored) => {
                     let text = t!("ignore.done_text", line = line).into_owned();
                     view.announce(t!("ignore.done").into_owned(), text, cx);
-                    view.offer_unignore_on_last(ignored);
+                    view.offer_rule_back_on_last(ignored, RuleKind::Ignored);
                     view.read_files_now(cx);
                 }
                 Err(err) => {
@@ -73,19 +75,34 @@ impl RepoView {
         }));
     }
 
-    /// Takes the line back, unless `.gitignore` was changed since.
-    pub(super) fn unignore(&mut self, ignored: AddedRule, cx: &mut Context<Self>) {
-        let task = cx.background_spawn(async move { ignored.undo() });
-        self.working._ignoring = Some(cx.spawn(async move |this, cx| {
+    /// Undoes a change of the rules, unless their file was changed since.
+    pub(super) fn take_rule_back(
+        &mut self,
+        change: RuleChange,
+        kind: RuleKind,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.path().to_path_buf();
+        let task = cx.background_spawn(async move {
+            match kind {
+                RuleKind::Ignored => change.undo(),
+                RuleKind::LargeFiles => lfs_track::undo(&root, &change),
+            }
+        });
+        let (undone, changed) = match kind {
+            RuleKind::Ignored => (t!("ignore.undone"), t!("ignore.changed")),
+            RuleKind::LargeFiles => (t!("lfs.track.undone"), t!("lfs.track.changed")),
+        };
+        self.working._rules = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |view, cx| {
                 let failed = |text| (t!("undo.failed").into_owned(), text);
                 let (title, text) = match result {
                     Ok(true) => {
-                        view.announce(t!("ignore.undone").into_owned(), String::new(), cx);
-                        return view.read_files_now(cx);
+                        view.announce(undone.into_owned(), String::new(), cx);
+                        return view.rules_changed(cx);
                     }
-                    Ok(false) => failed(t!("ignore.changed").into_owned()),
+                    Ok(false) => failed(changed.into_owned()),
                     Err(err) => failed(err.to_string()),
                 };
                 view.show_failure(title, text, cx);

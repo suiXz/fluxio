@@ -48,8 +48,8 @@ pub struct Working {
     pub(super) stashing: usize,
     /// The version of a file being taken from a commit.
     pub(super) taking: Option<Taking>,
-    /// A line being added to `.gitignore`, or taken back.
-    pub(super) _ignoring: Option<gpui_kit::Task<()>>,
+    /// A change of `.gitignore` or `.gitattributes`.
+    pub(super) _rules: Option<gpui_kit::Task<()>>,
     _load: Option<gpui_kit::Task<()>>,
 }
 

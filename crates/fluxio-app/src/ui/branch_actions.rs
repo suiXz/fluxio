@@ -23,6 +23,7 @@ use rust_i18n::t;
 use super::ask_card::{self, AskCard, Asks, asker, reason};
 use super::commit_form::CommitPush;
 use super::file_picks::StashFiles;
+use super::lfs_prompts::{PatternsPrompt, TrackPrompt, patterns_card, track_card};
 use super::notifications::{Again, Failure};
 use super::push_actions::{DestinationPrompt, PushToPrompt, destination_card, push_to_card};
 use super::remote_actions::{RemotePrompt, remote_card};
@@ -63,6 +64,8 @@ pub enum Prompt {
     Destination(DestinationPrompt),
     PushTo(PushToPrompt),
     Upstream(UpstreamPrompt),
+    Track(TrackPrompt),
+    Patterns(PatternsPrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -492,6 +495,8 @@ impl RepoView {
             Prompt::Reset(prompt) => Some(prompt.action()),
             // Answered by a click on one of them.
             Prompt::Destination(_) => None,
+            // They change a file of the repository, without git.
+            Prompt::Track(_) | Prompt::Patterns(_) => None,
             Prompt::PushTo(prompt) => self.prompted_push(prompt, cx),
             Prompt::Upstream(prompt) => self.prompted_upstream(prompt),
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
@@ -533,6 +538,9 @@ impl RepoView {
     }
 
     pub fn confirm_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.confirm_tracking(window, cx) {
+            return;
+        }
         if let Some(action) = self.prompted_action(cx) {
             if self.is_acting() {
                 return;
@@ -1023,7 +1031,7 @@ pub(super) fn render_prompt(
     // A confirmation takes the keyboard when it is first shown.
     if matches!(
         prompt,
-        Prompt::Confirm(_) | Prompt::Reset(_) | Prompt::Destination(_)
+        Prompt::Confirm(_) | Prompt::Reset(_) | Prompt::Destination(_) | Prompt::Track(_)
     ) && !view.is_asking()
         && !view.prompt_focus.is_focused(window)
     {
@@ -1063,6 +1071,8 @@ pub(super) fn render_prompt(
                             | Prompt::Upstream(_)
                     )
                 );
+                let typed = typed
+                    || matches!(&view.prompt, Some(Prompt::Patterns(prompt)) if prompt.is_typed());
                 let erases = matches!(&view.prompt, Some(Prompt::Reset(prompt)) if prompt.erases());
                 if event.keystroke.key == "enter" && !typed && !erases {
                     view.confirm_prompt(window, cx);
@@ -1079,6 +1089,8 @@ pub(super) fn render_prompt(
         Prompt::Destination(prompt) => destination_card(view, prompt, card, cx).into_any_element(),
         Prompt::PushTo(prompt) => push_to_card(view, prompt, card, cx).into_any_element(),
         Prompt::Upstream(prompt) => upstream_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Track(prompt) => track_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Patterns(prompt) => patterns_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
             .child(title(confirm.title.clone()))
             .child(

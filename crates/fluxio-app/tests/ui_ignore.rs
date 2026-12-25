@@ -110,7 +110,7 @@ fn a_new_file_is_ignored_then_taken_back(cx: &mut TestAppContext) {
     assert_eq!(fixture.status(), ["a.txt", ".gitignore", "build/two.log"]);
     let text = fixture.label(cx, ("notification-text", 0usize)).unwrap();
     assert!(text.starts_with("/build/one.log is ignored"), "{text}");
-    fixture.click(cx, ("notification-unignore", 0usize));
+    fixture.click(cx, ("notification-rule-back", 0usize));
     assert_eq!(fixture.ignored(), None);
     assert_eq!(
         fixture.status(),
@@ -140,7 +140,7 @@ fn a_gitignore_changed_since_is_left_alone(cx: &mut TestAppContext) {
     fixture.click_entry(cx, "Ignore");
     fixture.click_entry(cx, "This File");
     std::fs::write(fixture.repo.join(".gitignore"), "mine\n").unwrap();
-    fixture.click(cx, ("notification-unignore", 0usize));
+    fixture.click(cx, ("notification-rule-back", 0usize));
     assert_eq!(fixture.ignored().as_deref(), Some("mine\n"));
     assert_eq!(
         fixture.label(cx, ("notification-title", 1usize)).as_deref(),

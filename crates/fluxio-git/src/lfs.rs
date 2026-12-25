@@ -16,8 +16,8 @@ pub(crate) const SETTINGS: [(&str, &str); 4] = [
     ("required", "true"),
 ];
 /// A pointer is never larger.
-const MAX_POINTER: u64 = 1024;
-const ATTRIBUTES: &str = ".gitattributes";
+pub(crate) const MAX_POINTER: u64 = 1024;
+pub(crate) const ATTRIBUTES: &str = ".gitattributes";
 
 /// Size of the file that these bytes stand for, when they are a pointer.
 pub(crate) fn pointed_size(data: &[u8]) -> Option<u64> {

@@ -346,6 +346,7 @@ pub(super) fn menu(
     let can_stash = view.has_commit() && files.iter().any(|file| view.can_stash(file));
     let stash = named(t!("stash.files.menu").into(), "stash.files.menu_some");
     let ignorable = !several && view.can_ignore(area, path);
+    let trackable = !several && view.can_track(area, path);
     let discard = named(t!("discard.file.menu").into(), "discard.some.menu");
     let menu = menu
         .item(item(toggle, |view, area, path, _, cx| {
@@ -357,6 +358,12 @@ pub(super) fn menu(
             })
             .disabled(!can_stash),
         );
+    let menu = menu.when(trackable, |menu| {
+        let label = t!("lfs.track.menu").into_owned();
+        menu.item(item(label, |view, _, path, window, cx| {
+            view.ask_track(path, window, cx)
+        }))
+    });
     let menu = match ignorable {
         true => ignoring::submenu(menu, entity, path, window, cx),
         false => menu,
