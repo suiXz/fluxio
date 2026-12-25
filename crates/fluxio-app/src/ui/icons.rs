@@ -51,6 +51,8 @@ impl AssetSource for AppAssets {
 
 pub const STASH: IconName = IconName::Inbox;
 pub const COLUMNS_MENU: IconName = IconName::Settings2;
+pub const DISPLAY: IconName = IconName::Settings2;
+pub const UNFOLD: IconName = IconName::Plus;
 pub const OPEN_REPO: IconName = IconName::FolderOpen;
 pub const PULL: IconName = IconName::ArrowDownToLine;
 pub const PUSH: IconName = IconName::ArrowUpFromLine;

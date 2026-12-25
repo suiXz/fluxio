@@ -167,6 +167,7 @@ fn change_hunk() -> fluxio_core::FileDiff {
                 line(LineKind::Added, None, Some(1), "$format = 'Y-m-d';"),
             ],
         }],
+        gaps: Vec::new(),
     }
 }
 

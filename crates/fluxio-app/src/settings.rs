@@ -28,6 +28,10 @@ pub struct Settings {
     pub appearance: Appearance,
     pub theme: SkinName,
     pub diff_layout: DiffLayout,
+    /// Long lines of a diff go on below, instead of being cut.
+    pub diff_wrap: bool,
+    /// A diff shows the whole file, not only what is around the changes.
+    pub diff_whole_file: bool,
     pub file_layout: FileLayout,
     /// Applications files and folders are opened with; `None` until the user picks one.
     pub editor: Option<String>,
@@ -96,6 +100,8 @@ impl Default for Settings {
             appearance: Appearance::default(),
             theme: SkinName::default(),
             diff_layout: DiffLayout::default(),
+            diff_wrap: false,
+            diff_whole_file: false,
             file_layout: FileLayout::default(),
             editor: None,
             terminal: None,

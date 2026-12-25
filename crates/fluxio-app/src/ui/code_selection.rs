@@ -29,6 +29,15 @@ const MAX_SCROLL_ROWS: f32 = 3.0;
 /// Mark of a blank line inside the selection.
 const BLANK_WIDTH: f32 = 6.0;
 
+/// Part of a line drawn on one row: where it starts in the line, and where it is on screen.
+type Piece = (usize, TextLayout);
+
+/// How a long line goes on below: the width of its text, and where each part but the first starts.
+pub(super) struct Folds {
+    pub(super) width: Pixels,
+    pub(super) starts: Vec<usize>,
+}
+
 /// Text selected in the open diff or blame.
 #[derive(Default)]
 pub(super) struct CodeSelection {
@@ -37,7 +46,7 @@ pub(super) struct CodeSelection {
     drag: Option<Point<Pixels>>,
     _scroll: Option<Task<()>>,
     /// Lines as last drawn, to find the character under the pointer.
-    layouts: RefCell<HashMap<(Pane, usize), TextLayout>>,
+    layouts: RefCell<HashMap<(Pane, usize), Vec<Piece>>>,
 }
 
 impl CodeSelection {
@@ -73,16 +82,16 @@ impl RepoView {
         let (hunk, line) = match pane {
             Pane::Unified => match *doc.items.get(row)? {
                 DiffItem::Line(hunk, line) => (hunk, line),
-                DiffItem::Header(_) => return None,
+                DiffItem::Header(_) | DiffItem::End => return None,
             },
             _ => match *doc.split_items.get(row)? {
                 SplitItem::Pair(hunk, old, new) => {
                     (hunk, if pane == Pane::Old { old? } else { new? })
                 }
-                SplitItem::Header(_) => return None,
+                SplitItem::Header(_) | SplitItem::End => return None,
             },
         };
-        Some(&doc.diff.hunks[hunk].lines[line].content)
+        Some(&doc.line((hunk, line))?.content)
     }
 
     fn code_rows(&self, pane: Pane) -> usize {
@@ -109,13 +118,22 @@ impl RepoView {
         let (list, scrolled) = self.code_list(pane);
         let bottom = (list.bottom() - px(1.)).max(list.top());
         let y = at.y.clamp(list.top(), bottom) - list.top() - scrolled;
-        let row = (y / px(LINE_HEIGHT * self.zoom())).max(0.) as usize;
+        let line_height = px(LINE_HEIGHT * self.zoom());
+        let equal = || (y / line_height).max(0.) as usize;
+        let row = match pane {
+            Pane::Blame => equal(),
+            _ => self.wrapped_row(y).unwrap_or_else(equal),
+        };
         let row = row.min(self.code_rows(pane).saturating_sub(1));
         let layouts = self.code_selection.layouts.borrow();
-        let offset = layouts.get(&(pane, row)).map_or(0, |layout| {
+        let pieces = layouts.get(&(pane, row)).map_or(&[][..], Vec::as_slice);
+        // The part under the pointer, or the nearest one.
+        let below = |piece: &&Piece| at.y < piece.1.bounds().bottom();
+        let piece = pieces.iter().find(below).or(pieces.last());
+        let offset = piece.map_or(0, |(start, layout)| {
             let line = layout.line_layouts().into_iter().next();
             let x = at.x - layout.bounds().left();
-            line.map_or(0, |line| line.unwrapped_layout.closest_index_for_x(x))
+            start + line.map_or(0, |line| line.unwrapped_layout.closest_index_for_x(x))
         });
         TextPoint::new(row, offset)
     }
@@ -294,12 +312,13 @@ pub(super) fn starts_selection<E: InteractiveElement + Styled>(
     )
 }
 
-/// The text of a row, with its colors and the selected part.
+/// The text of a row, with its colors and the selected part, on several rows when it is folded.
 pub(super) fn code_text(
     view: &RepoView,
     (pane, row): (Pane, usize),
     text: SharedString,
     highlights: Vec<(Range<usize>, HighlightStyle)>,
+    folds: Option<Folds>,
     cx: &App,
 ) -> AnyElement {
     let color = cx.theme().selection;
@@ -319,21 +338,44 @@ pub(super) fn code_text(
         }
         None => highlights,
     };
-    let text = StyledText::new(text).with_highlights(highlights);
+    let (width, starts) = folds.map_or((None, Vec::new()), |f| (Some(f.width), f.starts));
+    let ends = starts.iter().copied().chain([text.len()]);
+    let ranges = [0].into_iter().chain(starts.iter().copied()).zip(ends);
+    let (pieces, texts): (Vec<Piece>, Vec<StyledText>) = ranges
+        .map(|(start, end)| {
+            let piece = SharedString::from(text[start..end].to_owned());
+            let piece = StyledText::new(piece).with_highlights(cut(&highlights, start..end));
+            ((start, piece.layout().clone()), piece)
+        })
+        .unzip();
     let mut layouts = view.code_selection.layouts.borrow_mut();
-    layouts.insert((pane, row), text.layout().clone());
+    layouts.insert((pane, row), pieces);
     div()
         .relative()
-        .flex_1()
-        .min_w_0()
         .overflow_hidden()
         .whitespace_nowrap()
-        .child(text)
+        .map(|line| match width {
+            Some(width) => line.flex_none().w(width),
+            None => line.flex_1().min_w_0(),
+        })
+        .children(texts)
         .when(blank, |line| {
             let mark = div().absolute().left_0().top_0().bg(color);
             line.h_full().child(mark.h_full().w(zoomed(BLANK_WIDTH)))
         })
         .into_any_element()
+}
+
+/// The highlights of a part of a line, counted from its start.
+fn cut(
+    highlights: &[(Range<usize>, HighlightStyle)],
+    part: Range<usize>,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let inside = highlights.iter().map(|(range, style)| {
+        let place = |at: usize| at.clamp(part.start, part.end) - part.start;
+        (place(range.start)..place(range.end), *style)
+    });
+    inside.filter(|(range, _)| !range.is_empty()).collect()
 }
 
 /// Drops the backgrounds inside `part`: of two on the same text, GPUI keeps either one.

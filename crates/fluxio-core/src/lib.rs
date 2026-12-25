@@ -23,7 +23,7 @@ pub use commit::{Commit, CommitDetails, CommitId, Signature, SigningKind, Timest
 pub use conflict::{Chunk, ChunkKind, ConflictFile, ConflictShape, SideLabel, ThreeWay};
 pub use diff::{
     BlameOrigin, BlamedLine, ChangeArea, ChangeStatus, DiffLine, FileBlame, FileChange, FileDiff,
-    FileRevision, Hunk, LfsSizes, LineEnding, LineKind, WithoutLines, WorkingChanges,
+    FileRevision, Gap, Hunk, LfsSizes, LineEnding, LineKind, WithoutLines, WorkingChanges,
 };
 pub use graph::{GraphBuilder, GraphRow, Segment, layout, order_commits, render_ascii};
 pub use hooks::{HOOK_NAMES, Hook, HookPlace, HookSet, HookSource};

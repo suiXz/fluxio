@@ -86,6 +86,26 @@ pub struct DiffLine {
     pub ending: LineEnding,
 }
 
+impl DiffLine {
+    /// From a line as it is in the file, its terminator included.
+    pub fn new(kind: LineKind, old_line: Option<u32>, new_line: Option<u32>, raw: &str) -> Self {
+        let (content, ending) = if let Some(content) = raw.strip_suffix("\r\n") {
+            (content, LineEnding::CrLf)
+        } else if let Some(content) = raw.strip_suffix('\n') {
+            (content, LineEnding::Lf)
+        } else {
+            (raw, LineEnding::None)
+        };
+        Self {
+            kind,
+            old_line,
+            new_line,
+            content: content.to_owned(),
+            ending,
+        }
+    }
+}
+
 /// The bytes of a file, as it is and once some lines of its diff are discarded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WithoutLines {
@@ -102,6 +122,32 @@ pub struct Hunk {
     pub lines: Vec<DiffLine>,
 }
 
+/// Unchanged lines left out of the hunks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gap {
+    /// Number of its first line in each version, from 1.
+    pub old_start: u32,
+    pub new_start: u32,
+    /// The lines as they are in the file, terminators included.
+    pub text: String,
+}
+
+impl Gap {
+    pub fn line_count(&self) -> usize {
+        self.text.split_inclusive('\n').count()
+    }
+
+    pub fn lines(&self) -> Vec<DiffLine> {
+        let lines = self.text.split_inclusive('\n').zip(0..);
+        lines
+            .map(|(raw, i)| {
+                let (old, new) = (Some(self.old_start + i), Some(self.new_start + i));
+                DiffLine::new(LineKind::Context, old, new, raw)
+            })
+            .collect()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileDiff {
     pub path: String,
@@ -109,6 +155,8 @@ pub struct FileDiff {
     pub is_binary: bool,
     pub lfs: Option<LfsSizes>,
     pub hunks: Vec<Hunk>,
+    /// What is hidden before each hunk, then after the last one; empty without hunks.
+    pub gaps: Vec<Gap>,
 }
 
 impl FileDiff {
@@ -193,6 +241,7 @@ mod tests {
                 new_lines: 1,
                 lines,
             }],
+            gaps: Vec::new(),
         }
     }
 
