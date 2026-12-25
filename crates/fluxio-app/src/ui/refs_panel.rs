@@ -24,7 +24,7 @@ use super::remote_actions::change_entries;
 use super::repo_view::RepoView;
 use super::shell;
 use super::theme::{lane_hsla, skin};
-use super::{scrolling, toolbar, zoomed};
+use super::{roomy, scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::format::{remote_summary, tag_summary};
 use crate::model::ref_tree::{
@@ -323,7 +323,8 @@ fn render_row(
                     .text_color(quiet)
                     .child(counts)
             }))
-            .context_menu(move |menu, _, cx| {
+            .context_menu(move |menu, window, cx| {
+                let menu = roomy(menu, window);
                 let menu = match menu_ref.kind {
                     RefKind::Stash => stash_entries(menu, &menu_ref, &entity).separator(),
                     _ => menu,

@@ -5,7 +5,7 @@ use fluxio_git::actions::{GitAction, GitFailure, GitProblem};
 use fluxio_git::reset::ResetMode;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::{Context, WeakEntity, Window, div, prelude::*};
+use gpui_kit::{Context, TestSupportExt, WeakEntity, Window, div, prelude::*};
 use rust_i18n::t;
 
 use super::branch_actions::{Confirm, Prompt};
@@ -405,6 +405,9 @@ pub(super) fn pick_menu(
                 .child(div().flex_1().child(label.clone()))
                 .child(
                     div()
+                        .id("pick-reason")
+                        .test_support()
+                        .aria_label(reason.clone())
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .child(reason.clone()),

@@ -191,3 +191,32 @@ fn the_unstaged_header_fits_in_french(cx: &mut TestAppContext) {
     .unwrap();
     cx.update(|cx| change_language(Language::En, cx));
 }
+
+/// macOS draws and names its own.
+#[cfg(not(target_os = "macos"))]
+#[gpui_kit::test]
+fn the_buttons_of_the_window_have_a_name(cx: &mut TestAppContext) {
+    use common::{open_test_window, without_title_bar};
+    use fluxio_app::ui::workspace::Workspace;
+    let _guard = LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().to_path_buf();
+    let (handle, _) = open_test_window(cx, |window, cx| {
+        cx.new(|cx| Workspace::new(settings, window, cx))
+    });
+    without_title_bar(cx, handle);
+    for (language, names) in [
+        (Language::Fr, ["Réduire", "Agrandir", "Fermer"]),
+        (Language::En, ["Minimize", "Maximize", "Close"]),
+    ] {
+        apply_language(language);
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            window.render_frame(cx);
+            let shown = ["minimize", "maximize", "close"].map(|id| window.find(id));
+            let shown = shown.each_ref().map(|button| button.label());
+            assert_eq!(shown, names.map(Some));
+        })
+        .unwrap();
+    }
+}

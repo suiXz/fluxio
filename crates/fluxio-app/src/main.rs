@@ -26,6 +26,8 @@ fn main() -> ExitCode {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             gpui_kit::init(cx);
+            // Menus stay inside the window.
+            gpui_kit::base::set_popups_beyond_window(false, cx);
             let settings = Settings::load(&config_dir());
             theme::load_fonts(cx);
             theme::apply_skin(settings.theme.skin(), cx);
@@ -39,8 +41,11 @@ fn main() -> ExitCode {
                 cx.set_global(command);
             }
             actions::install_menus(cx);
-            open_workspace_window(config_dir(), repo_path.clone(), cx)
-                .expect("open the main window");
+            let opening = open_workspace_window(config_dir(), repo_path.clone(), cx);
+            cx.spawn(async move |_| {
+                opening.await.expect("open the main window");
+            })
+            .detach();
         });
     ExitCode::SUCCESS
 }

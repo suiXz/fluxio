@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 
 pub use fluxio_testkit::{git, make_demo};
+use gpui_kit::base::Root;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext, Bounds, Entity, OperatingSystem, PlatformInfo,
-    PlatformTarget, Point, Render, TestAppContext, Window, WindowBounds, WindowOptions, px, size,
+    AnyWindowHandle, App, AppContext, Decorations, Entity, OperatingSystem, PlatformInfo,
+    PlatformTarget, Render, TestAppContext, Tiling, Window, px, size,
 };
 
 /// The systems Fluxio is made for.
@@ -46,20 +47,15 @@ pub fn open_test_window<V: Render>(
     cx.update(|cx| {
         set_up(cx);
         fluxio_app::ui::theme::apply_dark(cx);
-        let bounds = Bounds {
-            origin: Point::default(),
-            size: size(px(1200.), px(800.)),
-        };
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                ..Default::default()
-            },
-            cx,
-            build,
-        )
-        .expect("open test window")
-    })
+    });
+    // As `gpui_kit::open_window` does, but at once: it would come up on a later turn.
+    let mut content = None;
+    let window = cx.open_window(size(px(1200.), px(800.)), |window, cx| {
+        let view = build(window, cx);
+        content = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    (window.into(), content.expect("the content is built"))
 }
 
 /// Opens a `RepoView` on `repo` in a test window; settings go to `settings_dir`.
@@ -160,6 +156,13 @@ pub fn with_git(cx: &mut App) {
         }),
         check: std::sync::Arc::new(|_| None),
     });
+}
+
+/// As on a Linux desktop that draws no title bar.
+pub fn without_title_bar(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    let tiling = Tiling::default();
+    cx.simulate_window_decorations_change(handle, Decorations::Client { tiling });
+    cx.run_until_parked();
 }
 
 /// Gives the window another size, seen from the next frame on.

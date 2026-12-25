@@ -2,6 +2,7 @@
 
 pub mod about_window;
 pub mod actions;
+pub mod app_menu;
 pub mod app_window;
 pub mod blame_view;
 pub mod branch_actions;
@@ -61,9 +62,10 @@ pub mod working;
 pub mod workspace;
 pub mod worktree_actions;
 
+use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{VirtualList, VirtualListScrollHandle};
-use gpui_kit::{Context, Pixels, Rems, TestSupportExt, Window, div, prelude::*, rems};
+use gpui_kit::{Context, Pixels, Rems, TestSupportExt, Window, div, prelude::*, px, rems};
 
 /// Text size at 100 % zoom, in pixels; every other size is also given for this zoom.
 const BASE_REM: f32 = 16.0;
@@ -71,6 +73,15 @@ const BASE_REM: f32 = 16.0;
 /// A size that follows the zoom, from its pixels at 100 %.
 fn zoomed(size: f32) -> Rems {
     rems(size / BASE_REM)
+}
+
+/// Around a menu as tall as the window, its edges included.
+const MENU_MARGIN: f32 = 20.0;
+
+/// A menu of commands takes the room it needs, up to the size of the window, before it scrolls.
+fn roomy(menu: PopupMenu, window: &Window) -> PopupMenu {
+    let room = window.viewport_size().map(|side| side - px(MENU_MARGIN));
+    menu.max_w(room.width).max_h(room.height)
 }
 
 /// Padding of the right panel; the scrollbar of its lists goes over it, not over their text.

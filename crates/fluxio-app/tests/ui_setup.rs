@@ -8,7 +8,6 @@ use fluxio_app::git_choice::{GitSearch, current_git};
 use fluxio_app::i18n::{apply_language, current_language};
 use fluxio_app::settings::{Appearance, Language, Settings, SettingsDir, SkinName};
 use fluxio_app::ui::settings_window::open_settings;
-use fluxio_app::ui::shell::NativeFrame;
 use fluxio_app::ui::workspace::open_workspace_window;
 use fluxio_app::ui::{actions, theme};
 use fluxio_git::programs::{GitProgram, GitPrograms};
@@ -47,9 +46,8 @@ fn launch(
     settings.save(&settings_dir).unwrap();
     let installed = Arc::new(Mutex::new(installed.to_vec()));
     let gits = installed.clone();
-    let handle = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         set_up(cx);
-        cx.set_global(NativeFrame(true));
         cx.set_global(SettingsDir(settings_dir.clone()));
         cx.set_global(GitSearch {
             find: Arc::new(move |picked| {
@@ -70,8 +68,9 @@ fn launch(
         apply_language(settings.language);
         theme::apply_appearance(settings.appearance, cx);
         actions::bind_keys(cx);
-        open_workspace_window(settings_dir, None, cx).unwrap()
+        open_workspace_window(settings_dir, None, cx)
     });
+    let (handle, _) = cx.foreground_executor().block_test(opening).unwrap();
     cx.run_until_parked();
     Fixture {
         _guard: guard,
@@ -196,6 +195,8 @@ const SIGNED: &str = "[user]\n\tname = Alice Martin\n\temail = alice@example.com
 
 #[gpui_kit::test]
 fn the_first_launch_goes_through_four_steps(cx: &mut TestAppContext) {
+    // The transparency is offered on a Mac only.
+    as_if_on(cx, OperatingSystem::Mac);
     let git = git_with(SIGNED);
     let fixture = launch(cx, &[git.1, APPLE], |_, _| {});
     assert_eq!(fixture.step(cx), "Step 1 of 4");

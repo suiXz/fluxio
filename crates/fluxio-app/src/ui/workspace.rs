@@ -7,7 +7,8 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, Context, DispatchPhase, Entity, Global,
-    PathPromptOptions, ScrollEvent, Subscription, Window, canvas, div, prelude::*, px,
+    PathPromptOptions, ScrollEvent, Subscription, Task, Window, WindowOptions, canvas, div,
+    prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -16,6 +17,7 @@ use super::actions::{
     CloseTab, CloseWindow, LAST_TAB, NewTab, NextTab, OpenRepo, PreviousTab, Quit, SelectTab,
     ZoomIn, ZoomOut, ZoomReset,
 };
+use super::app_menu::{self, OpenMenu};
 use super::clone_view::CloneView;
 use super::command_palette::OpenPalette;
 use super::commands::CommandId;
@@ -31,9 +33,13 @@ pub fn open_workspace_window(
     settings_dir: PathBuf,
     repo: Option<PathBuf>,
     cx: &mut App,
-) -> gpui_kit::Result<AnyWindowHandle> {
-    let options = shell::window_options("Fluxio", cx);
-    let (handle, _) = gpui_kit::open_window(options, cx, |window, cx| {
+) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<Workspace>)>> {
+    let options = WindowOptions {
+        window_bounds: shell::first_bounds(cx),
+        ..shell::window_options("Fluxio", cx)
+    };
+    gpui_kit::open_window(options, cx, move |window, cx| {
+        shell::clear_background(window, cx);
         cx.new(|cx| {
             let mut workspace = Workspace::new(settings_dir, window, cx);
             match &repo {
@@ -43,9 +49,7 @@ pub fn open_workspace_window(
             workspace.start_setup(window, cx);
             workspace
         })
-    })?;
-    handle.update(cx, |_, window, cx| shell::clear_background(window, cx))?;
-    Ok(handle)
+    })
 }
 
 /// Open Repository from a window that is not a workspace (Settings): the folder opens in a new window.
@@ -59,7 +63,9 @@ pub fn prompt_open_in_new_window(cx: &mut App) {
         let Some(path) = paths.into_iter().next() else {
             return;
         };
-        let _ = cx.update(|cx| open_workspace_window(settings_dir, Some(path), cx));
+        let _ = cx
+            .update(|cx| open_workspace_window(settings_dir, Some(path), cx))
+            .await;
     })
     .detach();
 }
@@ -105,6 +111,8 @@ pub struct Workspace {
     pub(super) dialog: Option<(AnyView, Subscription)>,
     /// The command palette, while it is open.
     pub(super) palette: Option<OpenPalette>,
+    /// The menus of the application, while their button shows them.
+    pub(super) menu: Option<OpenMenu>,
     /// The last choices made in it, for each repository.
     pub(super) recent_commands: HashMap<PathBuf, Vec<CommandId>>,
     /// Tab shown, or shown again when the welcome screen closes.
@@ -149,6 +157,7 @@ impl Workspace {
             tabs: Vec::new(),
             dialog: None,
             palette: None,
+            menu: None,
             recent_commands: HashMap::new(),
             active: 0,
             welcome: true,
@@ -587,16 +596,27 @@ impl Render for Workspace {
             true => None,
             false => shell::unsaved_settings(cx),
         };
-        let tab_bar = match self.tabs.is_empty() || self.setup.is_some() {
-            true => shell::bare_strip(window, cx),
-            false => {
-                let strip = shell::top_strip(tab_bar::render(self, cx), window, cx);
-                let header = shell::header(cx);
-                let strip = div().flex_none().w_full().child(strip);
-                let strip = strip.when_some(header.fill, |strip, fill| strip.bg(fill));
-                Some(strip.text_color(header.ink).into_any_element())
+        let has_tabs = !self.tabs.is_empty() && self.setup.is_none();
+        let tabs = has_tabs.then(|| tab_bar::render(self, cx));
+        let header = shell::header(cx);
+        let (fill, ink) = match has_tabs {
+            true => (header.fill, header.ink),
+            false => (None, cx.theme().foreground),
+        };
+        let strip = match (shell::is_mac(cx), tabs) {
+            (true, None) => shell::bare_strip(window, cx),
+            (true, Some(tabs)) => Some(shell::top_strip(tabs, ink, window, cx)),
+            (false, tabs) => {
+                let content = div().size_full().flex().items_center();
+                let content = content.child(app_menu::button(self, has_tabs, cx));
+                let content = content.child(div().flex_1().min_w_0().children(tabs));
+                Some(shell::top_strip(content, ink, window, cx))
             }
         };
+        let strip = strip.map(|strip| {
+            let strip = div().flex_none().w_full().child(strip);
+            strip.when_some(fill, |strip, fill| strip.bg(fill))
+        });
         div()
             .size_full()
             .bg(shell::color(cx))
@@ -615,10 +635,11 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_previous_tab))
             .on_action(cx.listener(Self::on_select_tab))
             .on_action(cx.listener(Self::on_toggle_palette))
+            .on_action(cx.listener(Self::on_toggle_menu))
             .relative()
             .flex()
             .flex_col()
-            .children(tab_bar)
+            .children(strip)
             .children(unsaved)
             .child(div().flex_1().min_h_0().w_full().child(content))
             .children(self.dialog.as_ref().map(|(dialog, _)| dialog.clone()))
