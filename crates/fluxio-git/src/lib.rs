@@ -9,6 +9,7 @@ mod diff;
 mod files;
 mod history;
 pub mod identity;
+pub mod ignore;
 mod operation;
 mod partial_stash;
 mod process;

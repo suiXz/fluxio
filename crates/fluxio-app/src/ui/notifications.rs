@@ -7,6 +7,7 @@ use std::time::Duration;
 use fluxio_core::OperationKind;
 use fluxio_core::{CommitId, GitRef, RefKind};
 use fluxio_git::actions::{GitAction, GitFailure, GitProblem, PullMode};
+use fluxio_git::ignore::Ignored;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
     AnyElement, Context, ElementId, SharedString, Task, TestSupportExt, Window, div, prelude::*,
@@ -42,6 +43,8 @@ struct Notification {
     retry: Option<GitAction>,
     /// Offers to bring back the files of this stash.
     pop: Option<CommitId>,
+    /// Offers to take back this line of `.gitignore`.
+    ignored: Option<Ignored>,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -107,6 +110,7 @@ impl Notifications {
             submodules: None,
             retry: None,
             pop: None,
+            ignored: None,
             left,
             hovered: false,
         });
@@ -189,6 +193,13 @@ impl RepoView {
     pub(super) fn offer_pop_on_last(&mut self, stash: CommitId) {
         if let Some(item) = self.notifications.items.last_mut() {
             item.pop = Some(stash);
+        }
+    }
+
+    /// Adds a button that takes back the line just ignored to the last message.
+    pub(super) fn offer_unignore_on_last(&mut self, ignored: Ignored) {
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.ignored = Some(ignored);
         }
     }
 
@@ -640,6 +651,18 @@ fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
                     view.close_notification(id, cx);
                     let stash = stash.clone();
                     view.run_action(GitAction::StashPop { stash }, cx);
+                },
+            ))
+        }))
+        .children(item.ignored.clone().map(|ignored| {
+            button_row(button(
+                ("notification-unignore", id),
+                t!("undo.button"),
+                Look::Plain,
+                cx,
+                move |view, _, cx| {
+                    view.close_notification(id, cx);
+                    view.unignore(ignored.clone(), cx);
                 },
             ))
         }))

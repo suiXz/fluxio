@@ -28,6 +28,7 @@ pub mod highlight;
 pub mod history_search;
 pub mod icons;
 pub mod identity_form;
+mod ignoring;
 pub mod init_form;
 pub mod line_staging;
 pub mod logo;

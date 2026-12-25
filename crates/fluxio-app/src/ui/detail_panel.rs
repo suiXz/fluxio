@@ -508,12 +508,12 @@ pub(super) fn change_row(
             )
         })
         .children(row.button)
-        .context_menu(move |menu, _, cx| {
+        .context_menu(move |menu, window, cx| {
             let (entity, history_path) = (entity.clone(), menu_path.clone());
             let (blame_entity, blame_path) = (entity.clone(), menu_path.clone());
             let copied = menu_path.clone();
             let menu = match area {
-                Some(area) => match file_picks::menu(menu, &entity, area, &menu_path, cx) {
+                Some(area) => match file_picks::menu(menu, &entity, area, &menu_path, window, cx) {
                     (menu, true) => return menu,
                     (menu, false) => menu.separator(),
                 },
