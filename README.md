@@ -147,12 +147,13 @@ The goal is a complete Git GUI. The first roadmap is done; the next steps will b
 chosen.
 
 Actions run your own `git`, so your hooks, configuration, keys and signatures apply as they do in a
-terminal. You choose which `git` at the first launch, and can change it in Settings.
+terminal. You choose which `git` at the first launch, and can change it in Settings. The Mac app
+comes with one, used when none is installed.
 
 ## Install on a Mac
 
-For Macs with an Apple chip, macOS 15 or later. Fluxio uses your own `git`: macOS offers to install
-it the first time you run `git` in a terminal.
+For Macs with an Apple chip, macOS 15 or later. Fluxio uses your own `git` or, when
+there is none, the one it comes with: nothing else to install.
 
 1. Download `Fluxio-x.y.z-arm64.dmg` from the
    [latest release](https://github.com/suiXz/fluxio/releases/latest).

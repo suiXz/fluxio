@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::actions::{GitFailure, GitProblem};
-use crate::programs::TerminalEnv;
+use crate::programs::{TerminalEnv, bundled_env};
 use crate::{ask, host};
 
 const CHECK_EVERY: Duration = Duration::from_millis(20);
@@ -50,6 +50,7 @@ pub fn git(program: &Path, env: &TerminalEnv, folder: &Path) -> Command {
             command.env(name, value);
         }
     }
+    command.envs(bundled_env(program).into_iter().flatten());
     if env.english {
         command.env("LANGUAGE", "en");
     }
@@ -204,4 +205,24 @@ fn without_colors(text: &str) -> String {
         plain.push_str(end.map_or("", |end| &part[end + 1..]));
     }
     plain
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_git_of_the_app_is_told_where_the_rest_of_it_is() {
+        let folder = Path::new("Fluxio.app/Contents/Resources/git");
+        let told = |program: &Path| {
+            let command = git(program, &TerminalEnv::default(), Path::new("."));
+            let value = command
+                .get_envs()
+                .find(|(name, _)| *name == "GIT_EXEC_PATH");
+            value.and_then(|(_, value)| Some(value?.to_owned()))
+        };
+        let expected = folder.join("libexec/git-core").into_os_string();
+        assert_eq!(told(&folder.join("bin/git")), Some(expected));
+        assert_eq!(told(Path::new("/usr/bin/git")), None);
+    }
 }

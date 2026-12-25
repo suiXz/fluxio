@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Puts Fluxio.app together (macOS only): make-app.sh <binary> <app> [licenses].
+# Puts Fluxio.app together (macOS only): make-app.sh <binary> <app> [licenses] [git].
 set -euo pipefail
 cd "$(dirname "$0")/.."
 binary="$1"
 app="$2"
 licenses="${3:-}"
+git="${4:-}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -15,6 +16,9 @@ install -m 644 packaging/Info.plist "$app/Contents/Info.plist"
 install -m 755 scripts/fluxio "$app/Contents/Resources/fluxio"
 if [ -n "$licenses" ]; then
     install -m 644 "$licenses" "$app/Contents/Resources/licenses.txt"
+fi
+if [ -n "$git" ]; then
+    ditto "$git" "$app/Contents/Resources/git"
 fi
 
 for size in 16 32 128 256 512; do

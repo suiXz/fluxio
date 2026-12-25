@@ -56,7 +56,9 @@ licenses:
 
 dmg: licenses
 	cargo build --release -p fluxio-app
-	scripts/make-app.sh target/release/fluxio $(APP) target/licenses.txt
+	cat packaging/git-license.txt >>target/licenses.txt
+	scripts/get-git.sh macOS-$(shell uname -m) target/git
+	scripts/make-app.sh target/release/fluxio $(APP) target/licenses.txt target/git
 	scripts/make-dmg.sh $(APP) target/dist
 
 # Made in a container, on an old Linux: the app runs there and on every newer one.

@@ -12,13 +12,18 @@ hdiutil attach -quiet -nobrowse -readonly -mountpoint "$work/volume" "$dmg"
 ditto "$work/volume/Fluxio.app" "$work/Fluxio.app"
 codesign --verify --strict "$work/Fluxio.app"
 test -s "$work/Fluxio.app/Contents/Resources/licenses.txt"
+"$(dirname "$0")/check-git.sh" "$work/Fluxio.app/Contents/Resources/git"
 
 # Only the libraries of macOS: anything else would be missing on another Mac.
 binary="$work/Fluxio.app/Contents/MacOS/fluxio"
-if otool -L "$binary" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/)'; then
-    echo "the app needs the libraries above, which macOS does not have" >&2
-    exit 1
-fi
+core="$work/Fluxio.app/Contents/Resources/git/libexec/git-core"
+for program in "$binary" "$core/git" "$core/git-remote-http" "$core/git-sh-i18n--envsubst"; do
+    codesign --verify "$program"
+    if otool -L "$program" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/)'; then
+        echo "$program needs the libraries above, which macOS does not have" >&2
+        exit 1
+    fi
+done
 
 # The app starts and stays open.
 HOME="$work/home" "$binary" &

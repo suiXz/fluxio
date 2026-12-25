@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use fluxio_git::programs::{GitProgram, TerminalEnv, check_program, find_programs};
+use fluxio_git::programs::{
+    GitProgram, TerminalEnv, bundled_git, check_program, find_programs, is_bundled,
+};
 
 /// A computer with several gits: `new`, `old`, and `other`, whose git is another program.
 struct Computer {
@@ -72,7 +74,7 @@ fn the_git_of_the_terminal_comes_first() {
     let computer = Computer::new();
     let standard = [computer.git("old"), computer.git("new")];
     let env = computer.search_path(&["missing", "other", "new"]);
-    let found = find_programs(env, None, &standard);
+    let found = find_programs(env, None, &standard, None);
     assert_eq!(
         found.programs,
         [
@@ -87,7 +89,7 @@ fn the_git_of_the_terminal_comes_first() {
 fn the_git_picked_by_hand_is_listed_too() {
     let computer = Computer::new();
     let picked = computer.git("old");
-    let found = find_programs(computer.search_path(&["new"]), Some(&picked), &[]);
+    let found = find_programs(computer.search_path(&["new"]), Some(&picked), &[], None);
     assert_eq!(found.programs.len(), 2);
     assert_eq!(found.programs[1].path, picked);
 }
@@ -95,7 +97,7 @@ fn the_git_picked_by_hand_is_listed_too() {
 #[test]
 fn nothing_is_found_without_git() {
     let missing = Path::new("missing").join(GIT);
-    let found = find_programs(TerminalEnv::default(), None, &[missing]);
+    let found = find_programs(TerminalEnv::default(), None, &[missing], None);
     assert!(found.programs.is_empty());
     assert_eq!(found.terminal, None);
 }
@@ -112,8 +114,28 @@ fn one_git_reached_by_two_paths_is_listed_once() {
         std::fs::copy(script, computer.path("links/git.sh")).unwrap();
     }
     let standard = [computer.git("new")];
-    let found = find_programs(computer.search_path(&["links"]), None, &standard);
+    let found = find_programs(computer.search_path(&["links"]), None, &standard, None);
     assert_eq!(found.programs.len(), 1);
     // The path of the terminal is kept: the file behind it changes at each update.
     assert_eq!(found.programs[0].path, link);
+}
+
+#[test]
+fn the_git_of_the_app_comes_last() {
+    let computer = Computer::new();
+    let app = computer.path("Fluxio.app/Contents");
+    assert_eq!(bundled_git(&app.join("MacOS/fluxio")), None);
+    let bundled = app.join("Resources/git/bin/git");
+    std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
+    std::fs::write(&bundled, "").unwrap();
+    let found = bundled_git(&app.join("MacOS/fluxio")).unwrap();
+    assert_eq!(found, bundled);
+    assert!(is_bundled(&found) && !is_bundled(&computer.git("new")));
+
+    let last = computer.git("old");
+    let env = computer.search_path(&["new"]);
+    // The one of an app that has moved is not looked at.
+    let found = find_programs(env, Some(&bundled), &[], Some(&last));
+    let paths: Vec<_> = found.programs.into_iter().map(|git| git.path).collect();
+    assert_eq!(paths, [computer.git("new"), last]);
 }
