@@ -99,12 +99,14 @@ mod tests {
         let home = Path::new("/home/alice");
         let inside = home.join("work").join("app");
         let full = inside.display().to_string();
+        // The separators are the ones of the computer that runs the test.
+        let short = ["~/work", "app"].join(std::path::MAIN_SEPARATOR_STR);
         for (system, shown) in [
-            (System::Mac, "~/work/app"),
-            (System::Linux, "~/work/app"),
-            (System::Windows, full.as_str()),
+            (System::Mac, &short),
+            (System::Linux, &short),
+            (System::Windows, &full),
         ] {
-            assert_eq!(system.shown_path(&inside, Some(home)), shown);
+            assert_eq!(system.shown_path(&inside, Some(home)), *shown);
         }
         for system in ALL {
             let elsewhere = Path::new("/srv/app");

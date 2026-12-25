@@ -170,11 +170,11 @@ impl RepoView {
     }
 
     pub fn rebase_plan(&self) -> Option<&RebasePlan> {
-        self.plan.as_ref().map(|open| &open.plan)
+        self.center.plan().map(|open| &open.plan)
     }
 
     pub fn plan_selection(&self) -> Option<usize> {
-        self.plan.as_ref().map(|open| open.selected)
+        self.center.plan().map(|open| open.selected)
     }
 
     /// Shows the commits after `base` in place of the graph.
@@ -193,9 +193,12 @@ impl RepoView {
     ) {
         match self.reader.rebase_plan(&base) {
             Ok(plan) if !plan.steps.is_empty() => {
+                if !self.leave_file(cx) {
+                    return;
+                }
                 let focus = cx.focus_handle();
                 focus.focus(window, cx);
-                self.plan = Some(OpenPlan {
+                self.center.show_plan(OpenPlan {
                     plan,
                     selected: 0,
                     focus,
@@ -225,7 +228,7 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         self.open_plan(base, window, cx);
-        let index = self.plan.as_ref().and_then(|open| {
+        let index = self.center.plan().and_then(|open| {
             open.plan
                 .steps
                 .iter()
@@ -247,7 +250,7 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         self.open_plan(base, window, cx);
-        let Some(open) = &mut self.plan else {
+        let Some(open) = self.center.plan_mut() else {
             return;
         };
         open.plan.gather(commits, action);
@@ -257,15 +260,9 @@ impl RepoView {
         }
     }
 
-    pub fn close_plan(&mut self, cx: &mut Context<Self>) {
-        self.plan = None;
-        self.refocus_list = true;
-        cx.notify();
-    }
-
     /// Chooses a row and shows its commit in the detail panel.
     pub fn select_step(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(open) = &mut self.plan else {
+        let Some(open) = self.center.plan_mut() else {
             return;
         };
         if index >= open.plan.steps.len() {
@@ -277,11 +274,8 @@ impl RepoView {
     }
 
     fn show_step(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(id) = self
-            .plan
-            .as_ref()
-            .map(|o| o.plan.steps[index].commit.clone())
-        else {
+        let open = self.center.plan();
+        let Some(id) = open.map(|open| open.plan.steps[index].commit.clone()) else {
             return;
         };
         let row = self
@@ -293,7 +287,7 @@ impl RepoView {
     }
 
     pub fn set_step_action(&mut self, index: usize, action: RebaseAction, cx: &mut Context<Self>) {
-        if let Some(open) = &mut self.plan {
+        if let Some(open) = self.center.plan_mut() {
             open.plan.set_action(index, action);
             cx.notify();
         }
@@ -301,7 +295,7 @@ impl RepoView {
 
     /// Moves a row, keeping it chosen.
     pub fn move_step(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
-        let Some(open) = &mut self.plan else {
+        let Some(open) = self.center.plan_mut() else {
             return;
         };
         if open.plan.move_to(from, to) {
@@ -312,7 +306,7 @@ impl RepoView {
 
     /// Hands the plan to git, then shows the graph again.
     pub fn start_rebase(&mut self, cx: &mut Context<Self>) {
-        let Some(open) = &self.plan else {
+        let Some(open) = self.center.plan() else {
             return;
         };
         if self.is_acting() || !open.can_start() {
@@ -424,7 +418,7 @@ impl RepoView {
 
     /// Other local branches on the commits of the plan, with their commit.
     pub fn branches_on_plan(&self) -> Vec<(String, CommitId)> {
-        let (Some(open), Some(snapshot)) = (&self.plan, self.snapshot()) else {
+        let (Some(open), Some(snapshot)) = (self.center.plan(), self.snapshot()) else {
             return Vec::new();
         };
         let current = match &snapshot.head {
@@ -445,7 +439,7 @@ impl RepoView {
 
     /// Commits of the plan that the followed branch already has.
     fn pushed_count(&self) -> usize {
-        let (Some(open), Some(state)) = (&self.plan, self.head_state()) else {
+        let (Some(open), Some(state)) = (self.center.plan(), self.head_state()) else {
             return 0;
         };
         match state.on_remote {
@@ -455,7 +449,7 @@ impl RepoView {
     }
 
     pub fn toggle_move_branches(&mut self, cx: &mut Context<Self>) {
-        if let Some(open) = &mut self.plan {
+        if let Some(open) = self.center.plan_mut() {
             open.move_branches = !open.move_branches;
             cx.notify();
         }
@@ -553,7 +547,7 @@ impl RepoView {
     }
 
     fn on_plan_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = &self.plan else {
+        let Some(open) = self.center.plan() else {
             return;
         };
         // Keys typed in a message box are its own.
@@ -591,7 +585,7 @@ fn message_roots(plan: &RebasePlan) -> Vec<usize> {
 impl RepoView {
     /// Gives each group its message box, and the plan what is typed in them.
     fn sync_messages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = &mut self.plan else {
+        let Some(open) = self.center.plan_mut() else {
             return;
         };
         let roots = message_roots(&open.plan);
@@ -689,7 +683,7 @@ pub(super) fn render(
 ) -> AnyElement {
     view.sync_messages(window, cx);
     let view = &*view;
-    let Some(open) = &view.plan else {
+    let Some(open) = view.center.plan() else {
         return div().into_any_element();
     };
     let plan = &open.plan;
