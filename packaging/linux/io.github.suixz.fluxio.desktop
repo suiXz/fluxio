@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Fluxio
+GenericName=Git Client
+GenericName[fr]=Client Git
+Comment=See and work on your Git repositories
+Comment[fr]=Voir tes dépôts Git et y travailler
+Exec=fluxio %f
+TryExec=fluxio
+Icon=io.github.suixz.fluxio
+Terminal=false
+Categories=Development;RevisionControl;
+Keywords=git;commit;branch;diff;graph;
+StartupNotify=true
+StartupWMClass=io.github.suixz.fluxio

@@ -1,21 +1,20 @@
 // Windows would open a console next to the app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::path::PathBuf;
 use std::time::Instant;
 
-use fluxio_app::command_line::CommandLine;
-use fluxio_app::i18n;
+use fluxio_app::command_line::{Arguments, CommandLine};
 use fluxio_app::open_with::OpenWith;
 use fluxio_app::settings::{Settings, SettingsDir, config_dir};
 use fluxio_app::ui::repo_view::LAUNCHED_AT;
 use fluxio_app::ui::workspace::open_workspace_window;
 use fluxio_app::ui::{actions, theme};
+use fluxio_app::{app_image, host, i18n};
 use gpui_kit::QuitMode;
 
 fn main() {
     LAUNCHED_AT.get_or_init(Instant::now);
-    let repo_path = std::env::args_os().nth(1).map(PathBuf::from);
+    let Arguments { app_image, repo } = Arguments::read(std::env::args_os().skip(1));
 
     gpui_kit::application()
         .with_assets(fluxio_app::ui::icons::AppAssets)
@@ -37,8 +36,11 @@ fn main() {
             if let Some(command) = CommandLine::find() {
                 cx.set_global(command);
             }
+            if let (Some(file), Some(home)) = (&app_image, host::home()) {
+                app_image::start(file, &home, |name| std::env::var_os(name), cx);
+            }
             actions::install_menus(cx);
-            let opening = open_workspace_window(config_dir(), repo_path.clone(), cx);
+            let opening = open_workspace_window(config_dir(), repo.clone(), cx);
             cx.spawn(async move |_| {
                 opening.await.expect("open the main window");
             })

@@ -43,8 +43,14 @@ impl DesktopEntry {
             .or_else(|| self.text("Name"))
     }
 
+    /// The program it starts.
+    pub fn program(&self) -> Option<String> {
+        let program = self.command()?.into_iter().next()?;
+        program.text.into_string().ok()
+    }
+
     /// The program and its arguments.
-    pub fn command(&self) -> Option<Vec<Arg>> {
+    pub(super) fn command(&self) -> Option<Vec<Arg>> {
         let mut address = false;
         let mut command = Vec::new();
         for word in words(self.text("Exec")?)? {

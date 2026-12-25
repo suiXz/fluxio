@@ -12,6 +12,7 @@ use super::actions::{CloseTab, CloseWindow};
 use super::command_window::open_command;
 use super::form::{self, Choice, Entry};
 use super::identity_form::{IdentityForm, IdentityTyped};
+use super::shell::failure_line;
 use super::theme::{
     apply_transparency, change_appearance, change_transparency, current_appearance, skin,
     transparency,
@@ -20,6 +21,7 @@ use super::theme_picker::themes;
 use super::{app_window, icons, setup, shell, zoomed};
 use crate::command_line::{Installed, command_line};
 use crate::git_choice::{change_git, current_git, find_gits, known_gits, pick_git};
+use crate::host::desktop_menu::desktop_menu;
 use crate::i18n::{change_language, current_language};
 use crate::model::skin::MAX_TRANSPARENCY;
 use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
@@ -86,6 +88,8 @@ pub struct SettingsView {
     identity: Entity<IdentityForm>,
     /// The name and the email address are being changed.
     signing: bool,
+    /// Why the menu of the desktop stayed as it was.
+    menu_error: Option<String>,
 }
 
 impl SettingsView {
@@ -105,6 +109,7 @@ impl SettingsView {
             slider: transparency_slider(cx),
             identity,
             signing: false,
+            menu_error: None,
         }
     }
 
@@ -185,6 +190,33 @@ impl SettingsView {
         ))
     }
 
+    /// Adds Fluxio to the menu of the desktop, or takes it away.
+    fn menu_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let menu = desktop_menu(cx)?;
+        let is_there = menu.is_installed();
+        let name = match is_there {
+            true => t!("settings.menu.remove"),
+            false => t!("settings.menu.add"),
+        };
+        let change = cx.listener(move |view, _: &(), _, cx| {
+            let changed = match is_there {
+                true => menu.remove(),
+                false => menu.install(),
+            };
+            view.menu_error = changed.err().map(|error| error.to_string());
+            cx.notify();
+        });
+        let control = form::button("settings-menu", name, move |window, cx| {
+            change(&(), window, cx)
+        });
+        Some(form::row(
+            t!("settings.menu.label"),
+            note(t!("settings.menu.note")),
+            control,
+            cx,
+        ))
+    }
+
     fn show(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
         cx.set_global(LastPage(page));
@@ -239,7 +271,15 @@ impl SettingsView {
     fn content(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let themes = (self.page == Page::Appearance).then(|| themes(cx));
         let boxes = match self.page {
-            Page::General => vec![vec![language_row(cx)], vec![setup_row(cx)]],
+            Page::General => vec![
+                vec![language_row(cx)],
+                // Nothing here outside of an app, as with `cargo run`.
+                self.menu_row(cx)
+                    .into_iter()
+                    .chain(command_row(cx))
+                    .collect(),
+                vec![setup_row(cx)],
+            ],
             Page::Appearance => {
                 let mut rows = vec![appearance_row(cx)];
                 rows.extend(shell::shows_desktop(cx).then(|| transparency_row(&self.slider, cx)));
@@ -256,6 +296,7 @@ impl SettingsView {
         };
         let boxes = boxes
             .into_iter()
+            .filter(|rows| !rows.is_empty())
             .map(|rows| form::rows(rows, cx).into_any_element());
         themes.into_iter().chain(boxes).collect()
     }
@@ -436,24 +477,24 @@ fn app_row(kind: AppKind, id: &'static str, title: SharedString, cx: &App) -> An
 fn app_rows(cx: &App) -> Vec<AnyElement> {
     let editor = t!("settings.apps.editor").into_owned().into();
     let terminal = t!("settings.apps.terminal").into_owned().into();
-    let command = command_line(cx).map(|command| {
-        let name = match command.installed() {
-            Installed::ThisApp => t!("settings.command.remove"),
-            _ => t!("settings.command.install"),
-        };
-        let control = form::button("settings-command", name, |_, cx| open_command(cx));
-        form::row(
-            t!("settings.command.label"),
-            note(t!("settings.command.note")),
-            control,
-            cx,
-        )
-    });
-    let apps = [
+    vec![
         app_row(AppKind::Editor, "settings-editor", editor, cx),
         app_row(AppKind::Terminal, "settings-terminal", terminal, cx),
-    ];
-    apps.into_iter().chain(command).collect()
+    ]
+}
+
+fn command_row(cx: &App) -> Option<AnyElement> {
+    let name = match command_line(cx)?.installed() {
+        Installed::ThisApp => t!("settings.command.remove"),
+        _ => t!("settings.command.install"),
+    };
+    let control = form::button("settings-command", name, |_, cx| open_command(cx));
+    Some(form::row(
+        t!("settings.command.label"),
+        note(t!("settings.command.note")),
+        control,
+        cx,
+    ))
 }
 
 impl Render for SettingsView {
@@ -464,6 +505,10 @@ impl Render for SettingsView {
         let refused = (self.page == Page::Git)
             .then(|| setup::refused(&known, cx).map(IntoElement::into_any_element))
             .flatten();
+        let menu_error = self.menu_error.clone();
+        let menu_error = menu_error
+            .filter(|_| self.page == Page::General)
+            .map(|error| failure_line("settings-menu-failed", error, cx));
         let sidebar = self.sidebar(window, cx);
         div()
             .id("settings-window")
@@ -500,7 +545,8 @@ impl Render for SettingsView {
                     )
                     .children(shell::unsaved_settings(cx))
                     .children(self.content(cx))
-                    .children(refused),
+                    .children(refused)
+                    .children(menu_error),
             )
     }
 }

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Starts Fluxio from its AppImage. Called `fluxio`, it opens a repository from a terminal:
+# fluxio [path], the current directory by default.
+here="$(dirname "$(readlink -f "$0")")"
+file="$APPIMAGE"
+name="$(basename "${ARGV0:-Fluxio}")"
+# These are about the AppImage: the programs Fluxio starts are not in it.
+unset APPIMAGE APPDIR ARGV0 OWD
+if [ "$name" = fluxio ]; then
+    target="$(cd "${1:-.}" && pwd)" || exit 1
+    # The terminal is free again at once.
+    setsid "$here/usr/bin/fluxio" --app-image "$file" "$target" </dev/null >/dev/null 2>&1 &
+    exit 0
+fi
+exec "$here/usr/bin/fluxio" --app-image "$file" "$@"
