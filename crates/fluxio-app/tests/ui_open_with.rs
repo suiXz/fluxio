@@ -29,7 +29,7 @@ fn open(cx: &mut TestAppContext, apps: &[&str]) -> Fixture {
     }
     let repo = dir.path().join("repo");
     std::fs::create_dir_all(repo.join("src")).unwrap();
-    let repo = repo.canonicalize().unwrap();
+    let repo = fluxio_testkit::real_path(&repo);
     std::fs::write(repo.join("src/app.sh"), "echo\n").unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "."]);

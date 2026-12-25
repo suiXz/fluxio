@@ -65,7 +65,7 @@ impl Installed {
 #[test]
 fn opens_the_app_it_comes_from_through_a_link() {
     let installed = Installed::new();
-    let repo = installed.dir.path().canonicalize().unwrap().join("my repo");
+    let repo = fluxio_testkit::real_path(installed.dir.path()).join("my repo");
     fs::create_dir(&repo).unwrap();
     let expected = format!(
         "-n\n-a\n{}\n--args\n{}\n",

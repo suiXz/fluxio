@@ -1,4 +1,3 @@
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use fluxio_git::identity::{Identity, UserConfig};
@@ -8,13 +7,11 @@ use fluxio_git::programs::TerminalEnv;
 fn git_with(dir: &Path, config: &str) -> (UserConfig, PathBuf) {
     let file = dir.join("config");
     std::fs::write(&file, config).unwrap();
-    let program = dir.join("git-for-tests");
     let script = format!(
-        "#!/bin/sh\nunset GIT_CONFIG_COUNT\nGIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL='{}' exec git \"$@\"\n",
-        file.display()
+        "unset GIT_CONFIG_COUNT\nGIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL='{}' exec git \"$@\"",
+        fluxio_testkit::slashed(&file)
     );
-    std::fs::write(&program, script).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let program = fluxio_testkit::program(&dir.join("git-for-tests"), &script);
     let env = TerminalEnv::default();
     (UserConfig { program, env }, file)
 }

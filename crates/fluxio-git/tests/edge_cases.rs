@@ -1,9 +1,5 @@
 mod common;
 
-use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
-use std::process::Command;
-
 use common::{git, make_demo};
 use fluxio_core::{CommitId, Head, RefKind, RepositoryReader, layout, order_commits};
 use fluxio_git::{GixRepository, OpenError};
@@ -38,7 +34,7 @@ fn shallow_clone_is_readable() {
     let dir = tempfile::tempdir().unwrap();
     let demo = make_demo(dir.path());
     let clone = dir.path().join("shallow");
-    let url = format!("file://{}", demo.display());
+    let url = fluxio_testkit::file_url(&demo);
     git(
         dir.path(),
         &["clone", "-q", "--depth", "2", &url, clone.to_str().unwrap()],
@@ -50,30 +46,31 @@ fn shallow_clone_is_readable() {
     assert_eq!(layout(&ordered, repo.head().unwrap().target()).len(), 2);
 }
 
-#[test]
-fn non_utf8_message_is_read() {
+/// Makes a commit of these bytes the head of a new repository.
+fn commit_of_bytes(author: &[u8], encoding: &[u8], message: &[u8]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     git(dir.path(), &["init", "-q", "-b", "main"]);
-    let status = Command::new("git")
-        .current_dir(dir.path())
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_AUTHOR_NAME", "Test")
-        .env("GIT_AUTHOR_EMAIL", "test@example.test")
-        .env("GIT_COMMITTER_NAME", "Test")
-        .env("GIT_COMMITTER_EMAIL", "test@example.test")
-        .args([
-            "-c",
-            "i18n.commitEncoding=ISO-8859-1",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-        ])
-        .arg(OsStr::from_bytes(b"caf\xe9"))
-        .status()
-        .unwrap();
-    assert!(status.success());
+    let start = format!("tree {}\nauthor ", git(dir.path(), &["write-tree"]));
+    let object = [
+        start.as_bytes(),
+        author,
+        b" <rene@example.test> 1767600000 +0100\n",
+        b"committer Test <test@example.test> 1767600000 +0100\n",
+        encoding,
+        b"\n",
+        message,
+    ];
+    let file = dir.path().join("object");
+    std::fs::write(&file, object.concat()).unwrap();
+    let write = ["hash-object", "-t", "commit", "-w", "object"];
+    let id = git(dir.path(), &write);
+    git(dir.path(), &["update-ref", "refs/heads/main", &id]);
+    dir
+}
+
+#[test]
+fn non_utf8_message_is_read() {
+    let dir = commit_of_bytes(b"Test", b"encoding ISO-8859-1\n", b"caf\xe9\n");
     let commits = GixRepository::open(dir.path()).unwrap().commits().unwrap();
     assert!(commits[0].summary.starts_with("caf"));
     assert_eq!(commits[0].summary.chars().count(), 4);
@@ -121,8 +118,8 @@ fn linked_worktree_sees_shared_refs() {
             .any(|r| r.name == "main" && r.kind == RefKind::LocalBranch)
     );
     assert_eq!(
-        repo.common_dir().canonicalize().unwrap(),
-        demo.join(".git").canonicalize().unwrap()
+        fluxio_testkit::real_path(&repo.common_dir()),
+        fluxio_testkit::real_path(&demo.join(".git"))
     );
     assert_ne!(repo.git_dir(), repo.common_dir());
 }
@@ -181,7 +178,7 @@ fn shallow_boundary_commit_has_details() {
     let dir = tempfile::tempdir().unwrap();
     let demo = make_demo(dir.path());
     let clone = dir.path().join("shallow");
-    let url = format!("file://{}", demo.display());
+    let url = fluxio_testkit::file_url(&demo);
     git(
         dir.path(),
         &["clone", "-q", "--depth", "2", &url, clone.to_str().unwrap()],
@@ -196,20 +193,7 @@ fn shallow_boundary_commit_has_details() {
 
 #[test]
 fn non_utf8_author_name_is_read() {
-    let dir = tempfile::tempdir().unwrap();
-    git(dir.path(), &["init", "-q", "-b", "main"]);
-    let status = Command::new("git")
-        .current_dir(dir.path())
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_AUTHOR_NAME", OsStr::from_bytes(b"Ren\xe9"))
-        .env("GIT_AUTHOR_EMAIL", "rene@example.test")
-        .env("GIT_COMMITTER_NAME", "Test")
-        .env("GIT_COMMITTER_EMAIL", "test@example.test")
-        .args(["commit", "-q", "--allow-empty", "-m", "latin1 author"])
-        .status()
-        .unwrap();
-    assert!(status.success());
+    let dir = commit_of_bytes(b"Ren\xe9", b"", b"latin1 author\n");
     let commits = GixRepository::open(dir.path()).unwrap().commits().unwrap();
     assert!(commits[0].author.name.starts_with("Ren"));
     assert_eq!(commits[0].author.name.chars().count(), 4);
