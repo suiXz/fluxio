@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use fluxio_core::{ChangeStatus, CommitId, FileRevision};
+use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, v_virtual_list};
 use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px, size};
 use rust_i18n::t;
@@ -252,6 +253,8 @@ fn revision_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> An
     let theme = cx.theme();
     let (active, hover, muted) = (selection(cx), theme.list_hover, muted_on(current, cx));
     let commit = &revision.commit;
+    let versions = view.revision_versions(history.revisions.as_deref().unwrap_or_default(), index);
+    let entity = cx.entity().downgrade();
     let is_stash = view
         .snapshot()
         .is_some_and(|s| s.row_of(&commit.id).is_some_and(|row| s.is_stash(row)));
@@ -285,5 +288,9 @@ fn revision_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> An
                 .child(div().truncate().child(summary))
                 .child(div().truncate().text_xs().text_color(muted).child(origin)),
         )
+        .context_menu(move |menu, _, _| match &versions {
+            Some(versions) => versions.menu(menu, &entity),
+            None => menu,
+        })
         .into_any_element()
 }
