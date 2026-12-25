@@ -10,7 +10,7 @@ use fluxio_app::settings::{Column, Settings, SkinName, settings_dir};
 use fluxio_app::ui::actions::{bind_keys, install_menus, register_app_actions};
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_app::ui::theme::skin;
-use fluxio_app::ui::workspace::{Unwatched, Workspace};
+use fluxio_app::ui::workspace::Workspace;
 use fluxio_core::Head;
 use gpui_kit::component::IndexPath;
 use gpui_kit::test::{TestEventExt, TestWindowExt};
@@ -30,7 +30,6 @@ fn blank(cx: &mut TestAppContext) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let demo = make_demo(dir.path());
     cx.update(bind_keys);
-    cx.update(|cx| cx.set_global(Unwatched));
     let settings = dir.path().join("settings");
     let global = fluxio_app::settings::SettingsDir(settings.clone());
     cx.update(|cx| cx.set_global(global));

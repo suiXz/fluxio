@@ -1,3 +1,6 @@
+// Windows would open a console next to the app.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::path::PathBuf;
 use std::time::Instant;
 
