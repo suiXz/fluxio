@@ -988,7 +988,6 @@ impl RepoView {
         let rows = snapshot.commits.len() + usize::from(snapshot.has_working());
         self.row_sizes = row_sizes(rows, self.row_height());
         self.snapshot = Some(Arc::new(snapshot));
-        self.settle_undoable();
     }
 
     /// Reads the repository again in the background, keeping the selected commit when it still exists.
@@ -1109,6 +1108,8 @@ impl RepoView {
                 }
                 let found = self.found_commit();
                 self.set_snapshot(snapshot);
+                // Only once the history is read again: the old one says that nothing has moved.
+                self.settle_undoable();
                 self.recheck_conflict(cx);
                 self.place_search(found);
                 self.search_new_commits(head_moved, cx);
