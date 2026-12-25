@@ -21,6 +21,12 @@ fn the_environment_is_read_among_what_the_profile_prints() {
 }
 
 #[test]
+fn a_program_the_profile_leaves_behind_holds_nothing_back() {
+    let env = shell_env(&shell("leaves_a_program"), Duration::from_secs(10));
+    assert_eq!(env.path, Some("/from/profile:/usr/bin".into()));
+}
+
+#[test]
 fn a_shell_that_never_answers_is_given_up() {
     let start = Instant::now();
     let env = shell_env(&shell("hangs"), Duration::from_millis(300));
