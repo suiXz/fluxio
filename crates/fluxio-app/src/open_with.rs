@@ -1,150 +1,108 @@
 //! Opens a file of the repository in an editor, its folder in a terminal or in the file manager.
 
+use std::cell::RefCell;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
+use std::time::SystemTime;
 
-use gpui_kit::{App, AppContext, Global, OperatingSystem, PathPromptOptions, SharedString};
+use gpui_kit::{App, Global, OperatingSystem, PathPromptOptions, SharedString};
 use rust_i18n::t;
 
+use crate::host::apps::{self, AppPlaces, ExternalApp, Launch};
+use crate::host::{System, home};
 use crate::settings::{Settings, change_settings, settings_dir};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AppKind {
-    Editor,
-    Terminal,
-}
+pub use crate::host::apps::AppKind;
 
-impl AppKind {
-    /// Known applications; the first one installed is used until the user picks one.
-    fn known(self) -> &'static [&'static str] {
-        match self {
-            AppKind::Editor => &[
-                "PhpStorm",
-                "WebStorm",
-                "IntelliJ IDEA",
-                "PyCharm",
-                "GoLand",
-                "RustRover",
-                "CLion",
-                "RubyMine",
-                "Zed",
-                "Cursor",
-                "Visual Studio Code",
-                "Sublime Text",
-                "Nova",
-                "BBEdit",
-                "TextEdit",
-            ],
-            AppKind::Terminal => &["iTerm", "Ghostty", "Warp", "Terminal"],
-        }
-    }
-
-    fn chosen(self, settings: &mut Settings) -> &mut Option<String> {
-        match self {
-            AppKind::Editor => &mut settings.editor,
-            AppKind::Terminal => &mut settings.terminal,
-        }
+/// The application of this kind kept in the settings.
+fn chosen(kind: AppKind, settings: &mut Settings) -> &mut Option<String> {
+    match kind {
+        AppKind::Editor => &mut settings.editor,
+        AppKind::Terminal => &mut settings.terminal,
     }
 }
 
-/// Opens a path with an application, both given in full.
-type Open = Rc<dyn Fn(&Path, &Path, &mut App)>;
-
-/// Where applications are installed and how they are launched; replaced in tests.
+/// The applications of this computer, and how they are started. A test only has the ones it makes.
 #[derive(Clone)]
 pub struct OpenWith {
-    pub folders: Vec<PathBuf>,
-    pub open: Open,
+    places: AppPlaces,
+    start: Rc<dyn Fn(Launch)>,
+    found: Rc<RefCell<Option<Found>>>,
+}
+
+/// What the last search found, good until an application comes or goes.
+struct Found {
+    language: String,
+    changed: Vec<Option<SystemTime>>,
+    editors: Vec<ExternalApp>,
+    terminals: Vec<ExternalApp>,
 }
 
 impl Global for OpenWith {}
 
-impl Default for OpenWith {
-    fn default() -> Self {
-        let mut folders = Vec::new();
-        if cfg!(target_os = "macos") {
-            folders.push(PathBuf::from("/Applications"));
-            folders.extend(std::env::var_os("HOME").map(|h| Path::new(&h).join("Applications")));
-            folders.push("/System/Applications".into());
-            folders.push("/System/Applications/Utilities".into());
-        }
+impl OpenWith {
+    pub fn new(places: AppPlaces, start: impl Fn(Launch) + 'static) -> Self {
         Self {
-            folders,
-            open: Rc::new(launch),
+            places,
+            start: Rc::new(start),
+            found: Rc::default(),
         }
     }
-}
 
-/// Always names the application: macOS alone could run a script instead of showing it.
-fn launch(app: &Path, target: &Path, cx: &mut App) {
-    let mut command = std::process::Command::new("/usr/bin/open");
-    command.arg("-a").arg(app).arg(target);
-    cx.background_spawn(async move {
-        let _ = command.status();
-    })
-    .detach();
-}
-
-fn open_with(cx: &App) -> OpenWith {
-    cx.try_global::<OpenWith>().cloned().unwrap_or_default()
-}
-
-/// An application of this computer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExternalApp {
-    /// What Settings keeps: the name of a known application, the path of another one.
-    pub key: String,
-    pub name: String,
-    path: PathBuf,
-}
-
-impl ExternalApp {
-    /// An application picked by the user, if it is still there.
-    fn at(path: &Path) -> Option<Self> {
-        let is_app = path.is_absolute() && path.extension()? == "app" && path.is_dir();
-        is_app.then_some(Self {
-            key: path.to_str()?.to_owned(),
-            name: path.file_stem()?.to_str()?.to_owned(),
-            path: path.to_path_buf(),
-        })
+    /// The applications installed for the user of this computer.
+    pub fn here() -> Self {
+        let variable = |name: &str| std::env::var_os(name);
+        let places = AppPlaces::usual(System::HERE, &home().unwrap_or_default(), variable);
+        Self::new(places, apps::start)
     }
 
-    pub fn open(&self, target: &Path, cx: &mut App) {
-        let open = open_with(cx).open;
-        open(&self.path, target, cx);
+    fn known(&self, kind: AppKind) -> Vec<ExternalApp> {
+        let language = rust_i18n::locale().to_string();
+        let changed = self.places.changed();
+        let mut found = self.found.borrow_mut();
+        let last = found.take();
+        let last = last.filter(|last| last.language == language && last.changed == changed);
+        let last = found.insert(last.unwrap_or_else(|| Found {
+            editors: self.places.find(AppKind::Editor, &language),
+            terminals: self.places.find(AppKind::Terminal, &language),
+            language,
+            changed,
+        }));
+        match kind {
+            AppKind::Editor => last.editors.clone(),
+            AppKind::Terminal => last.terminals.clone(),
+        }
     }
 }
 
 /// Known applications found on this computer.
 fn known_apps(kind: AppKind, cx: &App) -> Vec<ExternalApp> {
-    let folders = open_with(cx).folders;
-    kind.known()
-        .iter()
-        .filter_map(|&name| {
-            let path = folders
-                .iter()
-                .map(|folder| folder.join(format!("{name}.app")))
-                .find(|path| path.is_dir())?;
-            Some(ExternalApp {
-                key: name.to_owned(),
-                name: name.to_owned(),
-                path,
-            })
-        })
-        .collect()
+    let open_with = cx.try_global::<OpenWith>();
+    open_with.map_or_else(Vec::new, |open_with| open_with.known(kind))
+}
+
+/// An application picked by the user, if it is still there.
+fn picked_app(kind: AppKind, path: &Path, cx: &App) -> Option<ExternalApp> {
+    cx.try_global::<OpenWith>()?.places.picked(kind, path)
+}
+
+impl ExternalApp {
+    /// Opens a file or a folder, given in full.
+    pub fn open(&self, target: &Path, cx: &App) {
+        if let Some(open_with) = cx.try_global::<OpenWith>() {
+            (open_with.start)(self.launch(target));
+        }
+    }
 }
 
 /// The application chosen in Settings, or the first known one when it is not installed.
 pub fn current_app(kind: AppKind, cx: &App) -> Option<ExternalApp> {
     let mut settings = Settings::load(&settings_dir(cx));
-    let chosen = kind.chosen(&mut settings).take().unwrap_or_default();
+    let kept = chosen(kind, &mut settings).take().unwrap_or_default();
     let mut known = known_apps(kind, cx);
-    let index = known
-        .iter()
-        .position(|app| app.key == chosen || app.path == Path::new(&chosen));
-    match index {
+    match known.iter().position(|app| app.is(&kept)) {
         Some(index) => Some(known.swap_remove(index)),
-        None => ExternalApp::at(Path::new(&chosen)).or_else(|| known.into_iter().next()),
+        None => picked_app(kind, Path::new(&kept), cx).or_else(|| known.into_iter().next()),
     }
 }
 
@@ -158,13 +116,13 @@ pub fn app_choices(kind: AppKind, cx: &App) -> Vec<ExternalApp> {
 /// Saves the application to use from now on, given by its key.
 pub fn change_app(kind: AppKind, key: &str, cx: &mut App) {
     let (dir, app) = (settings_dir(cx), Some(key.to_owned()));
-    change_settings(&dir, |settings| *kind.chosen(settings) = app, cx);
+    change_settings(&dir, |settings| *chosen(kind, settings) = app, cx);
     cx.refresh_windows();
 }
 
 /// Asks for any application of this computer; anything else is ignored.
 pub fn pick_app(kind: AppKind, cx: &mut App) {
-    // macOS shows an application as a file.
+    // An application is a file everywhere: macOS shows its folder as one.
     let picked = cx.prompt_for_paths(PathPromptOptions {
         files: true,
         directories: false,
@@ -175,9 +133,12 @@ pub fn pick_app(kind: AppKind, cx: &mut App) {
         let Ok(Ok(Some(paths))) = picked.await else {
             return;
         };
-        if let Some(app) = paths.first().and_then(|path| ExternalApp::at(path)) {
-            cx.update(|cx| change_app(kind, &app.key, cx));
-        }
+        cx.update(|cx| {
+            let app = paths.first().and_then(|path| picked_app(kind, path, cx));
+            if let Some(app) = app {
+                change_app(kind, &app.key, cx);
+            }
+        });
     })
     .detach();
 }

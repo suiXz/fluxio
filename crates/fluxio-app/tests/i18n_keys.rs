@@ -216,6 +216,13 @@ const FILE_NAMES: [&str; 5] = [
     "settings.json",
 ];
 
+/// How the programs of Windows end: their names are written like keys too.
+const PROGRAMS: [&str; 2] = [".bat", ".exe"];
+
+fn is_a_file(literal: &str) -> bool {
+    FILE_NAMES.contains(&literal) || PROGRAMS.iter().any(|end| literal.ends_with(end))
+}
+
 /// Whether `key` fits `pattern`, where a `{…}` segment stands for any segment.
 fn fits(key: &str, pattern: &str) -> bool {
     let (key, pattern): (Vec<_>, Vec<_>) = (key.split('.').collect(), pattern.split('.').collect());
@@ -246,7 +253,7 @@ fn every_literal_written_like_a_key_exists() {
     let (mut checked, mut unknown) = (BTreeSet::new(), Vec::new());
     for (path, text) in sources("src") {
         for literal in text.lines().flat_map(literals) {
-            if !looks_like_a_key(&literal) || FILE_NAMES.contains(&literal.as_str()) {
+            if !looks_like_a_key(&literal) || is_a_file(&literal) {
                 continue;
             }
             if !en.iter().any(|key| fits(key, &literal)) {

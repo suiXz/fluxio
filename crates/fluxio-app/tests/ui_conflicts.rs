@@ -4,8 +4,9 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use common::apps::Computer;
 use common::{choose_in_menu, git, open_demo, with_git};
-use fluxio_app::open_with::OpenWith;
+use fluxio_app::host::System;
 use fluxio_app::ui::repo_view::RepoView;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
@@ -190,27 +191,16 @@ fn a_merge_there_was_already_shows_the_banner(cx: &mut TestAppContext) {
 fn the_files_in_conflict_open_in_the_editor(cx: &mut TestAppContext) {
     let fixture = open(cx, conflicting);
     let folder = fixture._dir.path().join("Applications");
-    std::fs::create_dir_all(folder.join("Zed.app")).unwrap();
-    let opened: Rc<RefCell<Vec<PathBuf>>> = Rc::default();
-    let record = opened.clone();
-    cx.update(|cx| {
-        cx.set_global(OpenWith {
-            folders: vec![folder],
-            open: Rc::new(move |_, target, _| record.borrow_mut().push(target.to_path_buf())),
-        })
-    });
+    let computer = Computer::new(cx, System::HERE, &folder, &["Zed"]);
     fixture.click(cx, "pull");
     let open = fixture.label(cx, "operation-open");
     assert_eq!(open.as_deref(), Some("Open in Zed"));
     fixture.click(cx, "operation-open");
-    let opened: Vec<PathBuf> = opened
-        .borrow()
-        .iter()
-        .map(|p| fluxio_testkit::real_path(p))
-        .collect();
+    let opened = computer.opened();
+    assert_eq!(opened.len(), 1);
     assert_eq!(
-        opened,
-        [fluxio_testkit::real_path(&fixture.demo.join("README.md"))]
+        fluxio_testkit::real_path(&opened[0].1),
+        fluxio_testkit::real_path(&fixture.demo.join("README.md"))
     );
 }
 
