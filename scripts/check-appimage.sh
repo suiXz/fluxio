@@ -27,7 +27,7 @@ done
 # The app opens its window: without a screen it would stay there and show nothing.
 HOME="$work/home" "$image" &
 app=$!
-until xwininfo -root -tree | grep --quiet '"Fluxio"'; do
+until xwininfo -root -tree | grep '"Fluxio"' >/dev/null; do
     if [ "$SECONDS" -gt 60 ] || ! kill -0 "$app"; then
         echo "the app opened no window" >&2
         kill "$app" || true

@@ -15,8 +15,9 @@ on:
 permissions:
   contents: read
 
+# One draft at a time; a branch that is tried never holds it.
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
