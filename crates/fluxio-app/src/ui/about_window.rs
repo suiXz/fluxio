@@ -36,11 +36,16 @@ fn processor() -> &'static str {
     }
 }
 
-/// The licenses put in the app by `make dmg`, from the path of the program.
+/// The licenses that come with this program: in the app on macOS, in the AppImage on Linux, beside it
+/// on Windows.
 pub fn bundled_licenses(program: &Path) -> Option<PathBuf> {
-    let contents = program.parent()?.parent()?;
-    let licenses = contents.join("Resources/licenses.txt");
-    licenses.is_file().then_some(licenses)
+    let folder = program.parent()?;
+    let places = [
+        folder.parent()?.join("Resources/licenses.txt"),
+        folder.parent()?.join("share/licenses/fluxio/licenses.txt"),
+        folder.join("licenses.txt"),
+    ];
+    places.into_iter().find(|file| file.is_file())
 }
 
 fn open_licenses(cx: &mut App) {

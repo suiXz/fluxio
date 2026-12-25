@@ -208,11 +208,12 @@ fn literals(line: &str) -> Vec<String> {
 }
 
 /// Names written like keys in the code: files, and Fluxio itself for the desktops of Linux.
-const NAMES: [&str; 6] = [
+const NAMES: [&str; 7] = [
     "cargo.lock",
     "cmakelists.txt",
     "composer.lock",
     "io.github.suixz.fluxio",
+    "licenses.txt",
     "settings.backup.json",
     "settings.json",
 ];

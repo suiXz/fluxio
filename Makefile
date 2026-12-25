@@ -1,4 +1,4 @@
-.PHONY: check coverage linux demo perf graph app install licenses dmg
+.PHONY: check coverage linux demo perf graph app install licenses dmg appimage
 
 check:
 	cargo fmt --all --check
@@ -46,13 +46,22 @@ install: app
 	ln -sf "$(INSTALLED)/Contents/Resources/fluxio" "$(COMMAND)"
 	@case ":$$PATH:" in *":$(HOME)/.local/bin:"*) ;; *) echo "~/.local/bin n'est pas dans le PATH : ajoute-le dans ~/.zshrc pour utiliser la commande fluxio." ;; esac
 
-# Needs cargo-about, for the licenses of the packages the app is made with.
+# Needs cargo-about, for the licenses of the packages the app is made with on this system.
+TARGET := aarch64-apple-darwin
+
 licenses:
 	mkdir -p target
 	cargo about generate --locked --fail -c packaging/about.toml -m crates/fluxio-app/Cargo.toml \
-		-o target/licenses.txt packaging/licenses.hbs
+		--target $(TARGET) -o target/licenses.txt packaging/licenses.hbs
 
 dmg: licenses
 	cargo build --release -p fluxio-app
 	scripts/make-app.sh target/release/fluxio $(APP) target/licenses.txt
 	scripts/make-dmg.sh $(APP) target/dist
+
+# Made in a container, on an old Linux: the app runs there and on every newer one.
+appimage: TARGET := x86_64-unknown-linux-gnu
+appimage: licenses
+	docker build --platform linux/amd64 -t fluxio-appimage packaging/linux
+	docker run --rm --platform linux/amd64 -v "$(CURDIR)":/src -v fluxio-cargo:/cargo/registry \
+		-v fluxio-appimage:/target fluxio-appimage

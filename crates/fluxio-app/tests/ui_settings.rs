@@ -3,6 +3,7 @@ mod common;
 use std::path::Path;
 
 use common::{SYSTEMS, as_if_on, menu_items, open_demo};
+use fluxio_app::host::desktop_menu::DesktopMenu;
 use fluxio_app::settings::{Settings, SkinName};
 use fluxio_app::ui::actions::{install_menus, register_app_actions};
 use fluxio_app::ui::settings_window::open_settings;
@@ -267,5 +268,51 @@ fn a_theme_is_chosen_by_its_picture(cx: &mut TestAppContext) {
         // The desktop only shows through a translucent theme.
         let transparency = label(cx, settings, "settings-transparency");
         assert_eq!(transparency.is_some(), name.skin().is_translucent());
+    }
+}
+
+#[gpui_kit::test]
+fn an_app_image_enters_the_menu_of_the_desktop_and_leaves_it(cx: &mut TestAppContext) {
+    let (dir, _demo, main, _view) = open_demo(cx);
+    let menu = DesktopMenu::new(Path::new("/Fluxio.AppImage"), &dir.path().join("data"));
+    cx.update(|cx| cx.set_global(menu.clone()));
+    let settings = settings_of(cx, main);
+    for (name, is_there) in [("Add", true), ("Remove", false), ("Add", true)] {
+        assert_eq!(label(cx, settings, "settings-menu").as_deref(), Some(name));
+        click(cx, settings, ("settings-menu", 0usize));
+        assert_eq!(menu.is_installed(), is_there);
+    }
+}
+
+#[gpui_kit::test]
+fn a_menu_that_cannot_change_says_why(cx: &mut TestAppContext) {
+    let (dir, _demo, main, _view) = open_demo(cx);
+    let data = dir.path().join("data");
+    // A file has the place of the folder.
+    std::fs::write(&data, "").unwrap();
+    let menu = DesktopMenu::new(Path::new("/Fluxio.AppImage"), &data);
+    cx.update(|cx| cx.set_global(menu.clone()));
+    let settings = settings_of(cx, main);
+    let reason = |cx: &mut TestAppContext| label(cx, settings, "settings-menu-failed");
+    assert_eq!(reason(cx), None);
+    click(cx, settings, ("settings-menu", 0usize));
+    assert!(reason(cx).is_some_and(|reason| !reason.is_empty()));
+    // It is about this page only.
+    click(cx, settings, ("settings-page", 1usize));
+    assert_eq!(reason(cx), None);
+    click(cx, settings, ("settings-page", 0usize));
+    std::fs::remove_file(&data).unwrap();
+    click(cx, settings, ("settings-menu", 0usize));
+    assert_eq!(reason(cx), None);
+    assert!(menu.is_installed());
+}
+
+#[gpui_kit::test]
+fn a_fluxio_that_is_not_an_app_image_says_nothing_of_the_menu(cx: &mut TestAppContext) {
+    let (_dir, _demo, main, _view) = open_demo(cx);
+    let settings = settings_of(cx, main);
+    assert!(label(cx, settings, "settings-setup").is_some());
+    for id in ["settings-menu", "settings-command"] {
+        assert_eq!(label(cx, settings, id), None);
     }
 }

@@ -1,7 +1,7 @@
 //! The applications each system has, and how they are asked to open a file or a folder.
 
-mod desktop_entry;
-mod linux;
+pub(super) mod desktop_entry;
+pub(super) mod linux;
 mod mac;
 mod windows;
 

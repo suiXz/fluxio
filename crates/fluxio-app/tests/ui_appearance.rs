@@ -5,7 +5,7 @@ use std::path::Path;
 use common::{SYSTEMS, as_if_on, open_demo};
 use fluxio_app::settings::{Appearance, Settings};
 use fluxio_app::ui::actions::register_app_actions;
-use fluxio_app::ui::theme::{change_appearance, code_font};
+use fluxio_app::ui::theme::{change_appearance, code_font, has_usual_font};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, OperatingSystem, TestAppContext};
@@ -83,6 +83,17 @@ fn code_has_a_font_that_the_system_owns(cx: &mut TestAppContext) {
         let on_mac = cx.read(|cx| code_font(cx) == "Monaco");
         assert_eq!(on_mac, os == OperatingSystem::Mac, "{os:?}");
     }
+}
+
+#[test]
+fn a_linux_without_the_usual_fonts_is_noticed() {
+    let has_usual = |fonts: &[&str]| {
+        let fonts: Vec<String> = fonts.iter().map(|font| font.to_string()).collect();
+        has_usual_font(&fonts)
+    };
+    assert!(has_usual(&["Liberation Mono", "Noto Sans"]));
+    assert!(!has_usual(&["Liberation Mono", "Liberation Sans"]));
+    assert!(!has_usual(&[]));
 }
 
 #[test]

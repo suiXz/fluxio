@@ -1,6 +1,7 @@
 //! Installs or removes the `fluxio` command, for the terminal.
 
 use std::borrow::Cow;
+use std::path::Path;
 
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
@@ -12,11 +13,17 @@ use super::actions::{CloseTab, CloseWindow, install_menus};
 use super::app_window;
 use super::theme::skin;
 use super::zoomed;
-use crate::command_line::{CommandLine, Installed, command_line};
+use crate::command_line::{CommandLine, Installed, command_line, profile};
 use crate::git_choice::{find_gits, terminal_finds};
 
 /// What the user adds to their profile when the terminal does not look in the folder.
 pub const PROFILE_LINE: &str = "export PATH=\"$HOME/.local/bin:$PATH\"";
+
+/// The file to add it to.
+fn profile_here(cx: &App) -> &'static str {
+    let shell = std::env::var_os("SHELL").unwrap_or_default();
+    profile(Path::new(&shell), cx.platform_info().os)
+}
 
 pub fn open_command(cx: &mut App) {
     app_window::show(
@@ -192,7 +199,10 @@ impl Render for CommandView {
             ),
             Some(Step::OutOfPath) => (
                 t!("command.path.title"),
-                vec![t!("command.path.text"), t!("command.path.untouched")],
+                vec![
+                    t!("command.path.text", file = profile_here(cx)),
+                    t!("command.path.untouched"),
+                ],
                 Some(example(PROFILE_LINE)),
                 vec![
                     button("command-copy", t!("command.copy"), true).on_click(|_, _, cx| {

@@ -46,9 +46,15 @@ fn known(kind: AppKind) -> &'static [&'static str] {
     }
 }
 
+/// Where a user keeps what they installed for themselves.
+pub fn own_data(home: &Path, variable: &dyn Fn(&str) -> Option<OsString>) -> PathBuf {
+    let own = variable("XDG_DATA_HOME").filter(|folder| !folder.is_empty());
+    own.map_or_else(|| home.join(".local/share"), PathBuf::from)
+}
+
 /// An application of the user comes before one of the computer.
 pub fn folders(home: &Path, variable: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
-    let own = variable("XDG_DATA_HOME").map_or_else(|| home.join(".local/share"), PathBuf::from);
+    let own = own_data(home, variable);
     let shared = list(variable("XDG_DATA_DIRS"), "/usr/local/share:/usr/share");
     // Flatpak and Snap have places of their own, which not every session is told about.
     let flatpak = own.join("flatpak/exports/share");

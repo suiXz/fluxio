@@ -1,6 +1,7 @@
 //! What changes with the system; a test can ask for any of them.
 
 pub mod apps;
+pub mod desktop_menu;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

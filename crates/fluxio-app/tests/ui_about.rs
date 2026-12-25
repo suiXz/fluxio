@@ -87,13 +87,20 @@ fn the_links_open_in_the_browser(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn the_licenses_of_the_app_are_preferred() {
-    let dir = tempfile::tempdir().unwrap();
-    let contents = dir.path().join("Fluxio.app/Contents");
-    let program = contents.join("MacOS/fluxio");
-    assert_eq!(bundled_licenses(&program), None);
-    std::fs::create_dir_all(contents.join("Resources")).unwrap();
-    let licenses = contents.join("Resources/licenses.txt");
-    std::fs::write(&licenses, "MIT").unwrap();
-    assert_eq!(bundled_licenses(&program), Some(licenses));
+fn the_licenses_that_come_with_the_program_are_preferred() {
+    for (program, licenses) in [
+        (
+            "Fluxio.app/Contents/MacOS/fluxio",
+            "Fluxio.app/Contents/Resources/licenses.txt",
+        ),
+        ("usr/bin/fluxio", "usr/share/licenses/fluxio/licenses.txt"),
+        ("Fluxio/fluxio.exe", "Fluxio/licenses.txt"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let [program, licenses] = [program, licenses].map(|file| dir.path().join(file));
+        assert_eq!(bundled_licenses(&program), None);
+        std::fs::create_dir_all(licenses.parent().unwrap()).unwrap();
+        std::fs::write(&licenses, "MIT").unwrap();
+        assert_eq!(bundled_licenses(&program), Some(licenses));
+    }
 }
