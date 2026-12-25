@@ -355,7 +355,7 @@ fn a_branch_shown_from_the_panel_leaves_the_keyboard_to_the_plan(cx: &mut TestAp
 fn a_search_does_not_open_under_the_plan(cx: &mut TestAppContext) {
     let fixture = open(cx, "feature/report");
     fixture.plan_from(cx, "Report skeleton");
-    fixture.press(cx, "cmd-f");
+    fixture.press(cx, "secondary-f");
     // The keys still go to the plan.
     fixture.press(cx, "d");
     assert_eq!(fixture.actions(cx)[0], RebaseAction::Drop);

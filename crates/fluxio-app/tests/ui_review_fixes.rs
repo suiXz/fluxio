@@ -246,7 +246,7 @@ fn a_search_opened_over_a_diff_takes_the_keyboard(cx: &mut TestAppContext) {
     let row = row_of(cx, &view, "Fix date format");
     open_first_file(cx, handle, &view, row);
     cx.update_window(handle, |_, window, cx| {
-        window.press("cmd-f", cx);
+        window.press("secondary-f", cx);
         window.render_frame(cx);
         window.input("logo", cx);
     })
@@ -260,7 +260,7 @@ fn the_branch_filter_opened_over_a_diff_takes_the_keyboard(cx: &mut TestAppConte
     let row = row_of(cx, &view, "Fix date format");
     open_first_file(cx, handle, &view, row);
     cx.update_window(handle, |_, window, cx| {
-        window.press("cmd-alt-f", cx);
+        window.press("secondary-alt-f", cx);
         window.render_frame(cx);
         window.input("export", cx);
         window.render_frame(cx);
