@@ -2,9 +2,15 @@ name: Release draft
 
 # Run by hand on main, once the "Release x.y.z" pull request is merged. It never publishes: the
 # draft is tried first, and publishing it creates the tag.
-# On another branch it only builds what people download, to try the app before the merge.
+# On another branch it only builds what people download, to try the app before the merge: one system
+# is enough then, and GitHub can take long to give a Mac.
 on:
   workflow_dispatch:
+    inputs:
+      system:
+        description: System (a draft needs them all)
+        type: choice
+        options: [all, mac, linux]
 
 permissions:
   contents: read
@@ -50,6 +56,7 @@ jobs:
   mac:
     name: Build the disk image
     needs: version
+    if: contains(fromJSON('["all", "mac"]'), inputs.system)
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
@@ -77,6 +84,7 @@ jobs:
   linux:
     name: Build the AppImage
     needs: version
+    if: contains(fromJSON('["all", "linux"]'), inputs.system)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
