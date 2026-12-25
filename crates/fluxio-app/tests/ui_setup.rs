@@ -3,7 +3,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use common::{choose_in_menu, make_demo, set_up};
+use common::{as_if_on, choose_in_menu, make_demo, set_up};
 use fluxio_app::git_choice::{GitSearch, current_git};
 use fluxio_app::i18n::{apply_language, current_language};
 use fluxio_app::settings::{Appearance, Language, Settings, SettingsDir, SkinName};
@@ -13,7 +13,7 @@ use fluxio_app::ui::workspace::open_workspace_window;
 use fluxio_app::ui::{actions, theme};
 use fluxio_git::programs::{GitProgram, GitPrograms};
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AnyWindowHandle, AppContext, ElementId, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext, ElementId, OperatingSystem, TestAppContext};
 
 /// The current language is global: these tests run one at a time.
 static LOCK: Mutex<()> = Mutex::new(());
@@ -434,6 +434,29 @@ fn without_git_the_screen_helps_and_searches_again(cx: &mut TestAppContext) {
     fixture.click(cx, "setup-search-again");
     assert_eq!(fixture.label(cx, "setup-no-git"), None);
     assert!(fixture.label(cx, ("setup-git", 0usize)).is_some());
+}
+
+#[gpui_kit::test]
+fn each_system_says_how_to_install_git(cx: &mut TestAppContext) {
+    for (os, command) in [
+        (OperatingSystem::Mac, Some("xcode-select --install")),
+        (OperatingSystem::Linux, None),
+        (
+            OperatingSystem::Windows,
+            Some("winget install --id Git.Git -e --source winget"),
+        ),
+    ] {
+        as_if_on(cx, os);
+        let fixture = launch(cx, &[], |_, _| {});
+        fixture.go_to_git(cx);
+        let shown = fixture.label(cx, "setup-install-git");
+        assert_eq!(shown.as_deref(), command, "{os:?}");
+        if let Some(command) = command {
+            fixture.click(cx, "setup-copy-install");
+            let copied = cx.read_from_clipboard().and_then(|item| item.text());
+            assert_eq!(copied.as_deref(), Some(command));
+        }
+    }
 }
 
 #[gpui_kit::test]

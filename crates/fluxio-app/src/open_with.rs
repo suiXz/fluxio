@@ -1,9 +1,9 @@
-//! Opens a file of the repository in an editor, or its folder in a terminal.
+//! Opens a file of the repository in an editor, its folder in a terminal or in the file manager.
 
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
-use gpui_kit::{App, AppContext, Global, PathPromptOptions};
+use gpui_kit::{App, AppContext, Global, OperatingSystem, PathPromptOptions, SharedString};
 use rust_i18n::t;
 
 use crate::settings::{Settings, settings_dir};
@@ -182,6 +182,33 @@ pub fn pick_app(kind: AppKind, cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// Shows a folder, given in full.
+type Reveal = Rc<dyn Fn(&Path, &mut App)>;
+
+/// Shows a folder in the file manager; replaced in tests.
+#[derive(Clone)]
+pub struct FileManager(pub Reveal);
+
+impl Global for FileManager {}
+
+/// Shows a folder where it is, in the file manager of the system.
+pub fn reveal(folder: &Path, cx: &mut App) {
+    match cx.try_global::<FileManager>().cloned() {
+        Some(FileManager(show)) => show(folder, cx),
+        None => cx.reveal_path(folder),
+    }
+}
+
+/// What the entry of a menu that reveals a folder says: the file manager has a name.
+pub fn reveal_entry(cx: &App) -> SharedString {
+    let entry = match cx.platform_info().os {
+        OperatingSystem::Mac => t!("reveal.mac"),
+        OperatingSystem::Windows => t!("reveal.windows"),
+        _ => t!("reveal.linux"),
+    };
+    entry.into_owned().into()
 }
 
 /// Whether a path read from git stays inside the repository.

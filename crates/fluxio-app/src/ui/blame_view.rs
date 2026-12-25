@@ -17,6 +17,7 @@ use super::diff_view::{
 };
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::repo_view::RepoView;
+use super::theme::code_font;
 use super::{scrolling, zoomed};
 use crate::i18n::explain_read_error;
 use crate::model::format::{now_seconds, relative_date};
@@ -247,7 +248,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .flex()
         .flex_col()
         .track_focus(&view.diff_focus)
-        .font_family("Monaco")
+        .font_family(code_font(cx))
         .text_sm()
         .child(header)
         .child(body)

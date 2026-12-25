@@ -6,15 +6,19 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use common::{git, open_repo, open_test_window};
+use common::{as_if_on, git, open_repo, open_test_window};
 use fluxio_app::git_choice::GitSearch;
+use fluxio_app::open_with::FileManager;
 use fluxio_app::ui::branch_actions::Prompt;
 use fluxio_app::ui::repo_view::{RepoEvent, RepoView};
 use fluxio_app::ui::workspace::Workspace;
 use fluxio_git::GixRepository;
 use fluxio_git::programs::{GitProgram, GitPrograms};
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
-use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext, ElementId, Entity, MouseButton, OperatingSystem,
+    TestAppContext,
+};
 
 struct Fixture {
     _dir: tempfile::TempDir,
@@ -222,6 +226,24 @@ fn the_menu_opens_the_worktree_and_copies_its_path(cx: &mut TestAppContext) {
     assert_eq!(copied.as_deref(), f.linked.to_str());
     f.choose(cx, Fixture::row(&f.linked), "Open in a Tab");
     assert_eq!(f.tabs(cx), ["app", "app-fix-login"]);
+}
+
+#[gpui_kit::test]
+fn the_menu_shows_the_folder_in_the_file_manager_of_the_system(cx: &mut TestAppContext) {
+    let shown = Rc::new(RefCell::new(Vec::new()));
+    let seen = shown.clone();
+    let show = move |path: &Path, _: &mut App| seen.borrow_mut().push(path.to_path_buf());
+    cx.update(|cx| cx.set_global(FileManager(Rc::new(show))));
+    for (os, entry) in [
+        (OperatingSystem::Mac, "Show in Finder"),
+        (OperatingSystem::Linux, "Show in the File Manager"),
+        (OperatingSystem::Windows, "Show in File Explorer"),
+    ] {
+        as_if_on(cx, os);
+        let f = open(cx);
+        f.choose(cx, Fixture::row(&f.linked), entry);
+        assert_eq!(shown.borrow_mut().pop(), Some(f.linked.clone()), "{os:?}");
+    }
 }
 
 /// The repository alone in a window, its linked worktree with a commit of its own, so that its

@@ -140,6 +140,14 @@ pub fn load_fonts(cx: &App) {
     }
 }
 
+/// The font of code and commands: elsewhere than on a Mac, the fixed-width one that is installed.
+pub fn code_font(cx: &App) -> SharedString {
+    match cx.platform_info().is_mac() {
+        true => "Monaco".into(),
+        false => cx.theme().mono_font_family.clone(),
+    }
+}
+
 /// Colors of a theme that may not be the current one, to draw a small picture of it.
 pub struct Preview {
     pub frame: Hsla,

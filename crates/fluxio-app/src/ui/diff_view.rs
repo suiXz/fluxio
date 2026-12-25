@@ -16,7 +16,7 @@ use super::code_selection::{code_menu, code_text, code_view, starts_selection};
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::line_staging::{LinePosition, hunk_button, margin_button, selection_bar};
 use super::repo_view::RepoView;
-use super::theme::{rgb_hex, skin};
+use super::theme::{code_font, rgb_hex, skin};
 use super::{scrolling, zoomed};
 use crate::model::diff_rows::{changed_words, pair_lines};
 use crate::model::search::find_ranges;
@@ -389,7 +389,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .flex()
         .flex_col()
         .track_focus(&view.diff_focus)
-        .font_family("Monaco")
+        .font_family(code_font(cx))
         .text_sm()
         .child(header)
         .child(body)

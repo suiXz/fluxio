@@ -16,8 +16,9 @@ use rust_i18n::t;
 
 use super::branch_actions::{Look, button};
 use super::repo_view::RepoView;
-use super::theme::skin;
+use super::theme::{code_font, skin};
 use super::zoomed;
+use crate::host::{System, home};
 use crate::model::snapshot::RepoSnapshot;
 
 const WIDTH: f32 = 340.0;
@@ -453,14 +454,7 @@ fn finished(kind: OperationKind) -> std::borrow::Cow<'static, str> {
 
 /// A path with `~` for the home folder, as the user knows it.
 pub(super) fn home_path(path: &std::path::Path) -> String {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    match home
-        .as_deref()
-        .and_then(|home| path.strip_prefix(home).ok())
-    {
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
-    }
+    System::HERE.shown_path(path, home().as_deref())
 }
 
 fn first_line(text: &str) -> String {
@@ -780,7 +774,7 @@ fn code(id: impl Into<ElementId>, lines: Vec<String>, cx: &Context<RepoView>) ->
         .p_2()
         .rounded(zoomed(skin(cx).row_radius))
         .bg(cx.theme().muted)
-        .font_family("Monaco")
+        .font_family(code_font(cx))
         .text_xs()
         .children(lines)
         .into_any_element()

@@ -21,7 +21,7 @@ use super::repo_view::{RepoEvent, RepoView};
 use super::reset_prompt::{ResetPrompt, reset_card};
 use super::submodule_actions::{SubmodulePrompt, submodule_card};
 use super::tag_actions::{TagPrompt, is_tag_push, tag_card, tag_push_message};
-use super::theme::skin;
+use super::theme::{code_font, skin};
 use super::undo::MessageMove;
 use super::working::files_label;
 use super::worktree_actions::{WorktreePrompt, worktree_card};
@@ -936,7 +936,7 @@ pub(super) fn render_prompt(
                         .p_2()
                         .rounded(zoomed(skin(cx).row_radius))
                         .bg(cx.theme().muted)
-                        .font_family("Monaco")
+                        .font_family(code_font(cx))
                         .text_xs()
                         .children(confirm.lines.clone()),
                 )
