@@ -19,6 +19,7 @@ use gix::submodule::config::Ignore;
 
 use crate::convert::{backend, text};
 use crate::diff::{Contents, Side, content, hunks, is_binary, submodule_content};
+use crate::host;
 
 /// A larger file on disk is not read: it is shown like a binary one.
 const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024;
@@ -100,7 +101,7 @@ fn make_safe(repo: &mut gix::Repository) -> Result<(), ReadError> {
     }
     // Without an answer, gix may create a link in the work tree to find out.
     let links = config.boolean("core.symlinks").ok().flatten();
-    let links = links.unwrap_or(cfg!(unix));
+    let links = links.unwrap_or(host::link_support());
     config
         .append_config([format!("core.symlinks={links}").as_str()], Source::Api)
         .map_err(backend)?;
@@ -401,21 +402,10 @@ fn file_mode(repo: &gix::Repository, found: &Found) -> Option<&'static str> {
                 .workdir()?
                 .join(gix::path::from_bstr(&found.path).ok()?);
             let metadata = file.symlink_metadata().ok().filter(|m| m.is_file())?;
-            is_executable(&metadata)
+            host::is_executable(&metadata)
         }
     };
     Some(if executable { "100755" } else { "100644" })
-}
-
-#[cfg(unix)]
-fn is_executable(metadata: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    metadata.permissions().mode() & 0o100 != 0
-}
-
-#[cfg(not(unix))]
-fn is_executable(_: &std::fs::Metadata) -> bool {
-    false
 }
 
 /// Names the file, quoted as git does, so that any name is read back as it is.

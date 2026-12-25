@@ -1,0 +1,91 @@
+//! macOS and Linux.
+
+use std::fs::Metadata;
+use std::io::IsTerminal;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use crate::programs::{TerminalEnv, own_env, shell_env};
+
+/// File name of git.
+pub const GIT: &str = "git";
+
+/// A profile that loads many tools can take a few seconds.
+const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Where git usually is.
+pub fn git_places() -> Vec<PathBuf> {
+    let folders = [
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/opt/local/bin",
+        "/usr/bin",
+    ];
+    folders
+        .iter()
+        .map(|folder| Path::new(folder).join(GIT))
+        .collect()
+}
+
+/// An application opened from the Dock or a menu lacks what the user's profile sets.
+pub fn terminal_env() -> TerminalEnv {
+    let own = own_env();
+    if std::io::stdin().is_terminal() {
+        return own;
+    }
+    let shell = std::env::var_os("SHELL").unwrap_or_else(|| default_shell().into());
+    let shell = shell_env(Path::new(&shell), SHELL_TIMEOUT);
+    TerminalEnv {
+        path: shell.path.or(own.path),
+        ssh_agent: shell.ssh_agent.or(own.ssh_agent),
+    }
+}
+
+fn default_shell() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "/bin/zsh"
+    } else {
+        "/bin/sh"
+    }
+}
+
+/// Programs never open a window of their own here.
+pub fn without_window(command: &mut Command) -> &mut Command {
+    command
+}
+
+/// Puts the command in a group of its own: the programs it starts can be stopped with it.
+pub fn lead_group(command: &mut Command) {
+    command.process_group(0);
+}
+
+/// Asks a group to end; `false` when that cannot be asked here.
+pub fn ask_group_to_end(leader: u32) -> bool {
+    signal_group(leader, "TERM");
+    true
+}
+
+pub fn kill_group(leader: u32) {
+    signal_group(leader, "KILL");
+}
+
+/// The standard library only knows how to kill one process.
+fn signal_group(group: u32, signal: &str) {
+    let _ = Command::new("/bin/sh")
+        .args(["-c", "kill -s \"$1\" -- \"-$2\"", "sh", signal])
+        .arg(group.to_string())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Whether git writes links in the work tree when the settings say nothing.
+pub fn link_support() -> bool {
+    true
+}
+
+pub fn is_executable(metadata: &Metadata) -> bool {
+    metadata.permissions().mode() & 0o100 != 0
+}

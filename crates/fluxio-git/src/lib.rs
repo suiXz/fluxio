@@ -8,6 +8,7 @@ pub mod create;
 mod diff;
 mod files;
 mod history;
+mod host;
 pub mod identity;
 mod operation;
 mod partial_stash;
@@ -58,7 +59,7 @@ impl GixRepository {
     /// Searches upward from `path` for a repository.
     pub fn open(path: &Path) -> Result<Self, OpenError> {
         // Absolute paths keep git_dir and common_dir valid whatever the current directory.
-        let absolute = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let absolute = host::canonical(path).unwrap_or_else(|_| path.to_path_buf());
         match gix::ThreadSafeRepository::discover(&absolute) {
             Ok(repo) => Ok(Self { repo }),
             Err(err) if err.is_not_found() => Err(OpenError::NotARepository(path.to_path_buf())),
@@ -69,7 +70,7 @@ impl GixRepository {
     /// Top folder of the repository: its work tree, or the git directory of a bare repository.
     pub fn root(&self) -> PathBuf {
         let root = self.repo.work_dir().unwrap_or_else(|| self.repo.git_dir());
-        root.canonicalize().unwrap_or_else(|_| root.to_path_buf())
+        host::canonical(root).unwrap_or_else(|_| root.to_path_buf())
     }
 
     /// Folder of the files; none in a bare repository.
@@ -85,7 +86,7 @@ impl GixRepository {
     /// Directory shared by all worktrees (holds refs); same as `git_dir` outside worktrees.
     pub fn common_dir(&self) -> PathBuf {
         let dir = self.repo.to_thread_local().common_dir().to_path_buf();
-        dir.canonicalize().unwrap_or(dir)
+        host::canonical(&dir).unwrap_or(dir)
     }
 
     fn local(&self) -> gix::Repository {
