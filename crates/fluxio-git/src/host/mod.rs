@@ -18,3 +18,8 @@ pub use system::{
 pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
     dunce::canonicalize(path)
 }
+
+/// A path that git wrote, with the separators of this system: git uses `/` on Windows too.
+pub fn native(path: &Path) -> PathBuf {
+    path.components().collect()
+}

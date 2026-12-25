@@ -1652,7 +1652,7 @@ fn parse_worktree_list(said: &str) -> Vec<ListedWorktree> {
             "worktree" => {
                 list.extend(current.take());
                 current = Some(ListedWorktree {
-                    path: PathBuf::from(value),
+                    path: crate::host::native(Path::new(value)),
                     ..Default::default()
                 });
             }

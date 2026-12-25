@@ -1,7 +1,10 @@
 //! What the tests share, on every system.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 const DEMO: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -31,17 +34,68 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
         .to_owned()
 }
 
-/// Builds the demo repository under `parent/fixture` and returns `parent/fixture/demo`.
+/// Puts the demo repository under `parent/fixture` and returns `parent/fixture/demo`.
 pub fn make_demo(parent: &Path) -> PathBuf {
-    let target = parent.join("fixture");
-    let status = Command::new(bash())
-        .arg(slashed(Path::new(DEMO)))
-        .arg(slashed(&target))
-        .stdout(Stdio::null())
-        .status()
-        .expect("run demo script");
-    assert!(status.success(), "demo script failed");
-    target.join("demo")
+    let fixture = parent.join("fixture");
+    copy_folder(built_demo(), &fixture);
+    let demo = fixture.join("demo");
+    // All that git wrote about the folder it was in.
+    let origin = slashed(&fixture.join("origin.git"));
+    git(&demo, &["remote", "set-url", "origin", &origin]);
+    demo
+}
+
+/// The demo repository, kept with the build: its script runs git a hundred times, slow on Windows.
+fn built_demo() -> &'static Path {
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT.get_or_init(|| {
+        let mut hasher = DefaultHasher::new();
+        std::fs::read(DEMO).expect("the script").hash(&mut hasher);
+        let kept = build_folder().join(format!("demo-{:016x}", hasher.finish()));
+        if kept.is_dir() {
+            return kept;
+        }
+        let building = tempfile::tempdir_in(build_folder()).expect("a temporary folder");
+        let building = building.keep();
+        let status = Command::new(bash())
+            .arg(slashed(Path::new(DEMO)))
+            .arg(slashed(&building))
+            .stdout(Stdio::null())
+            .status()
+            .expect("run demo script");
+        assert!(status.success(), "demo script failed");
+        // Whole at once: another test program may look for it, or have been faster.
+        match std::fs::rename(&building, &kept) {
+            Ok(()) => kept,
+            Err(_) if kept.is_dir() => {
+                std::fs::remove_dir_all(building).expect("remove a folder");
+                kept
+            }
+            // Windows moves no folder while a program looks at one of its files.
+            Err(_) => building,
+        }
+    })
+}
+
+/// Where cargo builds, like `target/debug`.
+fn build_folder() -> PathBuf {
+    let test = std::env::current_exe().expect("the path of the test");
+    let mut folders = test.ancestors();
+    let build = folders.find(|folder| folder.join(".cargo-lock").is_file());
+    build.expect("the folder of a build").to_path_buf()
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("make a folder");
+    for entry in std::fs::read_dir(from).expect("read a folder") {
+        let entry = entry.expect("read a folder");
+        let to = to.join(entry.file_name());
+        if entry.file_type().expect("the type of a file").is_dir() {
+            copy_folder(&entry.path(), &to);
+        } else {
+            std::fs::copy(entry.path(), to).expect("copy a file");
+        }
+    }
 }
 
 /// The shell that runs the scripts. On Windows it is the one of git: `bash` alone may be WSL's.
@@ -63,9 +117,24 @@ pub fn program(path: &Path, script: &str) -> PathBuf {
     if cfg!(windows) {
         return program_beside_script(path, script);
     }
-    std::fs::write(path, format!("#!/bin/sh\n{script}\n")).expect("write the script");
-    make_executable(path);
+    write_script(path, script);
     path.to_path_buf()
+}
+
+/// Writes a shell script to run, like a hook of git.
+pub fn write_script(path: &Path, script: &str) {
+    // Another process writes it: open here, it could be busy in the fork of another test.
+    let write = r#"mkdir -p "$(dirname "$1")" && cat > "$1" && chmod +x "$1""#;
+    let mut shell = Command::new(bash())
+        .args(["-c", write, "bash", &slashed(path)])
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("run a shell");
+    let mut input = shell.stdin.take().expect("the input of the shell");
+    writeln!(input, "#!/bin/sh\n{script}").expect("send the script");
+    drop(input);
+    let status = shell.wait().expect("wait for the shell");
+    assert!(status.success(), "the script was not written");
 }
 
 /// Windows starts no script: a program next to it does, with the shell its first line names.

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use common::{git, open_test_window, with_git};
 use fluxio_app::settings::Settings;
-use fluxio_app::ui::workspace::{Unwatched, Workspace};
+use fluxio_app::ui::workspace::Workspace;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
 
@@ -22,7 +22,6 @@ fn open(cx: &mut TestAppContext) -> Fixture {
     let settings = root.join("settings");
     Settings::default().save(&settings).unwrap();
     cx.update(fluxio_app::ui::actions::bind_keys);
-    cx.update(|cx| cx.set_global(Unwatched));
     let settings_dir = settings.clone();
     let (handle, workspace) = open_test_window(cx, |window, cx| {
         cx.new(|cx| Workspace::new(settings_dir, window, cx))

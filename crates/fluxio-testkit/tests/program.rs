@@ -27,4 +27,10 @@ fn an_address_leads_git_to_a_folder() {
     git(&folder, &["init", "-q", "--bare", "a.git"]);
     let address = file_url(&folder.join("a.git"));
     git(&folder, &["ls-remote", &address]);
+    // A script that starts git changes nothing to it.
+    let git = program(&folder.join("git-for-tests"), r#"exec git "$@""#);
+    let output = Command::new(git).args(["ls-remote", &address]).output();
+    let output = output.unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{said}");
 }

@@ -207,21 +207,10 @@ fn branch_names_are_checked_like_git_does() {
     }
 }
 
-/// Installs a hook, written by another process: Linux may refuse to run a file this one has just
-/// written.
+/// Installs a hook.
 fn add_hook(demo: &Path, name: &str, script: &str) {
-    let write =
-        format!("mkdir -p .git/hooks && cat > .git/hooks/{name} && chmod +x .git/hooks/{name}");
-    let mut shell = std::process::Command::new(fluxio_testkit::bash())
-        .args(["-c", &write])
-        .current_dir(demo)
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = shell.stdin.take().unwrap();
-    std::io::Write::write_all(&mut stdin, format!("#!/bin/sh\n{script}\n").as_bytes()).unwrap();
-    drop(stdin);
-    assert!(shell.wait().unwrap().success());
+    let hooks = demo.join(".git").join("hooks");
+    fluxio_testkit::write_script(&hooks.join(name), script);
     git(demo, &["config", "core.hooksPath", ".git/hooks"]);
 }
 
@@ -378,34 +367,26 @@ fn only_the_given_files_are_staged_then_unstaged() {
     assert!(!demo.join("src/login.php").exists());
 }
 
+/// Names that git reads as patterns, unless it is told not to. Windows allows none of the others.
+const PATTERNS: &[&str] = match cfg!(windows) {
+    true => &["[ab].txt"],
+    false => &["[ab].txt", "*.txt", ":(top)x"],
+};
+
 #[test]
 fn names_are_taken_literally() {
     let (_dir, demo, user) = demo();
-    for name in [
-        "*.txt",
-        "a.txt",
-        "--all",
-        ":(top)x",
-        "two words.txt",
-        "é.txt",
-    ] {
+    let mut chosen = [PATTERNS, &["--all", "é.txt"]].concat();
+    for name in chosen.iter().chain(&["a.txt", "two words.txt"]) {
         std::fs::write(demo.join(name), "x\n").unwrap();
     }
-    user.run(&stage(&["*.txt", "--all", ":(top)x", "é.txt"]))
-        .unwrap();
-    let staged = git(
-        &demo,
-        &[
-            "-c",
-            "core.quotePath=false",
-            "diff",
-            "--cached",
-            "--name-only",
-        ],
-    );
+    user.run(&stage(&chosen)).unwrap();
+    let quote = "core.quotePath=false";
+    let staged = git(&demo, &["-c", quote, "diff", "--cached", "--name-only"]);
     let mut staged: Vec<_> = staged.lines().collect();
     staged.sort_unstable();
-    assert_eq!(staged, ["*.txt", "--all", ":(top)x", "é.txt"]);
+    chosen.sort_unstable();
+    assert_eq!(staged, chosen);
 }
 
 #[test]
@@ -604,7 +585,7 @@ fn a_clean_deletes_only_the_given_new_files() {
     std::fs::write(demo.join(".git/info/exclude"), "*.log\n").unwrap();
     std::fs::create_dir(demo.join("new")).unwrap();
     for name in [
-        "*.txt",
+        "[ab].txt",
         "a.txt",
         "new/b.txt",
         "new/c.txt",
@@ -614,11 +595,11 @@ fn a_clean_deletes_only_the_given_new_files() {
         std::fs::write(demo.join(name), "x\n").unwrap();
     }
     user.run(&GitAction::Clean {
-        paths: paths(&["*.txt", "new/b.txt", "keep.log", "README.md", "--all"]),
+        paths: paths(&["[ab].txt", "new/b.txt", "keep.log", "README.md", "--all"]),
     })
     .unwrap();
     for (name, kept) in [
-        ("*.txt", false),
+        ("[ab].txt", false),
         ("new/b.txt", false),
         ("--all", false),
         ("a.txt", true),

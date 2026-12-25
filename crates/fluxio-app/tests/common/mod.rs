@@ -16,14 +16,21 @@ pub fn without_git(cx: &mut App) {
     });
 }
 
+/// What every test window needs, before it opens.
+pub fn set_up(cx: &mut App) {
+    gpui_kit::init(cx);
+    without_git(cx);
+    // A watcher reports from a thread of its own, which the test scheduler refuses.
+    cx.set_global(fluxio_app::ui::workspace::Unwatched);
+}
+
 /// Opens a 1200×800 test window with GPUI Kit initialized and the dark theme applied.
 pub fn open_test_window<V: Render>(
     cx: &mut TestAppContext,
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
 ) -> (AnyWindowHandle, Entity<V>) {
     cx.update(|cx| {
-        gpui_kit::init(cx);
-        without_git(cx);
+        set_up(cx);
         fluxio_app::ui::theme::apply_dark(cx);
         let bounds = Bounds {
             origin: Point::default(),

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use common::{git, open_test_window};
 use fluxio_app::git_choice::GitSearch;
 use fluxio_app::settings::Settings;
-use fluxio_app::ui::workspace::{Unwatched, Workspace};
+use fluxio_app::ui::workspace::Workspace;
 use fluxio_git::programs::{GitProgram, GitPrograms};
 use fluxio_testkit::{program, slashed};
 use gpui_kit::test::TestWindowExt;
@@ -36,8 +36,6 @@ fn open(cx: &mut TestAppContext) -> Fixture {
     let settings = root.join("settings");
     Settings::default().save(&settings).unwrap();
     cx.update(fluxio_app::ui::actions::bind_keys);
-    // A clone takes longer than the watcher's delay, whose thread the test scheduler refuses.
-    cx.update(|cx| cx.set_global(Unwatched));
     let settings_dir = settings.clone();
     let (handle, workspace) = open_test_window(cx, |window, cx| {
         cx.new(|cx| {
@@ -130,6 +128,12 @@ impl Fixture {
         self.root.join(name).display().to_string()
     }
 
+    /// Whether the form says that `name` will be created in the folder `new`.
+    fn goes_to(&self, cx: &mut TestAppContext, name: &str) -> bool {
+        let folder = self.root.join("new").join(name);
+        self.label(cx, "clone-folder") == format!("Will be created: {}", folder.display())
+    }
+
     /// Fills the form, to clone `address` in the folder `new`.
     fn fill(&self, cx: &mut TestAppContext, address: &str) {
         self.click(cx, "clone-repo");
@@ -145,14 +149,13 @@ fn a_repository_is_cloned_from_the_welcome_screen(cx: &mut TestAppContext) {
     assert_eq!(f.label(cx, "prompt-title"), "Clone a repository");
     f.type_in(cx, "clone-address", &format!("{}/", f.path("lib")));
     f.type_in(cx, "clone-parent", &f.path("new"));
-    let folder = f.root.join("new/lib");
-    let note = format!("Will be created: {}", folder.display());
-    assert_eq!(f.label(cx, "clone-folder"), note);
+    assert!(f.goes_to(cx, "lib"));
     f.click(cx, "prompt-confirm");
     assert!(f.shows(cx, "commit-list"));
     assert_eq!(f.label(cx, ("tab", 0usize)), "lib");
     assert!(!f.shows(cx, "clone-view") && !f.shows(cx, "dialog"));
     let settings = Settings::load(&f.settings);
+    let folder = f.root.join("new").join("lib");
     assert_eq!(settings.recent, std::slice::from_ref(&folder));
     assert_eq!(settings.session.tabs, [folder]);
     assert_eq!(settings.clone_folder, Some(f.root.join("new")));
@@ -162,10 +165,10 @@ fn a_repository_is_cloned_from_the_welcome_screen(cx: &mut TestAppContext) {
 fn the_name_follows_the_address_until_it_is_typed(cx: &mut TestAppContext) {
     let f = open(cx);
     f.fill(cx, "https://example.test/team/parser.git");
-    assert!(f.label(cx, "clone-folder").ends_with("/new/parser"));
+    assert!(f.goes_to(cx, "parser"));
     f.type_in(cx, "clone-name", "mine");
     f.type_in(cx, "clone-address", "https://example.test/team/other.git");
-    assert!(f.label(cx, "clone-folder").ends_with("/new/mine"));
+    assert!(f.goes_to(cx, "mine"));
 }
 
 #[gpui_kit::test]
@@ -209,7 +212,7 @@ fn a_failed_clone_is_explained_then_corrected(cx: &mut TestAppContext) {
     f.click(cx, "clone-retry");
     assert!(f.shows(cx, "clone-explained"));
     f.click(cx, "clone-edit");
-    assert!(f.label(cx, "clone-folder").ends_with("/new/lib"));
+    assert!(f.goes_to(cx, "lib"));
     assert!(f.label(cx, "clone-submodules").starts_with('☐'));
     f.type_in(cx, "clone-address", &f.path("lib"));
     f.click(cx, "prompt-confirm");

@@ -3,7 +3,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use common::{choose_in_menu, make_demo};
+use common::{choose_in_menu, make_demo, set_up};
 use fluxio_app::git_choice::{GitSearch, current_git};
 use fluxio_app::i18n::{apply_language, current_language};
 use fluxio_app::settings::{Appearance, Language, Settings, SettingsDir, SkinName};
@@ -48,7 +48,7 @@ fn launch(
     let installed = Arc::new(Mutex::new(installed.to_vec()));
     let gits = installed.clone();
     let handle = cx.update(|cx| {
-        gpui_kit::init(cx);
+        set_up(cx);
         cx.set_global(NativeFrame(true));
         cx.set_global(SettingsDir(settings_dir.clone()));
         cx.set_global(GitSearch {

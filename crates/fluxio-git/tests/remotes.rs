@@ -292,9 +292,7 @@ fn a_push_is_refused_when_the_remote_has_other_commits() {
 fn a_push_refused_by_the_server_says_why() {
     let fixture = fixture();
     let hook = fixture.origin.join("hooks/pre-receive");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(&hook, "#!/bin/sh\necho 'Closed on Fridays' >&2\nexit 1\n").unwrap();
-    fluxio_testkit::make_executable(&hook);
+    fluxio_testkit::write_script(&hook, "echo 'Closed on Fridays' >&2; exit 1");
     commit(&fixture.demo, "Mine");
     let failure = fixture.user.run(&fixture.push_of("main")).unwrap_err();
     assert_eq!(failure.problem, None);
@@ -407,8 +405,7 @@ fn a_rebase_pull_refused_for_another_reason_says_what_git_says() {
     fixture.push_elsewhere("From elsewhere");
     commit(&fixture.demo, "Mine");
     let hook = fixture.demo.join(".git/hooks/pre-rebase");
-    std::fs::write(&hook, "#!/bin/sh\necho 'Not today' >&2\nexit 1\n").unwrap();
-    fluxio_testkit::make_executable(&hook);
+    fluxio_testkit::write_script(&hook, "echo 'Not today' >&2; exit 1");
     let failure = fixture.user.run(&pull_by(PullMode::Rebase)).unwrap_err();
     assert_eq!(failure.problem, None);
     assert!(failure.message.contains("Not today"), "{}", failure.message);

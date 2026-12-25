@@ -51,5 +51,5 @@ fn head_of(repo: &gix::Repository) -> Result<WorktreeHead, ReadError> {
 
 /// The path without `..` nor links when it exists, so that it can be compared with others.
 fn absolute(path: &Path) -> PathBuf {
-    crate::host::canonical(path).unwrap_or_else(|_| path.to_path_buf())
+    crate::host::canonical(path).unwrap_or_else(|_| crate::host::native(path))
 }

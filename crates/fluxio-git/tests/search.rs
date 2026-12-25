@@ -121,7 +121,9 @@ fn a_text_that_looks_like_an_option_is_only_a_text() {
 fn a_name_is_found_in_every_folder() {
     let fixture = fixture();
     let all = ["Remove", "Case", "Move", "Add"];
+    let native = ["src", "login", "form.rs"].join(std::path::MAIN_SEPARATOR_STR);
     for name in [
+        native.as_str(),
         "form.rs",
         "FORM.RS",
         "login",

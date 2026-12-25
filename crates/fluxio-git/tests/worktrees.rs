@@ -113,6 +113,8 @@ fn a_worktree_whose_folder_is_gone_is_missing() {
     let list = f.worktrees();
     assert_eq!(list.len(), 2);
     assert!(list[1].missing);
+    // As this system writes it: two paths with other separators would be equal.
+    assert_eq!(list[1].path.to_str(), gone.to_str());
     assert_eq!(list[1].head, branch("topic/a"));
 }
 
