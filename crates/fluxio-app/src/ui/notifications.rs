@@ -40,8 +40,6 @@ struct Notification {
     force_push: bool,
     /// Offers to bring submodules to the commit the parent expects.
     submodules: Option<SubmoduleOffer>,
-    /// Offers to do again what failed.
-    retry: Option<GitAction>,
     /// Offers to bring back the files of this stash.
     pop: Option<CommitId>,
     /// Offers to take back this line of `.gitignore`.
@@ -53,16 +51,28 @@ struct Notification {
 
 enum Body {
     Text(String),
-    Failure(Failure),
+    Failure(Box<Failure>),
 }
 
+#[derive(Default)]
 pub(super) struct Failure {
     /// What is said of the files git names.
     pub files_text: String,
     /// `None` when there is no git to run.
     pub failure: Option<GitFailure>,
-    /// Git's message is shown under the files.
+    /// The words of git, when Fluxio says something else in their place.
+    pub said: String,
+    pub again: Option<Again>,
+    /// Git's words are shown too.
     pub details: bool,
+}
+
+/// Offers to do again what failed.
+#[derive(Clone)]
+pub(super) enum Again {
+    Retry(GitAction),
+    /// Once git has forgotten its login for the repository at this address.
+    OtherLogin(GitAction, String),
 }
 
 /// A button that runs `git submodule update` on some submodules.
@@ -109,7 +119,6 @@ impl Notifications {
             undo: false,
             force_push: false,
             submodules: None,
-            retry: None,
             pop: None,
             ignored: None,
             left,
@@ -183,13 +192,6 @@ impl RepoView {
         cx.notify();
     }
 
-    /// Adds a button that does `action` again to the last message.
-    pub(super) fn offer_retry_on_last(&mut self, action: GitAction) {
-        if let Some(item) = self.notifications.items.last_mut() {
-            item.retry = Some(action);
-        }
-    }
-
     /// Adds a button that brings the files of `stash` back to the last message.
     pub(super) fn offer_pop_on_last(&mut self, stash: CommitId) {
         if let Some(item) = self.notifications.items.last_mut() {
@@ -238,9 +240,8 @@ impl RepoView {
             ..Default::default()
         };
         let failure = Failure {
-            files_text: String::new(),
             failure: Some(failure),
-            details: false,
+            ..Default::default()
         };
         self.notify_failure(title, failure, cx);
     }
@@ -251,7 +252,8 @@ impl RepoView {
         failure: Failure,
         cx: &mut Context<Self>,
     ) {
-        self.notifications.push(title, Body::Failure(failure));
+        self.notifications
+            .push(title, Body::Failure(Box::new(failure)));
         cx.notify();
     }
 
@@ -617,18 +619,6 @@ fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
                 },
             ))
         }))
-        .children(item.retry.clone().map(|action| {
-            button_row(button(
-                ("notification-retry", id),
-                t!("clone.retry"),
-                Look::Plain,
-                cx,
-                move |view, _, cx| {
-                    view.close_notification(id, cx);
-                    view.run_action(action.clone(), cx);
-                },
-            ))
-        }))
         .children(item.pop.clone().map(|stash| {
             button_row(button(
                 ("notification-pop", id),
@@ -708,9 +698,9 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
         let text = t!("branch.failed.no_git").into_owned();
         return vec![plain_text(id, text.into(), cx), button_row(settings)];
     };
-    let said = || failure.message.lines().map(str::to_owned).collect();
+    let (mut shown, mut buttons) = (vec![], vec![]);
     if let Some(problem) = &failure.problem {
-        let mut body = vec![plain_text(id, failure.message.clone().into(), cx)];
+        shown.push(plain_text(id, failure.message.clone().into(), cx));
         if let GitProblem::ChangedFilesInSeries(files)
         | GitProblem::ChangedSince(files)
         | GitProblem::FilesInTheWay(files)
@@ -720,7 +710,7 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
         | GitProblem::NameTaken(files)
         | GitProblem::IntentToAdd(files) = problem
         {
-            body.push(code(("notification-files", id), first_files(files), cx));
+            shown.push(code(("notification-files", id), first_files(files), cx));
         }
         type Act = fn(&mut RepoView, &mut Window, &mut Context<RepoView>);
         let offers: &[(&'static str, &str, Act)] = match problem {
@@ -762,36 +752,30 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
             }
             _ => &[],
         };
-        let buttons: Vec<_> = offers
-            .iter()
-            .map(|&(name, key, act)| {
-                let run =
-                    move |view: &mut RepoView, window: &mut Window, cx: &mut Context<RepoView>| {
-                        view.close_notification(id, cx);
-                        act(view, window, cx);
-                    };
-                button((name, id), t!(key), Look::Plain, cx, run)
-            })
-            .collect();
-        if !buttons.is_empty() {
-            body.push(
-                div()
-                    .flex()
-                    .gap_2()
-                    .text_xs()
-                    .children(buttons)
-                    .into_any_element(),
-            );
-        }
-        return body;
+        buttons.extend(offers.iter().map(|&(name, key, act)| {
+            let run =
+                move |view: &mut RepoView, window: &mut Window, cx: &mut Context<RepoView>| {
+                    view.close_notification(id, cx);
+                    act(view, window, cx);
+                };
+            button((name, id), t!(key), Look::Plain, cx, run)
+        }));
+    } else if !failure.files.is_empty() {
+        let files = first_files(&failure.files);
+        shown.push(plain_text(id, body.files_text.clone().into(), cx));
+        shown.push(code(("notification-files", id), files, cx));
     }
-    if failure.files.is_empty() {
-        return vec![code(("notification-message", id), said(), cx)];
+    let (said, details) = match (&failure.problem, failure.files.is_empty()) {
+        (Some(_), _) => (&body.said, body.details),
+        (None, no_files) => (&failure.message, body.details || no_files),
+    };
+    if details {
+        let lines = said.lines().map(str::to_owned).collect();
+        shown.push(code(("notification-message", id), lines, cx));
     }
-    let files = first_files(&failure.files);
-    let last = match body.details {
-        true => code(("notification-message", id), said(), cx),
-        false => button_row(button(
+    buttons.extend(body.again.clone().map(|again| again_button(id, again, cx)));
+    if !details && !said.is_empty() {
+        buttons.push(button(
             ("notification-details", id),
             t!("branch.failed.details"),
             Look::Plain,
@@ -804,13 +788,27 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
                     cx.notify();
                 }
             },
-        )),
+        ));
+    }
+    if !buttons.is_empty() {
+        let row = div().flex().flex_wrap().gap_2().text_xs();
+        shown.push(row.children(buttons).into_any_element());
+    }
+    shown
+}
+
+fn again_button(id: usize, again: Again, cx: &Context<RepoView>) -> AnyElement {
+    let (name, label) = match &again {
+        Again::Retry(_) => ("notification-retry", t!("clone.retry")),
+        Again::OtherLogin(..) => ("notification-login", t!("server.other_login")),
     };
-    vec![
-        plain_text(id, body.files_text.clone().into(), cx),
-        code(("notification-files", id), files, cx),
-        last,
-    ]
+    button((name, id), label, Look::Plain, cx, move |view, _, cx| {
+        view.close_notification(id, cx);
+        match again.clone() {
+            Again::Retry(action) => view.run_action(action, cx),
+            Again::OtherLogin(action, refused) => view.run_with_other_login(action, refused, cx),
+        }
+    })
 }
 
 /// The first files, then how many others there are.

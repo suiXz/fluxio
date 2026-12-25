@@ -56,7 +56,7 @@ pub fn terminal_env() -> TerminalEnv {
     TerminalEnv {
         path: shell.path.or(own.path),
         ssh_agent: shell.ssh_agent.or(own.ssh_agent),
-        asker: None,
+        ..own
     }
 }
 

@@ -866,7 +866,8 @@ impl Workspace {
         // A question on screen waits for its answer first.
         let asks = repo
             .as_ref()
-            .is_some_and(|repo| repo.read(cx).prompt().is_some());
+            .is_some_and(|repo| repo.read(cx).prompt().is_some())
+            || self.shown_tab().is_some_and(|tab| self.is_asking(tab, cx));
         if self.setup.is_some() || self.dialog.is_some() || asks {
             return;
         }
@@ -893,6 +894,7 @@ impl Workspace {
             Some(focus) => focus.focus(window, cx),
             None => self.take_keyboard(window, cx),
         }
+        self.answer_first(window, cx);
         cx.notify();
     }
 

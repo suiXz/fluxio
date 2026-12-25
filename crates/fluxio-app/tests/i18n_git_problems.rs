@@ -1,8 +1,17 @@
 use fluxio_app::i18n::{apply_language, explain_git_problem};
 use fluxio_app::settings::Language;
 use fluxio_git::actions::GitProblem;
+use fluxio_git::server::Server;
 
 fn problems() -> Vec<GitProblem> {
+    let server = |user: Option<&str>| Server {
+        address: "https://example.test/team/a.git".into(),
+        user: user.map(str::to_owned),
+    };
+    let not_allowed = |user, writes| GitProblem::NotAllowed {
+        server: server(user),
+        writes,
+    };
     vec![
         GitProblem::InvalidName("a..b".into()),
         GitProblem::HeadMoved,
@@ -23,6 +32,15 @@ fn problems() -> Vec<GitProblem> {
         GitProblem::AlreadyRepository("/a".into()),
         GitProblem::UnknownHost,
         GitProblem::MissingCredentials,
+        GitProblem::LoginRefused(server(None)),
+        GitProblem::LoginRefused(Server::default()),
+        not_allowed(Some("alice"), true),
+        not_allowed(None, true),
+        not_allowed(Some("alice"), false),
+        not_allowed(None, false),
+        GitProblem::NotOnServer(server(Some("alice"))),
+        GitProblem::NotOnServer(server(None)),
+        GitProblem::Unreachable(server(None)),
         GitProblem::CannotRun("git".into(), "not found".into()),
     ]
 }
@@ -53,7 +71,16 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
             "Going on would leave a commit out. Abort takes the whole series back and keeps your files.",
             "This folder is a repository already.",
             "This SSH server is not known to your computer yet. Connect to it once from the terminal to check its key, then try again.",
-            "The server asks for a user name and a password. Save them with the credential helper of git, or use the SSH address.",
+            "The server asks for a user name and a password, but git did not get them. Try again, or use the SSH address.",
+            "example.test refused your user name, or the password or token that goes with it.",
+            "The server refused your user name, or the password or token that goes with it.",
+            "alice may not write to this repository, or their token does not allow it.",
+            "You may not write to this repository, or your token does not allow it.",
+            "alice may not read this repository, or their token does not allow it.",
+            "You may not read this repository, or your token does not allow it.",
+            "example.test does not find this repository. The address is wrong, or alice may not see it.",
+            "example.test does not find this repository. The address is wrong, or you may not see it.",
+            "example.test does not answer. Check your connection, or the VPN if this server needs one.",
             "Cannot run git: not found",
         ]
     );
@@ -64,5 +91,6 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
         // A missing French text falls back to the English one.
         assert_ne!(en, fr, "not translated");
     }
-    assert!(french[19].contains("git") && french[19].contains("not found"));
+    let last = french.last().unwrap();
+    assert!(last.contains("git") && last.contains("not found"));
 }

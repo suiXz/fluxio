@@ -133,6 +133,7 @@ impl Workspace {
         match event {
             CloneEvent::Done { missing } => self.open_clone(index, missing.clone(), window, cx),
             CloneEvent::Close => self.drop_clone(index, window, cx),
+            CloneEvent::Asks => self.on_ask_changed(window, cx),
             CloneEvent::Edit => {
                 let request = clone.read(cx).request().clone();
                 self.drop_clone(index, window, cx);

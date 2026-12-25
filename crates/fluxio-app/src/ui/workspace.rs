@@ -274,6 +274,7 @@ impl Workspace {
             |workspace, _, event: &RepoEvent, window, cx| match event {
                 RepoEvent::OpenRepo(path) => workspace.open_recent(path, window, cx),
                 RepoEvent::CloseRepo(path) => workspace.close_repo(path, window, cx),
+                RepoEvent::Asks => workspace.on_ask_changed(window, cx),
             },
         )
         .detach();
@@ -383,6 +384,37 @@ impl Workspace {
             (None, None) => self
                 .welcome_filter
                 .update(cx, |input, cx| input.focus(window, cx)),
+        }
+    }
+
+    /// Whether the tab waits for an answer to git.
+    pub(super) fn is_asking(&self, index: usize, cx: &App) -> bool {
+        let Some(tab) = self.tabs.get(index) else {
+            return false;
+        };
+        tab.view.as_ref().is_some_and(|v| v.read(cx).is_asking())
+            || tab.clone.as_ref().is_some_and(|c| c.read(cx).is_asking())
+    }
+
+    /// Git asks something in one of the tabs, or does not any more.
+    pub(super) fn on_ask_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.answer_first(window, cx);
+        cx.notify();
+    }
+
+    /// Gives the keyboard to what git asks, if it is on screen and nothing covers it.
+    pub(super) fn answer_first(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let is_covered = self.setup.is_some()
+            || self.dialog.is_some()
+            || self.palette.is_some()
+            || self.menu.is_some();
+        if is_covered {
+            return;
+        }
+        if let Some(view) = self.active_repo() {
+            view.update(cx, |view, cx| view.answer_first(window, cx));
+        } else if let Some(clone) = self.active_clone() {
+            clone.update(cx, |clone, cx| clone.answer_first(window, cx));
         }
     }
 

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 use super::line::{Asked, Line};
+use crate::actions::{GitFailure, GitProblem};
 use crate::programs::{AskProgram, TerminalEnv};
 
 /// What is heard from work under way: `Ended` comes last.
@@ -13,7 +14,7 @@ pub enum News<T, P = ()> {
     Progress(P),
     /// It waits for the user.
     Asked(Asked),
-    Ended(T),
+    Ended(Result<T, GitFailure>),
 }
 
 /// Work under way in a thread of its own. Dropped, it goes on, but what it asks is refused.
@@ -23,12 +24,13 @@ pub struct Work<T, P = ()> {
 
 impl<T: Send + 'static, P: Send + 'static> Work<T, P> {
     /// Starts `work`, which gets the environment to give to git and a way to tell how far it is.
+    /// It is done again when a server refuses a login: nothing has changed by then.
     ///
     /// Git starts `asker` to ask something; without it, what needs an answer fails.
     pub fn start(
         asker: Option<PathBuf>,
         env: TerminalEnv,
-        work: impl FnOnce(TerminalEnv, &dyn Fn(P)) -> T + Send + 'static,
+        work: impl Fn(TerminalEnv, &dyn Fn(P)) -> Result<T, GitFailure> + Send + 'static,
     ) -> Self {
         let (sender, news) = mpsc::channel();
         std::thread::spawn(move || {
@@ -41,9 +43,16 @@ impl<T: Send + 'static, P: Send + 'static> Work<T, P> {
                 path: program.clone(),
                 line: line.address(),
             });
-            let result = work(TerminalEnv { asker, ..env }, &|progress| {
-                let _ = sender.send(News::Progress(progress));
-            });
+            let env = TerminalEnv { asker, ..env };
+            let run = || {
+                work(env.clone(), &|progress| {
+                    let _ = sender.send(News::Progress(progress));
+                })
+            };
+            let result = match &line {
+                Some((_, line)) => until_known(line, run),
+                None => run(),
+            };
             drop(line);
             let _ = sender.send(News::Ended(result));
         });
@@ -56,11 +65,128 @@ impl<T: Send + 'static, P: Send + 'static> Work<T, P> {
     }
 }
 
+/// Runs `work` until the servers know who asks, or until the user gives up.
+fn until_known<T>(line: &Line, work: impl Fn() -> Result<T, GitFailure>) -> Result<T, GitFailure> {
+    // Git drops the login it kept once it is refused: it then asks for another one.
+    let mut may_have_dropped = true;
+    loop {
+        let mut result = work();
+        let Err(failure) = &mut result else {
+            return result;
+        };
+        match &mut failure.problem {
+            Some(GitProblem::LoginRefused(server))
+                if !failure.done
+                    && (line.memory().refuse_login(&server.address)
+                        || std::mem::take(&mut may_have_dropped)) =>
+            {
+                continue;
+            }
+            Some(
+                GitProblem::LoginRefused(server)
+                | GitProblem::NotAllowed { server, .. }
+                | GitProblem::NotOnServer(server),
+            ) if server.user.is_none() => server.user = line.memory().user_at(&server.address),
+            _ => {}
+        }
+        return result;
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::super::relay::ask;
     use super::super::{Answer, Question};
     use super::*;
+    use crate::server::Server;
+
+    const ADDRESS: &str = "https://a/team/x.git";
+
+    fn server(user: Option<&str>) -> Server {
+        Server {
+            address: ADDRESS.into(),
+            user: user.map(str::to_owned),
+        }
+    }
+
+    /// Asks for a login as git does; nothing once the user gave up.
+    fn ask_login(env: &TerminalEnv) -> Option<String> {
+        let line = &env.asker.as_ref()?.line;
+        let user = ask(line, None, "", "Username for 'https://a': ").ok()?;
+        let question = format!("Password for 'https://{user}@a': ");
+        ask(line, None, "", &question).ok()
+    }
+
+    fn asked<T, P>(work: &Work<T, P>) -> Asked
+    where
+        T: std::fmt::Debug + Send + 'static,
+        P: std::fmt::Debug + Send + 'static,
+    {
+        match work.next() {
+            Some(News::Asked(asked)) => asked,
+            news => panic!("no question but {news:?}"),
+        }
+    }
+
+    fn login(secret: &str) -> Answer {
+        Answer::Login {
+            user: "me".into(),
+            secret: secret.into(),
+        }
+    }
+
+    #[test]
+    fn a_refused_login_is_asked_again_from_its_name() {
+        let program = Some("fluxio".into());
+        let work = Work::<_>::start(program, TerminalEnv::default(), |env, _| {
+            match ask_login(&env).as_deref() {
+                Some("right") => Ok(()),
+                Some(_) => Err(GitProblem::LoginRefused(server(None)).into()),
+                None => Err(GitFailure::default()),
+            }
+        });
+        let first = asked(&work);
+        assert!(!first.refused && first.user.is_none());
+        first.answer(login("wrong"));
+        for secret in ["wrong again", "right"] {
+            let again = asked(&work);
+            assert!(again.refused && again.user.as_deref() == Some("me"));
+            again.answer(login(secret));
+        }
+        assert!(matches!(work.next(), Some(News::Ended(Ok(())))));
+    }
+
+    #[test]
+    fn a_login_git_had_kept_is_tried_only_once_more() {
+        for (program, tries) in [(Some("fluxio".into()), 2), (None, 1)] {
+            let count = Arc::new(AtomicUsize::new(0));
+            let counted = count.clone();
+            let work = Work::<()>::start(program, TerminalEnv::default(), move |_, _| {
+                counted.fetch_add(1, Ordering::Relaxed);
+                Err(GitProblem::LoginRefused(server(None)).into())
+            });
+            assert!(matches!(work.next(), Some(News::Ended(Err(_)))));
+            assert_eq!(count.load(Ordering::Relaxed), tries);
+        }
+    }
+
+    #[test]
+    fn a_failure_names_who_was_refused() {
+        let program = Some("fluxio".into());
+        let work = Work::<()>::start(program, TerminalEnv::default(), |env, _| {
+            ask_login(&env);
+            Err(GitProblem::NotOnServer(server(None)).into())
+        });
+        asked(&work).answer(login("a"));
+        let Some(News::Ended(Err(failure))) = work.next() else {
+            panic!("no failure");
+        };
+        let expected = GitProblem::NotOnServer(server(Some("me")));
+        assert_eq!(failure.problem, Some(expected));
+    }
 
     #[test]
     fn work_tells_how_far_it_is_then_asks_then_ends() {
@@ -71,17 +197,15 @@ mod tests {
                 tell(50);
                 let asker = env.asker.unwrap();
                 assert_eq!(asker.path, PathBuf::from("fluxio"));
-                ask(&asker.line, None, "", "Code: ").ok()
+                Ok(ask(&asker.line, None, "", "Code: ").unwrap())
             },
         );
         assert!(matches!(work.next(), Some(News::Progress(50))));
-        let Some(News::Asked(asked)) = work.next() else {
-            panic!("no question");
-        };
+        let question = asked(&work);
         let text = "Code:".to_owned();
-        assert_eq!(asked.question, Question::Other { text });
-        asked.answer(Answer::Text("123".into()));
-        let Some(News::Ended(Some(said))) = work.next() else {
+        assert_eq!(question.question, Question::Other { text });
+        question.answer(Answer::Text("123".into()));
+        let Some(News::Ended(Ok(said))) = work.next() else {
             panic!("no end");
         };
         assert_eq!(said, "123");
@@ -95,6 +219,7 @@ mod tests {
             Work::<(), ()>::start(Some("a".into()), TerminalEnv::default(), move |env, _| {
                 let line = env.asker.unwrap().line;
                 sender.send(ask(&line, None, "", "Code: ").ok()).unwrap();
+                Ok(())
             });
         drop(work);
         assert_eq!(said.recv().unwrap(), None);
@@ -107,8 +232,8 @@ mod tests {
             ..Default::default()
         };
         let expected = env.clone();
-        let work = Work::<_>::start(None, env, |env, _| env);
-        let Some(News::Ended(env)) = work.next() else {
+        let work = Work::<_>::start(None, env, |env, _| Ok(env));
+        let Some(News::Ended(Ok(env))) = work.next() else {
             panic!("no end");
         };
         assert_eq!(env, expected);

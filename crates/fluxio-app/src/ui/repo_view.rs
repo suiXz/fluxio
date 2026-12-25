@@ -26,6 +26,7 @@ use super::actions::{
     FocusRefsFilter, REPO_VIEW, SelectNext, SelectPrevious, ToggleAuthorColumn, ToggleDateColumn,
     ToggleRefsPanel, ToggleShaColumn,
 };
+use super::ask_card::AskCard;
 use super::branch_actions::{self, Prompt};
 use super::center::{Center, Shown};
 use super::code_selection::CodeSelection;
@@ -76,6 +77,8 @@ pub enum RepoEvent {
     OpenRepo(PathBuf),
     /// Closes the tab of this repository, which is about to be deleted.
     CloseRepo(PathBuf),
+    /// Git asks something, or does not any more.
+    Asks,
 }
 
 impl gpui_kit::EventEmitter<RepoEvent> for RepoView {}
@@ -114,6 +117,8 @@ pub struct RepoView {
     pub(super) follow_head: bool,
     pub(super) prompt: Option<Prompt>,
     pub(super) prompt_focus: FocusHandle,
+    /// What git asks while it acts, over everything else.
+    pub(super) ask: Option<Entity<AskCard>>,
     /// Git acting on the repository.
     pub(super) _action: Option<Task<()>>,
     pub(super) line_selection: LineSelection,
@@ -296,6 +301,7 @@ impl RepoView {
             follow_head: false,
             prompt: None,
             prompt_focus: cx.focus_handle(),
+            ask: None,
             _action: None,
             line_selection: LineSelection::default(),
             code_selection: CodeSelection::default(),
@@ -449,7 +455,20 @@ impl RepoView {
         } else {
             self.focus_center(window, cx);
         }
+        self.answer_first(window, cx);
         cx.notify();
+    }
+
+    /// Whether git waits for the user.
+    pub fn is_asking(&self) -> bool {
+        self.ask.is_some()
+    }
+
+    /// Gives the keyboard to what git asks, if it does.
+    pub(super) fn answer_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(card) = &self.ask {
+            card.update(cx, |card, cx| card.take_keyboard(window, cx));
+        }
     }
 
     /// Shows or hides an optional column and remembers it.
@@ -1429,7 +1448,7 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_extend_up))
                     .child(commit_list::render(self, window, cx));
                 self.drop_stale_conflict(cx);
-                if std::mem::take(&mut self.refocus) {
+                if self.ask.is_none() && std::mem::take(&mut self.refocus) {
                     self.focus_center(window, cx);
                 }
                 let file_open = self.center.has_file();
@@ -1569,21 +1588,25 @@ impl Render for RepoView {
         div()
             .size_full()
             .key_context(REPO_VIEW)
-            .on_action(cx.listener(Self::on_toggle_refs))
-            .on_action(cx.listener(Self::on_undo_last))
-            .on_action(cx.listener(Self::on_extend_files_down))
-            .on_action(cx.listener(Self::on_extend_files_up))
-            .on_action(cx.listener(Self::on_show_reflog))
             .on_action(cx.listener(Self::on_close_overlay))
-            .on_action(cx.listener(Self::on_search))
-            .on_action(cx.listener(Self::on_focus_refs_filter))
-            .on_action(cx.listener(Self::on_toggle_author))
-            .on_action(cx.listener(Self::on_toggle_date))
-            .on_action(cx.listener(Self::on_toggle_sha))
+            // What git asks comes first: the shortcuts of what it covers wait too.
+            .when(self.ask.is_none(), |view| {
+                view.on_action(cx.listener(Self::on_toggle_refs))
+                    .on_action(cx.listener(Self::on_undo_last))
+                    .on_action(cx.listener(Self::on_extend_files_down))
+                    .on_action(cx.listener(Self::on_extend_files_up))
+                    .on_action(cx.listener(Self::on_show_reflog))
+                    .on_action(cx.listener(Self::on_search))
+                    .on_action(cx.listener(Self::on_focus_refs_filter))
+                    .on_action(cx.listener(Self::on_toggle_author))
+                    .on_action(cx.listener(Self::on_toggle_date))
+                    .on_action(cx.listener(Self::on_toggle_sha))
+            })
             .text_color(cx.theme().foreground)
             .relative()
             .child(body)
             .children(notifications)
             .children(branch_actions::render_prompt(self, window, cx))
+            .children(self.ask.clone())
     }
 }

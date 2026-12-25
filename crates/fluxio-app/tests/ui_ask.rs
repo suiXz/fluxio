@@ -1,0 +1,475 @@
+//! What git asks, answered by the user on a card.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use common::{git, open_test_window};
+use fluxio_app::git_choice::GitSearch;
+use fluxio_app::ui::ask_card::Asker;
+use fluxio_app::ui::repo_view::RepoView;
+use fluxio_app::ui::workspace::Workspace;
+use fluxio_git::actions::GitAction;
+use fluxio_git::create::CloneRequest;
+use fluxio_git::programs::{GitProgram, GitPrograms};
+use fluxio_testkit::{WebServer, program, slashed};
+use gpui_kit::test::TestWindowExt;
+use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    server: WebServer,
+    handle: AnyWindowHandle,
+    workspace: Entity<Workspace>,
+}
+
+/// A window with the repositories `other` and `main`, which is shown. `main` follows `lib`, on a
+/// server that lets only `me` in, with the password `token`.
+fn open(cx: &mut TestAppContext) -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let root = fluxio_testkit::real_path(dir.path());
+    for name in ["lib", "other", "main"] {
+        let folder = root.join(name);
+        std::fs::create_dir(&folder).unwrap();
+        git(&folder, &["init", "-q", "-b", "main"]);
+        git(&folder, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    }
+    let server = WebServer::start(&root, "me", "token");
+    let settings = root.join("settings");
+    cx.update(fluxio_app::ui::actions::bind_keys);
+    let (handle, workspace) = open_test_window(cx, |window, cx| {
+        cx.new(|cx| Workspace::new(settings, window, cx))
+    });
+    cx.update(|cx| cx.set_global(Asker(env!("CARGO_BIN_EXE_fluxio").into())));
+    let f = Fixture {
+        _dir: dir,
+        root,
+        server,
+        handle,
+        workspace,
+    };
+    f.follow(&f.server.address("lib"));
+    f.use_git(cx, "git".into());
+    for name in ["other", "main"] {
+        let path = f.root.join(name);
+        f.with_window(cx, |workspace, window, cx| {
+            workspace.open_recent(&path, window, cx)
+        });
+    }
+    f
+}
+
+impl Fixture {
+    /// Makes `address` the remote of `main`.
+    fn follow(&self, address: &str) {
+        let main = self.root.join("main");
+        git(&main, &["config", "remote.origin.url", address]);
+        let all = "+refs/heads/*:refs/remotes/origin/*";
+        git(&main, &["config", "remote.origin.fetch", all]);
+    }
+
+    fn use_git(&self, cx: &mut TestAppContext, path: PathBuf) {
+        let version = "test".into();
+        let programs = vec![GitProgram { path, version }];
+        let find = Arc::new(move |_: Option<&Path>| GitPrograms {
+            programs: programs.clone(),
+            ..Default::default()
+        });
+        let check = Arc::new(|_: &Path| None);
+        cx.update(|cx| cx.set_global(GitSearch { find, check }));
+    }
+
+    /// Makes git ask for a login for `server`, then write it in the file `told`.
+    fn ask_for(&self, cx: &mut TestAppContext, server: &str) {
+        let told = slashed(&self.root.join("told"));
+        let script = format!(
+            r#"for arg; do
+  if [ "$arg" = fetch ]; then
+    user=$("$SSH_ASKPASS" "Username for 'https://{server}': ") || exit 128
+    secret=$("$SSH_ASKPASS" "Password for 'https://$user@{server}': ") || exit 128
+    echo "<$user> <$secret>" > '{told}'
+    exit 0
+  fi
+done
+exec git "$@""#
+        );
+        self.use_git(cx, program(&self.root.join("git-that-asks"), &script));
+    }
+
+    fn with_window<R>(
+        &self,
+        cx: &mut TestAppContext,
+        act: impl FnOnce(&mut Workspace, &mut gpui_kit::Window, &mut gpui_kit::Context<Workspace>) -> R,
+    ) -> R {
+        let done = cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            self.workspace.update(cx, |w, cx| act(w, window, cx))
+        });
+        cx.run_until_parked();
+        done.unwrap()
+    }
+
+    fn view(&self, cx: &mut TestAppContext) -> Entity<RepoView> {
+        cx.update(|cx| self.workspace.read(cx).active_repo().cloned())
+            .expect("a repository is shown")
+    }
+
+    fn run(&self, cx: &mut TestAppContext, action: GitAction) {
+        let view = self.view(cx);
+        view.update(cx, |view, cx| view.run_action(action, cx));
+        cx.run_until_parked();
+    }
+
+    fn fetch(&self, cx: &mut TestAppContext) {
+        self.run(cx, GitAction::Fetch { remote: None });
+    }
+
+    fn clone(&self, cx: &mut TestAppContext, address: String) {
+        let request = CloneRequest {
+            address,
+            folder: self.root.join("copy"),
+            submodules: false,
+        };
+        self.with_window(cx, |workspace, window, cx| {
+            workspace.start_clone(request, window, cx)
+        });
+    }
+
+    fn show(&self, cx: &mut TestAppContext, tab: usize) {
+        self.with_window(cx, |workspace, window, cx| {
+            workspace.show_tab(tab, window, cx)
+        });
+    }
+
+    fn shows(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> bool {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.try_find(id).is_some()
+        })
+        .unwrap()
+    }
+
+    fn label(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> String {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.find(id).label().unwrap_or_default().to_owned()
+        })
+        .unwrap()
+    }
+
+    fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        let id = id.into();
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn press(&self, cx: &mut TestAppContext, key: &str) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    /// Types where the keyboard is.
+    fn type_here(&self, cx: &mut TestAppContext, text: &str) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.input(text, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    /// Fills the card from the keyboard alone.
+    fn answer(&self, cx: &mut TestAppContext, user: &str, secret: &str) {
+        self.type_here(cx, user);
+        self.press(cx, "enter");
+        self.type_here(cx, secret);
+        self.press(cx, "enter");
+    }
+
+    fn is_asked(&self, cx: &mut TestAppContext) -> bool {
+        self.shows(cx, "ask-confirm")
+    }
+
+    fn told(&self) -> String {
+        let told = std::fs::read_to_string(self.root.join("told"));
+        told.unwrap_or_default().trim_end().to_owned()
+    }
+}
+
+fn title(id: usize) -> (&'static str, usize) {
+    ("notification-title", id)
+}
+
+fn text(id: usize) -> (&'static str, usize) {
+    ("notification-text", id)
+}
+
+#[gpui_kit::test]
+fn a_fetch_goes_on_once_the_login_is_typed(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.fetch(cx);
+    let name = f.server.name().replace("http://", "");
+    assert_eq!(f.label(cx, "prompt-title"), format!("Sign in to {name}"));
+    let purpose = "For the fetch of origin.";
+    assert_eq!(f.label(cx, "ask-purpose"), purpose);
+    assert_eq!(f.label(cx, "ask-secret"), "Password or token");
+    // The address of the test starts with `http://`.
+    assert!(f.shows(cx, "ask-in-clear") && !f.shows(cx, "ask-make-token"));
+    // Nothing to send yet.
+    f.click(cx, "ask-confirm");
+    assert!(f.is_asked(cx));
+    f.answer(cx, "me", "token");
+    assert!(!f.is_asked(cx));
+    assert_eq!(f.label(cx, title(0)), "Fetch done");
+    assert_eq!(f.server.logins_tried(), 1);
+}
+
+#[gpui_kit::test]
+fn a_refused_login_is_said_and_its_name_is_kept(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.fetch(cx);
+    assert!(!f.shows(cx, "ask-refused"));
+    f.answer(cx, "me", "wrong");
+    let name = f.server.name().replace("http://", "");
+    let refused = format!("{name} refused this user name, or what goes with it.");
+    assert_eq!(f.label(cx, "ask-refused"), refused);
+    // The keyboard is in the only field to fill.
+    f.type_here(cx, "token");
+    f.click(cx, "ask-confirm");
+    assert_eq!(f.label(cx, title(0)), "Fetch done");
+}
+
+#[gpui_kit::test]
+fn giving_up_stops_without_an_error(cx: &mut TestAppContext) {
+    let f = open(cx);
+    for by_key in [true, false] {
+        f.fetch(cx);
+        assert!(f.is_asked(cx));
+        match by_key {
+            true => f.press(cx, "escape"),
+            false => f.click(cx, "ask-cancel"),
+        }
+        assert!(!f.is_asked(cx) && !f.shows(cx, title(0)));
+    }
+    assert_eq!(f.server.logins_tried(), 0);
+}
+
+#[gpui_kit::test]
+fn the_view_under_the_card_does_nothing(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.fetch(cx);
+    f.press(cx, "secondary-f");
+    f.press(cx, "secondary-p");
+    assert!(!f.shows(cx, "palette") && !f.shows(cx, "search-bar"));
+    // The keyboard has not left the card, and goes back where it was.
+    f.press(cx, "escape");
+    assert!(!f.is_asked(cx));
+    f.press(cx, "secondary-p");
+    assert!(f.shows(cx, "palette"));
+}
+
+#[gpui_kit::test]
+fn a_question_comes_under_the_palette_then_takes_the_keyboard(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let view = f.view(cx);
+    f.with_window(cx, |_, window, cx| {
+        let open = fluxio_app::ui::actions::TogglePalette;
+        window.dispatch_action(Box::new(open), cx);
+    });
+    assert!(f.shows(cx, "palette"));
+    view.update(cx, |view, cx| {
+        view.run_action(GitAction::Fetch { remote: None }, cx)
+    });
+    cx.run_until_parked();
+    // Still typed in the palette.
+    f.type_here(cx, "zz");
+    f.press(cx, "escape");
+    f.answer(cx, "me", "token");
+    assert_eq!(f.label(cx, title(0)), "Fetch done");
+}
+
+#[gpui_kit::test]
+fn a_secret_shows_only_when_asked(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.fetch(cx);
+    assert_eq!(f.label(cx, "ask-eye"), "Show what is typed");
+    f.click(cx, "ask-eye");
+    assert_eq!(f.label(cx, "ask-eye"), "Hide what is typed");
+}
+
+#[gpui_kit::test]
+fn a_tab_out_of_sight_says_that_it_waits(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.fetch(cx);
+    // The tab on screen shows the question itself.
+    assert!(!f.shows(cx, ("tab-asks", 1usize)));
+    f.show(cx, 0);
+    assert!(f.shows(cx, ("tab-asks", 1usize)) && !f.is_asked(cx));
+    f.show(cx, 1);
+    f.answer(cx, "me", "token");
+    assert_eq!(f.label(cx, title(0)), "Fetch done");
+    f.show(cx, 0);
+    assert!(!f.shows(cx, ("tab-asks", 1usize)));
+}
+
+#[gpui_kit::test]
+fn a_question_nobody_waits_for_leaves(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.fetch(cx);
+    let view = f.view(cx);
+    view.update(cx, |view, _| view.stop_network());
+    // Git takes a moment to stop, and the card looks from time to time.
+    for _ in 0..100 {
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        if !f.is_asked(cx) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!f.is_asked(cx) && !f.shows(cx, title(0)));
+}
+
+#[gpui_kit::test]
+fn a_known_site_wants_a_token_and_says_where_to_get_it(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.ask_for(cx, "github.com");
+    f.fetch(cx);
+    assert_eq!(f.label(cx, "prompt-title"), "Sign in to github.com");
+    assert_eq!(f.label(cx, "ask-secret"), "Access token");
+    assert!(!f.shows(cx, "ask-in-clear"));
+    f.click(cx, "ask-make-token");
+    let opened = cx.opened_url().unwrap();
+    assert!(
+        opened.starts_with("https://github.com/settings/personal-access-tokens/new?"),
+        "{opened}"
+    );
+    // A space is often copied with a token.
+    f.answer(cx, "me", " a-token ");
+    assert_eq!(f.told(), "<me> <a-token>");
+}
+
+#[gpui_kit::test]
+fn a_password_is_sent_as_it_is_typed(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.ask_for(cx, "github.company.test");
+    f.fetch(cx);
+    assert_eq!(f.label(cx, "ask-secret"), "Password or token");
+    f.answer(cx, "me", "é 'a\" ");
+    assert_eq!(f.told(), "<me> <é 'a\" >");
+}
+
+#[gpui_kit::test]
+fn a_login_without_the_right_can_be_changed(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.server.refuse(Some(403));
+    f.fetch(cx);
+    f.answer(cx, "me", "token");
+    assert_eq!(f.label(cx, title(0)), "The fetch failed");
+    let why = f.label(cx, text(0));
+    assert!(why.starts_with("me "), "{why}");
+    // The words of git stay at hand.
+    assert!(!f.shows(cx, ("notification-message", 0usize)));
+    f.click(cx, ("notification-details", 0usize));
+    let said = f.label(cx, ("notification-message", 0usize));
+    assert!(said.contains("403"), "{said}");
+    f.server.refuse(None);
+    f.click(cx, ("notification-login", 0usize));
+    f.answer(cx, "me", "token");
+    assert_eq!(f.label(cx, title(1)), "Fetch done");
+    assert!(!f.shows(cx, title(0)));
+}
+
+#[gpui_kit::test]
+fn a_login_written_in_the_address_is_changed_there(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let address = f.server.address("lib").replace("//", "//me:old@");
+    f.follow(&address);
+    let view = f.view(cx);
+    view.update(cx, |view, cx| view.reload(cx));
+    cx.run_until_parked();
+    f.fetch(cx);
+    assert!(!f.is_asked(cx));
+    let why = f.label(cx, text(0));
+    let end = "the address is what to change.";
+    assert!(why.ends_with(end) && !why.contains("old"), "{why}");
+    assert!(!f.shows(cx, ("notification-login", 0usize)));
+}
+
+#[gpui_kit::test]
+fn a_server_that_is_silent_can_be_tried_again(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let place = listener.local_addr().unwrap();
+    // Nobody listens there any more.
+    drop(listener);
+    f.follow(&format!("http://{place}/lib"));
+    f.fetch(cx);
+    let why = f.label(cx, text(0));
+    assert!(why.starts_with(&place.to_string()), "{why}");
+    f.follow(&f.server.address("lib"));
+    f.click(cx, ("notification-retry", 0usize));
+    f.answer(cx, "me", "token");
+    assert_eq!(f.label(cx, title(1)), "Fetch done");
+}
+
+#[gpui_kit::test]
+fn a_clone_asks_in_its_own_tab(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.clone(cx, f.server.address("lib"));
+    assert_eq!(f.label(cx, "ask-purpose"), "For the clone of copy.");
+    f.show(cx, 0);
+    assert!(f.shows(cx, ("tab-asks", 2usize)) && !f.is_asked(cx));
+    f.show(cx, 2);
+    f.answer(cx, "me", "token");
+    f.view(cx);
+    assert!(f.root.join("copy/.git").exists() && !f.is_asked(cx));
+}
+
+#[gpui_kit::test]
+fn a_clone_without_an_answer_leaves_nothing(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.clone(cx, f.server.address("lib"));
+    f.press(cx, "escape");
+    assert!(!f.root.join("copy").exists());
+    let clone = cx.update(|cx| f.workspace.read(cx).active_clone().cloned());
+    assert!(clone.is_none());
+}
+
+#[gpui_kit::test]
+fn whether_to_leave_a_clone_is_asked_before_its_login(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.clone(cx, f.server.address("lib"));
+    f.click(cx, ("tab-close", 2usize));
+    assert!(f.shows(cx, "clone-stay") && !f.is_asked(cx));
+    f.click(cx, "clone-stay");
+    f.answer(cx, "me", "token");
+    assert!(f.root.join("copy/.git").exists());
+}
+
+#[gpui_kit::test]
+fn a_clone_can_be_tried_with_another_login(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.server.refuse(Some(404));
+    f.clone(cx, f.server.address("lib"));
+    f.answer(cx, "me", "token");
+    let why = f.label(cx, "clone-explained");
+    assert!(why.contains(" me "), "{why}");
+    f.server.refuse(None);
+    f.click(cx, "clone-login");
+    f.answer(cx, "me", "token");
+    assert!(f.root.join("copy/.git").exists());
+}

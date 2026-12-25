@@ -41,6 +41,7 @@ impl Workspace {
             if let Some(from) = open.from {
                 from.focus(window, cx);
             }
+            self.answer_first(window, cx);
             return;
         }
         let mut menus = cx.get_menus().unwrap_or_default().into_iter();
@@ -64,10 +65,18 @@ impl Workspace {
             });
             fill(menu.separator(), &own.items, &from, window, cx)
         });
-        let closing = cx.subscribe(&view, |workspace, _, _: &DismissEvent, cx| {
-            workspace.menu = None;
-            cx.notify();
-        });
+        let closing = cx.subscribe_in(
+            &view,
+            window,
+            |workspace, _, _: &DismissEvent, window, cx| {
+                workspace.menu = None;
+                // Once the menus have given the keyboard back.
+                cx.defer_in(window, |workspace, window, cx| {
+                    workspace.answer_first(window, cx)
+                });
+                cx.notify();
+            },
+        );
         view.focus_handle(cx).focus(window, cx);
         self.menu = Some(OpenMenu {
             view,

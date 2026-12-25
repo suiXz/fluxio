@@ -4,6 +4,7 @@ pub mod about_window;
 pub mod actions;
 pub mod app_menu;
 pub mod app_window;
+pub mod ask_card;
 pub mod blame_view;
 pub mod branch_actions;
 mod center;

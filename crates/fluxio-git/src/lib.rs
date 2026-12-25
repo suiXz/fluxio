@@ -23,6 +23,7 @@ mod refs;
 pub mod reset;
 pub mod search;
 mod series;
+pub mod server;
 mod submodule;
 mod take_version;
 pub mod three_way;
