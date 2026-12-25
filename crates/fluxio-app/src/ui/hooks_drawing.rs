@@ -1,11 +1,15 @@
 //! How the window of the hooks looks.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use fluxio_core::{Hook, HookPlace, HookSet, HookSource, Timestamp};
-use fluxio_git::hook_run::{HookRun, HookTrouble};
+use fluxio_core::{HOOK_NAMES, Hook, HookPlace, HookSet, HookSource, Timestamp};
+use fluxio_git::actions::GitProblem;
+use fluxio_git::hook_run::{FailedHook, HookRun, HookTrouble};
+use fluxio_git::hooks::Room;
 use gpui_kit::component::input::Editor;
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme, Icon};
 use gpui_kit::{
     AnyElement, App, Context, FontWeight, SharedString, TestSupportExt, Window, div, prelude::*,
@@ -13,15 +17,19 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::branch_actions::{Look, backdrop, button, buttons};
-use super::hooks_window::{Closed, HooksWindow, Key, Shown};
+use super::hooks_window::{Closed, HooksWindow, Key, NewHook, Shown, Try, USUAL};
 use super::theme::{code_font, skin};
 use super::{form, icons, zoomed};
+use crate::i18n::explain_git_problem;
 use crate::model::format::{lasted, now_seconds, relative_date};
+use crate::model::hook_templates::Template;
 use crate::open_with::{AppKind, current_app};
 
 const WIDTH: f32 = 1000.;
 const HEIGHT: f32 = 640.;
 const LIST_WIDTH: f32 = 268.;
+/// How strong the color of a choice is, over the others.
+const CHOSEN: f32 = 0.4;
 
 /// Opens a file in the editor of the user.
 fn open_file(file: &Path, cx: &App) {
@@ -40,6 +48,16 @@ fn moment(name: &str) -> String {
 fn effect(name: &str) -> String {
     let name = name.replace('-', "_");
     t!(format!("hook.effect.{name}")).into_owned()
+}
+
+/// Why a hook that was tried did not end well.
+fn tried_badly(hook: &FailedHook) -> String {
+    let problem = GitProblem::Hook(Box::new(hook.clone()));
+    match hook.why {
+        HookTrouble::Refused => t!("hook.output.code", code = hook.code).into_owned(),
+        HookTrouble::Stopped => t!("hook.try.stopped").into_owned(),
+        _ => explain_git_problem(&problem),
+    }
 }
 
 /// How a hook last ended.
@@ -216,6 +234,14 @@ impl HooksWindow {
                     |page: &mut Self, _, cx| page.put_back(cx),
                 ))
         });
+        let add = self.can_add().then(|| {
+            let look = Look::Plain;
+            let add = |page: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                page.start_new(window, cx)
+            };
+            let add = button("hook-add", t!("hook.add.menu"), look, cx, add);
+            div().flex_none().flex().child(add)
+        });
         div()
             .flex_none()
             .w(zoomed(LIST_WIDTH))
@@ -238,6 +264,7 @@ impl HooksWindow {
                     .children(rows),
             )
             .children(removed)
+            .children(add)
             .into_any_element()
     }
 
@@ -323,6 +350,10 @@ impl HooksWindow {
                 )
         });
         let last = self.runs.get(&hook.name).map(last_run);
+        let last = last.or_else(|| hook.is_on.then(|| t!("hook.last.never").into_owned()));
+        let is_added = hook.is_on && self.added.as_ref() == Some(&Key::of(hook));
+        let added = is_added.then(|| t!("hook.add.done").into_owned());
+        let too_old = (hook.is_on && !self.can_try).then(|| t!("hook.try.too_old").into_owned());
         let note = |id, said: Option<String>, color| {
             said.map(|said| text(id, said).test_support().text_color(color))
         };
@@ -340,7 +371,12 @@ impl HooksWindow {
                 Some(editor) => page.child(editor),
                 None => page.child(div().flex_1()),
             })
-            .children(note("hook-last", last, muted))
+            .children(match &self.tried {
+                Some(tried) => Some(self.trial(tried, cx)),
+                None => note("hook-last", last, muted).map(IntoElement::into_any_element),
+            })
+            .children(note("hook-added", added, muted))
+            .children(note("hook-too-old", too_old, muted))
             .children(note("hook-failure", self.failure.clone(), danger))
             .child(self.hook_buttons(hook, is_changed, cx))
             .into_any_element()
@@ -375,6 +411,20 @@ impl HooksWindow {
                 move |_: &mut Self, _, cx| open_file(&file, cx),
             )
         });
+        let is_trying = matches!(self.tried, Some(Try::Runs { .. }));
+        let try_it = (hook.is_on && !is_changed).then(|| {
+            let look = match self.can_try && !is_trying {
+                true => Look::Plain,
+                false => Look::Off,
+            };
+            button(
+                "hook-try",
+                t!("hook.try.menu"),
+                look,
+                cx,
+                |page: &mut Self, _, cx| page.try_hook(cx),
+            )
+        });
         let save = is_changed.then(|| {
             button(
                 "hook-save",
@@ -390,7 +440,242 @@ impl HooksWindow {
             .items_center()
             .children(remove)
             .child(div().flex_1())
-            .child(buttons(open.into_iter().chain(save)))
+            .child(buttons(open.into_iter().chain(try_it).chain(save)))
+            .into_any_element()
+    }
+
+    /// A hook that is tried, then what came of it.
+    fn trial(&self, tried: &Try, cx: &Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let line = |said: String| text("hook-tried", said).test_support().flex_1().min_w_0();
+        match tried {
+            Try::Runs { hook, .. } => {
+                let said = match hook {
+                    Some(hook) if hook.is_stopping() => t!("hook.stopping", hook = hook.name),
+                    Some(hook) => t!("hook.try.runs_for", seconds = hook.seconds),
+                    None => t!("hook.try.runs"),
+                };
+                let stop = hook
+                    .as_ref()
+                    .filter(|hook| !hook.is_stopping())
+                    .map(|hook| {
+                        let hook = hook.clone();
+                        button(
+                            "hook-try-stop",
+                            t!("clone.stop"),
+                            Look::Plain,
+                            cx,
+                            move |_: &mut Self, _, cx| {
+                                hook.stop();
+                                cx.notify();
+                            },
+                        )
+                    });
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(Spinner::new().color(theme.link))
+                    .child(line(said.into_owned()))
+                    .children(stop)
+                    .into_any_element()
+            }
+            Try::Well(time) => div()
+                .flex()
+                .child(line(t!("hook.try.well", time = lasted(*time)).into_owned()))
+                .text_color(theme.success)
+                .into_any_element(),
+            Try::Failed(failure) => {
+                let (said, wrote) = match &failure.problem {
+                    Some(GitProblem::Hook(hook)) => (tried_badly(hook), hook.said.clone()),
+                    _ => (t!("hook.try.failed").into_owned(), failure.message.clone()),
+                };
+                let wrote = (!wrote.is_empty()).then(|| {
+                    div()
+                        .id("hook-tried-output")
+                        .test_support()
+                        .aria_label(wrote.clone())
+                        .max_h(zoomed(120.))
+                        .overflow_y_scroll()
+                        .p_2()
+                        .rounded(zoomed(skin(cx).row_radius))
+                        .bg(theme.muted)
+                        .font_family(code_font(cx))
+                        .text_xs()
+                        .child(wrote)
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().flex().text_color(theme.danger).child(line(said)))
+                    .children(wrote)
+                    .into_any_element()
+            }
+        }
+    }
+
+    /// The form of a new hook: when it runs, then what it does.
+    fn new_page(&self, new: &NewHook, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let (muted, border) = (theme.muted_foreground, theme.border);
+        let heading = |said: Cow<'static, str>| {
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(muted)
+                .child(said.into_owned())
+        };
+        let templates = Template::of(new.name).iter().enumerate();
+        let templates: Vec<_> = templates
+            .map(|(i, template)| self.template(i, *template, new, cx))
+            .collect();
+        let note = match new.room {
+            Room::Free => None,
+            Room::Lfs => Some(t!("hook.add.lfs")),
+            Room::Before(_) => Some(t!("hook.add.before")),
+            Room::Cut(..) => Some(t!("hook.add.cut")),
+            Room::Taken => Some(t!("hook.add.taken")),
+        };
+        let note = note.map(|note| text("hook-room", note.into_owned()));
+        let look = match new.room {
+            Room::Taken => Look::Off,
+            _ => Look::Main,
+        };
+        div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(heading(t!("hook.add.when")))
+            .child(self.moments(new, cx))
+            .child(heading(t!("hook.add.template")))
+            .child(div().flex().flex_wrap().gap_2().children(templates))
+            .child(
+                div()
+                    .id("hook-script")
+                    .test_support()
+                    .aria_label(new.editor.read(cx).value())
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .rounded(zoomed(skin(cx).row_radius))
+                    .border_1()
+                    .border_color(border)
+                    .child(Editor::new(&new.editor).appearance(false).h_full()),
+            )
+            .children(note.map(|note| note.test_support().text_color(muted)))
+            .child(buttons([
+                button(
+                    "hook-add-cancel",
+                    t!("branch.cancel"),
+                    Look::Plain,
+                    cx,
+                    |page: &mut Self, _, cx| page.leave_new(cx),
+                ),
+                button(
+                    "hook-add-confirm",
+                    t!("hook.add.confirm"),
+                    look,
+                    cx,
+                    |page: &mut Self, _, cx| page.add(cx),
+                ),
+            ]))
+            .into_any_element()
+    }
+
+    /// The moments of a new hook, two on each line.
+    fn moments(&self, new: &NewHook, cx: &mut Context<Self>) -> AnyElement {
+        let (muted, link) = (cx.theme().muted_foreground, cx.theme().link);
+        let names = match new.shows_others {
+            true => &HOOK_NAMES[USUAL..2 * USUAL],
+            false => &HOOK_NAMES[..USUAL],
+        };
+        let cell = |id: usize, title: String, note: String, is_chosen: bool| {
+            let theme = cx.theme();
+            div()
+                .id(("hook-moment-choice", id))
+                .test_support()
+                .aria_label(format!("{title}, {note}"))
+                .aria_selected(is_chosen)
+                .flex_1()
+                .min_w_0()
+                .px_3()
+                .py_1()
+                .rounded(zoomed(skin(cx).row_radius))
+                .cursor_pointer()
+                .bg(if is_chosen {
+                    theme.primary.opacity(CHOSEN)
+                } else {
+                    theme.muted
+                })
+                .child(
+                    div()
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(title),
+                )
+                .child(div().truncate().text_xs().text_color(muted).child(note))
+        };
+        let mut cells: Vec<AnyElement> = Vec::new();
+        for (i, name) in names.iter().enumerate() {
+            let chosen = cell(i, moment(name), (*name).to_owned(), new.name == *name);
+            let choose = cx.listener(move |page, _, window, cx| {
+                page.choose_moment(name, window, cx);
+            });
+            cells.push(chosen.on_click(choose).into_any_element());
+        }
+        let (title, note) = match new.shows_others {
+            true => (t!("hook.add.usual"), t!("hook.add.usual_note")),
+            false => (t!("hook.add.others"), t!("hook.add.others_note")),
+        };
+        let others = cell(USUAL, title.into_owned(), note.into_owned(), false)
+            .text_color(link)
+            .on_click(cx.listener(|page, _, window, cx| page.show_other_moments(window, cx)));
+        cells.push(others.into_any_element());
+        let mut cells = cells.into_iter();
+        let mut lines = Vec::new();
+        while let Some(left) = cells.next() {
+            lines.push(div().flex().gap_2().child(left).children(cells.next()));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .children(lines)
+            .into_any_element()
+    }
+
+    fn template(
+        &self,
+        id: usize,
+        template: Template,
+        new: &NewHook,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        let is_chosen = new.template == template;
+        div()
+            .id(("hook-template", id))
+            .test_support()
+            .aria_label(template.name())
+            .aria_selected(is_chosen)
+            .px_3()
+            .py_1()
+            .rounded_full()
+            .cursor_pointer()
+            .bg(if is_chosen {
+                theme.primary.opacity(CHOSEN)
+            } else {
+                theme.muted
+            })
+            .on_click(cx.listener(move |page, _, window, cx| {
+                page.choose_template(template, window, cx);
+            }))
+            .child(template.name())
             .into_any_element()
     }
 
@@ -498,6 +783,7 @@ impl Render for HooksWindow {
         self.follow_script(window, cx);
         let body = self.set.as_ref().map(|set| {
             let page = match (&self.shown, self.hook()) {
+                (Some(Shown::New), _) if let Some(new) = &self.new_hook => self.new_page(new, cx),
                 (_, Some(hook)) => self.hook_page(hook, cx),
                 (Some(Shown::LargeFiles), _) => self.lfs_page(set, cx),
                 _ => {

@@ -14,6 +14,7 @@ use fluxio_git::actions::{Git, GitAction, GitFailure, GitProblem, MergeMode};
 use fluxio_git::ask::{News, Work};
 use fluxio_git::hook_run::{FailedHook, HookRun, HookTrouble, RunningHook};
 use fluxio_git::programs::TerminalEnv;
+use fluxio_git::try_hook::Trial;
 
 /// Writes a file next to the repository once a stopped hook should be long gone.
 const LONG: &str = "echo checking; (sleep 4; echo late > ../late) & wait";
@@ -115,21 +116,26 @@ impl Fixture {
             let root = root.clone();
             Git { program, env, root }.run_until(&action, &cancelled)
         });
-        let mut heard = Heard::default();
-        while let Some(news) = work.next() {
-            match news {
-                News::Hook(Some(hook)) => {
-                    slow(&hook);
-                    heard.slow.push(hook.name);
-                }
-                News::HooksRan(runs) => heard.runs = runs,
-                News::HookFailed(hook) => heard.late = Some(*hook),
-                News::Ended(result) => heard.result = Some(result),
-                _ => {}
-            }
-        }
-        heard
+        hear(work, slow)
     }
+}
+
+/// Follows work to its end; `slow` hears of each hook that takes long.
+fn hear(work: Work<()>, slow: impl Fn(&RunningHook)) -> Heard {
+    let mut heard = Heard::default();
+    while let Some(news) = work.next() {
+        match news {
+            News::Hook(Some(hook)) => {
+                slow(&hook);
+                heard.slow.push(hook.name);
+            }
+            News::HooksRan(runs) => heard.runs = runs,
+            News::HookFailed(hook) => heard.late = Some(*hook),
+            News::Ended(result) => heard.result = Some(result),
+            _ => {}
+        }
+    }
+    heard
 }
 
 #[derive(Default)]
@@ -417,4 +423,38 @@ fn the_hooks_that_git_runs_are_listed() {
     assert!(active().is_empty());
     git(&fixture.root, &["config", "core.hooksPath", "shared"]);
     assert_eq!(active(), ["pre-commit"]);
+}
+
+fn try_hook(fixture: &Fixture, name: &str) -> Heard {
+    let trial = Trial {
+        git: "git".into(),
+        root: fixture.root.clone(),
+        name: name.into(),
+    };
+    let work = Work::<()>::start(
+        None,
+        Path::new("git"),
+        TerminalEnv::default(),
+        move |env, _| trial.run(&env, &AtomicBool::new(false)),
+    );
+    hear(work, |_| {})
+}
+
+#[test]
+fn a_hook_is_tried_without_a_commit() {
+    let fixture = Fixture::new();
+    fixture.hook("commit-msg", "grep -q . \"$1\" && echo typed > \"$1\"");
+    let head = fixture.head();
+    let heard = try_hook(&fixture, "commit-msg");
+    assert!(heard.is_done());
+    assert_eq!(heard.runs[0].why, None);
+    assert_eq!(fixture.head(), head);
+}
+
+#[test]
+fn a_hook_that_fails_when_tried_says_why() {
+    let fixture = Fixture::new();
+    fixture.hook("post-checkout", "echo \"flag $3\"; exit 2");
+    let (hook, _) = try_hook(&fixture, "post-checkout").refusal();
+    assert_eq!((hook.code, hook.said.as_str()), (2, "flag 1"));
 }

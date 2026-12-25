@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use fluxio_core::{HOOK_NAMES, Hook, HookPlace, HookSet, HookSource};
 use gix::config::Source;
 
-use crate::actions::large_files::{calls_lfs, with_call};
+use crate::actions::large_files::{calls_lfs, shell_script, with_call};
 use crate::convert::text;
 use crate::programs::TerminalEnv;
 use crate::{host, process};
@@ -14,6 +14,8 @@ use crate::{host, process};
 /// Added to the name of a hook that git must not run.
 const OFF: &str = ".disabled";
 const PRE_PUSH: &str = "pre-push";
+/// The ones that Git LFS writes.
+const OF_LFS: [&str; 4] = [PRE_PUSH, "post-checkout", "post-commit", "post-merge"];
 /// The folder of Husky, that its own scripts look in.
 const HUSKY: &str = ".husky";
 
@@ -92,8 +94,9 @@ pub(crate) fn all(repo: &gix::Repository) -> HookSet {
         place: place(repo, &folder, root),
         ..Default::default()
     };
-    let is_husky = folder.ends_with(Path::new(HUSKY).join("_"));
-    if is_husky && let Some(own) = folder.parent() {
+    if is_husky(&folder)
+        && let Some(own) = folder.parent()
+    {
         for name in HOOK_NAMES {
             let file = own.join(name);
             if file.is_file() {
@@ -277,7 +280,11 @@ pub fn turn(hook: &Hook, on: bool) -> Result<PathBuf> {
     std::fs::rename(&hook.file, &to)?;
     if on {
         // Git LFS must still be called when it was in the meantime.
-        let both = with_call(script).filter(|_| there_is_lfs);
+        let both = match there_is_lfs && !calls_lfs(script) {
+            true if hook.name == PRE_PUSH => with_call(script),
+            true => Some(before_lfs(script, &hook.name)),
+            false => None,
+        };
         both.map_or(Ok(()), |both| std::fs::write(&to, both))?;
         host::set_executable(&to, true)?;
     } else {
@@ -323,16 +330,90 @@ pub fn put_back(hook: &Hook) -> Result<()> {
     save(&hook.file, hook.script.as_deref().unwrap_or_default())
 }
 
+/// What stands at a moment where a new hook is wanted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Room {
+    Free,
+    /// Git LFS has its hook there: it is called after the new lines.
+    Lfs,
+    /// A script, which goes on after the new lines.
+    Before(String),
+    /// A script that was cut, and its file: it runs again after the new lines.
+    Cut(String, PathBuf),
+    /// A hook that must be changed itself.
+    Taken,
+}
+
+pub fn room(set: &HookSet, name: &str) -> Room {
+    let is_file = |hook: &&Hook| !matches!(hook.source, HookSource::Settings { .. });
+    let there = set.hooks.iter().filter(is_file);
+    match there.into_iter().find(|hook| hook.name == name) {
+        Some(hook) if hook.can_be_changed() => {
+            let script = hook.script.as_deref().unwrap_or_default();
+            // The scripts of Husky have no first line.
+            let is_shell = shell_script(script).is_some() || hook.source == HookSource::Husky;
+            match is_shell {
+                true if hook.is_on => Room::Before(script.to_owned()),
+                true => Room::Cut(script.to_owned(), hook.file.clone()),
+                false => Room::Taken,
+            }
+        }
+        Some(_) => Room::Taken,
+        None if set.of_lfs.iter().any(|lfs| lfs == name) => Room::Lfs,
+        None => Room::Free,
+    }
+}
+
+/// The new lines, then what was there: nothing of it is lost.
+pub fn joined(script: &str, room: &Room, name: &str) -> String {
+    match room {
+        Room::Free | Room::Taken => script.to_owned(),
+        Room::Lfs => before_lfs(script, name),
+        Room::Before(there) | Room::Cut(there, _) => {
+            let (_, new) = shell_script(script).unwrap_or_default();
+            let new = new.trim_end();
+            match shell_script(there) {
+                Some((first, rest)) => format!("{first}\n{new}\n\n{}", rest.trim_start()),
+                None => format!("{new}\n\n{}", there.trim_start()),
+            }
+        }
+    }
+}
+
+/// Writes a new hook, with what `joined` gave.
+pub fn add(file: &Path, script: &str, room: &Room) -> Result<()> {
+    save(file, script)?;
+    match room {
+        Room::Cut(_, there) if there != file => std::fs::remove_file(there),
+        _ => Ok(()),
+    }
+}
+
+fn before_lfs(script: &str, name: &str) -> String {
+    format!("{}\n\ngit lfs {name} \"$@\"\n", script.trim_end())
+}
+
+/// Where to write a new hook.
+pub fn file_of(set: &HookSet, name: &str) -> PathBuf {
+    match set.folder.parent().filter(|_| is_husky(&set.folder)) {
+        Some(own) => own.join(name),
+        None => set.folder.join(name),
+    }
+}
+
+/// Whether git finds the hooks through Husky.
+fn is_husky(folder: &Path) -> bool {
+    folder.ends_with(Path::new(HUSKY).join("_"))
+}
+
 /// Large files must still be sent once a hook that also did it is gone.
 fn leave_lfs(hook: &Hook) -> Result<()> {
     let calls = hook.script.as_deref().is_some_and(calls_lfs);
-    if hook.name != PRE_PUSH || !calls {
+    let name = hook.name.as_str();
+    if !OF_LFS.contains(&name) || !calls {
         return Ok(());
     }
-    save(
-        &hook.file.with_file_name(PRE_PUSH),
-        &script_of_lfs(PRE_PUSH),
-    )
+    save(&hook.file.with_file_name(name), &script_of_lfs(name))
 }
 
 /// What Git LFS writes itself.

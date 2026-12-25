@@ -145,18 +145,21 @@ pub(crate) fn calls_lfs(hook: &str) -> bool {
 /// The hook, once it calls Git LFS before the rest; nothing when it does already, or is not
 /// written for a shell.
 pub(crate) fn with_call(hook: &str) -> Option<String> {
-    let end = hook.find('\n').unwrap_or(hook.len());
-    let (first, rest) = hook.split_at(end);
+    let (first, rest) = shell_script(hook).filter(|_| !calls_lfs(hook))?;
+    Some(format!("{first}{CALL}{rest}"))
+}
+
+/// The first line of a script written for a shell, and the others.
+pub(crate) fn shell_script(script: &str) -> Option<(&str, &str)> {
+    let end = script.find('\n').unwrap_or(script.len());
+    let (first, rest) = script.split_at(end);
     let mut words = first.trim_end().strip_prefix("#!")?.split_whitespace();
     let mut shell = words.next()?.rsplit('/').next()?;
     if shell == "env" {
         shell = words.next()?;
     }
-    if !SHELLS.contains(&shell) || calls_lfs(hook) {
-        return None;
-    }
     let rest = rest.strip_prefix('\n').unwrap_or(rest);
-    Some(format!("{first}{CALL}{rest}"))
+    SHELLS.contains(&shell).then_some((first, rest))
 }
 
 /// Reads the `push id => path` lines of Git LFS.

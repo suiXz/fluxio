@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use common::{git, make_demo};
 use fluxio_core::{Hook, HookPlace, HookSet, HookSource, RepositoryReader};
+use fluxio_git::hooks::{Room, file_of, joined, room};
 use fluxio_git::{GixRepository, hooks};
 
 const CHECK: &str = "#!/bin/sh\ncargo fmt --check\n";
@@ -200,4 +201,69 @@ fn a_hook_of_the_settings_is_cut_for_this_repository_alone() {
     let env = Default::default();
     hooks::turn_setting(Path::new("git"), &env, &fixture.root, "format", false).unwrap();
     assert!(!fixture.only().is_on);
+}
+
+const NEW: &str = "#!/bin/sh\necho new\n";
+
+#[test]
+fn new_lines_go_before_what_is_there() {
+    let fixture = Fixture::new();
+    assert_eq!(room(&fixture.all(), "pre-commit"), Room::Free);
+    fixture.write(".git/hooks/pre-commit", "#!/bin/bash\n\nmake check\n");
+    let there = room(&fixture.all(), "pre-commit");
+    let both = joined(NEW, &there, "pre-commit");
+    assert_eq!(both, "#!/bin/bash\necho new\n\nmake check\n");
+}
+
+#[test]
+fn git_lfs_is_called_after_new_lines_and_comes_back_without_them() {
+    let fixture = Fixture::new();
+    let lfs = LFS.replace("pre-push", "post-checkout");
+    fixture.write(".git/hooks/post-checkout", &lfs);
+    let there = room(&fixture.all(), "post-checkout");
+    assert_eq!(there, Room::Lfs);
+    let both = joined(NEW, &there, "post-checkout");
+    assert_eq!(both, format!("{NEW}\ngit lfs post-checkout \"$@\"\n"));
+    let file = fixture.write(".git/hooks/post-checkout", &both);
+    let hook = fixture.only();
+    hooks::turn(&hook, false).unwrap();
+    assert!(!read(&file).contains("new") && read(&file).contains("git lfs post-checkout"));
+    // Turned on again, a script that did not call it does.
+    std::fs::write(file.with_extension("disabled"), NEW).unwrap();
+    hooks::turn(&fixture.only(), true).unwrap();
+    assert_eq!(read(&file), both);
+}
+
+#[test]
+fn a_script_that_was_cut_comes_back_after_new_lines() {
+    let fixture = Fixture::new();
+    let cut = fixture.write(".git/hooks/pre-commit.disabled", CHECK);
+    let all = fixture.all();
+    let there = room(&all, "pre-commit");
+    let both = joined(NEW, &there, "pre-commit");
+    hooks::add(&file_of(&all, "pre-commit"), &both, &there).unwrap();
+    let hook = fixture.only();
+    assert!(hook.is_on && !cut.exists());
+    let script = hook.script.unwrap();
+    assert_eq!(script, format!("{NEW}\ncargo fmt --check\n"));
+}
+
+#[test]
+fn nothing_is_added_to_what_is_not_for_a_shell() {
+    let fixture = Fixture::new();
+    fixture.write(".git/hooks/commit-msg", "#!/usr/bin/env python3\nprint()\n");
+    assert_eq!(room(&fixture.all(), "commit-msg"), Room::Taken);
+}
+
+#[test]
+fn a_hook_for_husky_goes_with_its_scripts() {
+    let fixture = Fixture::new();
+    git(&fixture.root, &["config", "core.hooksPath", ".husky/_"]);
+    std::fs::create_dir_all(fixture.root.join(".husky/_")).unwrap();
+    std::fs::write(fixture.root.join(".husky/pre-commit"), "npm test\n").unwrap();
+    let all = fixture.all();
+    let file = file_of(&all, "pre-push");
+    assert!(file.ends_with(".husky/pre-push"), "{file:?}");
+    let there = room(&all, "pre-commit");
+    assert_eq!(joined(NEW, &there, "pre-commit"), "echo new\n\nnpm test\n");
 }

@@ -8,6 +8,7 @@ pub mod file_tree;
 pub mod format;
 pub mod geometry;
 pub mod graph_column;
+pub mod hook_templates;
 pub mod line_map;
 pub mod merge_result;
 pub mod palette_search;

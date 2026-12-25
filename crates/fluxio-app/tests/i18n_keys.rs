@@ -234,21 +234,22 @@ fn literals(line: &str) -> Vec<String> {
 }
 
 /// Names written like keys in the code: files, and Fluxio itself for the desktops of Linux.
-const NAMES: [&str; 7] = [
+const NAMES: [&str; 8] = [
     "cargo.lock",
     "cmakelists.txt",
     "composer.lock",
     "io.github.suixz.fluxio",
     "licenses.txt",
+    "package.json",
     "settings.backup.json",
     "settings.json",
 ];
 
-/// How the programs of Windows end: their names are written like keys too.
-const PROGRAMS: [&str; 2] = [".bat", ".exe"];
+/// How the programs of Windows and the files of projects end: their names are written like keys too.
+const ENDINGS: [&str; 7] = [".bat", ".exe", ".lock", ".mod", ".sum", ".toml", ".txt"];
 
 fn is_a_name(literal: &str) -> bool {
-    NAMES.contains(&literal) || PROGRAMS.iter().any(|end| literal.ends_with(end))
+    NAMES.contains(&literal) || ENDINGS.iter().any(|end| literal.ends_with(end))
 }
 
 /// Whether `key` fits `pattern`, where a `{…}` segment stands for any segment.
