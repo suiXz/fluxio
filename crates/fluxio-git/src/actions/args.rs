@@ -26,6 +26,11 @@ impl GitAction {
             GitAction::RestoreBranch { branch, at, .. } => {
                 vec!["branch", "--no-track", branch, at.as_str()]
             }
+            GitAction::SetUpstream {
+                branch,
+                upstream: Some(upstream),
+            } => vec!["branch", "--set-upstream-to", upstream, branch],
+            GitAction::SetUpstream { branch, .. } => vec!["branch", "--unset-upstream", branch],
             GitAction::AddRemote { name, address } => vec!["remote", "add", "--", name, address],
             GitAction::RenameRemote { from, to } => vec!["remote", "rename", "--", from, to],
             GitAction::SetRemoteAddress {

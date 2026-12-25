@@ -30,6 +30,7 @@ use super::submodule_actions::{SubmodulePrompt, submodule_card};
 use super::tag_actions::{TagPrompt, is_tag_push, tag_card, tag_push_message};
 use super::theme::{code_font, skin};
 use super::undo::MessageMove;
+use super::upstream_prompt::{UpstreamPrompt, upstream_card};
 use super::working::files_label;
 use super::worktree_actions::{WorktreePrompt, worktree_card};
 use super::zoomed;
@@ -57,6 +58,7 @@ pub enum Prompt {
     Reset(ResetPrompt),
     Destination(DestinationPrompt),
     PushTo(PushToPrompt),
+    Upstream(UpstreamPrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -134,6 +136,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Create { branch, .. } => t!("branch.failed.create", name = branch),
         GitAction::Rename { from, .. } => t!("branch.failed.rename", name = from),
         GitAction::Delete { branch, .. } => t!("branch.failed.delete", name = branch),
+        GitAction::SetUpstream { .. } => t!("upstream.failed"),
         GitAction::AddRemote { name, .. } => t!("remote.failed.add", name = name),
         GitAction::RenameRemote { from: name, .. } | GitAction::SetRemoteAddress { name, .. } => {
             t!("remote.failed.edit", name = name)
@@ -517,6 +520,7 @@ impl RepoView {
             // Answered by a click on one of them.
             Prompt::Destination(_) => None,
             Prompt::PushTo(prompt) => self.prompted_push(prompt, cx),
+            Prompt::Upstream(prompt) => self.prompted_upstream(prompt),
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
             Prompt::Worktree(prompt) => self.prompted_worktree(prompt, cx),
             Prompt::Submodule(prompt) => self.prompted_submodule(prompt, cx),
@@ -1019,6 +1023,7 @@ pub(super) fn render_prompt(
                             | Prompt::Submodule(_)
                             | Prompt::Remote(_)
                             | Prompt::PushTo(_)
+                            | Prompt::Upstream(_)
                     )
                 );
                 let erases = matches!(&view.prompt, Some(Prompt::Reset(prompt)) if prompt.erases());
@@ -1036,6 +1041,7 @@ pub(super) fn render_prompt(
         Prompt::Reset(prompt) => reset_card(view, prompt, card, cx).into_any_element(),
         Prompt::Destination(prompt) => destination_card(view, prompt, card, cx).into_any_element(),
         Prompt::PushTo(prompt) => push_to_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Upstream(prompt) => upstream_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
             .child(title(confirm.title.clone()))
             .child(

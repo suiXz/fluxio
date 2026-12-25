@@ -28,6 +28,8 @@ pub enum RefAction {
     PushBranch,
     /// Sends a branch where the user says.
     PushTo,
+    /// Chooses the remote branch it follows.
+    SetUpstream,
     /// Sends a tag to this remote.
     Push(String),
     Hide,
@@ -98,6 +100,8 @@ impl RefAction {
             RefAction::Delete => t!("refs_menu.delete", locale = language),
             RefAction::PushBranch => t!("push.button", locale = language),
             RefAction::PushTo => t!("push.to.menu", locale = language),
+            // With the followed branch: `ref_command` knows it.
+            RefAction::SetUpstream => t!("upstream.menu", locale = language),
             RefAction::Push(remote) => {
                 t!(
                     "tag.push.menu",
@@ -143,6 +147,13 @@ impl RepoView {
             let state = self.snapshot().and_then(|s| s.branch_state(&git_ref.name));
             let ahead = state.map_or(0, |state| state.ahead);
             let name = |language: &str| counts_of(t!("push.button", locale = language), "↑", ahead);
+            (command.label, command.other_name) = names(name);
+        }
+        let followed = self.followed_name(&git_ref.name);
+        if let Some(followed) = followed.filter(|_| action == RefAction::SetUpstream) {
+            let name = |language: &str| {
+                t!("upstream.menu_with", locale = language, name = followed).into_owned()
+            };
             (command.label, command.other_name) = names(name);
         }
         command
@@ -191,7 +202,14 @@ impl RepoView {
         }
         let mut groups = vec![self.all_of(git_ref, actions)];
         if git_ref.kind == RefKind::LocalBranch {
-            groups.push(self.all_of(git_ref, [RefAction::PushBranch, RefAction::PushTo]));
+            groups.push(self.all_of(
+                git_ref,
+                [
+                    RefAction::PushBranch,
+                    RefAction::PushTo,
+                    RefAction::SetUpstream,
+                ],
+            ));
             groups.push(self.all_of(git_ref, [RefAction::Rename, RefAction::Delete]));
         }
         if !self.is_current_ref(git_ref) {
@@ -245,6 +263,10 @@ impl RepoView {
                 let none = self.remotes().is_empty();
                 none.then(|| t!("palette.why.no_remote").into_owned())
             }
+            RefAction::SetUpstream => {
+                let none = !self.can_change_upstream(&git_ref.name);
+                none.then(|| t!("palette.why.no_remote_branch").into_owned())
+            }
             RefAction::Delete if git_ref.kind != RefKind::Tag => current().or_else(elsewhere),
             _ => None,
         }
@@ -276,6 +298,7 @@ impl RepoView {
             RefAction::Delete => self.ask_delete(name, window, cx),
             RefAction::PushBranch => self.push_branch(name, cx),
             RefAction::PushTo => self.ask_push_to(name, window, cx),
+            RefAction::SetUpstream => self.ask_upstream(name, window, cx),
             RefAction::Push(remote) => {
                 let push = GitAction::PushTag {
                     name: name.to_owned(),

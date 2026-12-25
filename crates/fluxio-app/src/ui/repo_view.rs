@@ -457,6 +457,8 @@ impl RepoView {
             prompt.focus(window, cx);
         } else if let Some(Prompt::PushTo(prompt)) = &self.prompt {
             prompt.focus(window, cx);
+        } else if let Some(Prompt::Upstream(prompt)) = &self.prompt {
+            prompt.focus(window, cx);
         } else {
             self.focus_center(window, cx);
         }

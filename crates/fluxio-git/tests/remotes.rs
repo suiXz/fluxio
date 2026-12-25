@@ -703,3 +703,24 @@ fn a_remote_named_like_an_option_never_reaches_git() {
     let problem = failure.unwrap_err().problem;
     assert!(matches!(problem, Some(GitProblem::InvalidName(_))));
 }
+
+#[test]
+fn a_branch_follows_the_one_chosen_or_none() {
+    let fixture = fixture();
+    let set = |upstream: Option<&str>| {
+        let upstream = upstream.map(str::to_owned);
+        let branch = "main".into();
+        fixture
+            .user
+            .run(&GitAction::SetUpstream { branch, upstream })
+    };
+    let followed = || fixture.tracking("main").upstream.map(|u| u.name);
+    // A local branch of the same short name is not mistaken for it.
+    git(&fixture.demo, &["branch", "origin/feature/export"]);
+    set(Some("refs/remotes/origin/feature/export")).unwrap();
+    assert_eq!(followed().as_deref(), Some("origin/feature/export"));
+    set(None).unwrap();
+    assert_eq!(followed(), None);
+    assert!(set(Some("refs/remotes/origin/never")).is_err());
+    assert!(set(Some("--unset-upstream")).is_err());
+}

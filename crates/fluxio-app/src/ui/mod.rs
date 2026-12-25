@@ -62,6 +62,7 @@ pub mod theme_picker;
 pub mod toolbar;
 pub mod uncommit;
 pub mod undo;
+mod upstream_prompt;
 pub mod welcome;
 pub mod working;
 pub mod workspace;

@@ -125,6 +125,9 @@ impl GitAction {
             GitAction::Delete { branch, at } => Facts::named([branch])
                 .ids([at])
                 .seen(Seen::Branch(branch, at)),
+            GitAction::SetUpstream { branch, upstream } => {
+                Facts::named([branch].into_iter().chain(upstream))
+            }
             GitAction::RestoreBranch {
                 branch,
                 at,
