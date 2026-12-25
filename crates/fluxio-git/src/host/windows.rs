@@ -13,6 +13,11 @@ pub const GIT: &str = "git.exe";
 /// `CREATE_NO_WINDOW`: a console would flash at each git command.
 const NO_WINDOW: u32 = 0x0800_0000;
 
+/// One watch covers everything below a folder: no need to count them.
+pub fn watch_limit() -> Option<usize> {
+    None
+}
+
 /// Where git usually is: installed for everyone, for the user, or by Scoop.
 pub fn git_places() -> Vec<PathBuf> {
     let places = [
