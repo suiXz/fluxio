@@ -300,11 +300,14 @@ pub(super) fn tag_card(
         ]))
 }
 
-/// Whether git says, for this action, what it did to each tag.
-pub(super) fn is_tag_push(action: &GitAction) -> bool {
+/// Whether git says, for this action, what it did to each tag or branch.
+pub(super) fn is_reported(action: &GitAction) -> bool {
     matches!(
         action,
-        GitAction::PushTag { .. } | GitAction::PushTags { .. } | GitAction::DeleteRemoteTag { .. }
+        GitAction::PushTag { .. }
+            | GitAction::PushTags { .. }
+            | GitAction::DeleteRemoteTag { .. }
+            | GitAction::DeleteRemoteBranch { .. }
     )
 }
 

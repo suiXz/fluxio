@@ -17,14 +17,54 @@ pub struct PushReport {
 }
 
 impl Git {
-    /// Sends tags, or deletes one on the remote, and says what happened to each.
+    /// Sends tags, or deletes one or a branch on the remote, and says what happened to each.
     pub fn push_report(
         &self,
         action: &GitAction,
         cancelled: &AtomicBool,
     ) -> Result<PushReport, GitFailure> {
         check_names(action)?;
-        self.told(action, |git| git.push_tags(action, cancelled))
+        self.told(action, |git| match action {
+            GitAction::DeleteRemoteBranch { .. } => git.delete_on_remote(action, cancelled),
+            _ => git.push_tags(action, cancelled),
+        })
+    }
+
+    /// Deletes a branch on a remote, or what is left of it here when it was gone already.
+    pub(super) fn delete_on_remote(
+        &self,
+        action: &GitAction,
+        cancelled: &AtomicBool,
+    ) -> Result<PushReport, GitFailure> {
+        let GitAction::DeleteRemoteBranch { name, remote, .. } = action else {
+            return Ok(PushReport::default());
+        };
+        let mut command = self.command();
+        command.args(action.args()).args(action.last_args());
+        let refused = match self.launch_output(&mut command, None, cancelled, true) {
+            Ok(said) => return Ok(push_report(&said[1])),
+            Err(failure) => failure,
+        };
+        if !is_rejected(&refused.message) {
+            return Err(refused);
+        }
+        // Git says the same of a branch that has moved and of one that is not there.
+        let mut command = self.command();
+        command.args(["ls-remote", "--", remote, &format!("refs/heads/{name}")]);
+        let there = self.launch_output(&mut command, None, cancelled, true)?;
+        if !there[1].trim().is_empty() {
+            return Err(GitProblem::DeletedMoved.into());
+        }
+        let trace = format!("refs/remotes/{remote}/{name}");
+        self.launch(
+            self.command().args(["update-ref", "-d", &trace]),
+            None,
+            cancelled,
+        )?;
+        Ok(PushReport {
+            absent: vec![name.clone()],
+            ..Default::default()
+        })
     }
 
     pub(super) fn push_tags(

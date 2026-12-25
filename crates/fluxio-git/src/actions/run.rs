@@ -136,6 +136,9 @@ impl Git {
             GitAction::PushTag { .. }
             | GitAction::PushTags { .. }
             | GitAction::DeleteRemoteTag { .. } => self.push_tags(action, cancelled).map(drop),
+            GitAction::DeleteRemoteBranch { .. } => {
+                self.delete_on_remote(action, cancelled).map(drop)
+            }
             GitAction::AddWorktree { path, .. } | GitAction::RemoveWorktree { path, .. } => {
                 self.worktree(action, path, cancelled)
             }
@@ -150,6 +153,7 @@ impl Git {
             | GitAction::Rename { .. }
             | GitAction::Delete { .. }
             | GitAction::SetUpstream { .. }
+            | GitAction::RestoreRemoteBranch { .. }
             | GitAction::MoveBranch { .. }
             | GitAction::UndoTo { .. }
             | GitAction::MoveHead { .. }
@@ -238,6 +242,9 @@ impl Git {
             match action {
                 GitAction::Push { .. } => return GitProblem::PushRejected.into(),
                 GitAction::ForcePush { .. } => return GitProblem::RemoteMoved.into(),
+                GitAction::RestoreRemoteBranch { .. } => {
+                    return GitProblem::BranchOnRemote.into();
+                }
                 _ => {}
             }
         }

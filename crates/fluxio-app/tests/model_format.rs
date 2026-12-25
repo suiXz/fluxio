@@ -109,6 +109,7 @@ fn a_remote_shows_its_addresses_without_their_password() {
         name: "origin".into(),
         addresses: vec!["https://me:secret@a.test/x.git".into()],
         push_addresses: Vec::new(),
+        default_branch: None,
     };
     assert_eq!(remote_summary(&remote), "https://•••@a.test/x.git");
     remote.push_addresses = vec!["git@b.test:x.git".into()];

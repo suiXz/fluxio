@@ -87,6 +87,8 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::LocalChanges => t!("pull.local_changes"),
         GitProblem::PushRejected => t!("push.rejected"),
         GitProblem::RemoteMoved => t!("push.force.moved"),
+        GitProblem::DeletedMoved => t!("branch.remote.moved"),
+        GitProblem::BranchOnRemote => t!("branch.remote.exists"),
         GitProblem::ChangedSince(_) => t!("undo.changed_since"),
         GitProblem::FilesInTheWay(_) => t!("reset.in_the_way"),
         GitProblem::IntentToAdd(_) => t!("reset.intent_to_add"),

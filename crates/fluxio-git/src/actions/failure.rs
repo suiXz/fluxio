@@ -77,6 +77,10 @@ pub enum GitProblem {
     PushRejected,
     /// The remote branch is not the one seen here any more: a force push would lose more.
     RemoteMoved,
+    /// The remote branch to delete has commits never seen here.
+    DeletedMoved,
+    /// Somebody has made again the remote branch to bring back.
+    BranchOnRemote,
     /// A merge asked to only move forward meets branches that have diverged.
     CannotFastForward,
     /// Files are staged: they would end up in the result.

@@ -232,6 +232,7 @@ fn a_remote_without_a_branch_is_listed_too() {
         name: name.into(),
         addresses: vec![format!("/srv/{name}")],
         push_addresses: Vec::new(),
+        default_branch: None,
     });
     let remote_names = |filter: &str| {
         let mut tree = ref_tree(&refs, &head, filter);

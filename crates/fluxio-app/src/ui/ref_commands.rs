@@ -25,6 +25,8 @@ pub enum RefAction {
     NewWorktree,
     Rename,
     Delete,
+    /// Deletes a branch on its remote.
+    DeleteOnRemote,
     PushBranch,
     /// Sends a branch where the user says.
     PushTo,
@@ -66,7 +68,7 @@ impl BranchChoice {
 }
 
 /// Whether a ref is a branch the user can act on: not a stash, nor the HEAD of a remote.
-fn is_branch(git_ref: &GitRef) -> bool {
+pub(super) fn is_branch(git_ref: &GitRef) -> bool {
     match git_ref.kind {
         RefKind::LocalBranch => true,
         RefKind::RemoteBranch { .. } => !git_ref.name.ends_with("/HEAD"),
@@ -98,6 +100,13 @@ impl RefAction {
             RefAction::Rename => t!("refs_menu.rename", locale = language),
             RefAction::Delete if is_tag => t!("tag.delete.menu", locale = language, name = name),
             RefAction::Delete => t!("refs_menu.delete", locale = language),
+            RefAction::DeleteOnRemote => {
+                let remote = match &git_ref.kind {
+                    RefKind::RemoteBranch { remote } => remote.as_str(),
+                    _ => "",
+                };
+                t!("branch.remote.menu", locale = language, remote = remote)
+            }
             RefAction::PushBranch => t!("push.button", locale = language),
             RefAction::PushTo => t!("push.to.menu", locale = language),
             // With the followed branch: `ref_command` knows it.
@@ -211,6 +220,8 @@ impl RepoView {
                 ],
             ));
             groups.push(self.all_of(git_ref, [RefAction::Rename, RefAction::Delete]));
+        } else {
+            groups.push(self.all_of(git_ref, [RefAction::DeleteOnRemote]));
         }
         if !self.is_current_ref(git_ref) {
             let merge = self.merge_entry(&git_ref.target, Some(git_ref.name.clone()));
@@ -267,6 +278,10 @@ impl RepoView {
                 let none = !self.can_change_upstream(&git_ref.name);
                 none.then(|| t!("palette.why.no_remote_branch").into_owned())
             }
+            RefAction::DeleteOnRemote => {
+                let is_default = self.is_default_on_remote(git_ref);
+                is_default.then(|| t!("palette.why.default_branch").into_owned())
+            }
             RefAction::Delete if git_ref.kind != RefKind::Tag => current().or_else(elsewhere),
             _ => None,
         }
@@ -296,6 +311,7 @@ impl RepoView {
             RefAction::Rename => self.ask_rename(name, window, cx),
             RefAction::Delete if is_tag => self.ask_delete_tag(name, window, cx),
             RefAction::Delete => self.ask_delete(name, window, cx),
+            RefAction::DeleteOnRemote => self.ask_delete_on_remote(git_ref, window, cx),
             RefAction::PushBranch => self.push_branch(name, cx),
             RefAction::PushTo => self.ask_push_to(name, window, cx),
             RefAction::SetUpstream => self.ask_upstream(name, window, cx),

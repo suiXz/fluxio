@@ -327,27 +327,25 @@ impl RepoSnapshot {
         from.map_or(0, |from| History::new(commits).divergence(from, &kept).0)
     }
 
-    /// Commits that only this local branch keeps, newest first: a stash does not count.
-    pub fn only_on(&self, branch: &str) -> Vec<&Commit> {
-        let is_it = |r: &&GitRef| r.kind == RefKind::LocalBranch && r.name == branch;
-        let Some(tip) = self.refs.iter().find(is_it).map(|r| &r.target) else {
-            return Vec::new();
-        };
+    /// Commits that only these branches keep, by full name, newest first: a stash does not count.
+    pub fn only_on(&self, branches: &[&str]) -> Vec<&Commit> {
+        let is_it = |r: &&GitRef| branches.contains(&r.full_name.as_str());
+        let tips: Vec<&CommitId> = self.refs.iter().filter(is_it).map(|r| &r.target).collect();
         let others = self.refs.iter().filter(|r| !is_it(r));
         let others = others.filter(|r| r.kind != RefKind::Stash);
         let mut kept: Vec<&CommitId> = others.map(|r| &r.target).collect();
         if let Head::Detached { target } = &self.head {
             kept.push(target);
         }
-        self.only_reached(tip, &kept)
+        self.only_reached(&tips, &kept)
     }
 
     /// Commits `theirs` has and `ours` does not, newest first.
     pub fn only_in(&self, theirs: &CommitId, ours: &CommitId) -> Vec<&Commit> {
-        self.only_reached(theirs, &[ours])
+        self.only_reached(&[theirs], &[ours])
     }
 
-    fn only_reached(&self, theirs: &CommitId, ours: &[&CommitId]) -> Vec<&Commit> {
+    fn only_reached(&self, theirs: &[&CommitId], ours: &[&CommitId]) -> Vec<&Commit> {
         let commits = self.all.as_deref().unwrap_or(&self.commits);
         let index: HashMap<&CommitId, usize> = commits
             .iter()
@@ -369,7 +367,7 @@ impl RepoSnapshot {
             seen
         };
         let kept = reach(ours);
-        let mut rows: Vec<usize> = reach(&[theirs]).difference(&kept).copied().collect();
+        let mut rows: Vec<usize> = reach(theirs).difference(&kept).copied().collect();
         rows.sort_unstable();
         rows.into_iter().map(|row| &commits[row]).collect()
     }

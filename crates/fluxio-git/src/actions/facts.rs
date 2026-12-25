@@ -128,6 +128,14 @@ impl GitAction {
             GitAction::SetUpstream { branch, upstream } => {
                 Facts::named([branch].into_iter().chain(upstream))
             }
+            GitAction::DeleteRemoteBranch {
+                name,
+                remote,
+                expected: at,
+            }
+            | GitAction::RestoreRemoteBranch { name, remote, at } => {
+                Facts::named([name, remote]).ids([at]).sends()
+            }
             GitAction::RestoreBranch {
                 branch,
                 at,

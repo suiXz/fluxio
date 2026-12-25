@@ -581,3 +581,153 @@ fn a_branch_that_is_gone_can_stop_being_followed(cx: &mut TestAppContext) {
     let followed = ["for-each-ref", "--format=%(upstream)", "refs/heads/main"];
     assert_eq!(git(demo, &followed), "");
 }
+
+impl Fixture {
+    /// Shows the branches of this name in the panel, their folders open.
+    fn filter(&self, cx: &mut TestAppContext, name: &str) {
+        self.press(cx, "secondary-alt-f");
+        self.type_name(cx, name);
+    }
+}
+
+fn has_branch(root: &Path, name: &str) -> bool {
+    let full = format!("refs/heads/{name}");
+    !git(root, &["for-each-ref", &full]).is_empty()
+}
+
+#[gpui_kit::test]
+fn a_branch_is_deleted_on_its_remote_then_comes_back(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let demo = &fixture.demo;
+    let origin = demo.parent().unwrap().join("origin.git");
+    let was = git(&origin, &["rev-parse", "feature/export"]);
+    fixture.filter(cx, "export");
+    fixture.choose(cx, "ref:origin/feature/export", "Delete on origin…");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("Delete feature/export on origin?"));
+    assert!(fixture.label(cx, "prompt-warning").is_some());
+    let lost = fixture.label(cx, "prompt-list").unwrap();
+    assert!(lost.contains("Tweak export on remote"), "{lost}");
+    fixture.click(cx, "prompt-confirm");
+    assert!(!has_branch(&origin, "feature/export"));
+    assert!(has_branch(demo, "feature/export"));
+    let title = fixture.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("Branch deleted on origin"));
+
+    fixture.click(cx, ("notification-undo", 0usize));
+    assert_eq!(git(&origin, &["rev-parse", "feature/export"]), was);
+    let title = fixture.label(cx, ("notification-title", 1usize));
+    assert_eq!(title.as_deref(), Some("Branch back on origin"));
+}
+
+#[gpui_kit::test]
+fn a_branch_is_deleted_on_both_sides_and_undone_at_once(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let demo = &fixture.demo;
+    let origin = demo.parent().unwrap().join("origin.git");
+    let was = git(demo, &["rev-parse", "feature/export"]);
+    git(
+        demo,
+        &[
+            "branch",
+            "-q",
+            "-u",
+            "origin/feature/export",
+            "feature/export",
+        ],
+    );
+    fixture.reload(cx);
+    fixture.filter(cx, "export");
+    fixture.choose(cx, "ref:feature/export", "Delete…");
+    let other = fixture.label(cx, "prompt-other");
+    assert_eq!(other.as_deref(), Some("Delete Here and on origin"));
+    let here = fixture.label(cx, "prompt-confirm");
+    assert_eq!(here.as_deref(), Some("Delete Here"));
+    let warning = fixture.label(cx, "prompt-warning").unwrap();
+    assert!(warning.starts_with("“Delete Here and on origin” loses "));
+    fixture.click(cx, "prompt-other");
+    assert!(!has_branch(&origin, "feature/export"));
+    assert!(!has_branch(demo, "feature/export"));
+    let title = fixture.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("Branch deleted here and on origin"));
+
+    fixture.click(cx, ("notification-undo", 0usize));
+    assert!(has_branch(&origin, "feature/export"));
+    assert_eq!(git(demo, &["rev-parse", "feature/export"]), was);
+    let followed = ["rev-parse", "--abbrev-ref", "feature/export@{upstream}"];
+    assert_eq!(git(demo, &followed), "origin/feature/export");
+}
+
+#[gpui_kit::test]
+fn a_remote_branch_that_moved_stays_and_so_does_the_local_one(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let demo = &fixture.demo;
+    let origin = demo.parent().unwrap().join("origin.git");
+    git(
+        &origin,
+        &["update-ref", "refs/heads/feature/export", "main"],
+    );
+    git(
+        demo,
+        &[
+            "branch",
+            "-q",
+            "-u",
+            "origin/feature/export",
+            "feature/export",
+        ],
+    );
+    fixture.reload(cx);
+    fixture.filter(cx, "export");
+    fixture.choose(cx, "ref:feature/export", "Delete…");
+    fixture.click(cx, "prompt-other");
+    assert!(has_branch(&origin, "feature/export"));
+    assert!(has_branch(demo, "feature/export"));
+    let text = fixture.label(cx, ("notification-text", 0usize)).unwrap();
+    assert!(
+        text.starts_with("It has commits never seen here."),
+        "{text}"
+    );
+    fixture.click(cx, ("notification-fetch", 0usize));
+    let seen = git(demo, &["rev-parse", "origin/feature/export"]);
+    assert_eq!(seen, git(&origin, &["rev-parse", "main"]));
+}
+
+#[gpui_kit::test]
+fn a_started_branch_never_takes_the_one_it_came_from(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let demo = &fixture.demo;
+    git(demo, &["branch", "-q", "--track", "started", "origin/main"]);
+    fixture.reload(cx);
+    fixture.choose(cx, "ref:started", "Delete…");
+    assert_eq!(fixture.label(cx, "prompt-other"), None);
+}
+
+#[gpui_kit::test]
+fn the_default_branch_of_a_remote_is_not_deleted(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let demo = &fixture.demo;
+    git(demo, &["remote", "set-head", "origin", "main"]);
+    fixture.reload(cx);
+    fixture.filter(cx, "main");
+    fixture.choose(cx, "ref:origin/main", "Delete on origin…");
+    assert_eq!(fixture.label(cx, "prompt"), None);
+}
+
+#[gpui_kit::test]
+fn a_commit_gives_the_menu_of_its_branches(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let row = fixture.row_of(cx, "Tweak export on remote");
+    fixture.choose(cx, ("commit-message", row), "origin/feature/export");
+    cx.update_window(fixture.handle, |_, window, cx| {
+        window.render_frame(cx);
+        let entry = window.find_by_label("Delete on origin…").bounds().center();
+        window.pointer_move(entry, None, cx);
+        window.pointer_down(entry, MouseButton::Left, cx);
+        window.pointer_up(entry, MouseButton::Left, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("Delete feature/export on origin?"));
+}

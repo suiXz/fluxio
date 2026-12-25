@@ -40,6 +40,8 @@ pub struct Remote {
     pub addresses: Vec<String>,
     /// Empty when pushes go where fetches come from.
     pub push_addresses: Vec<String>,
+    /// The branch a clone checks out, when a clone or the user has said it.
+    pub default_branch: Option<String>,
 }
 
 impl Remote {
