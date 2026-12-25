@@ -1,0 +1,292 @@
+//! Runs the actions: the way each one goes, and how its failure is told.
+
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::AtomicBool;
+
+use fluxio_core::{CommitId, OperationKind, without_secrets};
+
+use super::push::is_rejected;
+use super::{GitAction, GitFailure, GitProblem, MergeMode, check_names};
+use crate::process::{self, Stop};
+use crate::programs::TerminalEnv;
+
+/// The user's git, in one repository.
+#[derive(Clone, Debug)]
+pub struct Git {
+    pub program: PathBuf,
+    pub env: TerminalEnv,
+    pub root: PathBuf,
+}
+
+impl Git {
+    pub fn run(&self, action: &GitAction) -> Result<(), GitFailure> {
+        self.run_until(action, &AtomicBool::new(false))
+    }
+
+    /// Stops git as soon as `cancelled` is set; the failure is then empty.
+    pub fn run_until(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
+        self.perform(action, cancelled).map_err(|mut failure| {
+            // Git names the address it could not reach, its password included.
+            failure.message = without_secrets(&failure.message).into_owned();
+            failure
+        })
+    }
+
+    /// Checks an action, then takes its way. Every action is named here, without `_`: a new one
+    /// does not compile until it has a way.
+    fn perform(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
+        check_names(action)?;
+        self.check_series(action)?;
+        self.check_seen(action)?;
+        let first = || self.launch(self.command().args(action.args()), None, cancelled);
+        match action {
+            GitAction::Stage { paths }
+            | GitAction::Unstage { paths }
+            | GitAction::Restore { paths }
+            | GitAction::Clean { paths }
+            | GitAction::TakeVersion { paths, .. }
+                if paths.is_empty() =>
+            {
+                Ok(())
+            }
+            GitAction::TakeVersion {
+                commit,
+                paths,
+                replace,
+            } => {
+                self.check_taken(commit, paths, *replace, cancelled)?;
+                self.one_command(action, cancelled)
+            }
+            GitAction::StashPush { message, paths } if !paths.is_empty() => {
+                self.stash_files(message, paths, cancelled)
+            }
+            GitAction::Pull {
+                branch,
+                upstream,
+                mode,
+                stash,
+                ..
+            } => {
+                first()?;
+                self.bring(branch, upstream, *mode, *stash)
+            }
+            GitAction::Merge {
+                commit,
+                mode: MergeMode::FastForwardOnly,
+                ..
+            } if !self.is_in_line(commit) => Err(GitProblem::CannotFastForward.into()),
+            GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => {
+                self.rebase(action, cancelled)
+            }
+            GitAction::ResolveWhole {
+                path,
+                keep: Some(_),
+            } => {
+                first()?;
+                let stage = ["--literal-pathspecs", "add", "--", path];
+                self.launch(self.command().args(stage), None, cancelled)
+            }
+            GitAction::RestoreBranch {
+                branch, upstream, ..
+            } => {
+                first()?;
+                self.follow_again(branch, upstream.as_ref(), cancelled)
+            }
+            GitAction::UndoReset {
+                from,
+                to,
+                mode,
+                kept,
+                ..
+            } => self.undo_reset([from, to], *mode, kept, cancelled),
+            GitAction::PushTag { .. }
+            | GitAction::PushTags { .. }
+            | GitAction::DeleteRemoteTag { .. } => self.push_report(action, cancelled).map(drop),
+            GitAction::AddWorktree { path, .. } | GitAction::RemoveWorktree { path, .. } => {
+                self.worktree(action, path, cancelled)
+            }
+            GitAction::AddSubmodule { .. }
+            | GitAction::UpdateSubmodules { .. }
+            | GitAction::RemoveSubmodule { .. }
+            | GitAction::RestoreSubmodule { .. }
+            | GitAction::ResolveSubmodule { .. } => self.submodule(action, cancelled),
+            GitAction::Switch { .. }
+            | GitAction::Track { .. }
+            | GitAction::Create { .. }
+            | GitAction::Rename { .. }
+            | GitAction::Delete { .. }
+            | GitAction::MoveBranch { .. }
+            | GitAction::UndoTo { .. }
+            | GitAction::MoveHead { .. }
+            | GitAction::ResetBranch { .. }
+            | GitAction::AddRemote { .. }
+            | GitAction::RenameRemote { .. }
+            | GitAction::SetRemoteAddress { .. }
+            | GitAction::RemoveRemote { .. }
+            | GitAction::Fetch { .. }
+            | GitAction::Push { .. }
+            | GitAction::ForcePush { .. }
+            | GitAction::Stage { .. }
+            | GitAction::Unstage { .. }
+            | GitAction::Restore { .. }
+            | GitAction::Clean { .. }
+            | GitAction::Patch { .. }
+            | GitAction::Commit { .. }
+            | GitAction::Amend { .. }
+            | GitAction::StashPush { .. }
+            | GitAction::StashApply { .. }
+            | GitAction::StashPop { .. }
+            | GitAction::StashDrop { .. }
+            | GitAction::RestoreStash { .. }
+            | GitAction::CherryPick { .. }
+            | GitAction::Revert { .. }
+            | GitAction::Merge { .. }
+            | GitAction::ResolveWhole { .. }
+            | GitAction::Continue(_)
+            | GitAction::SkipCommit(_)
+            | GitAction::KeepEmpty
+            | GitAction::Abort(_)
+            | GitAction::CreateTag { .. }
+            | GitAction::DeleteTag { .. }
+            | GitAction::RestoreTag { .. }
+            | GitAction::Detach { .. }
+            | GitAction::PruneWorktrees
+            | GitAction::SyncSubmodules => self.one_command(action, cancelled),
+        }
+    }
+
+    /// Runs an action that is one command, and what some leave to do after it.
+    fn one_command(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
+        let mut command = self.command();
+        command.args(action.args());
+        if let Some(stash) = action.stash() {
+            let number = self.stash_number(stash).ok_or(GitProblem::StashGone)?;
+            command.arg(format!("stash@{{{number}}}"));
+        }
+        command.args(action.last_args());
+        let conflicts_before = action.may_conflict() && !self.conflicts().is_empty();
+        let starts_series = action.is_series() && !self.in_series();
+        let mut result = self.launch(&mut command, action.input(), cancelled);
+        if result.is_ok() && *action == GitAction::KeepEmpty && self.in_series() {
+            let rest = GitAction::Continue(OperationKind::CherryPick);
+            result = self.launch(self.command().args(rest.args()), None, cancelled);
+        }
+        if let GitAction::Abort(OperationKind::Rebase)
+        | GitAction::Continue(OperationKind::Rebase)
+        | GitAction::SkipCommit(OperationKind::Rebase) = action
+        {
+            self.tidy_rebase();
+        }
+        let Err(failure) = result else {
+            return Ok(());
+        };
+        if starts_series && self.is_blocked() {
+            // All of it or nothing: git would pass over the commit if it went on.
+            let kind = match action {
+                GitAction::Revert { .. } => OperationKind::Revert,
+                _ => OperationKind::CherryPick,
+            };
+            let abort = GitAction::Abort(kind);
+            self.launch(self.command().args(abort.args()), None, cancelled)?;
+        }
+        Err(self.with_what_is_left(action, failure, conflicts_before))
+    }
+
+    /// A failure with what the action left all the same: a branch checked out, files in conflict.
+    fn with_what_is_left(
+        &self,
+        action: &GitAction,
+        mut failure: GitFailure,
+        conflicts_before: bool,
+    ) -> GitFailure {
+        if is_rejected(&failure.message) {
+            match action {
+                GitAction::Push { .. } => return GitProblem::PushRejected.into(),
+                GitAction::ForcePush { .. } => return GitProblem::RemoteMoved.into(),
+                _ => {}
+            }
+        }
+        if let Some(branch) = action.checks_out() {
+            failure.done = self.is_on(branch);
+            if failure.done {
+                failure.files.clear();
+            }
+        } else if action.may_conflict() {
+            let conflicts = self.conflicts();
+            if !conflicts_before && !conflicts.is_empty() {
+                failure.done = true;
+                failure.files = conflicts;
+            }
+        } else {
+            failure.files.clear();
+        }
+        failure
+    }
+
+    /// Runs a command until its end, or until `cancelled` is set.
+    pub(super) fn launch(
+        &self,
+        command: &mut Command,
+        input: Option<Vec<u8>>,
+        cancelled: &AtomicBool,
+    ) -> Result<(), GitFailure> {
+        self.launch_output(command, input, cancelled, false)
+            .map(drop)
+    }
+
+    /// Runs a command; gives what it wrote when `keep` is set: its errors, then its normal output.
+    pub(crate) fn launch_output(
+        &self,
+        command: &mut Command,
+        input: Option<Vec<u8>>,
+        cancelled: &AtomicBool,
+        keep: bool,
+    ) -> Result<[String; 2], GitFailure> {
+        process::run(command, input, cancelled, keep, Stop::Kill, |_| {})
+    }
+
+    /// Whether `branch` is still checked out, on `head`: nothing was started.
+    pub(super) fn stays(&self, branch: &str, head: Option<String>) -> bool {
+        self.is_on(branch) && self.read(&["rev-parse", "HEAD"]) == head
+    }
+
+    /// Whether files git follows are changed, staged or not.
+    pub(super) fn has_changes(&self) -> bool {
+        let args = [
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--ignore-submodules",
+        ];
+        self.read(&args).is_some_and(|said| !said.is_empty())
+    }
+
+    pub(super) fn is_on(&self, branch: &str) -> bool {
+        self.read(&["symbolic-ref", "HEAD"]) == Some(format!("refs/heads/{branch}"))
+    }
+
+    fn stash_number(&self, stash: &CommitId) -> Option<usize> {
+        let list = self.read(&["stash", "list", "--format=%H"])?;
+        list.lines().position(|id| id == stash.as_str())
+    }
+
+    /// Files a merge left for the user to resolve.
+    pub(super) fn conflicts(&self) -> Vec<String> {
+        let args = ["diff", "--name-only", "--diff-filter=U", "-z"];
+        let files = self.read(&args).unwrap_or_default();
+        let files = files.split('\0').filter(|file| !file.is_empty());
+        files.map(str::to_owned).collect()
+    }
+
+    /// What a command that changes nothing prints.
+    pub(crate) fn read(&self, args: &[&str]) -> Option<String> {
+        let output = self.command().args(args).output().ok()?;
+        let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        output.status.success().then_some(text)
+    }
+
+    pub(crate) fn command(&self) -> Command {
+        process::git(&self.program, &self.env, &self.root)
+    }
+}

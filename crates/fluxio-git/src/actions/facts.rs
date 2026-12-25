@@ -2,20 +2,38 @@
 
 use fluxio_core::CommitId;
 
-use crate::actions::{GitAction, PullMode, WorktreeTarget};
+use super::{GitAction, PullMode, WorktreeTarget};
 
 /// What Fluxio has to know about an action, besides how to run it.
 #[derive(Default)]
-pub(crate) struct Facts<'a> {
+pub(super) struct Facts<'a> {
     /// Names of branches, tags and remotes, checked before anything runs.
     pub names: Vec<&'a str>,
     /// Ids of commits, tags and stashes, checked before anything runs.
     pub ids: Vec<&'a CommitId>,
+    /// What must still be as it was shown, checked before anything runs.
+    pub seen: Option<Seen<'a>>,
     network: bool,
     index_only: bool,
     series: bool,
     conflicts: Conflicts,
     checks_out: Option<&'a str>,
+}
+
+/// What the user was shown, and an action takes for granted.
+pub(super) enum Seen<'a> {
+    /// This branch is the current one.
+    Current(&'a str),
+    /// This branch is the current one, on this commit: none before the first one.
+    CurrentAt(&'a str, Option<&'a CommitId>),
+    /// This commit is the last one.
+    Head(&'a CommitId),
+    /// This branch, current or not, is on this commit.
+    Branch(&'a str, &'a CommitId),
+    /// This tag is on this object.
+    Tag(&'a str, &'a CommitId),
+    /// No tag has this name.
+    NoTag(&'a str),
 }
 
 /// What an action leaves when it meets conflicts.
@@ -41,6 +59,13 @@ impl<'a> Facts<'a> {
     fn ids(mut self, ids: impl IntoIterator<Item = &'a CommitId>) -> Self {
         self.ids.extend(ids);
         self
+    }
+
+    fn seen(self, seen: Seen<'a>) -> Self {
+        Self {
+            seen: Some(seen),
+            ..self
+        }
     }
 
     fn network(self) -> Self {
@@ -72,7 +97,7 @@ impl<'a> Facts<'a> {
 impl GitAction {
     /// The one list of what every action is and holds. It names all their fields, without `..`:
     /// a new action or a new field does not compile until it has its place here.
-    pub(crate) fn facts(&self) -> Facts<'_> {
+    pub(super) fn facts(&self) -> Facts<'_> {
         match self {
             GitAction::Switch { branch } => Facts::named([branch]).checks_out(branch),
             GitAction::Track { branch, remote_ref } => {
@@ -88,7 +113,9 @@ impl GitAction {
             GitAction::Rename { from, to } | GitAction::RenameRemote { from, to } => {
                 Facts::named([from, to])
             }
-            GitAction::Delete { branch, at } => Facts::named([branch]).ids([at]),
+            GitAction::Delete { branch, at } => Facts::named([branch])
+                .ids([at])
+                .seen(Seen::Branch(branch, at)),
             GitAction::RestoreBranch {
                 branch,
                 at,
@@ -111,7 +138,9 @@ impl GitAction {
                 mode,
                 stash: _,
             } => {
-                let facts = Facts::named([branch, remote, upstream]).network();
+                let facts = Facts::named([branch, remote, upstream])
+                    .seen(Seen::Current(branch))
+                    .network();
                 match mode {
                     PullMode::FastForward => facts,
                     PullMode::Merge | PullMode::Rebase => facts.conflicts(Conflicts::Operation),
@@ -141,8 +170,10 @@ impl GitAction {
             } => Facts::default()
                 .ids([commit])
                 .conflicts(Conflicts::Operation),
+            GitAction::MoveBranch { branch, from, to } => Facts::named([branch])
+                .ids([from, to])
+                .seen(Seen::Branch(branch, from)),
             GitAction::UndoTo { branch, from, to }
-            | GitAction::MoveBranch { branch, from, to }
             | GitAction::ResetBranch {
                 branch,
                 from,
@@ -156,8 +187,13 @@ impl GitAction {
                 to,
                 mode: _,
                 kept: _,
-            } => Facts::named([branch]).ids([from, to]),
-            GitAction::MoveHead { branch, from, to } => Facts::named([branch]).ids(from).ids(to),
+            } => Facts::named([branch])
+                .ids([from, to])
+                .seen(Seen::CurrentAt(branch, Some(from))),
+            GitAction::MoveHead { branch, from, to } => Facts::named([branch])
+                .ids(from)
+                .ids(to)
+                .seen(Seen::CurrentAt(branch, from.as_ref())),
             GitAction::Rebase { onto, autostash: _ } => {
                 Facts::default().ids([onto]).conflicts(Conflicts::Operation)
             }
@@ -201,7 +237,9 @@ impl GitAction {
                 paths: _,
                 replace: _,
             } => Facts::default().ids([commit]),
-            GitAction::Amend { message: _, head } => Facts::default().ids([head]),
+            GitAction::Amend { message: _, head } => {
+                Facts::default().ids([head]).seen(Seen::Head(head))
+            }
             GitAction::StashApply { stash } | GitAction::StashPop { stash } => {
                 Facts::default().ids([stash]).conflicts(Conflicts::Files)
             }
@@ -213,9 +251,13 @@ impl GitAction {
                 at,
                 message: _,
             }
-            | GitAction::DeleteTag { name, object: at }
-            | GitAction::RestoreTag { name, object: at }
-            | GitAction::Detach { tag: name, at } => Facts::named([name]).ids([at]),
+            | GitAction::RestoreTag { name, object: at } => {
+                Facts::named([name]).ids([at]).seen(Seen::NoTag(name))
+            }
+            GitAction::DeleteTag { name, object } => Facts::named([name])
+                .ids([object])
+                .seen(Seen::Tag(name, object)),
+            GitAction::Detach { tag, at } => Facts::named([tag]).ids([at]),
             GitAction::PushTag { name, remote } | GitAction::DeleteRemoteTag { name, remote } => {
                 Facts::named([name, remote]).network()
             }
