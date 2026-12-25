@@ -1,11 +1,12 @@
-//! Windows: an application is a program, in the folder its installer proposes.
+//! Windows: an application is a program, in the folder its installer proposes or in another one that
+//! it declares.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
 
-use super::{AppKind, Arg, ExternalApp};
+use super::{AppKind, AppPlaces, Arg, ExternalApp};
 
 /// Known applications and their program, in a folder that may also bear a version.
 /// The first one installed is used until the user picks one.
@@ -62,15 +63,51 @@ pub fn folders(home: &Path, variable: &dyn Fn(&str) -> Option<OsString>) -> Vec<
     ]
 }
 
-pub fn find(kind: AppKind, folders: &[PathBuf]) -> Vec<ExternalApp> {
-    let folders: Vec<_> = folders
+/// The folders of the applications that Windows can uninstall, wherever the user wanted them.
+#[cfg(windows)]
+pub fn declared() -> Vec<PathBuf> {
+    use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
+    const OWN: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+    const OLD: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
+    let lists = [
+        (CURRENT_USER, OWN),
+        (LOCAL_MACHINE, OWN),
+        (LOCAL_MACHINE, OLD),
+    ];
+    lists
         .iter()
-        .map(|folder| (folder, names(folder)))
-        .collect();
+        .flat_map(|(key, path)| locations(key, path))
+        .collect()
+}
+
+#[cfg(not(windows))]
+pub fn declared() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// The folder of each application of a list, for those that say it.
+#[cfg(windows)]
+fn locations(key: &windows_registry::Key, path: &str) -> Vec<PathBuf> {
+    let Ok(list) = key.open(path) else {
+        return Vec::new();
+    };
+    let names = list.keys().into_iter().flatten();
+    let said = names.filter_map(|name| list.open(name).ok()?.get_string("InstallLocation").ok());
+    let folders = said.map(|folder| PathBuf::from(folder.trim_matches('"')));
+    folders.filter(|folder| folder.is_absolute()).collect()
+}
+
+pub fn find(kind: AppKind, places: &AppPlaces) -> Vec<ExternalApp> {
+    let folders = places.folders.iter();
+    let folders: Vec<_> = folders.map(|folder| (folder, names(folder))).collect();
     let found = known(kind).iter().filter_map(|&(name, program)| {
-        let path = folders
-            .iter()
-            .find_map(|(folder, names)| installed(folder, names, program))?;
+        let mut usual = folders.iter();
+        let usual = usual.find_map(|(folder, names)| installed(folder, names, program));
+        let path = usual.or_else(|| {
+            let (_, inside) = program.split_once('/')?;
+            let mut elsewhere = places.programs.iter().map(|folder| folder.join(inside));
+            elsewhere.find(|path| is_there(path))
+        })?;
         let mut app = ExternalApp::program(kind, name, &path);
         app.name = match name {
             NOTEPAD => t!("apps.notepad").into_owned(),
@@ -133,11 +170,11 @@ fn is_there(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Launch;
+    use super::super::{Launch, System};
     use super::*;
 
     /// A computer with these programs, in the folders `own` and `shared`.
-    fn computer(programs: &[&str]) -> (tempfile::TempDir, Vec<PathBuf>) {
+    fn computer(programs: &[&str]) -> (tempfile::TempDir, AppPlaces) {
         let dir = tempfile::tempdir().unwrap();
         for program in programs {
             let path = dir.path().join(program);
@@ -145,7 +182,20 @@ mod tests {
             std::fs::write(path, "").unwrap();
         }
         let folders = ["own", "shared", "missing"].map(|name| dir.path().join(name));
-        (dir, folders.to_vec())
+        let places = AppPlaces {
+            system: System::Windows,
+            folders: folders.to_vec(),
+            programs: Vec::new(),
+        };
+        (dir, places)
+    }
+
+    /// The programs of these applications, from the folder of the test.
+    fn programs(apps: &[ExternalApp], dir: &Path) -> Vec<String> {
+        let paths = apps.iter().map(|app| app.path.strip_prefix(dir).unwrap());
+        paths
+            .map(|path| path.to_str().unwrap().replace('\\', "/"))
+            .collect()
     }
 
     #[test]
@@ -173,35 +223,90 @@ mod tests {
 
     #[test]
     fn the_newest_version_of_an_application_is_used() {
-        let (dir, folders) = computer(&[
+        let (dir, places) = computer(&[
             "shared/PhpStorm 2024.9/bin/phpstorm64.exe",
             "shared/PhpStorm 2024.10.1/bin/phpstorm64.exe",
             // Half removed: its folder stays, with what it wrote.
             "shared/PhpStorm 2025.1/bin/idea.properties",
-            "shared/PhpStormer/bin/phpstorm64.exe",
+            "shared/PhpStormer 2026/bin/phpstorm64.exe",
             "own/Zed/Zed.exe",
             "shared/Zed/Zed.exe",
         ]);
-        let found = find(AppKind::Editor, &folders);
-        let programs: Vec<_> = found.iter().map(|app| app.path.clone()).collect();
-        let expected = [
-            "shared/PhpStorm 2024.10.1/bin/phpstorm64.exe",
-            "own/Zed/Zed.exe",
-        ];
-        assert_eq!(programs, expected.map(|path| dir.path().join(path)));
+        let found = find(AppKind::Editor, &places);
+        assert_eq!(
+            programs(&found, dir.path()),
+            [
+                "shared/PhpStorm 2024.10.1/bin/phpstorm64.exe",
+                "own/Zed/Zed.exe",
+            ]
+        );
         assert_eq!(found[0].name, "PhpStorm");
     }
 
     #[test]
+    fn an_application_installed_elsewhere_is_found_where_it_says_it_is() {
+        let (dir, mut places) = computer(&[
+            "disk/ide/bin/phpstorm64.exe",
+            "disk/My Zed/Zed.exe",
+            "disk/Git/git-bash.exe",
+            "own/Zed/Zed.exe",
+        ]);
+        places.programs = ["disk/gone", "disk/ide", "disk/My Zed", "disk/Git"]
+            .map(|folder| dir.path().join(folder))
+            .to_vec();
+        assert_eq!(
+            programs(&find(AppKind::Editor, &places), dir.path()),
+            ["disk/ide/bin/phpstorm64.exe", "own/Zed/Zed.exe"]
+        );
+        assert_eq!(
+            programs(&find(AppKind::Terminal, &places), dir.path()),
+            ["disk/Git/git-bash.exe"]
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_folders_of_the_applications_are_read_in_the_registry() {
+        let path = format!(r"Software\Fluxio test {}", std::process::id());
+        let user = windows_registry::CURRENT_USER;
+        let list = user
+            .options()
+            .read()
+            .write()
+            .create()
+            .volatile()
+            .open(&path);
+        let list = list.unwrap();
+        for (name, folder) in [
+            ("A", Some(r"D:\Tools\Zed\")),
+            ("B", Some(r#""D:\My Tools\Code""#)),
+            ("C", Some("")),
+            ("D", None),
+        ] {
+            let app = list.options().write().create().volatile().open(name);
+            if let Some(folder) = folder {
+                app.unwrap().set_string("InstallLocation", folder).unwrap();
+            }
+        }
+        let found = locations(user, &path);
+        user.remove_tree(&path).unwrap();
+        assert_eq!(
+            found,
+            [r"D:\Tools\Zed", r"D:\My Tools\Code"].map(PathBuf::from)
+        );
+        assert!(locations(user, &path).is_empty());
+    }
+
+    #[test]
     fn an_editor_gets_the_file_and_a_terminal_starts_in_the_folder() {
-        let (dir, folders) = computer(&["own/Zed/Zed.exe", "own/wt.exe", "own/cmd.exe"]);
+        let (dir, places) = computer(&["own/Zed/Zed.exe", "own/wt.exe", "own/cmd.exe"]);
         let target = Path::new("C:/work; a");
-        let [zed] = &find(AppKind::Editor, &folders)[..] else {
+        let [zed] = &find(AppKind::Editor, &places)[..] else {
             panic!("one editor");
         };
         let zed = zed.launch(target);
         assert_eq!((zed.args, zed.folder), (vec![target.into()], None));
-        let terminals = find(AppKind::Terminal, &folders);
+        let terminals = find(AppKind::Terminal, &places);
         let launches: Vec<_> = terminals.iter().map(|app| app.launch(target)).collect();
         let launch = |program: &str, args: &[&str]| Launch {
             program: dir.path().join(program),

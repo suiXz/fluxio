@@ -128,7 +128,7 @@ pub struct AppPlaces {
     pub system: System,
     /// Folders of applications; on Linux, they hold the files that describe them.
     pub folders: Vec<PathBuf>,
-    /// Folders of programs, where Linux looks for the ones known by their name.
+    /// Folders of programs: those of `PATH` on Linux, one for each installed application on Windows.
     pub programs: Vec<PathBuf>,
 }
 
@@ -139,7 +139,7 @@ impl AppPlaces {
         let (folders, programs) = match system {
             System::Mac => (mac::folders(home), Vec::new()),
             System::Linux => (linux::folders(home, &variable), linux::programs(&variable)),
-            System::Windows => (windows::folders(home, &variable), Vec::new()),
+            System::Windows => (windows::folders(home, &variable), windows::declared()),
         };
         Self {
             system,
@@ -161,7 +161,7 @@ impl AppPlaces {
         match self.system {
             System::Mac => mac::find(kind, &self.folders),
             System::Linux => linux::find(kind, self, language),
-            System::Windows => windows::find(kind, &self.folders),
+            System::Windows => windows::find(kind, self),
         }
     }
 

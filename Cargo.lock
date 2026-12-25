@@ -1990,6 +1990,7 @@ dependencies = [
  "tree-sitter-c-sharp",
  "tree-sitter-cmake",
  "tree-sitter-swift",
+ "windows-registry",
 ]
 
 [[package]]

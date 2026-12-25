@@ -287,7 +287,7 @@ mod tests {
         for (file, name) in [
             ("a", "mousepad"),
             ("b", "Zed Preview"),
-            ("c", "Geany"),
+            ("c", "Pluma"),
             ("d", "PhpStorm 2026.3"),
             ("e", "Kate"),
         ] {
@@ -300,8 +300,8 @@ mod tests {
                 "PhpStorm 2026.3",
                 "Zed Preview",
                 "Kate",
-                "Geany",
-                "mousepad"
+                "mousepad",
+                "Pluma"
             ]
         );
         assert!(computer.names(AppKind::Terminal, "en").is_empty());
@@ -374,6 +374,24 @@ mod tests {
             assert_eq!(launch.program, computer.places.programs[1].join("edit"));
             assert_eq!(launch.args, args, "{exec}");
             assert_eq!(launch.folder, None);
+        }
+    }
+
+    #[test]
+    fn only_a_program_can_be_picked() {
+        let computer = Computer::new(&["my-editor"]);
+        let bin = &computer.places.programs[1];
+        let picked = |path: &Path| picked(AppKind::Editor, path).map(|app| app.name);
+        assert_eq!(picked(&bin.join("my-editor")).unwrap(), "my-editor");
+        for other in [bin.clone(), bin.join("gone"), PathBuf::new()] {
+            assert_eq!(picked(&other), None, "{other:?}");
+        }
+        // Windows has nothing that tells a script from a program.
+        #[cfg(unix)]
+        {
+            let script = computer.dir.path().join("notes.sh");
+            std::fs::write(&script, "").unwrap();
+            assert_eq!(picked(&script), None);
         }
     }
 

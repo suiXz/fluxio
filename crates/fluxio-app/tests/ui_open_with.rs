@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use common::apps::Computer;
 use common::{as_if_on, choose_in_menu, git, open_repo};
 use fluxio_app::host::System;
-use fluxio_app::open_with::{AppKind, change_app, containing_folder, working_file};
+use fluxio_app::open_with::{AppKind, app_choices, change_app, containing_folder, working_file};
 use fluxio_app::ui::settings_window::open_settings;
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
 use gpui_kit::{AnyWindowHandle, AppContext, MouseButton, OperatingSystem, TestAppContext};
@@ -224,6 +224,11 @@ fn any_application_can_be_picked_as_the_editor(cx: &mut TestAppContext, system: 
         assert_eq!(window.find("settings-editor").label(), Some("My Editor"));
     })
     .unwrap();
+    let choices = |cx: &mut TestAppContext| {
+        let apps = cx.update(|cx| app_choices(AppKind::Editor, cx)).into_iter();
+        apps.map(|app| app.name).collect::<Vec<_>>()
+    };
+    assert_eq!(choices(cx), ["My Editor"]);
     fixture.menu(cx, Some("Open in My Editor"));
     let file = fixture.repo.join("src").join("app.sh");
     assert_eq!(fixture.computer.opened(), [opened("My Editor", file)]);
@@ -231,13 +236,14 @@ fn any_application_can_be_picked_as_the_editor(cx: &mut TestAppContext, system: 
     std::fs::remove_dir_all(tools).unwrap();
     fixture.computer.install("Zed");
     assert_eq!(fixture.menu(cx, None), ["Open in Zed"]);
+    assert_eq!(choices(cx), ["Zed"]);
 }
 
 fn cancelling_or_picking_something_else_keeps_the_editor(cx: &mut TestAppContext, system: System) {
     let fixture = open(cx, system, &["PhpStorm", "Zed"]);
     cx.update(|cx| change_app(AppKind::Editor, "Zed", cx));
-    let script = fixture.repo.join("src/app.sh");
-    for picked in [None, Some(script)] {
+    let folder = fixture.repo.join("src");
+    for picked in [None, Some(folder)] {
         fixture.pick_other_editor(cx, "Zed", picked);
     }
     assert_eq!(fixture.menu(cx, None), ["Open in Zed"]);
