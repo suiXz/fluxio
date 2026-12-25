@@ -2,8 +2,10 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
-use notify_debouncer_mini::notify::{self, RecommendedWatcher, RecursiveMode};
-use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer};
+use notify_debouncer_mini::notify::{self, RecursiveMode};
+use notify_debouncer_mini::{
+    Config, DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer_opt,
+};
 
 use crate::ignored::Ignored;
 use crate::watched_folders::{WatchedFolders, is_folder};
@@ -57,7 +59,8 @@ impl RepositoryWatcher {
         let paths = Paths::of(repo);
         let (news, received) = mpsc::channel();
         let events = news.clone();
-        let mut debouncer = new_debouncer(DEBOUNCE, move |result: DebounceEventResult| {
+        let config = Config::default().with_timeout(DEBOUNCE);
+        let mut debouncer = new_debouncer_opt(config, move |result: DebounceEventResult| {
             let _ = match result {
                 Ok(DebouncedEventBatch::Events(batch)) => {
                     let changed = batch.into_iter().map(|event| event.path).collect();
@@ -107,7 +110,7 @@ impl Drop for RepositoryWatcher {
 struct Watching {
     repo: gix::ThreadSafeRepository,
     paths: Paths,
-    debouncer: Debouncer<RecommendedWatcher>,
+    debouncer: Debouncer<host::SystemWatcher>,
     /// Where one watch does not cover the whole work tree.
     folders: Option<WatchedFolders>,
 }

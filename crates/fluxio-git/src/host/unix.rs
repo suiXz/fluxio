@@ -16,6 +16,8 @@ pub const GIT: &str = "git";
 /// A profile that loads many tools can take a few seconds.
 const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
 
+pub use notify_debouncer_mini::notify::RecommendedWatcher as SystemWatcher;
+
 /// How many folders may be watched; `None` where one watch covers everything below a folder.
 pub fn watch_limit() -> Option<usize> {
     if cfg!(target_os = "macos") {
