@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::time::Instant;
 
 use fluxio_app::command_line::CommandLine;
@@ -13,7 +14,11 @@ use fluxio_app::ui::workspace::open_workspace_window;
 use fluxio_app::ui::{actions, theme};
 use gpui_kit::QuitMode;
 
-fn main() {
+fn main() -> ExitCode {
+    // Started by git or SSH to ask something: the open app answers, and no window opens here.
+    if let Some(code) = fluxio_git::ask::relay() {
+        return code;
+    }
     LAUNCHED_AT.get_or_init(Instant::now);
     let repo_path = std::env::args_os().nth(1).map(PathBuf::from);
 
@@ -44,4 +49,5 @@ fn main() {
             })
             .detach();
         });
+    ExitCode::SUCCESS
 }

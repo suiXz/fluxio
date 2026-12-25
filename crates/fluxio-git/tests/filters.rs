@@ -78,7 +78,7 @@ fn open(folder: &Path) -> GixRepository {
     let folders = std::env::split_paths(&own).chain([folder.join("it's 100%fine")]);
     repo.with_terminal_env(TerminalEnv {
         path: Some(std::env::join_paths(folders).unwrap()),
-        ssh_agent: None,
+        ..Default::default()
     })
 }
 

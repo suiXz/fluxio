@@ -36,7 +36,7 @@ impl Computer {
         let folders = folders.iter().map(|name| self.path(name));
         TerminalEnv {
             path: Some(std::env::join_paths(folders).unwrap()),
-            ssh_agent: None,
+            ..Default::default()
         }
     }
 

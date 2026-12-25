@@ -56,6 +56,7 @@ pub fn terminal_env() -> TerminalEnv {
     TerminalEnv {
         path: shell.path.or(own.path),
         ssh_agent: shell.ssh_agent.or(own.ssh_agent),
+        asker: None,
     }
 }
 
@@ -81,6 +82,11 @@ fn default_shell() -> &'static str {
     } else {
         "/bin/sh"
     }
+}
+
+/// A number for the program that started this one, and for no other.
+pub fn caller() -> Option<u64> {
+    Some(std::os::unix::process::parent_id().into())
 }
 
 /// Programs never open a window of their own here.
