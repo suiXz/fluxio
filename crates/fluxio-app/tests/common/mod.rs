@@ -64,6 +64,8 @@ pub fn open_test_window<V: Render>(
     cx.update(|cx| {
         gpui_kit::init(cx);
         without_git(cx);
+        // The test scheduler refuses what comes from the watcher's thread.
+        cx.set_global(fluxio_app::ui::workspace::Unwatched);
         fluxio_app::ui::theme::apply_dark(cx);
         let bounds = Bounds {
             origin: Point::default(),

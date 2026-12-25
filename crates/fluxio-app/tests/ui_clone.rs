@@ -7,7 +7,7 @@ use std::sync::Arc;
 use common::{git, open_test_window};
 use fluxio_app::git_choice::GitSearch;
 use fluxio_app::settings::Settings;
-use fluxio_app::ui::workspace::{Unwatched, Workspace};
+use fluxio_app::ui::workspace::Workspace;
 use fluxio_git::programs::{GitProgram, GitPrograms};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
@@ -37,8 +37,6 @@ fn open(cx: &mut TestAppContext) -> Fixture {
     let settings = root.join("settings");
     Settings::default().save(&settings).unwrap();
     cx.update(fluxio_app::ui::actions::bind_keys);
-    // A clone takes longer than the watcher's delay, whose thread the test scheduler refuses.
-    cx.update(|cx| cx.set_global(Unwatched));
     let settings_dir = settings.clone();
     let (handle, workspace) = open_test_window(cx, |window, cx| {
         cx.new(|cx| {

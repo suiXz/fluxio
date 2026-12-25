@@ -207,7 +207,11 @@ impl RepoView {
     }
 
     pub(super) fn on_search(&mut self, _: &Search, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_diff(cx);
+        if !self.free_graph(cx) {
+            return;
+        }
+        // The field takes the keyboard, not what was behind the file.
+        self.refocus = false;
         if let Some(search) = &self.search {
             search.input.update(cx, |input, cx| {
                 input.focus(window, cx);
@@ -616,7 +620,7 @@ impl RepoView {
                 text: search.input.read(cx).value().to_string(),
                 ignore_case: search.ignore_case,
             };
-            self.refocus_list = true;
+            self.refocus = true;
             cx.notify();
         }
     }

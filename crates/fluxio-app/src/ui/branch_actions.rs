@@ -619,7 +619,7 @@ impl RepoView {
                 cx.emit(RepoEvent::CloseRepo(self.submodule_folder(path)));
             }
             self.close_prompt(cx);
-            self.list_focus.focus(window, cx);
+            self.focus_center(window, cx);
             self.run_action(action, cx);
         }
     }
@@ -657,13 +657,13 @@ impl RepoView {
         };
         self.queue = actions.collect();
         self.close_prompt(cx);
-        self.list_focus.focus(window, cx);
+        self.focus_center(window, cx);
         self.run_action(first, cx);
     }
 
     pub fn close_prompt(&mut self, cx: &mut Context<Self>) {
         if self.prompt.take().is_some() {
-            self.refocus_list = self.diff_path().is_none() && self.blame_path().is_none();
+            self.refocus = true;
             cx.notify();
         }
     }
