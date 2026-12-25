@@ -60,29 +60,32 @@ pub fn bash() -> PathBuf {
 
 /// Makes a program of a shell script, and returns its path: Windows gives it an extension.
 pub fn program(path: &Path, script: &str) -> PathBuf {
-    let text = format!("#!/bin/sh\n{script}\n");
     if cfg!(windows) {
-        std::fs::write(path.with_extension("sh"), text).expect("write the script");
-        let program = path.with_extension("exe");
-        std::fs::copy(run_script(), &program).expect("copy the program");
-        return program;
+        return program_beside_script(path, script);
     }
-    std::fs::write(path, text).expect("write the script");
+    std::fs::write(path, format!("#!/bin/sh\n{script}\n")).expect("write the script");
     make_executable(path);
     path.to_path_buf()
 }
 
-/// The program that runs the script next to it, built with the tests of this package.
-fn run_script() -> PathBuf {
-    let test = std::env::current_exe().expect("the path of the test");
-    let folder = test.ancestors().nth(2).expect("the folder of the build");
-    let program = folder.join(format!("run-script{}", std::env::consts::EXE_SUFFIX));
-    assert!(
-        program.is_file(),
-        "missing {}: run `cargo build -p fluxio-testkit`",
-        program.display()
-    );
+/// Windows starts no script: a program next to it does, with the shell its first line names.
+fn program_beside_script(path: &Path, script: &str) -> PathBuf {
+    let text = format!("#!{}\n{script}\n", bash().display());
+    std::fs::write(path.with_extension("sh"), text).expect("write the script");
+    let program = path.with_extension(std::env::consts::EXE_EXTENSION);
+    std::fs::copy(run_script(), &program).expect("copy the program");
     program
+}
+
+/// `run-script`, built with the tests of this package.
+fn run_script() -> PathBuf {
+    let name = format!("run-script{}", std::env::consts::EXE_SUFFIX);
+    let test = std::env::current_exe().expect("the path of the test");
+    let folders = test.ancestors().skip(1);
+    folders
+        .map(|folder| folder.join(&name))
+        .find(|program| program.is_file())
+        .expect("no run-script: run `cargo build -p fluxio-testkit`")
 }
 
 #[cfg(unix)]
@@ -124,5 +127,23 @@ pub fn file_url(folder: &Path) -> String {
     match path.starts_with('/') {
         true => format!("file://{path}"),
         false => format!("file:///{path}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::program_beside_script;
+
+    /// Only Windows needs it: every system checks it, so that nobody breaks it unseen.
+    #[test]
+    fn a_program_runs_the_script_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = r#"printf '%s|' "$@"; exit 3"#;
+        let program = program_beside_script(&dir.path().join("say"), script);
+        let args = ["two words", "/refs/a:b", ""];
+        let output = std::process::Command::new(program).args(args).output();
+        let output = output.unwrap();
+        assert_eq!(output.stdout, b"two words|/refs/a:b||");
+        assert_eq!(output.status.code(), Some(3));
     }
 }

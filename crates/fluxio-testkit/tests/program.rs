@@ -6,7 +6,14 @@ use fluxio_testkit::{file_url, git, program, real_path};
 fn a_script_is_a_program_that_gets_its_arguments_as_they_are() {
     let dir = tempfile::tempdir().unwrap();
     let path = program(&dir.path().join("say"), r#"printf '%s|' "$@"; exit 3"#);
-    let args = ["two words", "%(refname)", "é \"quoted\"", "a^b", ""];
+    let args = [
+        "two words",
+        "%(refname)",
+        "é \"quoted\"",
+        "a^b",
+        "/refs/a",
+        "",
+    ];
     let output = Command::new(path).args(args).output().unwrap();
     let said = String::from_utf8(output.stdout).unwrap();
     assert_eq!(said, format!("{}|", args.join("|")));

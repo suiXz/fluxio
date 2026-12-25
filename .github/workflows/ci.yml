@@ -26,6 +26,8 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    # A test that never ends must not hold a machine for hours.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -41,6 +43,8 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
 
       - name: Formatting
         run: cargo fmt --all --check
@@ -49,7 +53,8 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Tests
-        run: cargo test --workspace
+        # One run shows everything a system refuses.
+        run: cargo test --workspace --no-fail-fast
         env:
           # The git settings of the runner change nothing, and a commit without an author is refused.
           GIT_CONFIG_NOSYSTEM: "1"
