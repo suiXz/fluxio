@@ -29,11 +29,10 @@ fn open(cx: &mut TestAppContext) -> Fixture {
     open_after(cx, |_, _| {})
 }
 
-/// The same, once `change` has run on the main and the linked folders: the window is opened
-/// last, so that its watcher sees no change.
+/// The same, once `change` has run on the main and the linked folders.
 fn open_after(cx: &mut TestAppContext, change: impl FnOnce(&Path, &Path)) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = fluxio_testkit::real_path(dir.path());
     let main = root.join("app");
     std::fs::create_dir(&main).unwrap();
     git(&main, &["init", "-q", "-b", "main"]);
@@ -225,8 +224,8 @@ fn the_menu_opens_the_worktree_and_copies_its_path(cx: &mut TestAppContext) {
     assert_eq!(f.tabs(cx), ["app", "app-fix-login"]);
 }
 
-/// The repository alone in a window without a watcher, its linked worktree with a commit of its
-/// own, so that its branch has its own graph label; gives the tabs it asks for.
+/// The repository alone in a window, its linked worktree with a commit of its own, so that its
+/// branch has its own graph label; gives the tabs it asks for.
 struct Alone {
     _dir: tempfile::TempDir,
     main: PathBuf,
@@ -239,7 +238,7 @@ struct Alone {
 
 fn alone(cx: &mut TestAppContext) -> Alone {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = fluxio_testkit::real_path(dir.path());
     let main = root.join("app");
     std::fs::create_dir(&main).unwrap();
     git(&main, &["init", "-q", "-b", "main"]);

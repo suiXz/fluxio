@@ -206,11 +206,11 @@ fn the_files_in_conflict_open_in_the_editor(cx: &mut TestAppContext) {
     let opened: Vec<PathBuf> = opened
         .borrow()
         .iter()
-        .map(|p| p.canonicalize().unwrap())
+        .map(|p| fluxio_testkit::real_path(p))
         .collect();
     assert_eq!(
         opened,
-        [fixture.demo.join("README.md").canonicalize().unwrap()]
+        [fluxio_testkit::real_path(&fixture.demo.join("README.md"))]
     );
 }
 

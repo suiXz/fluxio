@@ -1,6 +1,5 @@
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use common::git;
@@ -22,7 +21,7 @@ struct Fixture {
 /// `lib` with two commits, and `main` holding it in `vendor/lib` on its first commit.
 fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let base = dir.path().canonicalize().unwrap();
+    let base = fluxio_testkit::real_path(dir.path());
     let (lib, main) = (base.join("lib"), base.join("main"));
     for repo in [&lib, &main] {
         std::fs::create_dir(repo).unwrap();
@@ -38,13 +37,8 @@ fn fixture() -> Fixture {
     std::fs::write(lib.join("b.txt"), "b").unwrap();
     git(&lib, &["add", "b.txt"]);
     git(&lib, &["commit", "-q", "-m", "second in lib"]);
-    let program = base.join("git-allowing-files");
-    std::fs::write(
-        &program,
-        "#!/bin/sh\nexec git -c protocol.file.allow=always \"$@\"\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let script = "exec git -c protocol.file.allow=always \"$@\"";
+    let program = fluxio_testkit::program(&base.join("git-allowing-files"), script);
     let user = Git {
         program,
         env: TerminalEnv::default(),

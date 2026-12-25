@@ -55,6 +55,8 @@ pub struct Kept {
     pub upstream: Option<Followed>,
     /// How a dropped stash was named.
     pub message: Option<String>,
+    /// The stash just made of a few files.
+    pub stashed: Option<CommitId>,
 }
 
 /// A remote and its branch, as the settings of git write them.
@@ -101,6 +103,9 @@ impl Git {
         self.run_until(action, cancelled)?;
         if resets {
             kept.index_after = self.index_tree();
+        }
+        if matches!(action, GitAction::StashPush { paths, .. } if !paths.is_empty()) {
+            kept.stashed = self.read(&["rev-parse", "refs/stash"]).map(CommitId::new);
         }
         Ok(kept)
     }

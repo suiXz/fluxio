@@ -253,6 +253,8 @@ impl RepoView {
             self.close_comparison(cx);
         } else if self.has_several() {
             self.leave_selection(cx);
+        } else if self.has_several_files() {
+            self.leave_files(cx);
         } else {
             self.close_last_notification(cx);
         }

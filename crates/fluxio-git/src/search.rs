@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{MAIN_SEPARATOR, Path};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -197,14 +197,15 @@ impl HistorySearch {
 ///
 /// A part of a name is enough, unless a slash ends it or it has its own wildcards.
 fn pathspecs(path: &str) -> Vec<String> {
-    let path = path.trim();
+    let path = path.trim().replace(MAIN_SEPARATOR, "/");
     let name = path.trim_matches('/');
     if name.is_empty() {
         return Vec::new();
     }
     let folder = path.ends_with('/');
     let part = !folder && !name.contains(['*', '?']);
-    let mut name = name.replace('\\', "\\\\").replace('[', "\\[");
+    // Not `\[`: git on Windows reads every `\` as a slash.
+    let mut name = name.replace('\\', "\\\\").replace('[', "[[]");
     if part {
         name = format!("*{name}*");
     }

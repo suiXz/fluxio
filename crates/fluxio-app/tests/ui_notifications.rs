@@ -230,7 +230,7 @@ fn a_notification_waits_for_its_tab(cx: &mut TestAppContext) {
         std::fs::create_dir(&path).unwrap();
         git(&path, &["init", "-q", "-b", "main"]);
         git(&path, &["commit", "-q", "--allow-empty", "-m", name]);
-        path.canonicalize().unwrap()
+        fluxio_testkit::real_path(&path)
     });
     cx.update(fluxio_app::ui::actions::bind_keys);
     let settings = dir.path().join("settings");

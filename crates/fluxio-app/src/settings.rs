@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use fluxio_git::actions::{MergeMode, PullMode};
 
+use crate::host::{self, System};
 use crate::model::column_widths::ColumnWidths;
 use crate::model::skin::{GALET, LAGON, RECIF, Skin};
 
@@ -420,16 +421,8 @@ pub fn settings_dir(cx: &gpui_kit::App) -> PathBuf {
 
 /// Where Fluxio keeps its settings.
 pub fn config_dir() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    if cfg!(target_os = "macos") {
-        return home.join("Library/Application Support/Fluxio");
-    }
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".config"))
-        .join("fluxio")
+    let home = host::home().unwrap_or_default();
+    System::HERE.config_dir(&home, |name| std::env::var_os(name))
 }
 
 /// Turns ⌘ + scroll-wheel distance into zoom steps (positive: zoom in).

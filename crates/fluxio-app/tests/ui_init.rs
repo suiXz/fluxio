@@ -18,7 +18,7 @@ struct Fixture {
 
 fn open(cx: &mut TestAppContext) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = fluxio_testkit::real_path(dir.path());
     let settings = root.join("settings");
     Settings::default().save(&settings).unwrap();
     cx.update(fluxio_app::ui::actions::bind_keys);

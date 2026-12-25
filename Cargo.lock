@@ -1985,6 +1985,7 @@ version = "0.25.0"
 dependencies = [
  "fluxio-core",
  "fluxio-git",
+ "fluxio-testkit",
  "futures",
  "gpui-kit",
  "rust-i18n",
@@ -2008,12 +2009,22 @@ dependencies = [
 name = "fluxio-git"
 version = "0.25.0"
 dependencies = [
+ "dunce",
  "fluxio-core",
+ "fluxio-testkit",
  "gix",
  "insta",
  "notify-debouncer-mini",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "fluxio-testkit"
+version = "0.25.0"
+dependencies = [
+ "dunce",
+ "tempfile",
 ]
 
 [[package]]

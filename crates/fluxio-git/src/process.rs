@@ -1,7 +1,6 @@
 //! Launches the user's git, reads what it says and stops it.
 
 use std::io::{Read, Write};
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,6 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::actions::{GitFailure, GitProblem};
+use crate::host;
 use crate::programs::TerminalEnv;
 
 const CHECK_EVERY: Duration = Duration::from_millis(20);
@@ -35,7 +35,7 @@ pub enum Stop {
 /// The user's git, about to run in `folder` and unable to ask anything.
 pub fn git(program: &Path, env: &TerminalEnv, folder: &Path) -> Command {
     let mut command = Command::new(program);
-    command
+    host::without_window(&mut command)
         .current_dir(folder)
         .stdin(Stdio::null())
         // Nobody could answer a question asked in a terminal.
@@ -74,8 +74,7 @@ pub fn run(
         command.stdin(Stdio::piped());
     }
     if stop == Stop::Ask {
-        // A group of its own: the programs git starts are stopped with it.
-        command.process_group(0);
+        host::lead_group(command);
     }
     let mut child = command.spawn().map_err(unusable)?;
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
@@ -114,27 +113,18 @@ pub fn run(
 
 fn end(child: &mut Child, stop: Stop) {
     if stop == Stop::Ask {
-        signal_group(child.id(), "TERM");
         let limit = Instant::now() + CLEAN_UP;
-        while Instant::now() < limit {
+        let asked = host::ask_group_to_end(child.id());
+        while asked && Instant::now() < limit {
             if !matches!(child.try_wait(), Ok(None)) {
                 return;
             }
             std::thread::sleep(CHECK_EVERY);
         }
-        signal_group(child.id(), "KILL");
+        host::kill_group(child.id());
     }
     let _ = child.kill();
     let _ = child.wait();
-}
-
-/// The standard library only knows how to kill one process.
-fn signal_group(group: u32, signal: &str) {
-    let _ = Command::new("/bin/sh")
-        .args(["-c", "kill -s \"$1\" -- \"-$2\"", "sh", signal])
-        .arg(group.to_string())
-        .stderr(Stdio::null())
-        .status();
 }
 
 /// Reads a pipe to its end; `pieces` gets each part as it comes.
