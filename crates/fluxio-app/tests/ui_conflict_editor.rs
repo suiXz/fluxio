@@ -667,6 +667,8 @@ fn a_search_asks_before_dropping_choices(cx: &mut TestAppContext) {
     let f = open(cx, &["README.md"]);
     f.click(cx, "operation-resolve");
     f.click(cx, ("conflict-take-left", 0usize));
+    // From another field: with the cursor in the text, these keys search the text.
+    f.click(cx, "commit-title");
     f.press(cx, "cmd-f");
     assert_eq!(f.blocks(cx), [BlockState::Taken(Side::Left)]);
     let titles = f.notification_titles(cx);
