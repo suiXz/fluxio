@@ -1,0 +1,16 @@
+<!-- The side of the last page of the installer, at twice its size. After a change, draw it again:
+     rsvg-convert packaging/windows/side.svg -o packaging/windows/side.png -->
+<svg xmlns="http://www.w3.org/2000/svg" width="328" height="628">
+  <defs>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#18b9c9"/>
+      <stop offset="1" stop-color="#0a63d6"/>
+    </linearGradient>
+  </defs>
+  <rect width="328" height="628" fill="url(#water)"/>
+  <g transform="translate(-7 147.6) scale(0.4)">
+    <path fill="#8fd4ee" d="M222 520C300 520 318 480 378 480H398C398 584 326 662 222 662Z"/>
+    <path fill="#c9f1f5" d="M222 380C330 380 390 324 470 324H530C530 424 462 492 378 492C318 492 290 540 222 540Z"/>
+    <path fill="#fff" d="M400 170H634C634 268 566 336 470 336C370 336 330 392 222 392V348A178 178 0 0 1 400 170Z"/>
+  </g>
+</svg>

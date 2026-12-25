@@ -1996,6 +1996,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fluxio-command"
+version = "0.25.0"
+dependencies = [
+ "fluxio-testkit",
+ "tempfile",
+]
+
+[[package]]
 name = "fluxio-core"
 version = "0.25.0"
 dependencies = [

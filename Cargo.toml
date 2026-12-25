@@ -1,6 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/fluxio-core", "crates/fluxio-git", "crates/fluxio-app", "crates/fluxio-testkit"]
+members = [
+    "crates/fluxio-core",
+    "crates/fluxio-git",
+    "crates/fluxio-app",
+    "crates/fluxio-command",
+    "crates/fluxio-testkit",
+]
 
 [workspace.package]
 edition = "2024"

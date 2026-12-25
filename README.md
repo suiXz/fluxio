@@ -236,6 +236,7 @@ Install the extra tools once: `cargo install --locked cargo-deny cargo-insta`.
 | `make perf` | Times commit ordering and lane layout on 50,000 commits (release build) |
 | `make dmg` | Builds the app and its disk image in `target/dist/` (macOS; needs `cargo install --locked cargo-about` and Python 3.9 or later) |
 | `make appimage` | Builds the AppImage for Linux in `target/dist/`, in a container (Docker or OrbStack; needs `cargo install --locked cargo-about`) |
+| `make setup` | Builds the installer for Windows in `target/dist/` (Windows, in Git Bash; needs GNU Make and `cargo install --locked cargo-about`) |
 | `make graph REPO=… [ARGS="--limit N"]` | Prints a repository's graph as ASCII, with load times |
 | `cargo run -p fluxio-app -- <path>` | Runs the app in development mode |
 
@@ -250,6 +251,7 @@ drawings that are right.
 | `fluxio-core` | Pure domain: commits, refs, commit ordering and lane layout. No I/O. |
 | `fluxio-git` | Reads repositories with [gitoxide](https://github.com/GitoxideLabs/gitoxide), watches them for changes, and acts on them with the user's `git`. |
 | `fluxio-app` | The desktop app, built with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) and [GPUI Kit](https://github.com/longbridge/gpui-kit). |
+| `fluxio-command` | The `fluxio` command of the Windows installer, which opens the app from a terminal. |
 | `fluxio-testkit` | What the tests share: repositories, scripts used as programs and paths that work on every system. |
 
 What macOS, Linux and Windows do differently is in the `host` module of `fluxio-git` and of `fluxio-app`. The
