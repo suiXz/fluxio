@@ -10,43 +10,34 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v7
 
-      - name: Folders
+      # A window called Fluxio stands for the app: the real one takes long to build.
+      - name: Stand-in
+        shell: powershell
         run: |
-          pwd; cygpath -w "$PWD"
-          cmd //c "dir /AL D:\\ C:\\" || true
-          cmd //c "fsutil reparsepoint query D:\\a" || true
-          powershell -Command "Get-Volume | Format-Table DriveLetter,FileSystemType,SizeRemaining" || true
-
-      - name: Git LFS
-        if: ${{ !cancelled() }}
-        run: |
-          ls "/c/Program Files/Git/cmd"
-          ls -la "/c/Program Files/Git/mingw64/bin/"git-lfs* "/c/Program Files/Git/mingw64/libexec/git-core/"git-lfs* || true
-          which -a git-lfs || true
-          PATH="/c/Program Files/Git/cmd:/c/Windows/System32" git-lfs version || echo "not found from cmd"
+          New-Item -ItemType Directory -Force target\release | Out-Null
+          Add-Type -OutputType WindowsApplication -OutputAssembly target\release\fluxio.exe -ReferencedAssemblies System.Windows.Forms -TypeDefinition 'class P { [System.STAThread] static void Main() { System.Windows.Forms.Application.Run(new System.Windows.Forms.Form { Text = "Fluxio" }); } }'
 
       - name: Installer
-        if: ${{ !cancelled() }}
         run: |
           rustup toolchain install
           cargo build --release -p fluxio-command
-          cp target/release/fluxio-command.exe target/release/fluxio.exe
           echo none > target/licenses.txt
           bash scripts/make-setup.sh target/release target/dist target/licenses.txt
 
-      - name: Inno Setup on the other drive
+      - name: Check
+        timeout-minutes: 5
+        run: scripts/check-setup.sh target/dist/*-setup.exe
+
+      - name: What runs
         if: ${{ !cancelled() }}
+        shell: powershell
         run: |
-          export MSYS2_ARG_CONV_EXCL='*'
-          code=0
-          target/inno-setup-7.1.1.exe /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /PORTABLE=1 "/DIR=$(cygpath -wa "$RUNNER_TEMP/inno")" "/LOG=$(cygpath -wa "$RUNNER_TEMP/inno.log")" || code=$?
-          echo "exit $code"; tail -40 "$RUNNER_TEMP/inno.log" || true
-          target/inno-setup-7.1.1.exe /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /PORTABLE=1 "/DIR=C:\\inno" "/LOG=C:\\inno.log" || code=$?
-          echo "exit $code"; tail -40 /c/inno.log || true
+          Get-CimInstance Win32_Process | Where-Object Name -Match 'fluxio|unins|setup|explorer|cmd' | Format-Table ProcessId,ParentProcessId,Name,CommandLine -Wrap
+          Get-Process | Where-Object MainWindowTitle | Format-Table Id,Name,MainWindowTitle
