@@ -222,13 +222,12 @@ fn a_file_deleted_on_one_side_can_be_kept_or_deleted() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_or_a_large_file_pointer_is_chosen_whole() {
     let f = fixture();
     let link = |dir: &Path, target: &str| {
         let _ = std::fs::remove_file(dir.join("link"));
-        std::os::unix::fs::symlink(target, dir.join("link")).unwrap();
+        fluxio_testkit::link_file(target, &dir.join("link"));
     };
     link(&f.other, "base");
     git(&f.other, &["add", "link"]);

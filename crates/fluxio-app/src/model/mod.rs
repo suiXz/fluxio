@@ -3,6 +3,7 @@
 pub mod branch_state;
 pub mod column_widths;
 pub mod diff_rows;
+pub mod file_selection;
 pub mod format;
 pub mod geometry;
 pub mod graph_column;

@@ -8,9 +8,11 @@ Today Fluxio shows a repository (graph, uncommitted changes, diffs, file history
 stashes, acts on branches, pulls, pushes, cherry-picks, reverts, merges, rebases interactively and
 resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadmap).
 
-<p>
-  <img src="docs/images/fluxio-dark.jpg" width="49%" alt="Fluxio in the dark theme, with three repositories in tabs and a merge stopped on conflicts: the conflict editor shows your version, the result and the incoming version side by side, with an arrow in front of each conflict">
-  <img src="docs/images/fluxio-light.jpg" width="49%" alt="Fluxio in the light theme, just after a pull by rebase: the toolbar, the commit graph and a message saying that two new commits came">
+<p align="center">
+  <img src="docs/images/lagon-dark.webp" width="100%" alt="Fluxio in Lagon, its first theme, in dark: a see-through frame around the commit graph, with the branches on the left, the labels and colored lanes in the middle, and the selected commit with its files on the right">
+  <img src="docs/images/galet-light.webp" width="49%" alt="The same repository in Galet, in light: calm warm grays, outlined labels, and colors only in the graph">
+  <img src="docs/images/recif-dark.webp" width="49%" alt="The same repository in Récif, in dark: a coral band at the top, filled labels and a colored band on each commit">
+  <br><em>Three themes, each in light and dark: Lagon (above), Galet and Récif.</em>
 </p>
 
 > **Openly vibe-coded.** Fluxio is built by a web developer working hand in hand with an AI
@@ -42,7 +44,8 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 - Clone a repository in its own tab, with its progress and a clean stop; start an empty one, or make
   one of a plain folder.
 - Commit graph with colored lanes, merges, octopus merges and orphan branches.
-- Branch and tag column, each label linked to its commit; local and remote branches marked.
+- Branch and tag column, each label linked to its commit; the current branch stands out, and icons tell
+  the branches on this computer from those on a remote.
 - Stashes drawn as dashed boxes, linked to the commit they were made on.
 - Uncommitted changes in a row above the commits: unstaged and staged files, with their diffs,
   updated as you save.
@@ -119,14 +122,17 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
   back. In a narrow graph, the last branches pile up at its edge, down to a single line of commits.
 - Zoom of the whole window with ⌘= / ⌘− / ⌘0 or ⌘ + scroll wheel.
 - Three themes, each in light and dark: *Lagon*, see-through like a native Mac app, *Galet*, quiet and
-  outlined, and *Récif*, with bold blocks of color. Theme, light or dark, and English or French are
-  chosen at the first launch and in Settings (⌘,); changes apply at once.
+  outlined, and *Récif*, with bold blocks of color. The transparency of the window can be set.
+- Four short steps at the first launch: language, style, git and first repository. They ask for the name
+  and email put on your commits only when git does not have them.
+- Settings (⌘,) sorted by category: theme, light or dark, English or French, git, editor and terminal;
+  changes apply at once.
 
 ## Status
 
 Early days: **v0.25**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
-macOS. The code also builds and passes its tests on Linux, but the Linux app is not polished yet;
-Windows will come later.
+macOS. The code also builds and passes its tests on Linux and Windows, but the app is not polished there
+yet and has no download.
 
 ## Roadmap
 
@@ -197,6 +203,7 @@ Run `make install` again after pulling new changes.
 | ⌘F | Search the history (Enter: search now, then next match; ↓ / ↑: next, previous) |
 | ⌘⌥F | Filter branches and tags |
 | ⌘J | Show or hide the branch panel |
+| ⌘Y | Reflog |
 | ⌘O | Open a repository in a tab |
 | ⇧⌘O | Clone a repository |
 | ⌘N | Start an empty repository |
@@ -208,7 +215,10 @@ Run `make install` again after pulling new changes.
 | Esc | Close the rebase plan, the search, the blame, the diff, the conflict editor, the file history, the comparison or the newest message |
 | ⌘= / ⌘− / ⌘0 | Zoom in / out / reset |
 | ⌘↵ | Commit, from the message |
+| ⌘C / ⌘A | In a diff or a blame: copy the selected text, select it all |
+| ⌥↑ / ⌥↓, ⌥⌘← / ⌥⌘→, ⌥⌘B, ⌘S | In the conflict editor: previous / next conflict, take the left / right side, take both, save |
 | ⌘, | Settings (theme, language, git, editor and terminal) |
+| ⌘Q | Quit |
 
 ## Development
 
@@ -236,6 +246,10 @@ drawings that are right.
 | `fluxio-core` | Pure domain: commits, refs, commit ordering and lane layout. No I/O. |
 | `fluxio-git` | Reads repositories with [gitoxide](https://github.com/GitoxideLabs/gitoxide), watches them for changes, and acts on them with the user's `git`. |
 | `fluxio-app` | The desktop app, built with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) and [GPUI Kit](https://github.com/longbridge/gpui-kit). |
+| `fluxio-testkit` | What the tests share: repositories, scripts used as programs and paths that work on every system. |
+
+What macOS, Linux and Windows do differently is in the `host` module of `fluxio-git` and of `fluxio-app`. The
+same tests run on the three systems; one is kept to a single system only when its feature is.
 
 How the graph is laid out and drawn is explained in [docs/architecture/graphe.md](docs/architecture/graphe.md)
 (in French).

@@ -124,5 +124,5 @@ impl Paths {
 }
 
 fn canonical(path: PathBuf) -> PathBuf {
-    path.canonicalize().unwrap_or(path)
+    crate::host::canonical(&path).unwrap_or(path)
 }

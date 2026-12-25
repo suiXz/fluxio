@@ -2,16 +2,16 @@
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
-use std::io::{IsTerminal, Read};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use crate::host;
+
 const VERSION_PREFIX: &str = "git version ";
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
-/// A profile that loads many tools can take a few seconds.
-const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Surrounds each value, to find it among what a profile prints.
 const MARK: &str = "__fluxio__";
 
@@ -42,22 +42,19 @@ pub struct GitPrograms {
 
 /// Looks for git where the terminal does, then in the usual places, then at `picked`.
 pub fn find_all(picked: Option<&Path>) -> GitPrograms {
-    let places = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
-    let mut standard: Vec<PathBuf> = places.map(|place| Path::new(place).join("git")).into();
-    standard.push("/usr/bin/git".into());
-    find_programs(terminal_env(), picked, &standard)
+    find_programs(host::terminal_env(), picked, &host::git_places())
 }
 
 pub fn find_programs(env: TerminalEnv, picked: Option<&Path>, standard: &[PathBuf]) -> GitPrograms {
     let mut seen = HashSet::new();
     let mut check = |path: PathBuf| {
-        let file = path.canonicalize().ok()?;
+        let file = host::canonical(&path).ok()?;
         let program = (!seen.contains(&file)).then(|| check_program(&path))??;
         seen.insert(file);
         Some(program)
     };
     let in_terminal = env.path.as_deref().and_then(|folders| {
-        std::env::split_paths(folders).find_map(|folder| check(folder.join("git")))
+        std::env::split_paths(folders).find_map(|folder| check(folder.join(host::GIT)))
     });
     let terminal = in_terminal.as_ref().map(|program| program.path.clone());
     let others = standard
@@ -99,27 +96,11 @@ fn can_run(path: &Path) -> bool {
     output_within(command, VERSION_TIMEOUT).is_some_and(|folder| !folder.trim().is_empty())
 }
 
-fn terminal_env() -> TerminalEnv {
-    let own = TerminalEnv {
+/// What this program was given.
+pub(crate) fn own_env() -> TerminalEnv {
+    TerminalEnv {
         path: std::env::var_os("PATH"),
         ssh_agent: std::env::var_os("SSH_AUTH_SOCK"),
-    };
-    if std::io::stdin().is_terminal() {
-        return own;
-    }
-    let shell = std::env::var_os("SHELL").unwrap_or_else(|| default_shell().into());
-    let shell = shell_env(Path::new(&shell), SHELL_TIMEOUT);
-    TerminalEnv {
-        path: shell.path.or(own.path),
-        ssh_agent: shell.ssh_agent.or(own.ssh_agent),
-    }
-}
-
-fn default_shell() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "/bin/zsh"
-    } else {
-        "/bin/sh"
     }
 }
 
@@ -149,7 +130,7 @@ pub fn shell_env(shell: &Path, timeout: Duration) -> TerminalEnv {
 
 /// What a command prints, if it ends well and in time.
 fn output_within(mut command: Command, timeout: Duration) -> Option<String> {
-    let mut child = command
+    let mut child = host::without_window(&mut command)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

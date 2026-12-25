@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::file_picks::StashFiles;
 use super::notifications::Failure;
 use super::remote_actions::{RemotePrompt, remote_card};
 use super::repo_view::{RepoEvent, RepoView};
@@ -86,7 +87,8 @@ enum Purpose {
     Rename {
         from: String,
     },
-    Stash,
+    /// Every uncommitted file, or only these ones.
+    Stash(StashFiles),
     /// The text is the message of the merge commit.
     Merge {
         commit: CommitId,
@@ -299,7 +301,15 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(value.to_owned()));
+        let input = cx.new(|cx| {
+            let input = InputState::new(window, cx).default_value(value.to_owned());
+            match &purpose {
+                Purpose::Stash(files) if !files.names.is_empty() => {
+                    input.placeholder(t!("stash.files.name"))
+                }
+                _ => input,
+            }
+        });
         input.update(cx, |input, cx| input.focus(window, cx));
         let events =
             cx.subscribe_in(
@@ -494,6 +504,20 @@ impl RepoView {
                 t!("discard.all.text", files = files_label(files.len())),
             ),
         };
+        let (title, text) = (title.into_owned(), text.into_owned());
+        let files: Vec<FileChange> = files.into_iter().cloned().collect();
+        self.confirm_discard(&files, title, text, window, cx);
+    }
+
+    /// Asks before losing the unstaged changes of `files`.
+    pub(super) fn confirm_discard(
+        &mut self,
+        files: &[FileChange],
+        title: String,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let paths = |new: bool| -> Vec<String> {
             let files = files
                 .iter()
@@ -517,8 +541,8 @@ impl RepoView {
             warning: None,
             other: None,
             lines: Vec::new(),
-            title: title.into_owned(),
-            text: text.into_owned(),
+            title,
+            text,
             button: t!("discard.confirm").into_owned(),
             actions: restore.chain(clean).collect(),
         };
@@ -533,13 +557,23 @@ impl RepoView {
 
     /// Asks for a name, which may be empty, then puts the uncommitted files aside.
     pub fn ask_stash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.ask_name(Purpose::Stash, "", window, cx);
+        self.ask_stash_of(StashFiles::default(), window, cx);
+    }
+
+    /// Asks for the name of a stash of these files, all of them when there is none.
+    pub(super) fn ask_stash_of(
+        &mut self,
+        files: StashFiles,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ask_name(Purpose::Stash(files), "", window, cx);
     }
 
     /// Why the name typed cannot be used; nothing while there is none.
     fn name_error(&self, name: &str, purpose: &Purpose) -> Option<String> {
         let unchanged = matches!(purpose, Purpose::Rename { from } if from == name);
-        let free = matches!(purpose, Purpose::Stash | Purpose::Merge { .. });
+        let free = matches!(purpose, Purpose::Stash(_) | Purpose::Merge { .. });
         if name.is_empty() || unchanged || free {
             return None;
         }
@@ -561,8 +595,11 @@ impl RepoView {
             Prompt::Remote(prompt) => self.prompted_remote(prompt, cx)?.into_iter().next(),
             Prompt::Name(prompt) => {
                 let name = prompt.input.read(cx).value().trim().to_owned();
-                if matches!(prompt.purpose, Purpose::Stash) {
-                    return Some(GitAction::StashPush { message: name });
+                if let Purpose::Stash(files) = &prompt.purpose {
+                    return Some(GitAction::StashPush {
+                        message: name,
+                        paths: files.paths.clone(),
+                    });
                 }
                 if let Purpose::Merge { commit, mode, .. } = &prompt.purpose {
                     let message = prompt.input.read(cx).value().trim().to_owned();
@@ -584,7 +621,7 @@ impl RepoView {
                     Purpose::Rename { from } => {
                         (from != name).then_some(GitAction::Rename { from, to: name })
                     }
-                    Purpose::Stash | Purpose::Merge { .. } => None,
+                    Purpose::Stash(_) | Purpose::Merge { .. } => None,
                 }
             }
         }
@@ -594,6 +631,11 @@ impl RepoView {
         if let Some(action) = self.prompted_action(cx) {
             if self.is_acting() {
                 return;
+            }
+            if let Some(Prompt::Name(prompt)) = &self.prompt
+                && let Purpose::Stash(files) = &prompt.purpose
+            {
+                self.working.stashing = files.names.len();
             }
             if let Some(Prompt::Confirm(confirm)) = &mut self.prompt {
                 self.queue = confirm.actions.drain(..).skip(1).collect();
@@ -763,6 +805,10 @@ impl RepoView {
                             Outcome::Pushed(report) => tag_push_message(&asked, report),
                             Outcome::Done(_) => None,
                         });
+                        let stashed = match &outcome {
+                            Outcome::Done(kept) => kept.stashed.clone(),
+                            Outcome::Pushed(_) => None,
+                        };
                         if let Outcome::Done(kept) = outcome {
                             view.keep_for_undo(&asked, kept);
                         }
@@ -793,6 +839,9 @@ impl RepoView {
                             match view.ends_undoable(&asked) {
                                 true => view.announce_undoable(title, text, cx),
                                 false => view.announce(title, text, cx),
+                            }
+                            if let Some(stash) = stashed {
+                                view.offer_pop_on_last(stash);
                             }
                             if force {
                                 view.offer_force_push_on_last(cx);
@@ -1118,7 +1167,16 @@ fn name_card(
             t!("branch.rename.title", name = from),
             t!("branch.rename.confirm"),
         ),
-        Purpose::Stash => (t!("stash.push.title"), t!("stash.push.confirm")),
+        Purpose::Stash(files) if files.names.is_empty() => {
+            (t!("stash.push.title"), t!("stash.push.confirm"))
+        }
+        Purpose::Stash(files) => {
+            let label = files_label(files.names.len());
+            (
+                t!("stash.files.title", files = label),
+                t!("stash.files.confirm", files = label),
+            )
+        }
         Purpose::Merge { name, .. } => (
             t!("merge.title", name = name, head = view.head_name()),
             t!("merge.confirm"),
@@ -1140,6 +1198,7 @@ fn name_card(
                 .text_color(danger)
                 .child(error)
         }))
+        .when_some(stashed_files(prompt, cx), |card, files| card.child(files))
         .when_some(switch_choice(prompt, cx), |card, choice| card.child(choice))
         .when_some(merge_choice(prompt, cx), |card, choice| card.child(choice))
         .child(buttons([
@@ -1158,6 +1217,39 @@ fn name_card(
                 |view, window, cx| view.confirm_prompt(window, cx),
             ),
         ]))
+}
+
+/// The files a stash takes, and what becomes of the others.
+fn stashed_files(prompt: &NamePrompt, cx: &Context<RepoView>) -> Option<impl IntoElement> {
+    let Purpose::Stash(files) = &prompt.purpose else {
+        return None;
+    };
+    if files.names.is_empty() {
+        return None;
+    }
+    let notes = files.notes();
+    let list = div()
+        .id("prompt-list")
+        .test_support()
+        .aria_label(files.names.join("\n"))
+        .max_h(zoomed(180.))
+        .overflow_y_scroll()
+        .p_2()
+        .rounded(zoomed(skin(cx).row_radius))
+        .bg(cx.theme().muted)
+        .font_family("Monaco")
+        .text_xs()
+        .children(files.names.clone());
+    let notes = div()
+        .id("prompt-text")
+        .test_support()
+        .aria_label(notes.join("\n"))
+        .flex()
+        .flex_col()
+        .gap_1()
+        .text_color(cx.theme().muted_foreground)
+        .children(notes);
+    Some(div().flex().flex_col().gap_3().child(list).child(notes))
 }
 
 /// How many commits come, then how to join them.

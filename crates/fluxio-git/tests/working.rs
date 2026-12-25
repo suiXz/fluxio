@@ -223,13 +223,12 @@ fn binary_files_are_not_counted_in_lines() {
     assert!(diff.is_binary && diff.hunks.is_empty());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_shows_its_target_not_the_file_behind_it() {
     let dir = repo_with(&[]);
     let secret = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(secret.path(), "secret\n").unwrap();
-    std::os::unix::fs::symlink(secret.path(), dir.path().join("link")).unwrap();
+    fluxio_testkit::link_file(secret.path(), &dir.path().join("link"));
     let repo = open(dir.path());
     assert_eq!(
         changed_lines(&repo, ChangeArea::Unstaged, "link"),
@@ -237,13 +236,12 @@ fn a_link_shows_its_target_not_the_file_behind_it() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn a_program_configured_by_the_repository_is_never_run() {
     let dir = repo_with(&[("a.txt", "1\n"), (".gitattributes", "*.txt filter=evil\n")]);
     let root = dir.path();
     let trace = root.join("trace");
-    let command = format!("touch '{}'; cat", trace.display());
+    let command = format!("touch '{}'; cat", fluxio_testkit::slashed(&trace));
     git(root, &["config", "filter.evil.clean", &command]);
     git(root, &["config", "filter.evil.process", &command]);
     write(root, "a.txt", "2\n");
@@ -364,12 +362,7 @@ fn the_same_files_as_git_status_are_listed() {
     std::fs::remove_file(root.join("became-dir")).unwrap();
     write(root, "became-dir/file.txt", "1\n");
     git(root, &["config", "core.quotePath", "false"]);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(root.join("chmod.sh"), mode).unwrap();
-    }
+    fluxio_testkit::make_executable(&root.join("chmod.sh"));
     let changes = open(root).working_changes().unwrap();
     let ours: BTreeSet<_> = [
         (ChangeArea::Staged, &changes.staged),

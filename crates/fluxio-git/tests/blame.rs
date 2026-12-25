@@ -132,7 +132,7 @@ fn the_oldest_commit_of_a_shallow_clone_owns_what_came_before() {
     commit(&origin, "a.txt", b"one\n", "first");
     commit(&origin, "a.txt", b"one\ntwo\n", "second");
     commit(&origin, "a.txt", b"one\ntwo\nthree\n", "third");
-    let url = format!("file://{}", origin.display());
+    let url = fluxio_testkit::file_url(&origin);
     git(dir.path(), &["clone", "-q", "--depth", "2", &url, "clone"]);
     assert_eq!(
         lines(&read(&dir.path().join("clone"), "third", "a.txt")),
