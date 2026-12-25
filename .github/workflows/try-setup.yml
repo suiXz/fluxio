@@ -22,9 +22,10 @@ jobs:
           pwd; cygpath -w "$PWD"
           cmd //c "dir /AL D:\\ C:\\" || true
           cmd //c "fsutil reparsepoint query D:\\a" || true
-          powershell -Command "Get-Volume | Format-Table DriveLetter,FileSystemType,SizeRemaining; whoami /groups | Select-String Label"
+          powershell -Command "Get-Volume | Format-Table DriveLetter,FileSystemType,SizeRemaining" || true
 
       - name: Git LFS
+        if: ${{ !cancelled() }}
         run: |
           ls "/c/Program Files/Git/cmd"
           ls -la "/c/Program Files/Git/mingw64/bin/"git-lfs* "/c/Program Files/Git/mingw64/libexec/git-core/"git-lfs* || true
@@ -32,6 +33,7 @@ jobs:
           PATH="/c/Program Files/Git/cmd:/c/Windows/System32" git-lfs version || echo "not found from cmd"
 
       - name: Installer
+        if: ${{ !cancelled() }}
         run: |
           rustup toolchain install
           cargo build --release -p fluxio-command
@@ -45,6 +47,6 @@ jobs:
           export MSYS2_ARG_CONV_EXCL='*'
           code=0
           target/inno-setup-7.1.1.exe /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /PORTABLE=1 "/DIR=$(cygpath -wa "$RUNNER_TEMP/inno")" "/LOG=$(cygpath -wa "$RUNNER_TEMP/inno.log")" || code=$?
-          echo "exit $code"; tail -40 "$RUNNER_TEMP/inno.log"
+          echo "exit $code"; tail -40 "$RUNNER_TEMP/inno.log" || true
           target/inno-setup-7.1.1.exe /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /PORTABLE=1 "/DIR=C:\\inno" "/LOG=C:\\inno.log" || code=$?
-          echo "exit $code"; tail -40 /c/inno.log
+          echo "exit $code"; tail -40 /c/inno.log || true
