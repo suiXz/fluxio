@@ -177,6 +177,7 @@ impl UndoKind {
             | GitAction::Create { .. }
             | GitAction::Rename { .. }
             | GitAction::SetUpstream { .. }
+            | GitAction::PrepareFlow { .. }
             | GitAction::Detach { .. }
             | GitAction::AddRemote { .. }
             | GitAction::RenameRemote { .. }

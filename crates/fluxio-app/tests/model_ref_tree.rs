@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use fluxio_app::model::ref_tree::{
-    RefNode, SectionKind, add_bare_remotes, ref_tree, submodule_section, worktree_label,
-    worktree_section,
+    RefNode, SectionKind, add_bare_remotes, flow_section, ref_tree, submodule_section,
+    worktree_label, worktree_section,
 };
 use fluxio_core::{
-    CommitId, GitRef, Head, Remote, RepositoryReader, Submodule, Worktree, WorktreeHead,
+    CommitId, GitFlow, GitRef, Head, Remote, RepositoryReader, Submodule, Worktree, WorktreeHead,
 };
 use fluxio_git::GixRepository;
 
@@ -30,6 +30,7 @@ fn names(nodes: &[RefNode]) -> Vec<String> {
             RefNode::Worktree { worktree, .. } => worktree.folder_name(),
             RefNode::Submodule(sub) => sub.path.clone(),
             RefNode::Remote(name) => name.clone(),
+            RefNode::FlowGroup(kind, nodes) => format!("{kind:?}: {}", names(nodes).join(", ")),
         })
         .collect()
 }
@@ -245,4 +246,19 @@ fn a_remote_without_a_branch_is_listed_too() {
     assert_eq!(remote_names(""), Some((1, 2, all)));
     assert_eq!(remote_names("BACK"), Some((0, 0, vec!["backup".into()])));
     assert_eq!(remote_names("nothing"), None);
+}
+
+#[test]
+fn the_branches_of_gitflow_are_named_without_their_prefix() {
+    let (_dir, refs, head) = demo_refs();
+    let flow = GitFlow::default();
+    let section = flow_section(&flow, &refs, &head, "").unwrap();
+    let shown = names(&section.nodes);
+    assert!(shown[0].starts_with("Feature: ") && !shown[0].contains("feature/"));
+    assert_eq!(shown[1..], ["Release: ", "Hotfix: "]);
+    assert!(section.count > 0);
+    // The filter reads the whole names, and drops the kinds without any.
+    let filtered = flow_section(&flow, &refs, &head, "feature/").unwrap();
+    assert_eq!((filtered.count, filtered.nodes.len()), (section.count, 1));
+    assert!(flow_section(&flow, &refs, &head, "nothing like it").is_none());
 }

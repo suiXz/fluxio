@@ -13,6 +13,7 @@ pub mod discard;
 pub mod external_tools;
 mod files;
 mod foresee;
+pub mod gitflow;
 mod history;
 pub mod hook_run;
 pub mod hooks;
@@ -73,7 +74,7 @@ pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
     ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, DiffSource, FileBlame,
-    FileChange, FileContent, FileDiff, FileRevision, FileVersions, GitRef, Head, HookSet,
+    FileChange, FileContent, FileDiff, FileRevision, FileVersions, GitFlow, GitRef, Head, HookSet,
     MessageTemplate, Operation, ReadError, RebasePlan, ReflogEntry, Remote, RepositoryReader,
     SparseTree, Submodule, SubmoduleLog, TagInfo, Tracking, TreeEntry, WithoutLines,
     WorkingChanges, Worktree,
@@ -200,6 +201,10 @@ impl RepositoryReader for GixRepository {
 
     fn remotes(&self) -> Result<Vec<Remote>, ReadError> {
         Ok(tracking::remotes(&self.reopened()?))
+    }
+
+    fn git_flow(&self) -> Option<GitFlow> {
+        gitflow::settings(&self.reopened().ok()?)
     }
 
     fn conflict(&self, path: &str) -> Result<ConflictFile, ReadError> {

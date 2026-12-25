@@ -257,6 +257,8 @@ impl GitAction {
             } => Facts::named([branch, &target.remote, &target.branch])
                 .ids(expected)
                 .sends(),
+            // The prefixes are no names: checked when it runs.
+            GitAction::PrepareFlow { flow } => Facts::named([&flow.main, &flow.develop]),
             // Files are given on the input of git, or after `--`.
             GitAction::Stage { paths: _ }
             | GitAction::Unstage { paths: _ }

@@ -6,6 +6,7 @@ use crate::diff::{
     ChangeArea, DiffLine, FileBlame, FileChange, FileDiff, FileRevision, WithoutLines,
     WorkingChanges,
 };
+use crate::gitflow::GitFlow;
 use crate::hooks::HookSet;
 use crate::message_template::MessageTemplate;
 use crate::operation::Operation;
@@ -92,6 +93,10 @@ pub trait RepositoryReader: Send + Sync {
     /// The remotes of the settings, by name.
     fn remotes(&self) -> Result<Vec<Remote>, ReadError> {
         Ok(Vec::new())
+    }
+    /// The settings of GitFlow; nothing while the repository is not prepared for it.
+    fn git_flow(&self) -> Option<GitFlow> {
+        None
     }
     /// The versions of a file a merge or a rebase left in conflict.
     fn conflict(&self, path: &str) -> Result<ConflictFile, ReadError>;

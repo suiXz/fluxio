@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use fluxio_core::{
-    ChangeArea, CommitDetails, CommitId, DiffSource, FileChange, GitRef, Head, ReadError,
+    ChangeArea, CommitDetails, CommitId, DiffSource, FileChange, GitRef, Head, ReadError, RefKind,
     RepositoryReader, Submodule,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -67,8 +67,8 @@ use crate::host;
 use crate::i18n::{explain_read_error, sync_placeholder};
 use crate::model::column_widths::{ColumnWidths, SizedColumn};
 use crate::model::ref_tree::{
-    PanelRow, SectionKind, add_bare_remotes, folder_key, panel_rows, ref_tree, submodule_section,
-    worktree_section,
+    PanelRow, SectionKind, add_bare_remotes, flow_section, folder_key, panel_rows, ref_tree,
+    submodule_section, worktree_section,
 };
 use crate::model::search::found_first;
 use crate::model::selection::Selection;
@@ -574,6 +574,10 @@ impl RepoView {
             prompt.focus(window, cx);
         } else if let Some(Prompt::Upstream(prompt)) = &self.prompt {
             prompt.focus(window, cx);
+        } else if let Some(Prompt::Flow(prompt)) = &self.prompt {
+            prompt.focus(window, cx);
+        } else if let Some(Prompt::StartFlow(prompt)) = &self.prompt {
+            prompt.focus(window, cx);
         } else if let Some(hooks) = &self.hooks {
             hooks.focus(window, cx);
         } else {
@@ -1023,14 +1027,21 @@ impl RepoView {
         if self.refs_rows_key.as_ref() != Some(&key) {
             let rows = match &self.snapshot {
                 Some(snapshot) => {
-                    let mut sections = ref_tree(
-                        &snapshot.refs,
-                        &snapshot.head,
-                        &filter,
-                        &snapshot.stash_names(),
-                    );
+                    // The branches of GitFlow have a section of their own.
+                    let flow = self.flow();
+                    let is_apart = |r: &&GitRef| {
+                        let is_local = r.kind == RefKind::LocalBranch;
+                        is_local && flow.is_some_and(|flow| flow.part_of(&r.name).is_some())
+                    };
+                    let others = snapshot.refs.iter().filter(|r| !is_apart(r));
+                    let others: Vec<GitRef> = others.cloned().collect();
+                    let mut sections =
+                        ref_tree(&others, &snapshot.head, &filter, &snapshot.stash_names());
                     let remotes = &snapshot.remotes;
                     add_bare_remotes(&mut sections, remotes, &snapshot.refs, &filter);
+                    let flow =
+                        flow.and_then(|f| flow_section(f, &snapshot.refs, &snapshot.head, &filter));
+                    sections.splice(0..0, flow);
                     let worktrees = &snapshot.worktrees;
                     sections.extend(worktree_section(worktrees, &self.path, &filter));
                     sections.extend(submodule_section(&snapshot.submodules, &filter));
@@ -1856,6 +1867,7 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_unfold_folder))
                     .on_action(cx.listener(Self::on_show_reflog))
                     .on_action(cx.listener(Self::on_show_hooks))
+                    .on_action(cx.listener(Self::on_show_flow))
                     .on_action(cx.listener(Self::on_show_template))
                     .on_action(cx.listener(Self::on_open_patch))
                     .on_drop(cx.listener(Self::on_drop_files))

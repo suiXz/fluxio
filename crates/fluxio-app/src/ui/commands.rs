@@ -1,6 +1,6 @@
 //! What can be asked from the command palette, the toolbar and the menus of the sections.
 
-use fluxio_core::{ChangeArea, ChangeStatus, GitRef, RebaseAction};
+use fluxio_core::{ChangeArea, ChangeStatus, FlowKind, GitRef, RebaseAction};
 use fluxio_git::actions::{GitAction, PullMode};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::{Action, App, Context, WeakEntity, Window};
@@ -8,7 +8,7 @@ use rust_i18n::t;
 
 use super::actions::{
     ChooseTheme, CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout, OpenPatch, OpenRepo,
-    OpenSettings, Quit, RedoLast, ShowFolders, ShowHooks, ShowReflog, ShowTemplate,
+    OpenSettings, Quit, RedoLast, ShowFlow, ShowFolders, ShowHooks, ShowReflog, ShowTemplate,
     ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, UndoLast, ZoomIn,
     ZoomOut, ZoomReset,
 };
@@ -79,6 +79,10 @@ pub enum RepoCommand {
     LargeFiles,
     /// Shows the hooks of the repository.
     Hooks,
+    /// Prepares GitFlow, or changes its settings.
+    Flow,
+    /// Starts a branch of GitFlow.
+    StartFlow(FlowKind),
     MessageTemplate,
     /// Chooses the folders that are on the disk.
     Folders,
@@ -208,6 +212,7 @@ impl RepoCommand {
             RepoCommand::Redo => Box::new(RedoLast),
             RepoCommand::Reflog => Box::new(ShowReflog),
             RepoCommand::Hooks => Box::new(ShowHooks),
+            RepoCommand::Flow => Box::new(ShowFlow),
             RepoCommand::MessageTemplate => Box::new(ShowTemplate),
             RepoCommand::Folders => Box::new(ShowFolders),
             RepoCommand::ApplyPatch => Box::new(OpenPatch),
@@ -236,6 +241,8 @@ impl RepoCommand {
                 | RepoCommand::Amend
                 | RepoCommand::Reflog
                 | RepoCommand::Hooks
+                | RepoCommand::Flow
+                | RepoCommand::StartFlow(_)
                 | RepoCommand::MessageTemplate
                 | RepoCommand::Folders
                 | RepoCommand::ApplyPatch
@@ -350,6 +357,7 @@ impl RepoView {
             RepoCommand::PruneWorktrees,
             RepoCommand::LargeFiles,
             RepoCommand::Hooks,
+            RepoCommand::Flow,
             RepoCommand::MessageTemplate,
             RepoCommand::Folders,
             RepoCommand::ApplyPatch,
@@ -358,6 +366,9 @@ impl RepoView {
             RepoCommand::Column(Column::Date),
             RepoCommand::Column(Column::Sha),
         ]);
+        if self.flow().is_some() {
+            ids.extend(FlowKind::ALL.map(RepoCommand::StartFlow));
+        }
         if self.snapshot().is_some_and(|s| s.hidden_count() > 0) {
             ids.push(RepoCommand::ShowAllRefs);
         }
@@ -483,6 +494,19 @@ impl RepoView {
             RepoCommand::PruneWorktrees => t!("worktree.prune.section", locale = language),
             RepoCommand::LargeFiles => t!("lfs.patterns.menu", locale = language),
             RepoCommand::Hooks => t!("hook.window.menu", locale = language),
+            RepoCommand::Flow if self.flow().is_some() => {
+                t!("flow.settings.menu", locale = language)
+            }
+            RepoCommand::Flow => t!("flow.prepare.menu", locale = language),
+            RepoCommand::StartFlow(FlowKind::Feature) => {
+                t!("flow.command.feature", locale = language)
+            }
+            RepoCommand::StartFlow(FlowKind::Release) => {
+                t!("flow.command.release", locale = language)
+            }
+            RepoCommand::StartFlow(FlowKind::Hotfix) => {
+                t!("flow.command.hotfix", locale = language)
+            }
             RepoCommand::MessageTemplate => t!("template.menu", locale = language),
             RepoCommand::Folders => t!("folders.menu", locale = language),
             RepoCommand::ApplyPatch => t!("patch.apply.menu", locale = language),
@@ -508,6 +532,8 @@ impl RepoView {
             RepoCommand::Ref(git_ref, action) => return self.ref_reason(git_ref, action),
             RepoCommand::File(path, action) => return self.file_reason(path, action),
             RepoCommand::AskBranch(choice) => return self.choice_reason(*choice),
+            RepoCommand::Flow => return self.flow_reason(),
+            RepoCommand::StartFlow(_) => return self.start_reason(),
             _ => {}
         }
         let snapshot = self.snapshot()?;
@@ -620,6 +646,8 @@ impl RepoView {
             RepoCommand::PruneWorktrees => self.prune_worktrees(cx),
             RepoCommand::LargeFiles => self.ask_patterns(window, cx),
             RepoCommand::Hooks => self.show_hooks(None, window, cx),
+            RepoCommand::Flow => self.ask_flow(window, cx),
+            RepoCommand::StartFlow(kind) => self.ask_start_flow(*kind, window, cx),
             RepoCommand::MessageTemplate => self.ask_template(window, cx),
             RepoCommand::Folders => self.ask_folders(cx),
             RepoCommand::ApplyPatch => self.ask_patch(window, cx),

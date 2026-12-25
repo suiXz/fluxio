@@ -2,8 +2,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use fluxio_core::{
-    Commit, CommitId, GitRef, GraphBuilder, GraphRow, Head, Operation, ReadError, RefKind, Remote,
-    RepositoryReader, SparseTree, Submodule, TagInfo, Worktree, order_commits,
+    Commit, CommitId, GitFlow, GitRef, GraphBuilder, GraphRow, Head, Operation, ReadError, RefKind,
+    Remote, RepositoryReader, SparseTree, Submodule, TagInfo, Worktree, order_commits,
 };
 
 use super::branch_state::{BranchState, History, branch_states};
@@ -52,6 +52,8 @@ pub struct RepoSnapshot {
     pub is_shallow: bool,
     /// The folders left out of the disk; nothing when all are there.
     pub sparse: Option<Arc<SparseTree>>,
+    /// The settings of GitFlow, once the repository has some.
+    pub flow: Option<Arc<GitFlow>>,
     index: HashMap<CommitId, usize>,
     stash_rows: HashSet<usize>,
     /// Lanes carrying a stash link in each row, below the stash itself.
@@ -110,6 +112,7 @@ impl RepoSnapshot {
         snapshot.submodules = Arc::new(reader.submodules().unwrap_or_default());
         // Remotes that cannot be read only show through their branches.
         snapshot.remotes = Arc::new(reader.remotes().unwrap_or_default());
+        snapshot.flow = reader.git_flow().map(Arc::new);
         Ok(snapshot)
     }
 
@@ -153,6 +156,7 @@ impl RepoSnapshot {
         snapshot.worktrees = self.worktrees.clone();
         snapshot.submodules = self.submodules.clone();
         snapshot.remotes = self.remotes.clone();
+        snapshot.flow = self.flow.clone();
         snapshot
     }
 
@@ -374,6 +378,7 @@ impl RepoSnapshot {
             remotes: Arc::default(),
             is_shallow: false,
             sparse: None,
+            flow: None,
             index,
             stash_rows,
             stash_links,

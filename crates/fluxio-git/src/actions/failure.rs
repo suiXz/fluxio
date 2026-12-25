@@ -92,6 +92,8 @@ pub enum GitProblem {
     PatchChangedSince,
     /// One side of the conflict has no file, or not a plain one: a merge tool has nothing to show.
     NotForMergeTool,
+    /// There is no such branch, here or on a remote.
+    NoBranch(String),
     /// The branch to pull is not the current one any more.
     OtherBranch,
     /// Both the branch and the one it follows have commits of their own.

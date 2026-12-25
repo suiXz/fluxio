@@ -1,13 +1,17 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use fluxio_core::{CommitId, GitRef, Head, RefKind, Remote, Submodule, Worktree, WorktreeHead};
+use fluxio_core::{
+    CommitId, FlowKind, GitFlow, GitRef, Head, RefKind, Remote, Submodule, Worktree, WorktreeHead,
+};
 use rust_i18n::t;
 
 use super::version_order::newest_first;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SectionKind {
+    /// The branches of GitFlow, away from the other local ones.
+    Flow,
     Local,
     Remote,
     Stashes,
@@ -35,6 +39,8 @@ pub enum RefNode {
         current: bool,
     },
     Submodule(Submodule),
+    /// The branches of GitFlow of one kind; often there are none.
+    FlowGroup(FlowKind, Vec<RefNode>),
     /// A remote without any branch here: never fetched, or empty.
     Remote(String),
 }
@@ -98,6 +104,41 @@ pub fn ref_tree(
         })
         .filter(|section| needle.is_empty() || section.count > 0)
         .collect()
+}
+
+/// The section of GitFlow, its branches named without their prefix; a non-empty filter keeps the
+/// branches whose whole name matches.
+pub fn flow_section(
+    flow: &GitFlow,
+    refs: &[GitRef],
+    head: &Head,
+    filter: &str,
+) -> Option<RefSection> {
+    let needle = filter.trim().to_lowercase();
+    let is_head = |name: &str| matches!(head, Head::Branch { name: head, .. } if head == name);
+    let groups = FlowKind::ALL.into_iter().map(|wanted| {
+        let of_kind = refs.iter().filter_map(|git_ref| {
+            let (kind, name) = flow.part_of(&git_ref.name)?;
+            let shown = git_ref.name.to_lowercase().contains(&needle);
+            let is_one = git_ref.kind == RefKind::LocalBranch && kind == wanted && shown;
+            is_one.then(|| RefNode::Leaf {
+                name: name.to_owned(),
+                git_ref: git_ref.clone(),
+                is_head: is_head(&git_ref.name),
+            })
+        });
+        let mut nodes: Vec<RefNode> = of_kind.collect();
+        nodes.sort_by(|a, b| node_name(a).cmp(node_name(b)));
+        RefNode::FlowGroup(wanted, nodes)
+    });
+    let nodes: Vec<RefNode> = groups
+        .filter(|group| needle.is_empty() || leaves(std::slice::from_ref(group)) > 0)
+        .collect();
+    (!nodes.is_empty()).then(|| RefSection {
+        kind: SectionKind::Flow,
+        count: leaves(&nodes),
+        nodes,
+    })
 }
 
 /// Adds to the Remote section the remotes without any branch; a non-empty filter keeps those
@@ -284,7 +325,7 @@ fn newest_versions_first(mut nodes: Vec<RefNode>) -> Vec<RefNode> {
 fn node_name(node: &RefNode) -> &str {
     match node {
         RefNode::Folder { name, .. } | RefNode::Leaf { name, .. } | RefNode::Remote(name) => name,
-        RefNode::Worktree { .. } | RefNode::Submodule(_) => "",
+        RefNode::Worktree { .. } | RefNode::Submodule(_) | RefNode::FlowGroup(..) => "",
     }
 }
 
@@ -292,7 +333,7 @@ fn leaves(nodes: &[RefNode]) -> usize {
     nodes
         .iter()
         .map(|node| match node {
-            RefNode::Folder { children, .. } => leaves(children),
+            RefNode::Folder { children, .. } | RefNode::FlowGroup(_, children) => leaves(children),
             RefNode::Remote(_) => 0,
             RefNode::Leaf { .. } | RefNode::Worktree { .. } | RefNode::Submodule(_) => 1,
         })
@@ -324,6 +365,8 @@ pub enum PanelRow {
         current: bool,
     },
     Submodule(Submodule),
+    /// The name of a kind of branches of GitFlow, and whether there are none.
+    FlowGroup(FlowKind, bool),
     /// A remote without any branch here.
     Remote(String),
 }
@@ -331,6 +374,7 @@ pub enum PanelRow {
 /// Stable name of a section, used in element ids and folder keys.
 pub fn section_title(kind: SectionKind) -> &'static str {
     match kind {
+        SectionKind::Flow => "GitFlow",
         SectionKind::Local => "Local",
         SectionKind::Remote => "Remote",
         SectionKind::Stashes => "Stashes",
@@ -343,6 +387,7 @@ pub fn section_title(kind: SectionKind) -> &'static str {
 /// Name of a section as shown, in the current language.
 pub fn section_label(kind: SectionKind) -> String {
     match kind {
+        SectionKind::Flow => t!("refs.section.flow"),
         SectionKind::Local => t!("refs.section.local"),
         SectionKind::Remote => t!("refs.section.remote"),
         SectionKind::Stashes => t!("refs.section.stashes"),
@@ -403,6 +448,10 @@ fn push_rows(
 ) {
     for node in nodes {
         match node {
+            RefNode::FlowGroup(flow, children) => {
+                rows.push(PanelRow::FlowGroup(*flow, children.is_empty()));
+                push_rows(rows, kind, children, depth, expanded, filtering);
+            }
             RefNode::Folder {
                 name,
                 path,

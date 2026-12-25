@@ -4,6 +4,7 @@ mod address;
 mod commit;
 mod conflict;
 mod diff;
+mod gitflow;
 pub mod graph;
 mod hooks;
 mod message_template;
@@ -27,6 +28,7 @@ pub use diff::{
     BlameOrigin, BlamedLine, ChangeArea, ChangeStatus, DiffLine, FileBlame, FileChange, FileDiff,
     FileRevision, Gap, Hunk, LfsSizes, LineEnding, LineKind, WithoutLines, WorkingChanges,
 };
+pub use gitflow::{FlowKind, GitFlow};
 pub use graph::{GraphBuilder, GraphRow, Segment, layout, order_commits, render_ascii};
 pub use hooks::{HOOK_NAMES, Hook, HookPlace, HookSet, HookSource};
 pub use message_template::{MessageTemplate, TemplateScope, UsedTemplate};
