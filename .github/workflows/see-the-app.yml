@@ -1,0 +1,45 @@
+name: See the app
+
+on:
+  push:
+    branches: [feat/see-the-app]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  # Named like the job of the checks, to start from what it has already built.
+  check:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+
+      - name: Build
+        run: cargo test -p fluxio-app --no-run
+
+      - name: Demo repository
+        shell: bash
+        run: scripts/make-demo-repo.sh "$RUNNER_TEMP/demo"
+
+      - name: Pictures
+        shell: pwsh
+        run: scripts/see-the-app.ps1 -Repository "$env:RUNNER_TEMP\demo\demo"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          path: windows.html
+          archive: false
