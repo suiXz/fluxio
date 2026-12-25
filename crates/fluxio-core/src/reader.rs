@@ -7,6 +7,7 @@ use crate::diff::{
     WorkingChanges,
 };
 use crate::hooks::HookSet;
+use crate::message_template::MessageTemplate;
 use crate::operation::Operation;
 use crate::rebase::RebasePlan;
 use crate::reflog::ReflogEntry;
@@ -125,6 +126,10 @@ pub trait RepositoryReader: Send + Sync {
     /// Names of the hooks that git runs here, but the ones that only call Git LFS.
     fn active_hooks(&self) -> Vec<String> {
         Vec::new()
+    }
+    /// The text that the message of a commit starts from.
+    fn message_template(&self) -> MessageTemplate {
+        MessageTemplate::default()
     }
     /// What a folder of a commit holds, its folders first; the root when `folder` is empty.
     fn commit_folder(&self, _id: &CommitId, _folder: &str) -> Result<Vec<TreeEntry>, ReadError> {

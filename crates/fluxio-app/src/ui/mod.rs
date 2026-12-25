@@ -69,6 +69,7 @@ mod submodule_actions;
 pub mod switch;
 mod tab_bar;
 pub mod tag_actions;
+mod template_prompt;
 pub mod theme;
 pub mod theme_picker;
 pub mod toolbar;
