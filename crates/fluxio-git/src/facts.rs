@@ -1,0 +1,279 @@
+//! What each git action is and holds, for whoever checks it, runs it or shows it.
+
+use fluxio_core::CommitId;
+
+use crate::actions::{GitAction, PullMode, WorktreeTarget};
+
+/// What Fluxio has to know about an action, besides how to run it.
+#[derive(Default)]
+pub(crate) struct Facts<'a> {
+    /// Names of branches, tags and remotes, checked before anything runs.
+    pub names: Vec<&'a str>,
+    /// Ids of commits, tags and stashes, checked before anything runs.
+    pub ids: Vec<&'a CommitId>,
+    network: bool,
+    index_only: bool,
+    series: bool,
+    conflicts: Conflicts,
+    checks_out: Option<&'a str>,
+}
+
+/// What an action leaves when it meets conflicts.
+#[derive(Default, PartialEq)]
+enum Conflicts {
+    /// It never meets any.
+    #[default]
+    None,
+    /// Files to resolve, and nothing else.
+    Files,
+    /// Files to resolve, and an operation to finish or to stop.
+    Operation,
+}
+
+impl<'a> Facts<'a> {
+    fn named(names: impl IntoIterator<Item = &'a String>) -> Self {
+        Self {
+            names: names.into_iter().map(String::as_str).collect(),
+            ..Self::default()
+        }
+    }
+
+    fn ids(mut self, ids: impl IntoIterator<Item = &'a CommitId>) -> Self {
+        self.ids.extend(ids);
+        self
+    }
+
+    fn network(self) -> Self {
+        Self {
+            network: true,
+            ..self
+        }
+    }
+
+    fn index_only(self) -> Self {
+        Self {
+            index_only: true,
+            ..self
+        }
+    }
+
+    fn conflicts(self, conflicts: Conflicts) -> Self {
+        Self { conflicts, ..self }
+    }
+
+    fn checks_out(self, branch: &'a str) -> Self {
+        Self {
+            checks_out: Some(branch),
+            ..self
+        }
+    }
+}
+
+impl GitAction {
+    /// The one list of what every action is and holds. It names all their fields, without `..`:
+    /// a new action or a new field does not compile until it has its place here.
+    pub(crate) fn facts(&self) -> Facts<'_> {
+        match self {
+            GitAction::Switch { branch } => Facts::named([branch]).checks_out(branch),
+            GitAction::Track { branch, remote_ref } => {
+                Facts::named([branch, remote_ref]).checks_out(branch)
+            }
+            GitAction::Create { branch, at, switch } => {
+                let facts = Facts::named([branch]).ids([at]);
+                match switch {
+                    true => facts.checks_out(branch),
+                    false => facts,
+                }
+            }
+            GitAction::Rename { from, to } | GitAction::RenameRemote { from, to } => {
+                Facts::named([from, to])
+            }
+            GitAction::Delete { branch, at } => Facts::named([branch]).ids([at]),
+            GitAction::RestoreBranch {
+                branch,
+                at,
+                // Only written in the settings, as values.
+                upstream: _,
+            } => Facts::named([branch]).ids([at]),
+            // An address comes after `--`: git never reads it as an option.
+            GitAction::AddRemote { name, address: _ }
+            | GitAction::SetRemoteAddress {
+                name,
+                address: _,
+                push: _,
+            }
+            | GitAction::RemoveRemote { name } => Facts::named([name]),
+            GitAction::Fetch { remote } => Facts::named(remote).network(),
+            GitAction::Pull {
+                branch,
+                remote,
+                upstream,
+                mode,
+                stash: _,
+            } => {
+                let facts = Facts::named([branch, remote, upstream]).network();
+                match mode {
+                    PullMode::FastForward => facts,
+                    PullMode::Merge | PullMode::Rebase => facts.conflicts(Conflicts::Operation),
+                }
+            }
+            GitAction::Abort(_) => Facts::default(),
+            GitAction::Continue(_) | GitAction::SkipCommit(_) | GitAction::KeepEmpty => {
+                Facts::default().conflicts(Conflicts::Operation)
+            }
+            GitAction::CherryPick {
+                commits,
+                mainline: _,
+            }
+            | GitAction::Revert {
+                commits,
+                mainline: _,
+            } => Facts {
+                series: commits.len() > 1,
+                ..Facts::default()
+                    .ids(commits)
+                    .conflicts(Conflicts::Operation)
+            },
+            GitAction::Merge {
+                commit,
+                mode: _,
+                message: _,
+            } => Facts::default()
+                .ids([commit])
+                .conflicts(Conflicts::Operation),
+            GitAction::UndoTo { branch, from, to }
+            | GitAction::MoveBranch { branch, from, to }
+            | GitAction::ResetBranch {
+                branch,
+                from,
+                to,
+                mode: _,
+                replaced: _,
+            }
+            | GitAction::UndoReset {
+                branch,
+                from,
+                to,
+                mode: _,
+                kept: _,
+            } => Facts::named([branch]).ids([from, to]),
+            GitAction::MoveHead { branch, from, to } => Facts::named([branch]).ids(from).ids(to),
+            GitAction::Rebase { onto, autostash: _ } => {
+                Facts::default().ids([onto]).conflicts(Conflicts::Operation)
+            }
+            GitAction::RebaseInteractive {
+                onto,
+                plan,
+                branches,
+                autostash: _,
+            } => Facts::named(branches.iter().map(|(name, _)| name))
+                .ids(branches.iter().map(|(_, id)| id))
+                .ids(plan.steps.iter().map(|step| &step.commit))
+                .ids([onto, &plan.base])
+                .conflicts(Conflicts::Operation),
+            GitAction::Push { branch, target } => {
+                Facts::named([branch, &target.remote, &target.branch]).network()
+            }
+            GitAction::ForcePush {
+                branch,
+                target,
+                expected,
+            } => Facts::named([branch, &target.remote, &target.branch])
+                .ids(expected)
+                .network(),
+            // Files are given on the input of git, or after `--`.
+            GitAction::Stage { paths: _ }
+            | GitAction::Unstage { paths: _ }
+            | GitAction::Patch {
+                patch: _,
+                reverse: _,
+            } => Facts::default().index_only(),
+            GitAction::Restore { paths: _ }
+            | GitAction::Clean { paths: _ }
+            | GitAction::ResolveWhole { path: _, keep: _ } => Facts::default(),
+            GitAction::Commit { message: _ }
+            | GitAction::StashPush {
+                message: _,
+                paths: _,
+            } => Facts::default(),
+            GitAction::TakeVersion {
+                commit,
+                paths: _,
+                replace: _,
+            } => Facts::default().ids([commit]),
+            GitAction::Amend { message: _, head } => Facts::default().ids([head]),
+            GitAction::StashApply { stash } | GitAction::StashPop { stash } => {
+                Facts::default().ids([stash]).conflicts(Conflicts::Files)
+            }
+            GitAction::StashDrop { stash } | GitAction::RestoreStash { stash, message: _ } => {
+                Facts::default().ids([stash])
+            }
+            GitAction::CreateTag {
+                name,
+                at,
+                message: _,
+            }
+            | GitAction::DeleteTag { name, object: at }
+            | GitAction::RestoreTag { name, object: at }
+            | GitAction::Detach { tag: name, at } => Facts::named([name]).ids([at]),
+            GitAction::PushTag { name, remote } | GitAction::DeleteRemoteTag { name, remote } => {
+                Facts::named([name, remote]).network()
+            }
+            GitAction::PushTags { remote } => Facts::named([remote]).network(),
+            // The folder of a worktree is given in full: it starts with no dash.
+            GitAction::AddWorktree { path: _, target } => match target {
+                WorktreeTarget::Branch(name) => Facts::named([name]),
+                WorktreeTarget::NewBranch { name, at } => Facts::named([name]).ids([at]),
+                WorktreeTarget::Track { name, remote_ref } => Facts::named([name, remote_ref]),
+                WorktreeTarget::Detached(at) => Facts::default().ids([at]),
+            },
+            GitAction::RemoveWorktree {
+                path: _,
+                force: _,
+                locked: _,
+            }
+            | GitAction::PruneWorktrees => Facts::default(),
+            // The folder of a submodule must be inside the repository: checked when it runs.
+            GitAction::UpdateSubmodules { paths: _ } => Facts::default().network(),
+            GitAction::AddSubmodule {
+                url: _,
+                path: _,
+                branch,
+            } => Facts::named(branch).network(),
+            GitAction::ResolveSubmodule { path: _, commit } => Facts::default().ids([commit]),
+            GitAction::SyncSubmodules
+            | GitAction::RemoveSubmodule { path: _, force: _ }
+            | GitAction::RestoreSubmodule { path: _ } => Facts::default(),
+        }
+    }
+
+    /// Whether the action talks to a remote: it can be long, and can be stopped.
+    pub fn uses_network(&self) -> bool {
+        self.facts().network
+    }
+
+    /// Whether the action only changes the index.
+    pub fn is_index_only(&self) -> bool {
+        self.facts().index_only
+    }
+
+    /// Whether the action applies several commits, one after the other.
+    pub fn is_series(&self) -> bool {
+        self.facts().series
+    }
+
+    /// Whether the action may leave conflicts in the files.
+    pub fn may_conflict(&self) -> bool {
+        self.facts().conflicts != Conflicts::None
+    }
+
+    /// Whether its conflicts leave an operation to finish or to stop, unlike those of a stash.
+    pub fn leaves_operation(&self) -> bool {
+        self.facts().conflicts == Conflicts::Operation
+    }
+
+    /// Branch on which the repository is after the action, when it changes it.
+    pub fn checks_out(&self) -> Option<&str> {
+        self.facts().checks_out
+    }
+}

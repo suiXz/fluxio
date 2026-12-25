@@ -136,7 +136,6 @@ pub enum GitAction {
         at: CommitId,
         upstream: Option<Followed>,
     },
-    /// Reads every remote again; the local branches and the files do not change.
     /// Adds a remote, without fetching from it.
     AddRemote {
         name: String,
@@ -157,7 +156,7 @@ pub enum GitAction {
     RemoveRemote {
         name: String,
     },
-    /// From one remote, or from them all.
+    /// Reads one remote again, or all of them; the local branches and the files do not change.
     Fetch {
         remote: Option<String>,
     },
@@ -403,87 +402,6 @@ pub enum GitAction {
 }
 
 impl GitAction {
-    fn names(&self) -> Vec<&str> {
-        match self {
-            GitAction::Switch { branch }
-            | GitAction::Create { branch, .. }
-            | GitAction::Delete { branch, .. }
-            | GitAction::RestoreBranch { branch, .. } => vec![branch],
-            GitAction::Track { branch, remote_ref } => vec![branch, remote_ref],
-            GitAction::Rename { from, to } => vec![from, to],
-            GitAction::UndoTo { branch, .. }
-            | GitAction::MoveHead { branch, .. }
-            | GitAction::ResetBranch { branch, .. }
-            | GitAction::UndoReset { branch, .. }
-            | GitAction::MoveBranch { branch, .. } => {
-                vec![branch]
-            }
-            GitAction::RebaseInteractive { branches, .. } => {
-                branches.iter().map(|(branch, _)| branch.as_str()).collect()
-            }
-            GitAction::Pull {
-                branch,
-                remote,
-                upstream,
-                ..
-            } => vec![branch, remote, upstream],
-            GitAction::Push { branch, target } | GitAction::ForcePush { branch, target, .. } => {
-                vec![branch, &target.remote, &target.branch]
-            }
-            GitAction::CreateTag { name, .. }
-            | GitAction::DeleteTag { name, .. }
-            | GitAction::RestoreTag { name, .. }
-            | GitAction::Detach { tag: name, .. } => vec![name],
-            GitAction::PushTag { name, remote } | GitAction::DeleteRemoteTag { name, remote } => {
-                vec![name, remote]
-            }
-            GitAction::PushTags { remote }
-            | GitAction::Fetch {
-                remote: Some(remote),
-            } => vec![remote],
-            GitAction::AddRemote { name, .. }
-            | GitAction::SetRemoteAddress { name, .. }
-            | GitAction::RemoveRemote { name } => vec![name],
-            GitAction::RenameRemote { from, to } => vec![from, to],
-            GitAction::AddWorktree { target, .. } => match target {
-                WorktreeTarget::Branch(name) | WorktreeTarget::NewBranch { name, .. } => {
-                    vec![name]
-                }
-                WorktreeTarget::Track { name, remote_ref } => vec![name, remote_ref],
-                WorktreeTarget::Detached(_) => Vec::new(),
-            },
-            GitAction::AddSubmodule {
-                branch: Some(branch),
-                ..
-            } => vec![branch],
-            _ => Vec::new(),
-        }
-    }
-
-    /// Whether the action talks to a remote: it can be long, and can be stopped.
-    pub fn uses_network(&self) -> bool {
-        matches!(
-            self,
-            GitAction::Fetch { .. }
-                | GitAction::Pull { .. }
-                | GitAction::Push { .. }
-                | GitAction::ForcePush { .. }
-                | GitAction::PushTag { .. }
-                | GitAction::PushTags { .. }
-                | GitAction::DeleteRemoteTag { .. }
-                | GitAction::UpdateSubmodules { .. }
-                | GitAction::AddSubmodule { .. }
-        )
-    }
-
-    /// Whether the action only changes the index.
-    pub fn is_index_only(&self) -> bool {
-        matches!(
-            self,
-            GitAction::Stage { .. } | GitAction::Unstage { .. } | GitAction::Patch { .. }
-        )
-    }
-
     /// What git reads on its input: names and messages of any length, never read as options.
     fn input(&self) -> Option<Vec<u8>> {
         match self {
@@ -503,51 +421,6 @@ impl GitAction {
         }
     }
 
-    /// Branch on which the repository is after the action, when it changes it.
-    pub fn checks_out(&self) -> Option<&str> {
-        match self {
-            GitAction::Switch { branch }
-            | GitAction::Track { branch, .. }
-            | GitAction::Create {
-                branch,
-                switch: true,
-                ..
-            } => Some(branch),
-            _ => None,
-        }
-    }
-
-    /// Commits the action applies, given by their ids.
-    fn commits(&self) -> &[CommitId] {
-        match self {
-            GitAction::CherryPick { commits, .. } | GitAction::Revert { commits, .. } => commits,
-            GitAction::MoveHead { to, .. } => to.as_slice(),
-            GitAction::ForcePush { expected, .. } => expected.as_slice(),
-            GitAction::Merge { commit, .. }
-            | GitAction::Create { at: commit, .. }
-            | GitAction::UndoTo { to: commit, .. }
-            | GitAction::ResetBranch { to: commit, .. }
-            | GitAction::UndoReset { to: commit, .. }
-            | GitAction::MoveBranch { to: commit, .. }
-            | GitAction::RestoreBranch { at: commit, .. }
-            | GitAction::RestoreStash { stash: commit, .. }
-            | GitAction::Rebase { onto: commit, .. }
-            | GitAction::RebaseInteractive { onto: commit, .. }
-            | GitAction::CreateTag { at: commit, .. }
-            | GitAction::Detach { at: commit, .. }
-            | GitAction::DeleteTag { object: commit, .. }
-            | GitAction::RestoreTag { object: commit, .. }
-            | GitAction::ResolveSubmodule { commit, .. }
-            | GitAction::TakeVersion { commit, .. }
-            | GitAction::AddWorktree {
-                target:
-                    WorktreeTarget::NewBranch { at: commit, .. } | WorktreeTarget::Detached(commit),
-                ..
-            } => std::slice::from_ref(commit),
-            _ => &[],
-        }
-    }
-
     /// Stash the action is about: git renumbers them, only their commit tells them apart.
     fn stash(&self) -> Option<&CommitId> {
         match self {
@@ -555,24 +428,6 @@ impl GitAction {
             | GitAction::StashPop { stash }
             | GitAction::StashDrop { stash } => Some(stash),
             _ => None,
-        }
-    }
-
-    /// Whether the action may leave conflicts in the files.
-    pub fn may_conflict(&self) -> bool {
-        match self {
-            GitAction::Pull { mode, .. } => *mode != PullMode::FastForward,
-            GitAction::StashApply { .. }
-            | GitAction::StashPop { .. }
-            | GitAction::Continue(_)
-            | GitAction::SkipCommit(_)
-            | GitAction::KeepEmpty
-            | GitAction::CherryPick { .. }
-            | GitAction::Revert { .. }
-            | GitAction::Merge { .. }
-            | GitAction::Rebase { .. }
-            | GitAction::RebaseInteractive { .. } => true,
-            _ => false,
         }
     }
 
@@ -1020,13 +875,10 @@ impl Git {
     fn perform(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
         check_names(action)?;
         self.check_series(action)?;
-        if let GitAction::RebaseInteractive { plan, branches, .. } = action {
-            let ids = plan.steps.iter().map(|step| &step.commit);
-            let ids = ids.chain(branches.iter().map(|(_, id)| id));
-            ids.chain([&plan.base]).try_for_each(check_id)?;
-            if !plan.problems().is_empty() {
-                return Err(GitProblem::InvalidPlan.into());
-            }
+        if let GitAction::RebaseInteractive { plan, .. } = action
+            && !plan.problems().is_empty()
+        {
+            return Err(GitProblem::InvalidPlan.into());
         }
         if matches!(action, GitAction::Stage { paths } | GitAction::Unstage { paths } | GitAction::Restore { paths } | GitAction::Clean { paths } | GitAction::TakeVersion { paths, .. } if paths.is_empty())
         {
@@ -1207,7 +1059,7 @@ impl Git {
         }
         command.args(tag_args(action));
         let conflicts_before = action.may_conflict() && !self.conflicts().is_empty();
-        let starts_series = action.commits().len() > 1 && !self.in_series();
+        let starts_series = action.is_series() && !self.in_series();
         let mut result = self.launch(&mut command, action.input(), cancelled);
         if result.is_ok() && *action == GitAction::KeepEmpty && self.in_series() {
             let rest = GitAction::Continue(OperationKind::CherryPick);
@@ -1642,11 +1494,12 @@ fn is_inside(path: &str) -> bool {
 
 /// Refuses names and ids git could read as options, before anything runs.
 pub(crate) fn check_names(action: &GitAction) -> Result<(), GitFailure> {
+    let facts = action.facts();
     // A repository can hold any name: one like an option must not reach git.
-    if let Some(name) = action.names().iter().find(|name| !is_branch_name(name)) {
+    if let Some(name) = facts.names.iter().find(|name| !is_branch_name(name)) {
         return Err(GitProblem::InvalidName(name.to_string()).into());
     }
-    action.commits().iter().try_for_each(check_id)
+    facts.ids.into_iter().try_for_each(check_id)
 }
 
 /// Refuses an id git could read as an option.

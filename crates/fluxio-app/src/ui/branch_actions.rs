@@ -168,22 +168,6 @@ fn failure_title(action: &GitAction) -> String {
     .into_owned()
 }
 
-/// Whether the banner over the graph already says that conflicts are left.
-fn leaves_operation(action: &GitAction) -> bool {
-    matches!(
-        action,
-        GitAction::Pull { .. }
-            | GitAction::Continue(_)
-            | GitAction::SkipCommit(_)
-            | GitAction::KeepEmpty
-            | GitAction::CherryPick { .. }
-            | GitAction::Revert { .. }
-            | GitAction::Merge { .. }
-            | GitAction::Rebase { .. }
-            | GitAction::RebaseInteractive { .. }
-    )
-}
-
 impl RepoView {
     pub fn prompt(&self) -> Option<&Prompt> {
         self.prompt.as_ref()
@@ -881,11 +865,13 @@ impl RepoView {
                         }
                         view.message_moves = None;
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
-                        if !(done && leaves_operation(&asked)) {
+                        // The banner over the graph already says that conflicts are left.
+                        let in_banner = done && asked.leaves_operation();
+                        if !in_banner {
                             view.offer_force_push = false;
                         }
                         view.follow_head &= done;
-                        if done && leaves_operation(&asked) {
+                        if in_banner {
                             // The files to resolve, next to the banner that says what is left.
                             view.open_working_panel(cx);
                             return;

@@ -6,6 +6,7 @@ mod conflict;
 mod convert;
 pub mod create;
 mod diff;
+mod facts;
 mod files;
 mod history;
 mod host;
