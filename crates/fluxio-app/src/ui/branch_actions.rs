@@ -175,6 +175,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Amend { .. } => t!("commit.amend.failed"),
         GitAction::StashPush { .. } => t!("stash.push.failed"),
         GitAction::TakeVersion { .. } => t!("version.failed"),
+        GitAction::TakeFromStash { .. } => t!("stash.take.failed"),
         GitAction::StashApply { .. } => t!("stash.apply.failed"),
         GitAction::StashPop { .. } => t!("stash.pop.failed"),
         GitAction::StashDrop { .. } => t!("stash.drop.failed"),
@@ -757,6 +758,7 @@ impl RepoView {
                             let new = kept.renamed.clone();
                             view.renamed_stash = new.map(|new| (stash.clone(), new));
                         }
+                        view.note_taken(&asked);
                         if let Outcome::Done(kept) = outcome {
                             view.keep_for_undo(&asked, kept);
                         }
@@ -829,7 +831,9 @@ impl RepoView {
                                 GitAction::Commit { .. } | GitAction::Amend { .. }
                             ) => {}
                     Err(mut failure) => {
-                        if view.ask_to_replace(&asked, failure.as_ref()) {
+                        if view.ask_to_replace(&asked, failure.as_ref())
+                            || view.ask_to_stash_first(&asked, failure.as_ref())
+                        {
                             cx.notify();
                             return;
                         }

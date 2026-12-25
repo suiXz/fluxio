@@ -96,6 +96,9 @@ impl Git {
             GitAction::Discard { changed, new, .. } => self.discard(changed, new, cancelled),
             GitAction::DiscardLines { path, content, .. } => self.discard_lines(path, content),
             GitAction::RenameStash { stash, name } => self.rename_stash(stash, name),
+            GitAction::TakeFromStash { stash, paths } => {
+                self.take_from_stash(action, stash, paths, cancelled)
+            }
             GitAction::BringBack { files } => self.bring_back(files, cancelled),
             GitAction::StashPush { message, paths } if !paths.is_empty() => {
                 self.stash_files(message, paths, cancelled)
@@ -246,7 +249,7 @@ impl Git {
     }
 
     /// A failure with what the action left all the same: a branch checked out, files in conflict.
-    fn with_what_is_left(
+    pub(crate) fn with_what_is_left(
         &self,
         action: &GitAction,
         mut failure: GitFailure,
@@ -335,7 +338,7 @@ impl Git {
     }
 
     /// Files a merge left for the user to resolve.
-    pub(super) fn conflicts(&self) -> Vec<String> {
+    pub(crate) fn conflicts(&self) -> Vec<String> {
         let args = ["diff", "--name-only", "--diff-filter=U", "-z"];
         let files = self.read(&args).unwrap_or_default();
         let files = files.split('\0').filter(|file| !file.is_empty());

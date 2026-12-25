@@ -13,7 +13,7 @@ const INDEX_FILE: &str = "fluxio-stash-index";
 const NAMES_AT_ONCE: usize = 500;
 
 /// A copy of the index, deleted with the value.
-struct OtherIndex(PathBuf);
+pub(crate) struct OtherIndex(pub(crate) PathBuf);
 
 impl Drop for OtherIndex {
     fn drop(&mut self) {
@@ -53,17 +53,25 @@ impl Git {
             .map_err(|_| GitProblem::StashedButStaged.into())
     }
 
+    /// Where the git directory has a file.
+    fn git_file(&self, name: &str) -> Result<PathBuf, GitFailure> {
+        let path = self.read(&["rev-parse", "--git-path", name]);
+        path.map(|path| self.root.join(path))
+            .ok_or_else(GitFailure::default)
+    }
+
+    /// The place of an index apart; one left by a crash is erased.
+    pub(crate) fn other_index(&self) -> Result<OtherIndex, GitFailure> {
+        let other = OtherIndex(self.git_file(INDEX_FILE)?);
+        let _ = std::fs::remove_file(&other.0);
+        Ok(other)
+    }
+
     /// Copies the index, then takes everything staged out of the copy. The copy keeps what git
     /// knows of the other files: it does not read them again.
     fn index_of_head(&self, cancelled: &AtomicBool) -> Result<OtherIndex, GitFailure> {
-        let place = |name: &str| {
-            let path = self.read(&["rev-parse", "--git-path", name]);
-            path.map(|path| self.root.join(path))
-                .ok_or_else(GitFailure::default)
-        };
-        let (index, other) = (place("index")?, OtherIndex(place(INDEX_FILE)?));
-        // One left by a crash is replaced; without any index, git starts from nothing.
-        let _ = std::fs::remove_file(&other.0);
+        // Without any index, git starts from nothing.
+        let (index, other) = (self.git_file("index")?, self.other_index()?);
         if index.exists() {
             std::fs::copy(&index, &other.0).map_err(|err| {
                 GitProblem::CannotRun(index.display().to_string(), err.to_string())
@@ -115,7 +123,7 @@ impl Git {
         }
     }
 
-    /// The names a command lists among `paths`.
+    /// What a command lists about `paths`.
     pub(crate) fn among(
         &self,
         command: impl Fn() -> Command,
@@ -138,7 +146,7 @@ impl Git {
         Ok(found)
     }
 
-    fn command_on(&self, index: &Path) -> Command {
+    pub(crate) fn command_on(&self, index: &Path) -> Command {
         let mut command = self.command();
         command.env("GIT_INDEX_FILE", index);
         command

@@ -34,6 +34,7 @@ pub mod signature;
 pub mod signing;
 pub mod ssh_keys;
 mod submodule;
+mod take_from_stash;
 mod take_version;
 pub mod three_way;
 mod track;

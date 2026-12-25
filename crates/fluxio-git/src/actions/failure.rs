@@ -67,6 +67,8 @@ pub enum GitProblem {
     ChangedHere(Vec<String>),
     /// The commit does not have these files.
     NotInCommit(Vec<String>),
+    /// New files whose names are already taken on disk.
+    AlreadyThere(Vec<String>),
     /// A folder stands where a file has to be, or the other way round.
     NameTaken(Vec<String>),
     /// The files are in the stash, but what was staged of them still is.
