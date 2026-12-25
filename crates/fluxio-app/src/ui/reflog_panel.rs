@@ -719,14 +719,15 @@ fn off_graph(
             id: ("reflog-file", i).into(),
             has_history: false,
             button: None,
-            can_discard: false,
+            area: None,
+            chosen: false,
         };
         pane = pane.child(change_row(
             view,
             row,
             change,
             cx,
-            move |view, window, cx| view.open_reflog_file(path.clone(), window, cx),
+            move |view, _, window, cx| view.open_reflog_file(path.clone(), window, cx),
         ));
     }
     pane.into_any_element()

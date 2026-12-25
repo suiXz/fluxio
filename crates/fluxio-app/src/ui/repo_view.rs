@@ -1220,6 +1220,8 @@ impl RepoView {
             self.close_comparison(cx);
         } else if self.has_several() {
             self.leave_selection(cx);
+        } else if self.has_several_files() {
+            self.leave_files(cx);
         } else {
             self.close_last_notification(cx);
         }
@@ -1662,6 +1664,8 @@ impl Render for RepoView {
             .key_context(REPO_VIEW)
             .on_action(cx.listener(Self::on_toggle_refs))
             .on_action(cx.listener(Self::on_undo_last))
+            .on_action(cx.listener(Self::on_extend_files_down))
+            .on_action(cx.listener(Self::on_extend_files_up))
             .on_action(cx.listener(Self::on_show_reflog))
             .on_action(cx.listener(Self::on_close_overlay))
             .on_action(cx.listener(Self::on_search))

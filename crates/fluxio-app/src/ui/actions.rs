@@ -92,6 +92,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("k", SelectPrevious, Some(COMMIT_LIST)),
         KeyBinding::new("shift-down", ExtendDown, Some(COMMIT_LIST)),
         KeyBinding::new("shift-up", ExtendUp, Some(COMMIT_LIST)),
+        KeyBinding::new("shift-down", ExtendDown, Some(REPO_VIEW)),
+        KeyBinding::new("shift-up", ExtendUp, Some(REPO_VIEW)),
         KeyBinding::new("cmd-o", OpenRepo, None),
         KeyBinding::new("cmd-shift-o", CloneRepo, None),
         KeyBinding::new("cmd-n", NewRepo, None),
