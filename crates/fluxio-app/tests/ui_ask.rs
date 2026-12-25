@@ -10,6 +10,7 @@ use common::{git, open_test_window};
 use fluxio_app::git_choice::GitSearch;
 use fluxio_app::settings::{Settings, SettingsDir};
 use fluxio_app::ui::ask_card::Asker;
+use fluxio_app::ui::connections::SshFolder;
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_app::ui::workspace::Workspace;
 use fluxio_app::vault::{UsedVault, Vault};
@@ -800,25 +801,156 @@ fn the_settings_list_what_is_kept_and_forget_it(cx: &mut TestAppContext) {
     let drawer = Drawer::install(cx);
     f.fetch(cx);
     f.answer(cx, "me", "token");
-    let before = cx.windows();
-    cx.update(fluxio_app::ui::settings_window::open_settings);
-    cx.run_until_parked();
-    let settings = cx.windows();
-    let settings = settings.into_iter().find(|w| !before.contains(w)).unwrap();
-    let forget = || ("settings-forget", 0usize);
-    let mut act = |id: ElementId| {
-        cx.update_window(settings, |_, window, cx| {
-            window.render_frame(cx);
-            window.click(id, cx);
-            window.render_frame(cx);
-            window.try_find(forget()).is_some()
-        })
-        .unwrap()
-    };
-    assert!(act(("settings-page", 3usize).into()));
-    assert!(!act(forget().into()));
-    cx.run_until_parked();
+    let settings = f.connections(cx);
+    assert!(settings.shows(cx, FORGET));
+    settings.click(cx, FORGET);
+    assert!(!settings.shows(cx, FORGET));
     assert!(drawer.secrets().is_empty() && f.settings().kept_logins.is_empty());
     f.fetch(cx);
     assert!(f.is_asked(cx));
+}
+
+const FORGET: (&str, usize) = ("settings-forget", 0);
+
+/// The settings, on the page of the servers.
+struct SettingsWindow(AnyWindowHandle);
+
+impl Fixture {
+    fn connections(&self, cx: &mut TestAppContext) -> SettingsWindow {
+        let folder = SshFolder(self.root.join("my home/.ssh"));
+        cx.update(|cx| cx.set_global(folder));
+        let before = cx.windows();
+        cx.update(fluxio_app::ui::settings_window::open_connections);
+        cx.run_until_parked();
+        SettingsWindow::after(&before, cx)
+    }
+}
+
+impl SettingsWindow {
+    /// The window that was not there before.
+    fn after(before: &[AnyWindowHandle], cx: &mut TestAppContext) -> Self {
+        let mut windows = cx.windows().into_iter();
+        Self(windows.find(|window| !before.contains(window)).unwrap())
+    }
+
+    fn act<R>(
+        &self,
+        cx: &mut TestAppContext,
+        act: impl FnOnce(&mut gpui_kit::Window, &mut App) -> R,
+    ) -> R {
+        let done = cx.update_window(self.0, |_, window, cx| {
+            window.render_frame(cx);
+            act(window, cx)
+        });
+        cx.run_until_parked();
+        done.unwrap()
+    }
+
+    fn shows(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> bool {
+        self.act(cx, |window, _| window.try_find(id).is_some())
+    }
+
+    fn label(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) -> String {
+        self.act(cx, |window, _| {
+            window.find(id).label().unwrap_or_default().to_owned()
+        })
+    }
+
+    fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
+        self.act(cx, |window, cx| window.click(id, cx));
+    }
+
+    fn press(&self, cx: &mut TestAppContext, key: &str) {
+        self.act(cx, |window, cx| window.press(key, cx));
+    }
+
+    fn type_here(&self, cx: &mut TestAppContext, text: &str) {
+        self.act(cx, |window, cx| window.input(text, cx));
+    }
+}
+
+fn copied(cx: &mut TestAppContext) -> String {
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    copied.unwrap_or_default()
+}
+
+#[gpui_kit::test]
+fn a_key_is_made_from_the_settings(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let settings = f.connections(cx);
+    settings.click(cx, "settings-make-key");
+    assert!(settings.shows(cx, "key-unprotected") && !settings.shows(cx, "key-again"));
+    settings.type_here(cx, "me@example.test");
+    settings.press(cx, "enter");
+    settings.type_here(cx, "open sésame");
+    assert!(!settings.shows(cx, "key-unprotected"));
+    settings.press(cx, "enter");
+    settings.type_here(cx, "open");
+    // Nothing is made as long as they differ.
+    settings.press(cx, "enter");
+    assert!(settings.shows(cx, "key-differ"));
+    settings.type_here(cx, " sésame");
+    settings.press(cx, "enter");
+
+    let public = settings.label(cx, "key-public");
+    assert!(public.starts_with("ssh-ed25519 ") && public.ends_with(" me@example.test"));
+    let file = f.root.join("my home/.ssh/id_ed25519.pub");
+    assert_eq!(std::fs::read_to_string(file).unwrap().trim(), public);
+    settings.click(cx, "key-copy");
+    assert_eq!(settings.label(cx, "key-copy"), "Copied");
+    assert_eq!(copied(cx), public);
+    settings.press(cx, "enter");
+    assert!(!settings.shows(cx, "prompt-title"));
+
+    // It is in the list, and there is no way to make it again.
+    let copy = ("settings-copy-key", 0usize);
+    assert!(settings.shows(cx, copy) && !settings.shows(cx, ("settings-copy-key", 1usize)));
+    settings.click(cx, copy);
+    assert_eq!(copied(cx), public);
+    assert!(!settings.shows(cx, "settings-make-key"));
+}
+
+#[gpui_kit::test]
+fn making_a_key_can_be_given_up(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let settings = f.connections(cx);
+    for by_key in [true, false] {
+        settings.click(cx, "settings-make-key");
+        match by_key {
+            true => settings.press(cx, "escape"),
+            false => settings.click(cx, "key-cancel"),
+        }
+        assert!(!settings.shows(cx, "prompt-title"));
+    }
+    assert!(!f.root.join("my home").exists());
+}
+
+#[gpui_kit::test]
+fn a_key_that_cannot_be_made_says_why(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let settings = f.connections(cx);
+    std::fs::write(f.root.join("my home"), "a file in the way").unwrap();
+    settings.click(cx, "settings-make-key");
+    settings.click(cx, "key-confirm");
+    let said = settings.label(cx, "key-failure");
+    assert!(said.starts_with("The key was not created.\n"), "{said}");
+    assert!(settings.shows(cx, "key-confirm"));
+}
+
+#[gpui_kit::test]
+fn a_server_that_knows_no_key_leads_to_them(cx: &mut TestAppContext) {
+    let f = open(cx);
+    cx.update(|cx| cx.set_global(SshFolder(f.root.join("none"))));
+    f.follow("git@example.test:lib");
+    f.fail_with(cx, "git@example.test: Permission denied (publickey).");
+    f.fetch(cx);
+    let before = cx.windows();
+    f.click(cx, ("notification-keys", 0usize));
+    let settings = SettingsWindow::after(&before, cx);
+    assert!(settings.shows(cx, "settings-make-key"));
+    // What failed stays there, to come back to.
+    assert!(f.shows(cx, title(0)));
+
+    f.clone(cx, "git@example.test:lib".into());
+    assert!(f.shows(cx, "clone-keys"));
 }

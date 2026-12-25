@@ -24,6 +24,7 @@ pub mod reset;
 pub mod search;
 mod series;
 pub mod server;
+pub mod ssh_keys;
 mod submodule;
 mod take_version;
 pub mod three_way;

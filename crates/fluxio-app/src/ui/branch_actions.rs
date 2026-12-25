@@ -1017,6 +1017,9 @@ impl RepoView {
         if let GitProblem::Unreachable(_) | GitProblem::KeyChanged(_) = problem {
             return Some(Again::Retry(action.clone()));
         }
+        if let GitProblem::KeyRefused { .. } = problem {
+            return Some(Again::Keys);
+        }
         let address = &problem.refusing_server()?.address;
         let can_change = !address.is_empty() && !self.is_login_written(address);
         can_change.then(|| Again::OtherLogin(action.clone(), address.clone()))

@@ -8,6 +8,7 @@ use fluxio_git::ask::{Answer, Asked, News, Question, Work};
 use fluxio_git::create::{CloneRequest, Creator};
 use fluxio_git::programs::TerminalEnv;
 use fluxio_git::server::Server;
+use fluxio_git::ssh_keys::SshKeys;
 use fluxio_testkit::{WebServer, git, program, slashed};
 
 const FLUXIO: &str = env!("CARGO_BIN_EXE_fluxio");
@@ -441,5 +442,33 @@ fn without_the_app_the_program_says_nothing_and_opens_nothing() {
             .output()
             .unwrap();
         assert!(!output.status.success() && output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn a_new_key_is_made_with_its_passphrase_and_never_replaced() {
+    let f = fixture();
+    let keys = |folder: &str| SshKeys {
+        program: "git".into(),
+        env: TerminalEnv::default(),
+        folder: f.root.join(folder).join(".ssh"),
+    };
+    for (home, passphrase) in [("my home", ""), ("other", "sésame 'ouvre' toi")] {
+        let keys = keys(home);
+        assert!(keys.list().is_empty() && !keys.has_new_key());
+        let made = keys.make("me@example.test", passphrase, FLUXIO.as_ref());
+        let made = made.unwrap();
+        assert!(made.public.starts_with("ssh-ed25519 "));
+        assert!(made.public.ends_with(" me@example.test"));
+        assert_eq!((&*made.kind, &*made.name), ("ED25519", "me@example.test"));
+        assert_eq!(made.has_passphrase, Some(!passphrase.is_empty()));
+        // Neither a public part alone nor another file is a key.
+        std::fs::write(keys.folder.join("alone.pub"), &made.public).unwrap();
+        std::fs::write(keys.folder.join("known_hosts"), "x").unwrap();
+        assert_eq!(keys.list(), std::slice::from_ref(&made));
+
+        assert!(keys.has_new_key());
+        keys.make("again", "", FLUXIO.as_ref()).unwrap_err();
+        assert_eq!(keys.list(), [made]);
     }
 }
