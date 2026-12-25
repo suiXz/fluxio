@@ -139,6 +139,7 @@ jobs:
         run: make setup
 
       - name: Check the installer
+        timeout-minutes: 10
         run: scripts/check-setup.sh target/dist/*-setup.exe
 
       # Even when the check fails: what it says can then be looked at on a real computer.
