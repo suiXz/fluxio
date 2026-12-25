@@ -1,10 +1,14 @@
 //! What the tests share, on every system.
 
+mod web_server;
+
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+
+pub use web_server::WebServer;
 
 const DEMO: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

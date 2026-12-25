@@ -200,7 +200,7 @@ fn open(
             find: std::sync::Arc::new(move |_| GitPrograms {
                 env: TerminalEnv {
                     path: Some(path.clone()),
-                    ssh_agent: None,
+                    ..Default::default()
                 },
                 ..Default::default()
             }),

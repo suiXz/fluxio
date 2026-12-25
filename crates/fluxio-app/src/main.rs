@@ -1,6 +1,7 @@
 // Windows would open a console next to the app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::process::ExitCode;
 use std::time::Instant;
 
 use fluxio_app::command_line::{Arguments, CommandLine};
@@ -12,7 +13,11 @@ use fluxio_app::ui::{actions, theme};
 use fluxio_app::{app_image, host, i18n};
 use gpui_kit::QuitMode;
 
-fn main() {
+fn main() -> ExitCode {
+    // Started by git or SSH to ask something: the open app answers, and no window opens here.
+    if let Some(code) = fluxio_git::ask::relay() {
+        return code;
+    }
     LAUNCHED_AT.get_or_init(Instant::now);
     let Arguments { app_image, repo } = Arguments::read(std::env::args_os().skip(1));
 
@@ -46,4 +51,5 @@ fn main() {
             })
             .detach();
         });
+    ExitCode::SUCCESS
 }
