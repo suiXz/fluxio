@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use fluxio_core::{
-    ChangeArea, ChangeStatus, CommitId, FileChange, GitRef, OperationKind, RefKind, has_password,
-    safe_to_copy,
+    ChangeArea, ChangeStatus, Commit, CommitId, FileChange, GitRef, OperationKind, RefKind,
+    has_password, safe_to_copy,
 };
 use fluxio_git::actions::{Git, GitAction, GitProblem, MergeMode, PushReport, is_branch_name};
 use fluxio_git::ask::Work;
@@ -22,6 +22,7 @@ use rust_i18n::t;
 use super::ask_card::{self, AskCard, Asks, asker, reason};
 use super::file_picks::StashFiles;
 use super::notifications::{Again, Failure};
+use super::push_actions::{DestinationPrompt, PushToPrompt, destination_card, push_to_card};
 use super::remote_actions::{RemotePrompt, remote_card};
 use super::repo_view::{RepoEvent, RepoView};
 use super::reset_prompt::{ResetPrompt, reset_card};
@@ -54,6 +55,8 @@ pub enum Prompt {
     Submodule(SubmodulePrompt),
     Remote(RemotePrompt),
     Reset(ResetPrompt),
+    Destination(DestinationPrompt),
+    PushTo(PushToPrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -108,6 +111,18 @@ enum Purpose {
 enum Outcome {
     Pushed(PushReport),
     Done(Kept),
+}
+
+/// The first commits, one per line, then how many others there are.
+pub(super) fn listed(commits: &[&Commit]) -> Vec<String> {
+    let first = commits.iter().take(MAX_LISTED);
+    let mut lines: Vec<String> = first
+        .map(|c| format!("{} {}", c.id.short(), c.summary))
+        .collect();
+    if commits.len() > MAX_LISTED {
+        lines.push(format!("+{}", commits.len() - MAX_LISTED));
+    }
+    lines
 }
 
 /// Title of the message shown when git refuses an action.
@@ -352,14 +367,7 @@ impl RepoView {
             return;
         };
         let lost = snapshot.only_on(branch);
-        let mut lines: Vec<String> = lost
-            .iter()
-            .take(MAX_LISTED)
-            .map(|c| format!("{} {}", c.id.short(), c.summary))
-            .collect();
-        if lost.len() > MAX_LISTED {
-            lines.push(format!("+{}", lost.len() - MAX_LISTED));
-        }
+        let lines = listed(&lost);
         let warning = match lost.len() {
             0 => None,
             1 => Some(t!("branch.delete.lost.one", count = 1).into_owned()),
@@ -394,80 +402,6 @@ impl RepoView {
             button: t!("stash.drop.confirm").into_owned(),
             actions: vec![GitAction::StashDrop {
                 stash: stash.target.clone(),
-            }],
-        };
-        self.ask(confirm, window, cx);
-    }
-
-    /// Asks before a push that makes `branch` follow `new` instead of `old`.
-    pub(super) fn ask_push(
-        &mut self,
-        branch: &str,
-        old: &str,
-        new: &str,
-        action: GitAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let confirm = Confirm {
-            warning: None,
-            other: None,
-            lines: Vec::new(),
-            title: t!("push.follow.title", name = branch, new = new).into_owned(),
-            text: t!("push.follow.text", name = branch, old = old, new = new).into_owned(),
-            button: t!("push.button").into_owned(),
-            actions: vec![action],
-        };
-        self.ask(confirm, window, cx);
-    }
-
-    /// Asks before replacing the remote branch, with the commits it would lose there.
-    pub fn ask_force_push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(snapshot) = self.snapshot() else {
-            return;
-        };
-        let Some(state) = snapshot.head_state() else {
-            return;
-        };
-        let branch = state.tracking.branch.clone();
-        let Some(target) = state.tracking.push.clone() else {
-            let text = t!("push.no_remote").into_owned();
-            self.show_failure(t!("push.failed").into_owned(), text, cx);
-            return;
-        };
-        let name = format!("{}/{}", target.remote, target.branch);
-        let full_name = format!("refs/remotes/{name}");
-        let seen = snapshot.refs.iter().find(|r| r.full_name == full_name);
-        let expected = seen.map(|r| r.target.clone());
-        let head = snapshot.head.target();
-        let removed = match (&expected, head) {
-            (Some(theirs), Some(ours)) => snapshot.only_in(theirs, ours),
-            _ => Vec::new(),
-        };
-        let mut lines: Vec<String> = removed
-            .iter()
-            .take(MAX_LISTED)
-            .map(|c| format!("{} {}", c.id.short(), c.summary))
-            .collect();
-        if removed.len() > MAX_LISTED {
-            lines.push(format!("+{}", removed.len() - MAX_LISTED));
-        }
-        let text = match removed.len() {
-            0 => t!("push.force.none", name = name),
-            1 => t!("push.force.removed.one", count = 1, name = name),
-            count => t!("push.force.removed.other", count = count, name = name),
-        };
-        let confirm = Confirm {
-            warning: None,
-            other: None,
-            title: t!("push.force.title", branch = branch, name = name).into_owned(),
-            text: text.into_owned(),
-            button: t!("push.force.button").into_owned(),
-            lines,
-            actions: vec![GitAction::ForcePush {
-                branch,
-                target,
-                expected,
             }],
         };
         self.ask(confirm, window, cx);
@@ -580,6 +514,9 @@ impl RepoView {
         match self.prompt.as_ref()? {
             Prompt::Confirm(confirm) => confirm.actions.first().cloned(),
             Prompt::Reset(prompt) => Some(prompt.action()),
+            // Answered by a click on one of them.
+            Prompt::Destination(_) => None,
+            Prompt::PushTo(prompt) => self.prompted_push(prompt, cx),
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
             Prompt::Worktree(prompt) => self.prompted_worktree(prompt, cx),
             Prompt::Submodule(prompt) => self.prompted_submodule(prompt, cx),
@@ -638,6 +575,12 @@ impl RepoView {
             if let Some(Prompt::Remote(prompt)) = &self.prompt {
                 let actions = self.prompted_remote(prompt, cx).unwrap_or_default();
                 self.queue = actions.into_iter().skip(1).collect();
+            }
+            if let (Some(Prompt::PushTo(_)), GitAction::Push { branch, target }) =
+                (&self.prompt, &action)
+                && target.follow
+            {
+                self.keep_destination(branch, target, cx);
             }
             self.open_added = match (&self.prompt, &action) {
                 (Some(Prompt::Worktree(prompt)), GitAction::AddWorktree { path, .. }) => {
@@ -925,7 +868,14 @@ impl RepoView {
                         let title = if done { done_title } else { title };
                         let overwritten = t!("branch.failed.files").into_owned();
                         let files_text = if done { files_text } else { overwritten };
+                        let pushed = match &asked {
+                            GitAction::Push { branch, target } => {
+                                Some((branch.clone(), target.clone()))
+                            }
+                            _ => None,
+                        };
                         let failure = Failure {
+                            pushed,
                             files_text,
                             failure,
                             said,
@@ -1034,8 +984,10 @@ pub(super) fn render_prompt(
 ) -> Option<AnyElement> {
     let prompt = view.prompt.as_ref()?;
     // A confirmation takes the keyboard when it is first shown.
-    if matches!(prompt, Prompt::Confirm(_) | Prompt::Reset(_))
-        && !view.is_asking()
+    if matches!(
+        prompt,
+        Prompt::Confirm(_) | Prompt::Reset(_) | Prompt::Destination(_)
+    ) && !view.is_asking()
         && !view.prompt_focus.is_focused(window)
     {
         view.prompt_focus.focus(window, cx);
@@ -1066,6 +1018,7 @@ pub(super) fn render_prompt(
                             | Prompt::Worktree(_)
                             | Prompt::Submodule(_)
                             | Prompt::Remote(_)
+                            | Prompt::PushTo(_)
                     )
                 );
                 let erases = matches!(&view.prompt, Some(Prompt::Reset(prompt)) if prompt.erases());
@@ -1081,6 +1034,8 @@ pub(super) fn render_prompt(
         Prompt::Submodule(prompt) => submodule_card(view, prompt, card, cx).into_any_element(),
         Prompt::Remote(prompt) => remote_card(view, prompt, card, cx).into_any_element(),
         Prompt::Reset(prompt) => reset_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Destination(prompt) => destination_card(view, prompt, card, cx).into_any_element(),
+        Prompt::PushTo(prompt) => push_to_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
             .child(title(confirm.title.clone()))
             .child(

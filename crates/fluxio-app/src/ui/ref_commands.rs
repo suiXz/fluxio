@@ -10,6 +10,7 @@ use super::commands::{Command, CommandId, RepoCommand, command_item, names};
 use super::file_commands::FileAction;
 use super::picking::{Pick, PickEntry, pick_menu};
 use super::repo_view::RepoView;
+use super::toolbar::counts_of;
 
 /// Something done with one branch or tag.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,6 +25,9 @@ pub enum RefAction {
     NewWorktree,
     Rename,
     Delete,
+    PushBranch,
+    /// Sends a branch where the user says.
+    PushTo,
     /// Sends a tag to this remote.
     Push(String),
     Hide,
@@ -92,6 +96,8 @@ impl RefAction {
             RefAction::Rename => t!("refs_menu.rename", locale = language),
             RefAction::Delete if is_tag => t!("tag.delete.menu", locale = language, name = name),
             RefAction::Delete => t!("refs_menu.delete", locale = language),
+            RefAction::PushBranch => t!("push.button", locale = language),
+            RefAction::PushTo => t!("push.to.menu", locale = language),
             RefAction::Push(remote) => {
                 t!(
                     "tag.push.menu",
@@ -113,7 +119,7 @@ impl RefAction {
     /// Whether git runs at once, or as soon as a question is answered for a tag.
     pub(super) fn runs_git(&self, git_ref: &GitRef) -> bool {
         match self {
-            RefAction::Checkout | RefAction::Push(_) => true,
+            RefAction::Checkout | RefAction::Push(_) | RefAction::PushBranch => true,
             RefAction::Delete => git_ref.kind == RefKind::Tag,
             _ => false,
         }
@@ -125,12 +131,18 @@ impl RepoView {
         let folder = self.busy_worktree(git_ref);
         let folder = folder.as_ref().and_then(|path| path.file_name());
         let goes = action == RefAction::GoToWorktree;
-        let mut command = self.command(RepoCommand::Ref(git_ref.clone(), action));
+        let mut command = self.command(RepoCommand::Ref(git_ref.clone(), action.clone()));
         if let Some(folder) = folder.filter(|_| goes) {
             let folder = folder.to_string_lossy();
             let name = |language: &str| {
                 t!("worktree.go_to", locale = language, name = folder).into_owned()
             };
+            (command.label, command.other_name) = names(name);
+        }
+        if action == RefAction::PushBranch {
+            let state = self.snapshot().and_then(|s| s.branch_state(&git_ref.name));
+            let ahead = state.map_or(0, |state| state.ahead);
+            let name = |language: &str| counts_of(t!("push.button", locale = language), "↑", ahead);
             (command.label, command.other_name) = names(name);
         }
         command
@@ -177,10 +189,11 @@ impl RepoView {
         if self.worktree_source(git_ref).is_some() {
             actions.push(RefAction::NewWorktree);
         }
-        if git_ref.kind == RefKind::LocalBranch {
-            actions.extend([RefAction::Rename, RefAction::Delete]);
-        }
         let mut groups = vec![self.all_of(git_ref, actions)];
+        if git_ref.kind == RefKind::LocalBranch {
+            groups.push(self.all_of(git_ref, [RefAction::PushBranch, RefAction::PushTo]));
+            groups.push(self.all_of(git_ref, [RefAction::Rename, RefAction::Delete]));
+        }
         if !self.is_current_ref(git_ref) {
             let merge = self.merge_entry(&git_ref.target, Some(git_ref.name.clone()));
             let picks = [merge].into_iter().chain(self.rebase_onto_entries(git_ref));
@@ -228,6 +241,10 @@ impl RepoView {
             RefAction::Reveal => self.plan_reason(),
             RefAction::Checkout if git_ref.kind != RefKind::Tag => current(),
             RefAction::Rename => elsewhere(),
+            RefAction::PushBranch | RefAction::PushTo => {
+                let none = self.remotes().is_empty();
+                none.then(|| t!("palette.why.no_remote").into_owned())
+            }
             RefAction::Delete if git_ref.kind != RefKind::Tag => current().or_else(elsewhere),
             _ => None,
         }
@@ -257,6 +274,8 @@ impl RepoView {
             RefAction::Rename => self.ask_rename(name, window, cx),
             RefAction::Delete if is_tag => self.ask_delete_tag(name, window, cx),
             RefAction::Delete => self.ask_delete(name, window, cx),
+            RefAction::PushBranch => self.push_branch(name, cx),
+            RefAction::PushTo => self.ask_push_to(name, window, cx),
             RefAction::Push(remote) => {
                 let push = GitAction::PushTag {
                     name: name.to_owned(),

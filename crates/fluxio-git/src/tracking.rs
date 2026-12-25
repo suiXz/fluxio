@@ -18,7 +18,6 @@ pub fn tracking(repo: &gix::Repository) -> Result<Vec<Tracking>, ReadError> {
             let branch = local.name.clone();
             let upstream = upstream(repo, &branch, &local.full_name, &remotes)?;
             let push = push_target(repo, &branch, upstream.as_ref(), &remotes);
-            let upstream = upstream.map(|(upstream, _)| upstream);
             Ok(Tracking {
                 branch,
                 upstream,
@@ -49,13 +48,13 @@ pub fn remotes(repo: &gix::Repository) -> Vec<Remote> {
         .collect()
 }
 
-/// The followed branch, and its name on the remote; a local one that is followed does not count.
+/// The followed branch; a local one that is followed does not count.
 fn upstream(
     repo: &gix::Repository,
     branch: &str,
     full_name: &str,
     remotes: &BTreeSet<String>,
-) -> Result<Option<(Upstream, String)>, ReadError> {
+) -> Result<Option<Upstream>, ReadError> {
     let remote = setting(repo, &format!("branch.{branch}.remote"));
     let Some(remote) = remote.filter(|remote| remotes.contains(remote)) else {
         return Ok(None);
@@ -67,19 +66,19 @@ fn upstream(
     let (Some(Ok(there)), Some(Ok(here))) = (there, here) else {
         return Ok(None);
     };
-    let upstream = Upstream {
+    Ok(Some(Upstream {
         remote,
         name: text(here.shorten()),
         full_name: text(here.as_bstr()),
-    };
-    Ok(Some((upstream, text(there.shorten()))))
+        branch: text(there.shorten()),
+    }))
 }
 
 /// Where git would push the branch, or would tell the user to.
 fn push_target(
     repo: &gix::Repository,
     branch: &str,
-    upstream: Option<&(Upstream, String)>,
+    upstream: Option<&Upstream>,
     remotes: &BTreeSet<String>,
 ) -> Option<PushTarget> {
     let chosen = [
@@ -89,7 +88,7 @@ fn push_target(
     let chosen = chosen.iter().find_map(|key| setting(repo, key));
     let remote = chosen
         .filter(|remote| remotes.contains(remote))
-        .or_else(|| upstream.map(|(upstream, _)| upstream.remote.clone()))
+        .or_else(|| upstream.map(|upstream| upstream.remote.clone()))
         .or_else(|| remotes.get("origin").or(remotes.first()).cloned())?;
     let to = |branch: &str, follow| {
         Some(PushTarget {
@@ -98,7 +97,7 @@ fn push_target(
             follow,
         })
     };
-    let Some((upstream, there)) = upstream else {
+    let Some(upstream) = upstream else {
         return to(branch, true);
     };
     if upstream.remote != remote {
@@ -107,8 +106,8 @@ fn push_target(
     // A branch started from origin/main follows it, but is rarely meant to go there.
     let wanted = setting(repo, "push.default");
     let wanted = matches!(wanted.as_deref(), Some("upstream" | "tracking"));
-    match there == branch || wanted {
-        true => to(there, false),
+    match upstream.branch == branch || wanted {
+        true => to(&upstream.branch, false),
         false => to(branch, true),
     }
 }

@@ -82,6 +82,11 @@ impl Fixture {
         cx.run_until_parked();
     }
 
+    fn reload(&self, cx: &mut TestAppContext) {
+        cx.update(|cx| self.view.update(cx, |view, cx| view.reload(cx)));
+        cx.run_until_parked();
+    }
+
     fn press(&self, cx: &mut TestAppContext, keys: &str) {
         cx.update_window(self.handle, |_, window, cx| window.press(keys, cx))
             .unwrap();
@@ -418,4 +423,104 @@ fn a_double_click_on_a_tag_label_does_nothing(cx: &mut TestAppContext) {
     fixture.double_click(cx, ("ref-label", row));
     assert_eq!(current(&fixture.demo), "main");
     assert_eq!(fixture.label(cx, "prompt"), None);
+}
+
+fn on_origin(demo: &Path, branch: &str) -> String {
+    let origin = demo.parent().unwrap().join("origin.git");
+    git(&origin, &["log", "-1", "--format=%s", branch])
+}
+
+#[gpui_kit::test]
+fn a_branch_is_pushed_without_a_checkout(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let follow = ["branch", "-q", "--set-upstream-to", "origin/main", "main"];
+    git(&fixture.demo, &follow);
+    git(&fixture.demo, &["switch", "-q", "gh-pages"]);
+    git(&fixture.demo, &["push", "-q", "-u", "origin", "gh-pages"]);
+    fixture.reload(cx);
+    fixture.choose(cx, "ref:main", "Push ↑1");
+    assert_eq!(on_origin(&fixture.demo, "main"), "Local work not pushed");
+    assert_eq!(current(&fixture.demo), "gh-pages");
+    let text = fixture.label(cx, ("notification-text", 0usize));
+    assert_eq!(text.as_deref(), Some("1 commit sent to origin/main."));
+}
+
+#[gpui_kit::test]
+fn a_refused_push_of_another_branch_is_about_that_one(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let demo = &fixture.demo;
+    let follow = ["branch", "-q", "--set-upstream-to", "origin/main", "main"];
+    git(demo, &follow);
+    let parent = demo.parent().unwrap();
+    git(parent, &["clone", "-q", "origin.git", "other"]);
+    let other = parent.join("other");
+    let commit = ["commit", "-q", "--allow-empty", "-m", "Elsewhere"];
+    git(&other, &commit);
+    git(&other, &["push", "-q", "origin", "main"]);
+    git(demo, &["switch", "-q", "gh-pages"]);
+    git(demo, &["push", "-q", "-u", "origin", "gh-pages"]);
+    fixture.reload(cx);
+    fixture.choose(cx, "ref:main", "Push ↑1");
+    // The Pull button is for the current branch.
+    assert_eq!(fixture.label(cx, ("notification-pull", 0usize)), None);
+    fixture.click(cx, ("notification-force-push", 0usize));
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("Force push main to origin/main?"));
+}
+
+#[gpui_kit::test]
+fn a_branch_is_pushed_under_the_name_typed(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let demo = &fixture.demo;
+    let origin = demo.parent().unwrap().join("origin.git");
+    let origin = origin.to_str().unwrap();
+    git(demo, &["remote", "add", "upstream", origin]);
+    git(demo, &["fetch", "-q", "upstream"]);
+    fixture.reload(cx);
+    fixture.choose(cx, "ref:main", "Push to…");
+    let outlook = |cx: &mut TestAppContext| fixture.label(cx, "push-outlook").unwrap();
+    assert_eq!(outlook(cx), "Sends 1 commit to origin/main.");
+    for (name, said) in [
+        ("two words", "Git does not accept this name."),
+        (
+            "feature/export",
+            "origin/feature/export has 3 commits that main does not. It would take a force push.",
+        ),
+    ] {
+        fixture.type_name(cx, name);
+        assert_eq!(outlook(cx), said);
+        fixture.press(cx, "enter");
+        assert!(fixture.label(cx, "prompt").is_some());
+    }
+    fixture.type_name(cx, "trial");
+    assert_eq!(outlook(cx), "Creates origin/trial.");
+    fixture.click(cx, ("push-remote", 1usize));
+    assert_eq!(outlook(cx), "Creates upstream/trial.");
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(on_origin(demo, "trial"), "Local work not pushed");
+    let followed = ["rev-parse", "--abbrev-ref", "main@{upstream}"];
+    assert_eq!(git(demo, &followed), "upstream/trial");
+
+    // Following it was an answer: there is nothing more to ask.
+    git(demo, &["commit", "-q", "--allow-empty", "-m", "Next"]);
+    fixture.reload(cx);
+    fixture.click(cx, "push");
+    assert_eq!(fixture.label(cx, "prompt"), None);
+    assert_eq!(on_origin(demo, "trial"), "Next");
+}
+
+#[gpui_kit::test]
+fn a_branch_pushed_elsewhere_once_follows_what_it_did(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let demo = &fixture.demo;
+    let follow = ["branch", "-q", "--set-upstream-to", "origin/main", "main"];
+    git(demo, &follow);
+    fixture.reload(cx);
+    fixture.choose(cx, "ref:main", "Push to…");
+    fixture.type_name(cx, "copy");
+    fixture.click(cx, ("push-follow", 0usize));
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(on_origin(demo, "copy"), "Local work not pushed");
+    let followed = ["rev-parse", "--abbrev-ref", "main@{upstream}"];
+    assert_eq!(git(demo, &followed), "origin/main");
 }

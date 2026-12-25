@@ -46,6 +46,8 @@ pub struct Settings {
     pub pull_modes: BTreeMap<PathBuf, String>,
     /// How each repository merges from the graph, as given by `MergeMode::code`, when not the default.
     pub merge_modes: BTreeMap<PathBuf, String>,
+    /// In each repository, the branches pushed to one of another name, such as "origin/main".
+    pub push_destinations: BTreeMap<PathBuf, BTreeMap<String, String>>,
     /// Repositories where a new tag is pushed at once.
     pub tag_pushes: BTreeSet<PathBuf>,
     /// A new worktree does not open in a tab.
@@ -101,6 +103,7 @@ impl Default for Settings {
             drafts: BTreeMap::new(),
             pull_modes: BTreeMap::new(),
             merge_modes: BTreeMap::new(),
+            push_destinations: BTreeMap::new(),
             tag_pushes: BTreeSet::new(),
             worktrees_stay_closed: false,
             transparency: None,
@@ -264,6 +267,7 @@ impl Settings {
         self.drafts.remove(repo);
         self.pull_modes.remove(repo);
         self.merge_modes.remove(repo);
+        self.push_destinations.remove(repo);
         self.tag_pushes.remove(repo);
     }
 
@@ -308,6 +312,24 @@ impl Settings {
         } else {
             self.merge_modes
                 .insert(repo.to_path_buf(), mode.code().to_owned());
+        }
+    }
+
+    /// The branch of another name the user chose to push `branch` to.
+    pub fn push_destination(&self, repo: &Path, branch: &str) -> Option<&str> {
+        let chosen = self.push_destinations.get(repo)?.get(branch)?;
+        Some(chosen.as_str())
+    }
+
+    pub fn set_push_destination(&mut self, repo: &Path, branch: &str, name: Option<String>) {
+        let chosen = self.push_destinations.entry(repo.to_path_buf());
+        let chosen = chosen.or_default();
+        match name {
+            Some(name) => chosen.insert(branch.to_owned(), name),
+            None => chosen.remove(branch),
+        };
+        if chosen.is_empty() {
+            self.push_destinations.remove(repo);
         }
     }
 

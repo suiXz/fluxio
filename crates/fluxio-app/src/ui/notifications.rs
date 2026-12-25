@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fluxio_core::OperationKind;
-use fluxio_core::{CommitId, GitRef, RefKind};
+use fluxio_core::{CommitId, GitRef, PushTarget, RefKind};
 use fluxio_git::actions::{GitAction, GitFailure, GitProblem, PullMode};
 use fluxio_git::ignore::AddedRule;
 use gpui_kit::component::ActiveTheme;
@@ -65,6 +65,8 @@ pub(super) struct Failure {
     /// The words of git, when Fluxio says something else in their place.
     pub said: String,
     pub again: Option<Again>,
+    /// The branch a push was about, and where it went.
+    pub pushed: Option<(String, PushTarget)>,
     /// Git's words are shown too.
     pub details: bool,
 }
@@ -507,11 +509,12 @@ pub(super) fn render(view: &mut RepoView, cx: &mut Context<RepoView>) -> Option<
         return None;
     }
     view.run_clock(cx);
+    let view = &*view;
     let cards: Vec<_> = view
         .notifications
         .items
         .iter()
-        .map(|item| card(item, cx))
+        .map(|item| card(item, view, cx))
         .collect();
     Some(
         div()
@@ -532,7 +535,7 @@ pub(super) fn render(view: &mut RepoView, cx: &mut Context<RepoView>) -> Option<
     )
 }
 
-fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
+fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement {
     let theme = cx.theme();
     let id = item.id;
     let (mark, color) = match item.body {
@@ -597,7 +600,7 @@ fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
         .children(match &item.body {
             Body::Text(text) if text.is_empty() => vec![],
             Body::Text(text) => vec![plain_text(id, text.clone().into(), cx)],
-            Body::Failure(failure) => failure_body(id, failure, cx),
+            Body::Failure(failure) => failure_body(id, failure, view, cx),
         })
         .children(item.undo.then(|| {
             button_row(button(
@@ -687,7 +690,12 @@ fn plain_text(id: usize, text: SharedString, cx: &Context<RepoView>) -> AnyEleme
         .into_any_element()
 }
 
-fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyElement> {
+fn failure_body(
+    id: usize,
+    body: &Failure,
+    view: &RepoView,
+    cx: &Context<RepoView>,
+) -> Vec<AnyElement> {
     let Some(failure) = &body.failure else {
         let settings = button(
             ("notification-settings", id),
@@ -719,18 +727,11 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
         if let GitProblem::KeyChanged(server) = problem {
             shown.extend(forget_key(server).map(|line| copyable("forget-key", line, cx)));
         }
+        if let (GitProblem::PushRejected, Some((branch, target))) = (problem, &body.pushed) {
+            buttons.extend(rejected_buttons(id, branch, target, view, cx));
+        }
         type Act = fn(&mut RepoView, &mut Window, &mut Context<RepoView>);
         let offers: &[(&'static str, &str, Act)] = match problem {
-            GitProblem::PushRejected => &[
-                ("notification-pull", "pull.button", |view, _, cx| {
-                    view.pull(cx)
-                }),
-                (
-                    "notification-force-push",
-                    "push.force.offer",
-                    |view, window, cx| view.ask_force_push(window, cx),
-                ),
-            ],
             GitProblem::Diverged => &[
                 ("notification-merge", "pull.merge_now", |view, _, cx| {
                     view.pull_by(PullMode::Merge, cx)
@@ -802,6 +803,41 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
         shown.push(row.children(buttons).into_any_element());
     }
     shown
+}
+
+/// What to do of a push the server refused: only the current branch can be pulled.
+fn rejected_buttons(
+    id: usize,
+    branch: &str,
+    target: &PushTarget,
+    view: &RepoView,
+    cx: &Context<RepoView>,
+) -> Vec<AnyElement> {
+    let pull = view.can_pull_for(branch, target).then(|| {
+        let name = ("notification-pull", id);
+        button(
+            name,
+            t!("pull.button"),
+            Look::Plain,
+            cx,
+            move |view, _, cx| {
+                view.close_notification(id, cx);
+                view.pull(cx);
+            },
+        )
+    });
+    let (branch, target) = (branch.to_owned(), target.clone());
+    let force = button(
+        ("notification-force-push", id),
+        t!("push.force.offer"),
+        Look::Plain,
+        cx,
+        move |view: &mut RepoView, window, cx| {
+            view.close_notification(id, cx);
+            view.ask_force_push_to(branch.clone(), target.clone(), window, cx);
+        },
+    );
+    pull.into_iter().chain([force]).collect()
 }
 
 fn again_button(id: usize, again: Again, cx: &Context<RepoView>) -> AnyElement {

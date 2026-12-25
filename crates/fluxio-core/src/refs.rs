@@ -77,6 +77,8 @@ pub struct Upstream {
     pub remote: String,
     pub name: String,
     pub full_name: String,
+    /// Its name on the remote: "main".
+    pub branch: String,
 }
 
 /// Where a push sends a branch.
