@@ -1,6 +1,6 @@
 //! Repositories a window makes: clones, from the form to their tab, and empty ones.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use fluxio_git::GixRepository;
 use fluxio_git::create::CloneRequest;
@@ -13,6 +13,7 @@ use super::clone_view::{CloneEvent, CloneView};
 use super::init_form::{InitForm, InitFormEvent};
 use super::tab_bar::RepoTab;
 use super::workspace::Workspace;
+use crate::host::home;
 use crate::settings::Settings;
 
 impl Workspace {
@@ -32,7 +33,10 @@ impl Workspace {
         }
         self.settings = Settings::load(&self.settings_dir);
         let last = self.settings.clone_folder.clone();
-        let parent = last.filter(|folder| folder.is_dir()).unwrap_or_else(home);
+        let parent = last
+            .filter(|folder| folder.is_dir())
+            .or_else(home)
+            .unwrap_or_default();
         let form = cx.new(|cx| CloneForm::new(&parent, window, cx));
         self.show_clone_form(form, window, cx);
     }
@@ -206,9 +210,4 @@ impl Workspace {
     pub fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         (0..self.tabs.len()).all(|index| self.may_close_tab(index, window, cx))
     }
-}
-
-/// The home folder of the user.
-fn home() -> PathBuf {
-    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }

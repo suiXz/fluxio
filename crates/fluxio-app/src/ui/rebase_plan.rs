@@ -19,7 +19,7 @@ use super::branch_actions::{Look, button};
 use super::picking::{Pick, PickEntry};
 use super::repo_view::RepoView;
 use super::shortcuts::written;
-use super::theme::{muted_on, selection, skin};
+use super::theme::{code_font, muted_on, selection, skin};
 use super::zoomed;
 use crate::i18n::explain_read_error;
 
@@ -896,7 +896,7 @@ pub(super) fn render(
                 div()
                     .flex_none()
                     .w_16()
-                    .font_family("monospace")
+                    .font_family(code_font(cx))
                     .text_color(muted)
                     .child(step.commit.short().to_owned()),
             )
@@ -929,7 +929,7 @@ pub(super) fn render(
             div()
                 .flex_none()
                 .w_16()
-                .font_family("monospace")
+                .font_family(code_font(cx))
                 .child(plan.base.short().to_owned()),
         );
     let summary = summary_text(plan);

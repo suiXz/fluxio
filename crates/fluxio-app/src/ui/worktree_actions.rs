@@ -16,6 +16,7 @@ use super::branch_actions::{Confirm, Look, Prompt, button, buttons, title};
 use super::notifications::home_path;
 use super::repo_view::RepoView;
 use super::working::files_label;
+use crate::host::{System, home};
 use crate::i18n::edit_menu;
 use crate::settings::Settings;
 
@@ -65,11 +66,7 @@ impl WorktreePrompt {
 
 /// A path typed by the user, with `~` for the home folder.
 pub(super) fn typed_path(text: &str) -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    match (text.strip_prefix("~/"), home) {
-        (Some(rest), Some(home)) => home.join(rest),
-        _ => PathBuf::from(text),
-    }
+    System::HERE.typed_path(text, home().as_deref())
 }
 
 /// Whether a folder holds something: a new worktree cannot go there.

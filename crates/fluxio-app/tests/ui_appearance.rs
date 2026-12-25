@@ -1,12 +1,14 @@
 mod common;
 
-use common::open_demo;
+use std::path::Path;
+
+use common::{SYSTEMS, as_if_on, open_demo};
 use fluxio_app::settings::{Appearance, Settings};
 use fluxio_app::ui::actions::register_app_actions;
-use fluxio_app::ui::theme::change_appearance;
+use fluxio_app::ui::theme::{change_appearance, code_font};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AnyWindowHandle, AppContext, ElementId, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext, ElementId, OperatingSystem, TestAppContext};
 
 fn is_dark(cx: &mut TestAppContext) -> bool {
     cx.update(|cx| cx.theme().is_dark())
@@ -70,4 +72,26 @@ fn an_open_diff_is_recolored_when_the_theme_changes(cx: &mut TestAppContext) {
         .unwrap();
     cx.run_until_parked();
     cx.update(|cx| assert_eq!(view.read(cx).diff_is_dark(), Some(false)));
+}
+
+#[gpui_kit::test]
+fn code_has_a_font_that_the_system_owns(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    for os in SYSTEMS {
+        as_if_on(cx, os);
+        // Elsewhere than on a Mac, a font with letters of changing width would take its place.
+        let on_mac = cx.read(|cx| code_font(cx) == "Monaco");
+        assert_eq!(on_mac, os == OperatingSystem::Mac, "{os:?}");
+    }
+}
+
+#[test]
+fn no_view_names_a_font() {
+    let views = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+    let files = std::fs::read_dir(views).unwrap();
+    let files = files.map(|entry| entry.unwrap().path());
+    for path in files.filter(|path| path.is_file()) {
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains(".font_family(\""), "{path:?}");
+    }
 }

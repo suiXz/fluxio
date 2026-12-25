@@ -31,6 +31,7 @@ use crate::model::ref_tree::{
     PanelRow, SectionKind, folder_key, remote_of_folder, section_label, section_title,
     worktree_label,
 };
+use crate::open_with::{reveal, reveal_entry};
 
 const INDENT: f32 = 14.0;
 /// Space on both sides of the rows.
@@ -571,7 +572,7 @@ fn submodule_row(sub: &Submodule, cx: &mut Context<RepoView>) -> AnyElement {
                 .upgrade()
                 .map(|view| view.read(cx).submodule_folder(&path));
             let folder = folder.unwrap_or_default();
-            let (reveal, copied) = (folder.clone(), folder.display().to_string());
+            let (revealed, copied) = (folder.clone(), folder.display().to_string());
             let url = url.clone();
             let (updated, update_path) = (entity.clone(), path.clone());
             let (removed, removed_path) = (entity.clone(), path.clone());
@@ -592,9 +593,9 @@ fn submodule_row(sub: &Submodule, cx: &mut Context<RepoView>) -> AnyElement {
             )
             .separator()
             .item(
-                PopupMenuItem::new(t!("worktree.reveal"))
+                PopupMenuItem::new(reveal_entry(cx))
                     .disabled(missing)
-                    .on_click(move |_, _, _| reveal_in_finder(&reveal)),
+                    .on_click(move |_, _, cx| reveal(&revealed, cx)),
             )
             .item(
                 PopupMenuItem::new(t!("file_menu.copy_path")).on_click(move |_, _, cx| {
@@ -689,8 +690,8 @@ fn worktree_row(worktree: &Worktree, current: bool, cx: &mut Context<RepoView>) 
                 false => shown_path,
             }),
     )
-    .context_menu(move |menu, _, _| {
-        let (open, reveal) = (entity.clone(), menu_path.clone());
+    .context_menu(move |menu, _, cx| {
+        let (open, revealed) = (entity.clone(), menu_path.clone());
         let opened = menu_path.clone();
         let copied = menu_path.display().to_string();
         let menu = menu
@@ -702,9 +703,9 @@ fn worktree_row(worktree: &Worktree, current: bool, cx: &mut Context<RepoView>) 
                     }),
             )
             .item(
-                PopupMenuItem::new(t!("worktree.reveal"))
+                PopupMenuItem::new(reveal_entry(cx))
                     .disabled(missing)
-                    .on_click(move |_, _, _| reveal_in_finder(&reveal)),
+                    .on_click(move |_, _, cx| reveal(&revealed, cx)),
             )
             .item(
                 PopupMenuItem::new(t!("file_menu.copy_path")).on_click(move |_, _, cx| {
@@ -742,18 +743,6 @@ fn remove_entries(
         });
     });
     menu.separator().item(item)
-}
-
-/// Shows a folder in the file manager of the system.
-fn reveal_in_finder(path: &std::path::Path) {
-    let mut command = if cfg!(target_os = "macos") {
-        let mut command = std::process::Command::new("open");
-        command.arg("-R");
-        command
-    } else {
-        std::process::Command::new("xdg-open")
-    };
-    let _ = command.arg(path).spawn();
 }
 
 /// Entries of a section: the commands about what it lists.
