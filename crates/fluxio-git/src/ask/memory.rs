@@ -55,7 +55,7 @@ impl Memory {
         if self.stopped {
             return Recall::Refuse;
         }
-        // SSH and Git LFS ask again when an answer was refused; another program only needs the same.
+        // SSH asks again when an answer was refused; another program only needs the same.
         let mut given = self.given.iter();
         if given.any(|(who, what)| Some(*who) == caller && what == question) {
             self.forget(question);
@@ -87,7 +87,10 @@ impl Memory {
     }
 
     fn give(&mut self, caller: Caller, question: &Question) {
-        self.given.extend(caller.map(|who| (who, question.clone())));
+        // Git fails when a login is refused, and Git LFS asks for it before each request.
+        if !matches!(question, Question::Login { .. }) {
+            self.given.extend(caller.map(|who| (who, question.clone())));
+        }
     }
 
     /// Drops an answer, and who got it: they may ask for the next one.
@@ -204,19 +207,14 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_name_forgets_its_secret() {
+    fn a_login_asked_again_was_not_refused() {
         let mut memory = Memory::default();
         let (name, secret) = (login("https://a", None), login("https://a", Some("me")));
         memory.learn(GIT, &name, me());
-        memory.recall(GIT, &secret);
-        assert_eq!(memory.recall(GIT, &name), Recall::Ask { refused: true });
-        let other = Answer::Login {
-            user: "me".into(),
-            secret: "new".into(),
-        };
-        memory.learn(GIT, &name, other);
-        // The secret is not the one refused before.
-        assert_eq!(memory.recall(GIT, &secret), known("new"));
+        for _ in 0..3 {
+            assert_eq!(memory.recall(GIT, &name), known("me"));
+            assert_eq!(memory.recall(GIT, &secret), known("token"));
+        }
     }
 
     #[test]
