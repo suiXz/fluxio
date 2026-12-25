@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use common::{git, make_demo};
-use fluxio_core::{CommitId, PushTarget};
+use fluxio_core::{CommitId, PushTarget, RepositoryReader};
+use fluxio_git::GixRepository;
 use fluxio_git::actions::{Git, GitAction, GitFailure, GitProblem, MergeMode};
 use fluxio_git::ask::{News, Work};
 use fluxio_git::hook_run::{FailedHook, HookTrouble, RunningHook};
@@ -46,6 +47,33 @@ impl Fixture {
         git(&self.root, &["add", path]);
     }
 
+    /// Makes a branch with a commit that the current one does not have.
+    fn side(&self) -> CommitId {
+        git(&self.root, &["checkout", "-q", "-b", "side"]);
+        self.write("side.txt", "x\n");
+        git(&self.root, &["commit", "-q", "-m", "Side"]);
+        let side = CommitId::new(self.head());
+        git(&self.root, &["checkout", "-q", "-"]);
+        side
+    }
+
+    /// The push of the current branch to a new server.
+    fn push(&self) -> (PathBuf, GitAction) {
+        let server = self.dir.path().join("server.git");
+        let address = server.to_string_lossy();
+        git(&self.root, &["init", "-q", "--bare", &address]);
+        git(&self.root, &["remote", "add", "server", &address]);
+        let push = GitAction::Push {
+            branch: git(&self.root, &["branch", "--show-current"]),
+            target: PushTarget {
+                remote: "server".into(),
+                branch: "work".into(),
+                follow: false,
+            },
+        };
+        (server, push)
+    }
+
     fn head(&self) -> String {
         git(&self.root, &["rev-parse", "HEAD"])
     }
@@ -61,9 +89,28 @@ impl Fixture {
         cancelled: Arc<AtomicBool>,
         slow: impl Fn(&RunningHook),
     ) -> Heard {
+        self.run_with(TerminalEnv::default(), action, cancelled, slow)
+    }
+
+    /// Runs an action without the hooks that may refuse it.
+    fn run_despite(&self, action: GitAction) -> Heard {
+        let env = TerminalEnv {
+            without_hooks: true,
+            ..Default::default()
+        };
+        self.run_with(env, action, Arc::default(), |_| {})
+    }
+
+    fn run_with(
+        &self,
+        env: TerminalEnv,
+        action: GitAction,
+        cancelled: Arc<AtomicBool>,
+        slow: impl Fn(&RunningHook),
+    ) -> Heard {
         let root = self.root.clone();
         let program = Path::new("git");
-        let work = Work::<()>::start(None, program, TerminalEnv::default(), move |env, _| {
+        let work = Work::<()>::start(None, program, env, move |env, _| {
             let program = "git".into();
             let root = root.clone();
             Git { program, env, root }.run_until(&action, &cancelled)
@@ -204,11 +251,7 @@ fn a_hook_stopped_once_the_commit_is_made_leaves_the_commit() {
 fn a_merge_whose_hook_is_stopped_leaves_nothing_behind() {
     let fixture = Fixture::new();
     let root = &fixture.root;
-    git(root, &["checkout", "-q", "-b", "side"]);
-    fixture.write("side.txt", "x\n");
-    git(root, &["commit", "-q", "-m", "Side"]);
-    let side = CommitId::new(git(root, &["rev-parse", "HEAD"]));
-    git(root, &["checkout", "-q", "-"]);
+    let side = fixture.side();
     fixture.hook("pre-merge-commit", LONG);
     let head = fixture.head();
     let merge = GitAction::Merge {
@@ -255,22 +298,8 @@ fn a_series_whose_hook_is_stopped_comes_back_to_its_start() {
 #[test]
 fn a_cancelled_push_stops_its_hook() {
     let fixture = Fixture::new();
-    let root = &fixture.root;
-    let server = fixture.dir.path().join("server.git");
-    git(root, &["init", "-q", "--bare", &server.to_string_lossy()]);
-    git(
-        root,
-        &["remote", "add", "server", &server.to_string_lossy()],
-    );
+    let (server, push) = fixture.push();
     fixture.hook("pre-push", LONG);
-    let push = GitAction::Push {
-        branch: git(root, &["branch", "--show-current"]),
-        target: PushTarget {
-            remote: "server".into(),
-            branch: "work".into(),
-            follow: false,
-        },
-    };
     let (cancelled, begun) = (Arc::new(AtomicBool::new(false)), Instant::now());
     let cancel = cancelled.clone();
     let heard = fixture.run_until(push, cancelled, move |_| {
@@ -279,4 +308,98 @@ fn a_cancelled_push_stops_its_hook() {
     assert_eq!(heard.result, Some(Err(GitFailure::default())));
     assert_eq!(git(&server, &["for-each-ref"]), "");
     assert!(!lived_on(&fixture, begun));
+}
+
+#[test]
+fn a_refused_commit_can_be_made_all_the_same() {
+    let fixture = Fixture::new();
+    fixture.hook("commit-msg", "exit 1");
+    fixture.write("README.md", "x\n");
+    fixture.run(commit()).refusal();
+    let again = commit().despite("commit-msg").unwrap();
+    assert!(fixture.run_despite(again).is_done());
+    assert_eq!(git(&fixture.root, &["log", "-1", "--format=%s"]), "Work");
+    // Git has no way around this one.
+    assert_eq!(commit().despite("prepare-commit-msg"), None);
+}
+
+#[test]
+fn a_refused_merge_can_be_ended_all_the_same() {
+    let fixture = Fixture::new();
+    let side = fixture.side();
+    fixture.hook("pre-merge-commit", "exit 1");
+    let merge = GitAction::Merge {
+        commit: side.clone(),
+        mode: MergeMode::NoFastForward,
+        message: "Merge side".into(),
+    };
+    let again = merge.despite("pre-merge-commit").unwrap();
+    fixture.run(merge).refusal();
+    assert!(fixture.run_despite(again).is_done());
+    let root = &fixture.root;
+    assert_eq!(git(root, &["log", "-1", "--format=%s"]), "Merge side");
+    assert_eq!(git(root, &["rev-parse", "HEAD^2"]), side.as_str());
+}
+
+#[test]
+fn a_refused_push_can_be_sent_all_the_same() {
+    let fixture = Fixture::new();
+    let (server, push) = fixture.push();
+    fixture.hook("pre-push", "exit 1");
+    let (hook, _) = fixture.run(push.clone()).refusal();
+    assert_eq!(hook.name, "pre-push");
+    assert_eq!(git(&server, &["for-each-ref"]), "");
+    assert!(
+        fixture
+            .run_despite(push.despite("pre-push").unwrap())
+            .is_done()
+    );
+    let sent = git(&server, &["rev-parse", "refs/heads/work"]);
+    assert_eq!(sent, fixture.head());
+}
+
+#[test]
+fn a_refused_rebase_can_be_done_all_the_same() {
+    let fixture = Fixture::new();
+    let side = fixture.side();
+    fixture.write("README.md", "x\n");
+    git(&fixture.root, &["commit", "-q", "-m", "Work"]);
+    fixture.hook("pre-rebase", "exit 1");
+    // Changed files are not what stops it.
+    std::fs::write(fixture.root.join("README.md"), "later\n").unwrap();
+    let rebase = GitAction::Rebase {
+        onto: side.clone(),
+        autostash: true,
+    };
+    let again = rebase.despite("pre-rebase").unwrap();
+    let (hook, _) = fixture.run(rebase).refusal();
+    assert_eq!(hook.name, "pre-rebase");
+    let changed = || std::fs::read_to_string(fixture.root.join("README.md")).unwrap();
+    assert_eq!(changed(), "later\n");
+    let heard = fixture.run_despite(again);
+    assert!(heard.is_done(), "{:?}", heard.result);
+    assert_eq!(changed(), "later\n");
+    let parent = git(&fixture.root, &["rev-parse", "HEAD~1"]);
+    assert_eq!(parent, side.as_str());
+}
+
+#[test]
+fn the_hooks_that_git_runs_are_listed() {
+    let fixture = Fixture::new();
+    let active = || {
+        let repo = GixRepository::open(&fixture.root).unwrap();
+        repo.active_hooks()
+    };
+    assert!(active().is_empty());
+    fixture.hook(
+        "pre-push",
+        "command -v git-lfs || exit 2\ngit lfs pre-push \"$@\"",
+    );
+    fixture.hook("pre-commit", "exit 0");
+    fixture.hook("notes", "exit 0");
+    assert_eq!(active(), ["pre-commit"]);
+    std::fs::rename(fixture.root.join(".git/hooks"), fixture.root.join("shared")).unwrap();
+    assert!(active().is_empty());
+    git(&fixture.root, &["config", "core.hooksPath", "shared"]);
+    assert_eq!(active(), ["pre-commit"]);
 }

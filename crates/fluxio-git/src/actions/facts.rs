@@ -1,6 +1,6 @@
 //! What each git action is and holds, for whoever checks it, runs it or shows it.
 
-use fluxio_core::CommitId;
+use fluxio_core::{CommitId, OperationKind};
 
 use super::{GitAction, PullMode, WorktreeTarget};
 
@@ -345,6 +345,46 @@ impl GitAction {
     /// Whether git may sign what the action makes.
     pub(super) fn signs(&self) -> bool {
         self.can_go_unsigned() || self.facts().conflicts == Conflicts::Operation
+    }
+
+    /// The option that passes over the hooks which may refuse the action, when git has one.
+    pub(super) fn hook_flag(&self) -> Option<&'static str> {
+        let has_one = self.sends()
+            || matches!(
+                self,
+                GitAction::Commit { .. }
+                    | GitAction::Amend { .. }
+                    | GitAction::Merge { .. }
+                    | GitAction::Rebase { .. }
+                    | GitAction::RebaseInteractive { .. }
+            );
+        has_one.then_some("--no-verify")
+    }
+
+    /// What to run, without hooks, to do all the same what this one refused; nothing when git
+    /// cannot pass over it.
+    pub fn despite(&self, hook: &str) -> Option<GitAction> {
+        let is_about_commit = matches!(hook, "pre-commit" | "commit-msg");
+        match self {
+            GitAction::Commit { .. } | GitAction::Amend { .. } if is_about_commit => {
+                Some(self.clone())
+            }
+            // Git waits before the commit of the merge.
+            GitAction::Merge { .. }
+            | GitAction::Pull { .. }
+            | GitAction::Continue(OperationKind::Merge)
+                if is_about_commit || hook == "pre-merge-commit" =>
+            {
+                Some(GitAction::Continue(OperationKind::Merge))
+            }
+            GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. }
+                if hook == "pre-rebase" =>
+            {
+                Some(self.clone())
+            }
+            _ if self.sends() && hook == "pre-push" => Some(self.clone()),
+            _ => None,
+        }
     }
 
     /// Whether the action, stopped by its signature, can run again as it is without one.

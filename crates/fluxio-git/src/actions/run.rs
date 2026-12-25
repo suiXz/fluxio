@@ -47,7 +47,8 @@ impl Git {
             if let Some(hook) = hooks.and_then(HookWatch::refusal)
                 && failure.problem.is_none()
                 && failure.files.is_empty()
-                && hook.is_after() == failure.done
+                // A checkout is told as failed when only its last hook has.
+                && (!hook.is_after() || failure.done && action.checks_out().is_some())
             {
                 if hook.why == HookTrouble::Stopped && may_begin {
                     self.abort_what_began(&mut failure);
@@ -67,6 +68,17 @@ impl Git {
             }
             failure
         })
+    }
+
+    /// Whether a hook made git give up.
+    pub(super) fn was_refused(&self) -> bool {
+        let refusal = self.env.hooks.as_ref().and_then(HookWatch::refusal);
+        refusal.is_some_and(|hook| !hook.is_after())
+    }
+
+    /// Set when the user wants the action without its hooks.
+    pub(super) fn hook_flag(&self, action: &GitAction) -> Option<&'static str> {
+        action.hook_flag().filter(|_| self.env.without_hooks)
     }
 
     /// Everything is as before an action whose hook was stopped.
@@ -168,6 +180,9 @@ impl Git {
                 ..
             } => self.undo_reset([from, to], *mode, kept, cancelled),
             GitAction::Push { branch, target } | GitAction::ForcePush { branch, target, .. } => {
+                if self.env.without_hooks {
+                    self.send_like_hook(branch, &target.remote, cancelled)?;
+                }
                 let forgotten = self.large_files_forgotten(branch, &target.remote);
                 self.one_command(action, cancelled)?;
                 self.tell_not_sent(forgotten);
@@ -239,7 +254,13 @@ impl Git {
     /// Runs an action that is one command, and what some leave to do after it.
     fn one_command(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
         let mut command = self.command();
-        command.args(action.args());
+        match action {
+            // `merge --continue` takes no option; it is this command.
+            GitAction::Continue(OperationKind::Merge) if self.env.without_hooks => {
+                command.args(["commit", "--no-verify"])
+            }
+            _ => command.args(action.args()).args(self.hook_flag(action)),
+        };
         if let Some(stash) = action.stash() {
             let number = self.stash_number(stash).ok_or(GitProblem::StashGone)?;
             command.arg(format!("stash@{{{number}}}"));

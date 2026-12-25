@@ -1,5 +1,6 @@
 //! What is said of the hooks that git runs: a slow one, one that refuses, and all it wrote.
 
+use fluxio_core::OperationKind;
 use fluxio_git::actions::{GitAction, GitProblem};
 use fluxio_git::hook_run::{FailedHook, HookTrouble, RunningHook};
 use gpui_kit::component::ActiveTheme;
@@ -37,7 +38,9 @@ pub(super) fn refusal_title(hook: &FailedHook, action: &GitAction) -> String {
         GitAction::Push { .. } | GitAction::ForcePush { .. } => {
             t!("hook.refused.push", hook = name)
         }
-        GitAction::Merge { .. } => t!("hook.refused.merge", hook = name),
+        GitAction::Merge { .. } | GitAction::Continue(OperationKind::Merge) => {
+            t!("hook.refused.merge", hook = name)
+        }
         GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => {
             t!("hook.refused.rebase", hook = name)
         }
@@ -142,6 +145,7 @@ pub(super) fn failure_body(
     id: usize,
     hook: &FailedHook,
     problem: &GitProblem,
+    again: Option<AnyElement>,
     cx: &Context<RepoView>,
 ) -> Vec<AnyElement> {
     let mut shown = Vec::new();
@@ -199,6 +203,7 @@ pub(super) fn failure_body(
         }
         _ => {}
     }
+    row.extend(again);
     if !row.is_empty() {
         let row = div().flex().flex_wrap().gap_2().text_xs().children(row);
         shown.push(row.into_any_element());

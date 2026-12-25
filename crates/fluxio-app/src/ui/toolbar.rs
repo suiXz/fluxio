@@ -259,7 +259,22 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
         .xsmall()
         .dropdown_menu(move |menu, _, cx| {
             let force = item_of(&entity, RepoCommand::ForcePush, cx);
-            menu.when_some(force, |menu, item| menu.item(item))
+            let menu = menu.when_some(force, |menu, item| menu.item(item));
+            let command = entity.upgrade().map(|view| {
+                let view = view.read(cx);
+                let is_free = view.command(RepoCommand::Push).reason.is_none();
+                (view.has_hook(&["pre-push"]), is_free)
+            });
+            let entity = entity.clone();
+            menu.when_some(
+                command.filter(|(has_hook, _)| *has_hook),
+                |menu, (_, is_free)| {
+                    let item = PopupMenuItem::new(t!("hook.without.push")).disabled(!is_free);
+                    menu.item(item.on_click(move |_, _, cx| {
+                        let _ = entity.update(cx, |view, cx| view.push_without_hooks(cx));
+                    }))
+                },
+            )
         });
     let item = |id, icon, command| button(view, id, icon, command, cx);
     let sync = group(cx)
