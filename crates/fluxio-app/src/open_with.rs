@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui_kit::{App, AppContext, Global, PathPromptOptions};
 use rust_i18n::t;
 
-use crate::settings::{Settings, settings_dir};
+use crate::settings::{Settings, change_settings, settings_dir};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppKind {
@@ -157,10 +157,8 @@ pub fn app_choices(kind: AppKind, cx: &App) -> Vec<ExternalApp> {
 
 /// Saves the application to use from now on, given by its key.
 pub fn change_app(kind: AppKind, key: &str, cx: &mut App) {
-    let dir = settings_dir(cx);
-    let mut settings = Settings::load(&dir);
-    *kind.chosen(&mut settings) = Some(key.to_owned());
-    let _ = settings.save(&dir);
+    let (dir, app) = (settings_dir(cx), Some(key.to_owned()));
+    change_settings(&dir, |settings| *kind.chosen(settings) = app, cx);
     cx.refresh_windows();
 }
 

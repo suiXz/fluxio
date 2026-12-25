@@ -180,9 +180,10 @@ impl RepoView {
         };
         prompt.push = !prompt.push;
         let push = prompt.push;
-        let mut settings = Settings::load(self.settings_dir());
-        settings.set_pushes_new_tags(self.path(), push);
-        let _ = settings.save(self.settings_dir());
+        self.change_settings(
+            |settings| settings.set_pushes_new_tags(self.path(), push),
+            cx,
+        );
         cx.notify();
     }
 }

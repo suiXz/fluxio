@@ -7,7 +7,7 @@ use fluxio_git::programs::{self, GitProgram, GitPrograms, TerminalEnv};
 use gpui_kit::{App, AppContext, Global, PathPromptOptions, Task};
 use rust_i18n::t;
 
-use crate::settings::{Settings, settings_dir};
+use crate::settings::{Settings, change_settings, settings_dir};
 
 type Find = Arc<dyn Fn(Option<&Path>) -> GitPrograms + Send + Sync>;
 type Check = Arc<dyn Fn(&Path) -> Option<GitProgram> + Send + Sync>;
@@ -129,10 +129,8 @@ pub fn ready_git(cx: &mut App) -> Task<Option<(GitProgram, TerminalEnv)>> {
 
 /// Saves the git to use from now on.
 pub fn change_git(path: &Path, cx: &mut App) {
-    let dir = settings_dir(cx);
-    let mut settings = Settings::load(&dir);
-    settings.git = Some(path.to_path_buf());
-    let _ = settings.save(&dir);
+    let git = Some(path.to_path_buf());
+    change_settings(&settings_dir(cx), |settings| settings.git = git, cx);
     update(cx, |known| known.refused = None);
 }
 

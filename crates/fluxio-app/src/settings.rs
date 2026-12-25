@@ -2,11 +2,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use fluxio_git::actions::{MergeMode, PullMode};
+use gpui_kit::{App, Global};
 
 use crate::model::column_widths::ColumnWidths;
 use crate::model::skin::{GALET, LAGON, RECIF, Skin};
 
-const FILE: &str = "settings.json";
 const MAX_RECENT: usize = 15;
 const ZOOM_STEP: f32 = 0.1;
 const ZOOM_MIN: f32 = 0.5;
@@ -22,13 +22,9 @@ pub struct Settings {
     pub zoom: f32,
     pub columns: Columns,
     pub column_widths: ColumnWidths,
-    #[serde(deserialize_with = "lenient_language")]
     pub language: Language,
-    #[serde(deserialize_with = "lenient_appearance")]
     pub appearance: Appearance,
-    #[serde(deserialize_with = "lenient_theme")]
     pub theme: SkinName,
-    #[serde(deserialize_with = "lenient_diff_layout")]
     pub diff_layout: DiffLayout,
     /// Applications files and folders are opened with; `None` until the user picks one.
     pub editor: Option<String>,
@@ -56,6 +52,9 @@ pub struct Settings {
     pub transparency: Option<u8>,
     /// Submodules follow the parent after a checkout, a pull, a merge or a rebase.
     pub update_submodules_automatically: bool,
+    /// What a newer Fluxio added, kept as it is for the day it is used again.
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
 }
 
 /// A commit message that is not committed yet.
@@ -100,12 +99,13 @@ impl Default for Settings {
             worktrees_stay_closed: false,
             transparency: None,
             update_submodules_automatically: false,
+            other: serde_json::Map::new(),
         }
     }
 }
 
 /// Interface language; English unless the user picks another one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Language {
     #[default]
@@ -139,7 +139,7 @@ impl Language {
 }
 
 /// Light or dark colors; follows macOS unless the user picks one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Appearance {
     #[default]
@@ -158,16 +158,10 @@ impl Appearance {
             Appearance::Dark => "dark",
         }
     }
-
-    pub fn from_code(code: &str) -> Option<Appearance> {
-        Appearance::ALL
-            .into_iter()
-            .find(|appearance| appearance.code() == code)
-    }
 }
 
 /// The look of Fluxio, in light and in dark; its name is the same in every language.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SkinName {
     #[default]
@@ -187,10 +181,6 @@ impl SkinName {
         }
     }
 
-    pub fn from_code(code: &str) -> Option<SkinName> {
-        SkinName::ALL.into_iter().find(|name| name.code() == code)
-    }
-
     pub fn skin(self) -> &'static Skin {
         match self {
             SkinName::Lagon => &LAGON,
@@ -200,65 +190,13 @@ impl SkinName {
     }
 }
 
-/// An unknown or malformed theme gives Lagon without losing the other settings.
-fn lenient_theme<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<SkinName, D::Error> {
-    let value: serde_json::Value = serde::Deserialize::deserialize(deserializer)?;
-    Ok(value
-        .as_str()
-        .and_then(SkinName::from_code)
-        .unwrap_or_default())
-}
-
-/// An unknown or malformed appearance follows the system without losing the other settings.
-fn lenient_appearance<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Appearance, D::Error> {
-    let value: serde_json::Value = serde::Deserialize::deserialize(deserializer)?;
-    Ok(value
-        .as_str()
-        .and_then(Appearance::from_code)
-        .unwrap_or_default())
-}
-
-/// An unknown or malformed language gives English without losing the other settings.
-fn lenient_language<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Language, D::Error> {
-    let value: serde_json::Value = serde::Deserialize::deserialize(deserializer)?;
-    Ok(value
-        .as_str()
-        .and_then(Language::from_code)
-        .unwrap_or_default())
-}
-
 /// How a file diff is laid out: one column, or old and new side by side.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DiffLayout {
     #[default]
     Unified,
     Split,
-}
-
-impl DiffLayout {
-    pub fn from_code(code: &str) -> Option<DiffLayout> {
-        match code {
-            "unified" => Some(DiffLayout::Unified),
-            "split" => Some(DiffLayout::Split),
-            _ => None,
-        }
-    }
-}
-
-/// An unknown or malformed layout gives the unified diff without losing the other settings.
-fn lenient_diff_layout<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<DiffLayout, D::Error> {
-    let value: serde_json::Value = serde::Deserialize::deserialize(deserializer)?;
-    Ok(value
-        .as_str()
-        .and_then(DiffLayout::from_code)
-        .unwrap_or_default())
 }
 
 /// Optional columns of the commit list.
@@ -298,22 +236,6 @@ impl Columns {
 }
 
 impl Settings {
-    /// A missing or unreadable file gives the defaults.
-    pub fn load(dir: &Path) -> Self {
-        std::fs::read(dir.join(FILE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
-    }
-
-    /// Writes a temporary file then renames it, so a crash never leaves half a file.
-    pub fn save(&self, dir: &Path) -> std::io::Result<()> {
-        std::fs::create_dir_all(dir)?;
-        let temp = dir.join(format!("{FILE}.tmp"));
-        std::fs::write(&temp, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(temp, dir.join(FILE))
-    }
-
     pub fn remember(&mut self, repo: &Path) {
         self.recent.retain(|path| path != repo);
         self.recent.insert(0, repo.to_path_buf());
@@ -411,11 +333,37 @@ impl Settings {
 /// Folder of `settings.json`, shared by the app-wide commands.
 pub struct SettingsDir(pub PathBuf);
 
-impl gpui_kit::Global for SettingsDir {}
+impl Global for SettingsDir {}
 
-pub fn settings_dir(cx: &gpui_kit::App) -> PathBuf {
+pub fn settings_dir(cx: &App) -> PathBuf {
     cx.try_global::<SettingsDir>()
         .map_or_else(config_dir, |dir| dir.0.clone())
+}
+
+/// Why the last change could not be saved; `None` as soon as one is.
+struct SaveFailure(Option<String>);
+
+impl Global for SaveFailure {}
+
+pub fn save_failure(cx: &App) -> Option<&str> {
+    cx.try_global::<SaveFailure>()?.0.as_deref()
+}
+
+/// Changes the settings kept in `dir`, read again first: another window may have changed them.
+/// The change is returned even when it cannot be saved, which every window then tells.
+pub fn change_settings(dir: &Path, change: impl FnOnce(&mut Settings), cx: &mut App) -> Settings {
+    let before = Settings::load(dir);
+    let mut settings = before.clone();
+    change(&mut settings);
+    if settings == before {
+        return settings;
+    }
+    let failure = settings.save(dir).err().map(|err| err.to_string());
+    if failure.as_deref() != save_failure(cx) {
+        cx.set_global(SaveFailure(failure));
+        cx.refresh_windows();
+    }
+    settings
 }
 
 /// Where Fluxio keeps its settings.

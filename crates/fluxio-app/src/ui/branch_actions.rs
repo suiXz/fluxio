@@ -1194,7 +1194,7 @@ fn merge_choice(prompt: &NamePrompt, cx: &mut Context<RepoView>) -> Option<impl 
                     && let Purpose::Merge { mode, .. } = &mut prompt.purpose
                 {
                     *mode = choice;
-                    view.keep_merge_mode(choice);
+                    view.keep_merge_mode(choice, cx);
                     cx.notify();
                 }
             }))

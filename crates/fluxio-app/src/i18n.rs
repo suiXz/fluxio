@@ -10,7 +10,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{App, Entity, Window};
 use rust_i18n::t;
 
-use crate::settings::{Language, Settings, settings_dir};
+use crate::settings::{Language, Settings, change_settings, settings_dir};
 use crate::ui::actions::install_menus;
 
 pub fn apply_language(language: Language) {
@@ -31,9 +31,7 @@ pub fn apply_saved_language(settings_dir: &Path) -> Language {
 /// Saves `language` then shows it at once: menus and every open window.
 pub fn change_language(language: Language, cx: &mut App) {
     let dir = settings_dir(cx);
-    let mut settings = Settings::load(&dir);
-    settings.language = language;
-    let _ = settings.save(&dir);
+    change_settings(&dir, |settings| settings.language = language, cx);
     apply_language(language);
     install_menus(cx);
     cx.refresh_windows();

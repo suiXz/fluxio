@@ -8,4 +8,5 @@ pub mod i18n;
 pub mod model;
 pub mod open_with;
 pub mod settings;
+mod settings_file;
 pub mod ui;
