@@ -117,6 +117,8 @@ pub trait RepositoryReader: Send + Sync {
     fn blame(&self, id: &CommitId, path: &str) -> Result<FileBlame, ReadError>;
     /// The commits after `base` up to HEAD, newest first, all picked; refused across a merge.
     fn rebase_plan(&self, base: &CommitId) -> Result<RebasePlan, ReadError>;
+    /// Asks what the readings of files need only once, and that may take seconds.
+    fn get_ready(&self) {}
     /// What is not committed yet; nothing in a bare repository.
     fn working_changes(&self) -> Result<WorkingChanges, ReadError>;
     /// Diff of one uncommitted file: from the index to the disk, or from HEAD to the index.

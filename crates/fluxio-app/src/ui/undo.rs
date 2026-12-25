@@ -26,7 +26,7 @@ pub enum UndoKind {
 /// The last action started here, with what undoes it: a new one takes its place.
 #[derive(Clone, Debug)]
 pub enum LastAction {
-    Moved(Undoable),
+    Moved(Box<Undoable>),
     Tag(DeletedTag),
     /// A submodule removed, until it is committed.
     Submodule(String),
@@ -87,6 +87,8 @@ pub struct Undoable {
 }
 
 impl UndoKind {
+    /// How an action moves the current branch, if its undo is to put the branch back. Every action
+    /// is listed: a new one does not compile until its undo is thought of.
     fn of(action: &GitAction) -> Option<UndoKind> {
         match action {
             GitAction::CherryPick { .. } => Some(UndoKind::CherryPick),
@@ -99,7 +101,58 @@ impl UndoKind {
             GitAction::Commit { .. } => Some(UndoKind::Commit),
             GitAction::Amend { .. } => Some(UndoKind::Amend),
             GitAction::MoveHead { .. } => Some(UndoKind::Uncommit),
-            _ => None,
+            // Undone another way: `LastAction` has what it takes.
+            GitAction::Delete { .. }
+            | GitAction::DeleteTag { .. }
+            | GitAction::DeleteRemoteTag { .. }
+            | GitAction::StashDrop { .. }
+            | GitAction::RemoveSubmodule { .. } => None,
+            // Undone with the action it goes on with, or already an undo.
+            GitAction::Abort(_)
+            | GitAction::Continue(_)
+            | GitAction::SkipCommit(_)
+            | GitAction::KeepEmpty
+            | GitAction::UndoTo { .. }
+            | GitAction::UndoReset { .. }
+            | GitAction::MoveBranch { .. }
+            | GitAction::RestoreBranch { .. }
+            | GitAction::RestoreStash { .. }
+            | GitAction::RestoreTag { .. }
+            | GitAction::RestoreSubmodule { .. } => None,
+            // No undo is offered.
+            GitAction::Switch { .. }
+            | GitAction::Track { .. }
+            | GitAction::Create { .. }
+            | GitAction::Rename { .. }
+            | GitAction::Detach { .. }
+            | GitAction::AddRemote { .. }
+            | GitAction::RenameRemote { .. }
+            | GitAction::SetRemoteAddress { .. }
+            | GitAction::RemoveRemote { .. }
+            | GitAction::Fetch { .. }
+            | GitAction::Pull { .. }
+            | GitAction::Push { .. }
+            | GitAction::ForcePush { .. }
+            | GitAction::Stage { .. }
+            | GitAction::Unstage { .. }
+            | GitAction::Patch { .. }
+            | GitAction::Restore { .. }
+            | GitAction::Clean { .. }
+            | GitAction::ResolveWhole { .. }
+            | GitAction::TakeVersion { .. }
+            | GitAction::StashPush { .. }
+            | GitAction::StashApply { .. }
+            | GitAction::StashPop { .. }
+            | GitAction::CreateTag { .. }
+            | GitAction::PushTag { .. }
+            | GitAction::PushTags { .. }
+            | GitAction::AddWorktree { .. }
+            | GitAction::RemoveWorktree { .. }
+            | GitAction::PruneWorktrees
+            | GitAction::AddSubmodule { .. }
+            | GitAction::UpdateSubmodules { .. }
+            | GitAction::SyncSubmodules
+            | GitAction::ResolveSubmodule { .. } => None,
         }
     }
 }
@@ -157,7 +210,8 @@ impl RepoView {
             _ => {
                 if let Some(kind) = UndoKind::of(action) {
                     let undoable = self.new_undoable(kind, action);
-                    self.last_action = undoable.map(LastAction::Moved);
+                    self.last_action =
+                        undoable.map(|undoable| LastAction::Moved(Box::new(undoable)));
                 }
             }
         }
