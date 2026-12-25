@@ -16,6 +16,17 @@ pub const GIT: &str = "git";
 /// A profile that loads many tools can take a few seconds.
 const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How many folders may be watched; `None` where one watch covers everything below a folder.
+pub fn watch_limit() -> Option<usize> {
+    if cfg!(target_os = "macos") {
+        return None;
+    }
+    // A quarter of what all the programs of the user share; 8192 on an old Linux.
+    let shared = std::fs::read_to_string("/proc/sys/fs/inotify/max_user_watches");
+    let shared = shared.ok().and_then(|count| count.trim().parse().ok());
+    Some(shared.unwrap_or(8192) / 4)
+}
+
 /// Where git usually is.
 pub fn git_places() -> Vec<PathBuf> {
     let folders = [

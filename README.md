@@ -30,8 +30,8 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
   good, such as a discard, asks first; a force push lists the commits the server would lose, and
   sends nothing if the server has moved since. Opening a repository writes nothing to
   it and runs none of its programs.
-- **Live.** The graph refreshes by itself when the repository changes (a commit from your
-  editor, a fetch or a checkout in your terminal).
+- **Live.** The graph and the uncommitted files refresh by themselves (a file saved or a commit
+  made in your editor, a fetch or a checkout in your terminal).
 - **Private.** No account and no telemetry. Only the clone, fetch, pull or push you ask for
   uses the network.
 - **Just Git.** No issue tracker, no hosting service, no AI features: a tool for Git itself.
