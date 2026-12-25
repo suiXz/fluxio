@@ -1,0 +1,7 @@
+#!/bin/sh
+# Starts a program that outlives it, as a profile may, then runs the command it was given.
+sleep 30 &
+PATH=/from/profile:/usr/bin
+export PATH
+while [ "$1" != "-c" ]; do shift; done
+eval "$2"
