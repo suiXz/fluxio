@@ -1,7 +1,7 @@
 //! Ignoring a new file, its kind or its folder, from its menu.
 
 use fluxio_core::{ChangeArea, ChangeStatus};
-use fluxio_git::ignore::{IgnoreScope, Ignored};
+use fluxio_git::ignore::{AddedRule, IgnoreScope};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{App, AppContext, Context, WeakEntity, Window};
 use rust_i18n::t;
@@ -56,7 +56,7 @@ impl RepoView {
         };
         let root = self.path().to_path_buf();
         let written = line.clone();
-        let task = cx.background_spawn(async move { Ignored::add(&root, &written) });
+        let task = cx.background_spawn(async move { AddedRule::add(&root, &written) });
         self.working._ignoring = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |view, cx| match result {
@@ -74,7 +74,7 @@ impl RepoView {
     }
 
     /// Takes the line back, unless `.gitignore` was changed since.
-    pub(super) fn unignore(&mut self, ignored: Ignored, cx: &mut Context<Self>) {
+    pub(super) fn unignore(&mut self, ignored: AddedRule, cx: &mut Context<Self>) {
         let task = cx.background_spawn(async move { ignored.undo() });
         self.working._ignoring = Some(cx.spawn(async move |this, cx| {
             let result = task.await;

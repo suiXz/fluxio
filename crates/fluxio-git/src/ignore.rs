@@ -63,16 +63,16 @@ fn escape(name: &str) -> String {
 
 /// A line added to a `.gitignore`, with what it takes to undo it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ignored {
+pub struct AddedRule {
     file: PathBuf,
     /// None when there was no file.
     before: Option<Vec<u8>>,
     after: Vec<u8>,
 }
 
-impl Ignored {
+impl AddedRule {
     /// Adds `line` at the end of the file, created if needed.
-    pub fn add(root: &Path, line: &str) -> Result<Ignored> {
+    pub fn add(root: &Path, line: &str) -> Result<AddedRule> {
         // One line is one rule: such a name cannot be written.
         if line.contains(['\n', '\r']) {
             return Err(Error::new(ErrorKind::InvalidInput, "line break in a name"));
@@ -94,7 +94,7 @@ impl Ignored {
         after.extend_from_slice(line.as_bytes());
         after.extend_from_slice(end);
         std::fs::write(&file, &after)?;
-        Ok(Ignored {
+        Ok(AddedRule {
             file,
             before,
             after,

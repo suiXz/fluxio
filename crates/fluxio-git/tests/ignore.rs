@@ -5,7 +5,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::git;
-use fluxio_git::ignore::{IgnoreScope, Ignored};
+use fluxio_git::ignore::{AddedRule, IgnoreScope};
 
 fn write(root: &Path, path: &str, content: &str) {
     let file = root.join(path);
@@ -67,7 +67,7 @@ fn each_scope_ignores_what_it_says() {
             write(&root, path, "x\n");
         }
         assert_eq!(scope.line("build/trace.log").as_deref(), Some(line));
-        Ignored::add(&root, line).unwrap();
+        AddedRule::add(&root, line).unwrap();
         assert_eq!(seen(&root), left, "{line}");
     }
 }
@@ -89,7 +89,7 @@ fn names_are_never_read_as_patterns() {
         let (_dir, root) = repository();
         write(&root, name, "x\n");
         write(&root, "a.txt", "x\n");
-        Ignored::add(&root, &IgnoreScope::File.line(name).unwrap()).unwrap();
+        AddedRule::add(&root, &IgnoreScope::File.line(name).unwrap()).unwrap();
         assert_eq!(seen(&root), ["a.txt"], "{name}");
     }
     let line = IgnoreScope::File.line("a*b?c\\d  ");
@@ -111,7 +111,7 @@ fn the_line_goes_at_the_end_and_can_be_taken_back() {
         if let Some(before) = before {
             std::fs::write(&file, before).unwrap();
         }
-        let ignored = Ignored::add(&root, "*.log").unwrap();
+        let ignored = AddedRule::add(&root, "*.log").unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), after);
         assert!(ignored.undo().unwrap());
         assert_eq!(std::fs::read_to_string(&file).ok().as_deref(), before);
@@ -121,7 +121,7 @@ fn the_line_goes_at_the_end_and_can_be_taken_back() {
 #[test]
 fn an_undo_leaves_a_file_changed_since() {
     let (_dir, root) = repository();
-    let ignored = Ignored::add(&root, "*.log").unwrap();
+    let ignored = AddedRule::add(&root, "*.log").unwrap();
     write(&root, ".gitignore", "*.log\nmine\n");
     assert!(!ignored.undo().unwrap());
     let kept = std::fs::read_to_string(root.join(".gitignore")).unwrap();
@@ -134,6 +134,6 @@ fn an_undo_leaves_a_file_changed_since() {
 #[test]
 fn a_name_on_two_lines_is_refused() {
     let (_dir, root) = repository();
-    assert!(Ignored::add(&root, "/a\nb").is_err());
+    assert!(AddedRule::add(&root, "/a\nb").is_err());
     assert!(!root.join(".gitignore").exists());
 }
