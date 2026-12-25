@@ -12,6 +12,7 @@ mod host;
 pub mod identity;
 mod ignored;
 mod operation;
+mod partial_stash;
 mod process;
 pub mod programs;
 mod rebase;

@@ -41,6 +41,8 @@ struct Notification {
     submodules: Option<SubmoduleOffer>,
     /// Offers to do again what failed.
     retry: Option<GitAction>,
+    /// Offers to bring back the files of this stash.
+    pop: Option<CommitId>,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -105,6 +107,7 @@ impl Notifications {
             force_push: false,
             submodules: None,
             retry: None,
+            pop: None,
             left,
             hovered: false,
         });
@@ -183,9 +186,31 @@ impl RepoView {
         }
     }
 
+    /// Adds a button that brings the files of `stash` back to the last message.
+    pub(super) fn offer_pop_on_last(&mut self, stash: CommitId) {
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.pop = Some(stash);
+        }
+    }
+
     /// What a success of `action` says; several commits also say where they went.
     pub(super) fn done_message(&self, action: &GitAction) -> Option<(String, String)> {
         let (title, text) = done_message(action)?;
+        if let GitAction::StashPush { message, paths } = action
+            && !paths.is_empty()
+        {
+            let count = self.working.stashing;
+            let form = if count == 1 { "one" } else { "other" };
+            let text = match first_line(message) {
+                name if name.is_empty() => t!(format!("stash.files.done.{form}"), count = count),
+                name => t!(
+                    format!("stash.files.done_named.{form}"),
+                    count = count,
+                    name = name
+                ),
+            };
+            return Some((title, text.into_owned()));
+        }
         let several = match action {
             GitAction::CherryPick { commits, .. } | GitAction::Revert { commits, .. } => {
                 commits.len() > 1
@@ -346,7 +371,7 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::Delete { branch, .. } => (t!("branch.done.delete"), branch.clone()),
         GitAction::Commit { message } => (t!("commit.done"), first_line(message)),
         GitAction::Amend { message, .. } => (t!("commit.amend.done"), first_line(message)),
-        GitAction::StashPush { message } => (t!("stash.push.done"), first_line(message)),
+        GitAction::StashPush { message, .. } => (t!("stash.push.done"), first_line(message)),
         GitAction::StashApply { .. } => (t!("stash.apply.done"), String::new()),
         GitAction::StashPop { .. } => (t!("stash.pop.done"), String::new()),
         GitAction::StashDrop { .. } => (t!("stash.drop.done"), String::new()),
@@ -595,6 +620,19 @@ fn card(item: &Notification, cx: &mut Context<RepoView>) -> AnyElement {
                 },
             ))
         }))
+        .children(item.pop.clone().map(|stash| {
+            button_row(button(
+                ("notification-pop", id),
+                t!("stash.pop.menu"),
+                Look::Plain,
+                cx,
+                move |view, _, cx| {
+                    view.close_notification(id, cx);
+                    let stash = stash.clone();
+                    view.run_action(GitAction::StashPop { stash }, cx);
+                },
+            ))
+        }))
         .children(item.submodules.clone().map(|offer| {
             let label = match offer {
                 SubmoduleOffer::Update(_) => t!("submodule.update"),
@@ -655,6 +693,7 @@ fn failure_body(id: usize, body: &Failure, cx: &Context<RepoView>) -> Vec<AnyEle
         if let GitProblem::ChangedFilesInSeries(files)
         | GitProblem::ChangedSince(files)
         | GitProblem::FilesInTheWay(files)
+        | GitProblem::CannotStash(files)
         | GitProblem::IntentToAdd(files) = problem
         {
             body.push(code(("notification-files", id), first_files(files), cx));

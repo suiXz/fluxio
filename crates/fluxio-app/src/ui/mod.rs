@@ -20,6 +20,7 @@ pub mod detail_panel;
 pub mod diff_view;
 pub mod file_commands;
 pub mod file_history;
+mod file_picks;
 pub mod form;
 pub mod graph_cell;
 pub mod highlight;

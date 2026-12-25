@@ -1,13 +1,13 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use fluxio_core::{ChangeStatus, FileChange, TagInfo};
+use fluxio_core::{ChangeArea, ChangeStatus, FileChange, TagInfo};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, v_virtual_list};
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, ElementId, FontWeight, Hsla, SharedString,
-    TestSupportExt, Window, div, prelude::*, px, size,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, ElementId, FontWeight, Hsla, Modifiers,
+    SharedString, TestSupportExt, Window, div, prelude::*, px, size,
 };
 use rust_i18n::t;
 
@@ -15,10 +15,11 @@ use rust_i18n::t;
 const MAX_MESSAGE_HEIGHT: f32 = 240.0;
 
 use super::file_history;
+use super::file_picks;
 use super::icons;
 use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
-use super::theme::skin;
+use super::theme::{muted_on, selection, skin};
 use super::{PANEL_PADDING, scrolling, selection_panel, working, zoomed};
 use crate::model::format::{display_summary, full_date, initials, short_tag_message, tagged_by};
 use crate::model::search::is_found;
@@ -390,9 +391,10 @@ fn file_row(view: &RepoView, i: usize, index: usize, cx: &mut Context<RepoView>)
         id: ("detail-file", i).into(),
         has_history: true,
         button: found,
-        can_discard: false,
+        area: None,
+        chosen: false,
     };
-    change_row(view, row, change, cx, move |view, window, cx| {
+    change_row(view, row, change, cx, move |view, _, window, cx| {
         view.open_diff(path.clone(), window, cx)
     })
 }
@@ -403,26 +405,27 @@ pub(super) struct FileRow {
     pub has_history: bool,
     /// Button or mark at the end of the row.
     pub button: Option<AnyElement>,
-    /// The menu can lose the changes of the file.
-    pub can_discard: bool,
+    /// The group of an uncommitted file, whose menu acts on its changes.
+    pub area: Option<ChangeArea>,
+    pub chosen: bool,
 }
 
-/// A changed file: its status, its path and its counts; a click runs `open`.
+/// A changed file: its status, its path and its counts; a click runs `open` with the keys held.
 pub(super) fn change_row(
     view: &RepoView,
     row: FileRow,
     change: &FileChange,
     cx: &mut Context<RepoView>,
-    open: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
+    open: impl Fn(&mut RepoView, Modifiers, &mut Window, &mut Context<RepoView>) + 'static,
 ) -> AnyElement {
-    let (muted, danger) = (cx.theme().muted_foreground, cx.theme().danger);
-    let hover = cx.theme().list_hover;
+    let (muted, danger) = (muted_on(row.chosen, cx), cx.theme().danger);
+    let (hover, chosen) = (cx.theme().list_hover, selection(cx));
     let conflict = change.status == ChangeStatus::Conflicted;
     let label = match conflict {
         true => format!("{}, {}", change.path, t!("working.conflict")),
         false => change.path.clone(),
     };
-    let (has_history, can_discard) = (row.has_history, row.can_discard);
+    let (has_history, area) = (row.has_history, row.area);
     // A narrow panel cuts the folder before the name.
     let (folder, name) = change
         .path
@@ -439,8 +442,13 @@ pub(super) fn change_row(
         .px(zoomed(8.))
         .rounded(zoomed(skin(cx).row_radius))
         .cursor_pointer()
-        .hover(move |row| row.bg(hover))
-        .on_click(cx.listener(move |view, _, window, cx| open(view, window, cx)))
+        .map(|item| match row.chosen {
+            true => item.bg(chosen).aria_selected(true),
+            false => item.hover(move |item| item.bg(hover)),
+        })
+        .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
+            open(view, event.modifiers(), window, cx)
+        }))
         .flex()
         .gap_2()
         .items_center()
@@ -500,18 +508,14 @@ pub(super) fn change_row(
             let (entity, history_path) = (entity.clone(), menu_path.clone());
             let (blame_entity, blame_path) = (entity.clone(), menu_path.clone());
             let copied = menu_path.clone();
-            let (discard_entity, discarded) = (entity.clone(), menu_path.clone());
-            menu.when(can_discard, |menu| {
-                menu.item(PopupMenuItem::new(t!("discard.file.menu")).on_click(
-                    move |_, window, cx: &mut App| {
-                        let _ = discard_entity.update(cx, |view, cx| {
-                            view.ask_discard(Some(&discarded), window, cx)
-                        });
-                    },
-                ))
-                .separator()
-            })
-            .item(
+            let menu = match area {
+                Some(area) => match file_picks::menu(menu, &entity, area, &menu_path, cx) {
+                    (menu, true) => return menu,
+                    (menu, false) => menu.separator(),
+                },
+                None => menu,
+            };
+            menu.item(
                 PopupMenuItem::new(t!("file_menu.history"))
                     .disabled(!has_history)
                     .on_click(move |_, _, cx: &mut App| {

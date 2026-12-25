@@ -13,6 +13,7 @@ fn drain(rx: &mpsc::Receiver<notify::Result<notify::Event>>, what: &str, start: 
     println!("== {what} at {} ms", start.elapsed().as_millis());
     while let Ok(event) = rx.recv_timeout(Duration::from_millis(900)) {
         match event {
+            Ok(event) if event.kind.is_access() => {}
             Ok(event) => println!(
                 "   {:>6} ms {:?} {:?}",
                 start.elapsed().as_millis(),

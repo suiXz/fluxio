@@ -15,6 +15,7 @@ jobs:
   # Named like the job of the checks, to start from what it has already built.
   check:
     name: Windows
+    if: contains(github.event.head_commit.message, 'pictures')
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -42,4 +43,32 @@ jobs:
         if: always()
         with:
           path: windows.html
+          archive: false
+
+  watch:
+    name: What Windows reports
+    if: contains(github.event.head_commit.message, 'reports')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      - name: Build
+        run: cargo test -p fluxio-git --lib --test diagnose --test watcher --test create --no-run
+
+      - name: Listen
+        shell: bash
+        run: |
+          cargo test -p fluxio-git --test diagnose -- --nocapture > watch.txt 2>&1 || true
+          for i in 1 2 3 4 5 6; do
+            cargo test -p fluxio-git --no-fail-fast --lib --test watcher --test create >> watch.txt 2>&1 || true
+          done
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          path: watch.txt
           archive: false

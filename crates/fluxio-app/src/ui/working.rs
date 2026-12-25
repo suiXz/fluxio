@@ -17,11 +17,13 @@ use rust_i18n::t;
 use super::commit_form;
 use super::commit_list::row_frame;
 use super::detail_panel::{FileRow, change_row};
+use super::file_picks;
 use super::graph_cell::{CellContent, NodeStyle};
-use super::repo_view::{DiffSource, RepoView};
+use super::repo_view::RepoView;
 use super::theme::{muted_on, skin};
 use super::{scrolling, zoomed};
 use crate::i18n::explain_read_error;
+use crate::model::file_selection::FileSelection;
 
 /// After a reading, the files rest this many times as long, however often they change.
 const REST: u32 = 10;
@@ -40,6 +42,10 @@ pub struct Working {
     /// The files may have changed since the last reading.
     stale: bool,
     pub(super) error: Option<String>,
+    /// Files chosen in one of the groups.
+    pub(super) selection: FileSelection,
+    /// How many files the running stash takes; 0 for all of them.
+    pub(super) stashing: usize,
     _load: Option<gpui_kit::Task<()>>,
 }
 
@@ -50,6 +56,7 @@ impl Working {
 
     pub(super) fn deselect(&mut self) {
         self.selected = false;
+        self.selection.clear();
     }
 
     pub(super) fn files(&self, area: ChangeArea) -> &[FileChange] {
@@ -106,7 +113,7 @@ impl RepoView {
         if has_row || !self.working.selected || self.form.is_amending() {
             return;
         }
-        self.working.selected = false;
+        self.working.deselect();
         if let Some(row) = self.snapshot().and_then(|s| s.head_row()) {
             self.select_row(row, cx);
             self.follow_head = true;
@@ -164,6 +171,11 @@ impl RepoView {
         };
         self.working.error = None;
         self.working.changes = changes;
+        if let Some(area) = self.working.selection.area() {
+            let mut chosen = std::mem::take(&mut self.working.selection);
+            chosen.retain(self.working.files(area));
+            self.working.selection = chosen;
+        }
         self.refresh_working_diff(cx);
         self.show_working_row(cx);
     }
@@ -213,7 +225,7 @@ impl RepoView {
 }
 
 /// Moves files out of `area`: a renamed file takes its old name along.
-fn index_action<'a>(
+pub(super) fn index_action<'a>(
     area: ChangeArea,
     files: impl IntoIterator<Item = &'a FileChange>,
 ) -> GitAction {
@@ -371,19 +383,12 @@ fn file_row(
         id: (id, index).into(),
         has_history: view.working_file_origin(&change.path).is_some(),
         button: Some(button),
-        can_discard: area == ChangeArea::Unstaged && change.status != ChangeStatus::Conflicted,
+        area: Some(area),
+        chosen: view.working.selection.holds(area, &change.path),
     };
-    let conflict = change.status == ChangeStatus::Conflicted;
-    change_row(
-        view,
-        row,
-        change,
-        cx,
-        move |view, window, cx| match conflict {
-            true => view.open_conflict(path.clone(), window, cx),
-            false => view.show_diff(path.clone(), DiffSource::Working(area), window, cx),
-        },
-    )
+    change_row(view, row, change, cx, move |view, keys, window, cx| {
+        view.click_file(area, &path, keys, window, cx)
+    })
 }
 
 /// One group: its name and its button, then its files in a frame that scrolls on its own.
@@ -493,5 +498,6 @@ fn group(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyEl
             scroll,
             px(0.),
         )))
+        .children(file_picks::bar(view, area, cx))
         .into_any_element()
 }
