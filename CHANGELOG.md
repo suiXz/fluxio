@@ -3,6 +3,31 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.26.0] - 2026-12-25
+
+### Added
+
+- Choose several uncommitted files with ⌘ click or ⇧ click, then stash, stage, unstage or discard them
+  together. The stash of a few files can have a name, and the other files do not move.
+- Take a file as it was in a commit, or just before it, with a right click on it in the commit, in its
+  history or in a comparison. If the file has changes never committed, Fluxio asks first and can stash them.
+- Ignore a new file, the files with its extension or its folder: one line is added to `.gitignore`, and
+  *Undo* takes it back.
+- For those who build Fluxio from its code, it now runs on Windows as well as on Linux, with Ctrl
+  shortcuts, a title bar with the menus, and files followed as they are saved. There is no download for
+  these systems yet.
+
+### Fixed
+
+- *Undo* no longer disappears when the files are read before the history.
+- One wrong value in the settings file no longer erases the other settings, and Fluxio tells when the
+  settings could not be saved.
+- A shell profile that leaves a program running no longer makes Fluxio wait ten seconds and lose the
+  search path of the terminal.
+- In a repository that uses Git LFS, changed files show when Fluxio is opened from the Dock too, and
+  submodules with LFS files no longer look changed when they are not.
+- The keyboard follows what the middle of the window shows, such as a diff, a blame or a rebase plan.
+
 ## [0.25.0] - 2026-12-24
 
 ### Added
@@ -510,6 +535,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.26.0]: https://github.com/suiXz/fluxio/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/suiXz/fluxio/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/suiXz/fluxio/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/suiXz/fluxio/compare/v0.22.0...v0.23.0
