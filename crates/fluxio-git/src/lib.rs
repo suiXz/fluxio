@@ -219,6 +219,11 @@ impl RepositoryReader for GixRepository {
         rebase::plan(&self.local(), base)
     }
 
+    fn get_ready(&self) {
+        // The terminal answers here, if a filter of the user needs its search path.
+        let _ = working::make_safe(&mut self.local(), &|| self.search_path());
+    }
+
     fn working_changes(&self) -> Result<WorkingChanges, ReadError> {
         working::changes(self.local(), &|| self.search_path())
     }

@@ -137,6 +137,8 @@ impl RepoView {
         self.working.stale = false;
         let reader = self.reader.clone();
         let task = cx.background_spawn(async move {
+            // Not part of the reading: it does not make the files rest.
+            reader.get_ready();
             let start = Instant::now();
             (reader.working_changes(), start.elapsed())
         });
