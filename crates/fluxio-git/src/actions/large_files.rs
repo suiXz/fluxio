@@ -114,7 +114,7 @@ impl Git {
         });
         let is_run = hook
             .symlink_metadata()
-            .is_ok_and(|hook| hook.is_file() && host::is_executable(&hook));
+            .is_ok_and(|hook| hook.is_file() && host::may_run(&hook));
         let text = std::fs::read_to_string(hook).unwrap_or_default();
         is_own && is_run && with_call(&text).is_some()
     }

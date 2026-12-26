@@ -129,6 +129,11 @@ pub fn is_executable(metadata: &Metadata) -> bool {
     metadata.permissions().mode() & 0o100 != 0
 }
 
+/// Whether git runs a hook, from what the disk says of it.
+pub fn may_run(hook: &Metadata) -> bool {
+    hook.permissions().mode() & 0o111 != 0
+}
+
 pub fn make_link(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
