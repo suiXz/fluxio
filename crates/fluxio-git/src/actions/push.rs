@@ -24,6 +24,14 @@ impl Git {
         cancelled: &AtomicBool,
     ) -> Result<PushReport, GitFailure> {
         check_names(action)?;
+        self.told(action, |git| git.push_tags(action, cancelled))
+    }
+
+    pub(super) fn push_tags(
+        &self,
+        action: &GitAction,
+        cancelled: &AtomicBool,
+    ) -> Result<PushReport, GitFailure> {
         let mut command = self.command();
         command.args(action.args()).args(action.last_args());
         match self.launch_output(&mut command, None, cancelled, true) {

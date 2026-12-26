@@ -4,17 +4,18 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use fluxio_core::without_secrets;
+use fluxio_core::{has_password, without_secrets};
 use fluxio_git::actions::GitFailure;
+use fluxio_git::ask::Work;
 use fluxio_git::create::{CloneProgress, CloneRequest, CloneStage, Creator};
-use futures::StreamExt;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
-    Context, EventEmitter, FocusHandle, Subscription, Task, TestSupportExt, Window, div,
+    Context, Entity, EventEmitter, FocusHandle, Subscription, Task, TestSupportExt, Window, div,
     prelude::*, relative,
 };
 use rust_i18n::t;
 
+use super::ask_card::{self, AskCard, Asks, asker};
 use super::branch_actions::{Look, button};
 use super::notifications::home_path;
 use super::theme::{code_font, skin};
@@ -34,13 +35,24 @@ pub enum CloneEvent {
     Edit,
     /// The clone was stopped, or its failure was read.
     Close,
+    /// Git asks something, or does not any more.
+    Asks,
 }
 
 enum State {
     Running(CloneProgress),
     Stopping,
-    /// Why it failed: what Fluxio explains, then what git says.
-    Failed(String, String),
+    Failed(CloneFailure),
+}
+
+#[derive(Default)]
+struct CloneFailure {
+    /// What Fluxio says of it.
+    explained: String,
+    /// What git says.
+    said: String,
+    /// The address of the repository that another login could open.
+    refused: Option<String>,
 }
 
 pub struct CloneView {
@@ -49,6 +61,8 @@ pub struct CloneView {
     /// The user wants to leave: they must say whether to stop the clone.
     leaving: bool,
     cancelled: Arc<AtomicBool>,
+    /// What git asks while it clones.
+    ask: Option<Entity<AskCard>>,
     focus: FocusHandle,
     _task: Option<Task<()>>,
     _quit: Subscription,
@@ -70,6 +84,7 @@ impl CloneView {
             state: State::Stopping,
             leaving: false,
             cancelled: Arc::default(),
+            ask: None,
             focus: cx.focus_handle(),
             _task: None,
             _quit: cx.on_app_quit(|view, _| {
@@ -77,7 +92,7 @@ impl CloneView {
                 async {}
             }),
         };
-        view.start(cx);
+        view.start(None, cx);
         view
     }
 
@@ -86,7 +101,7 @@ impl CloneView {
     }
 
     pub fn is_running(&self) -> bool {
-        !matches!(self.state, State::Failed(..))
+        !matches!(self.state, State::Failed(_))
     }
 
     /// The name of the tab: the folder, then how far the clone is.
@@ -97,13 +112,26 @@ impl CloneView {
                 percent: Some(percent),
                 ..
             }) => t!("clone.tab.percent", name = name, percent = percent).into_owned(),
-            State::Failed(..) => t!("clone.tab.failed", name = name).into_owned(),
+            State::Failed(_) => t!("clone.tab.failed", name = name).into_owned(),
             _ => name,
         }
     }
 
     pub fn take_keyboard(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
+        self.answer_first(window, cx);
+    }
+
+    /// Whether git waits for the user.
+    pub fn is_asking(&self) -> bool {
+        self.ask.is_some()
+    }
+
+    /// Gives the keyboard to what git asks, if it does.
+    pub(super) fn answer_first(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(card) = self.ask.as_ref().filter(|_| !self.leaving) {
+            card.update(cx, |card, cx| card.take_keyboard(window, cx));
+        }
     }
 
     /// Asks whether to stop, before the tab or the window closes.
@@ -119,31 +147,34 @@ impl CloneView {
         cx.notify();
     }
 
-    fn start(&mut self, cx: &mut Context<Self>) {
+    /// Clones, once git has forgotten its login for the repository at `refused`.
+    fn start(&mut self, refused: Option<String>, cx: &mut Context<Self>) {
         self.state = State::Running(CloneProgress::default());
         self.cancelled = Arc::default();
         let (cancelled, request) = (self.cancelled.clone(), self.request.clone());
         let git = ready_git(cx);
+        let asker = asker(cx);
+        let name = folder_name(&self.request.folder);
+        let purpose = t!("ask.for.clone", name = name).into_owned();
         self._task = Some(cx.spawn(async move |this, cx| {
             let Some((program, env)) = git.await else {
                 let said = t!("branch.failed.no_git").into_owned();
-                let _ = this.update(cx, |view, cx| view.fail(said, String::new(), cx));
+                let failure = CloneFailure {
+                    explained: said,
+                    ..Default::default()
+                };
+                let _ = this.update(cx, |view, cx| view.fail(failure, cx));
                 return;
             };
-            let creator = Creator {
-                program: program.path,
-                env,
-            };
-            let (sender, mut news) = futures::channel::mpsc::unbounded();
-            let run = cx.background_spawn(async move {
-                creator.clone_repository(&request, &cancelled, |progress| {
-                    let _ = sender.unbounded_send(progress);
-                })
+            let work = Work::start(asker, env, move |env, tell| {
+                let program = program.path.clone();
+                let mut creator = Creator { program, env };
+                if let Some(refused) = &refused {
+                    creator = creator.forget_login(refused);
+                }
+                creator.clone_repository(&request, &cancelled, tell)
             });
-            while let Some(progress) = news.next().await {
-                let _ = this.update(cx, |view, cx| view.follow(progress, cx));
-            }
-            let result = run.await;
+            let result = ask_card::follow(work, &this, purpose, Self::follow, cx).await;
             let _ = this.update(cx, |view, cx| view.end(result, cx));
         }));
         cx.notify();
@@ -164,20 +195,26 @@ impl CloneView {
                 missing: Some(failure.message),
             }),
             Err(failure) => {
-                let problem = failure.problem.as_ref().map(explain_git_problem);
-                // A problem seen before git ran has no words of git to show.
-                let said = match &failure.problem {
-                    Some(problem) if failure.message == format!("{problem:?}") => String::new(),
-                    _ => failure.message.clone(),
+                let problem = failure.problem.as_ref();
+                let mut explained = problem.map(explain_git_problem).unwrap_or_default();
+                let mut refused = problem.and_then(|problem| problem.refusing_server());
+                if refused.is_some() && has_password(&self.request.address) {
+                    explained = format!("{explained} {}", t!("server.login_in_address"));
+                    refused = None;
+                }
+                let failure = CloneFailure {
+                    explained,
+                    said: failure.said().to_owned(),
+                    refused: refused.map(|server| server.address.clone()),
                 };
-                self.fail(problem.unwrap_or_default(), said, cx);
+                self.fail(failure, cx);
             }
         }
     }
 
-    fn fail(&mut self, explained: String, said: String, cx: &mut Context<Self>) {
+    fn fail(&mut self, failure: CloneFailure, cx: &mut Context<Self>) {
         self.leaving = false;
-        self.state = State::Failed(explained, said);
+        self.state = State::Failed(failure);
         cx.notify();
     }
 
@@ -238,15 +275,26 @@ impl CloneView {
                     t!("clone.go_on"),
                     Look::Plain,
                     cx,
-                    |view: &mut Self, _, cx| {
+                    |view: &mut Self, window, cx| {
                         view.leaving = false;
+                        view.answer_first(window, cx);
                         cx.notify();
                     },
                 )),
         )
     }
 
-    fn render_failed(&self, explained: &str, said: &str, cx: &mut Context<Self>) -> gpui_kit::Div {
+    fn render_failed(&self, failure: &CloneFailure, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let (explained, said) = (&failure.explained, &failure.said);
+        let other_login = failure.refused.clone().map(|refused| {
+            button(
+                "clone-login",
+                t!("server.other_login"),
+                Look::Plain,
+                cx,
+                move |view: &mut Self, _, cx| view.start(Some(refused.clone()), cx),
+            )
+        });
         let theme = cx.theme();
         let (background, border) = (theme.muted, theme.border);
         div()
@@ -289,8 +337,9 @@ impl CloneView {
                         t!("clone.retry"),
                         Look::Main,
                         cx,
-                        |view: &mut Self, _, cx| view.start(cx),
+                        |view: &mut Self, _, cx| view.start(None, cx),
                     ))
+                    .children(other_login)
                     .child(button(
                         "clone-edit",
                         t!("clone.edit"),
@@ -327,7 +376,7 @@ impl Render for CloneView {
         let body = match &self.state {
             State::Running(progress) => self.render_running(progress, cx),
             State::Stopping => div().child(t!("clone.stopping").into_owned()),
-            State::Failed(explained, said) => self.render_failed(explained, said, cx),
+            State::Failed(failure) => self.render_failed(failure, cx),
         };
         let (danger, muted) = (cx.theme().danger, cx.theme().muted_foreground);
         div()
@@ -335,6 +384,7 @@ impl Render for CloneView {
             .test_support()
             .track_focus(&self.focus)
             .size_full()
+            .relative()
             .flex()
             .items_center()
             .justify_center()
@@ -373,6 +423,23 @@ impl Render for CloneView {
                     )
                     .child(body),
             )
+            // Whether to stop is asked first.
+            .children(self.ask.clone().filter(|_| !self.leaving))
+    }
+}
+
+impl Asks for CloneView {
+    fn card(&mut self) -> &mut Option<Entity<AskCard>> {
+        &mut self.ask
+    }
+
+    fn ask_changed(&mut self, cx: &mut Context<Self>) {
+        cx.emit(CloneEvent::Asks);
+        cx.notify();
+    }
+
+    fn give_up(&mut self, cx: &mut Context<Self>) {
+        self.stop(cx);
     }
 }
 

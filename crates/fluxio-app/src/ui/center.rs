@@ -217,13 +217,17 @@ impl RepoView {
         focus.focus(window, cx);
     }
 
-    /// Closes one thing at a time: the question asked, what stands in the middle, then the panels.
+    /// Closes one thing at a time: what git or Fluxio asks, what stands in the middle, then the
+    /// panels.
     pub(super) fn on_close_overlay(
         &mut self,
         _: &CloseOverlay,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(card) = &self.ask {
+            return card.update(cx, |card, _| card.cancel());
+        }
         if self.prompt.is_some() {
             return self.close_prompt(cx);
         }

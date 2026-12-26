@@ -147,8 +147,16 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
                 .or(submodule)
                 .map(|(tip, icon)| (SharedString::from(tip), icon));
             let icon = mark.clone().map(|(tip, icon)| tab_icon(i, tip, icon));
-            tab(("tab", i).into(), name, shown == Some(i), icon, close, cx)
-                .when_some(mark, |tab, (tip, _)| {
+            // The one on screen shows the question itself.
+            let asks = shown != Some(i) && workspace.is_asking(i, cx);
+            let dot = asks.then(|| asking_dot(i, cx));
+            let icons = icon.into_iter().chain(dot);
+            let mark = match asks {
+                true => Some(t!("ask.tab_tip").into()),
+                false => mark.map(|(tip, _)| tip),
+            };
+            tab(("tab", i).into(), name, shown == Some(i), icons, close, cx)
+                .when_some(mark, |tab, tip: SharedString| {
                     tab.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 })
                 .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
@@ -178,7 +186,7 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
             }))
             .into_any_element();
         let name = t!("tabs.new").into_owned();
-        let blank = tab("tab-blank".into(), name, true, None, close, cx);
+        let blank = tab("tab-blank".into(), name, true, [], close, cx);
         tabs.push(blank.on_drop(cx.listener(drop_last)).into_any_element());
     }
     let shell::Header {
@@ -265,14 +273,27 @@ fn tab_icon(i: usize, tip: SharedString, icon: gpui_kit::assets::IconName) -> An
         .into_any_element()
 }
 
-fn tab(
+/// Mark of a tab, out of sight, where git waits for an answer.
+fn asking_dot(i: usize, cx: &Context<Workspace>) -> AnyElement {
+    div()
+        .id(("tab-asks", i))
+        .test_support()
+        .aria_label(t!("ask.tab_tip"))
+        .flex_none()
+        .size(zoomed(6.))
+        .rounded_full()
+        .bg(cx.theme().primary)
+        .into_any_element()
+}
+
+fn tab<I: IntoIterator<Item = AnyElement>>(
     id: ElementId,
     name: String,
     shown: bool,
-    icon: Option<AnyElement>,
+    icons: I,
     close: AnyElement,
     cx: &Context<Workspace>,
-) -> impl StatefulInteractiveElement + IntoElement + use<> {
+) -> impl StatefulInteractiveElement + IntoElement + use<I> {
     let shell::Header {
         active,
         hover,
@@ -298,7 +319,7 @@ fn tab(
         .when(!shown, |tab| {
             tab.text_color(muted).hover(move |d| d.bg(hover))
         })
-        .children(icon)
+        .children(icons)
         .child(div().flex_1().min_w_0().truncate().child(name))
         .child(close)
 }

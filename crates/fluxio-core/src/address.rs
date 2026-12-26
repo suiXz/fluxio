@@ -27,6 +27,33 @@ pub fn safe_to_copy(address: &str) -> Cow<'_, str> {
     })
 }
 
+/// Whether an address holds a password: git then never asks for one.
+pub fn has_password(address: &str) -> bool {
+    without_secrets(address).contains(HIDDEN_SECRET)
+        && address
+            .split("://")
+            .nth(1)
+            .and_then(|rest| rest.split('/').next()?.rsplit_once('@'))
+            .is_some_and(|(user, _)| user.contains(':'))
+}
+
+/// Whether a user name is a token in fact: some servers take one in its place.
+pub fn is_token(name: &str) -> bool {
+    const STARTS: [&str; 8] = [
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghs_",
+        "ghr_",
+        "github_pat_",
+        "glpat-",
+        "ATATT",
+    ];
+    // No name is as long, but for an e-mail address.
+    let is_long = name.len() >= 40 && !name.contains('@');
+    is_long || STARTS.iter().any(|start| name.starts_with(start))
+}
+
 /// Rewrites the user part of every address, `@` included; `rewrite` gets the scheme and the user.
 fn each_user(text: &str, rewrite: impl Fn(&str, &str) -> String) -> Cow<'_, str> {
     let mut shown = String::new();

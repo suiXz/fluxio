@@ -248,9 +248,8 @@ impl RepoView {
             }
         };
         let failure = Failure {
-            files_text: String::new(),
             failure: Some(GitFailure::from(GitProblem::StagedChanges)),
-            details: false,
+            ..Default::default()
         };
         self.notify_failure(title.into_owned(), failure, cx);
         true

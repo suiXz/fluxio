@@ -1,4 +1,4 @@
-use fluxio_core::{Remote, folder_of_address, safe_to_copy, without_secrets};
+use fluxio_core::{Remote, folder_of_address, is_token, safe_to_copy, without_secrets};
 
 #[test]
 fn the_folder_is_the_name_of_the_repository() {
@@ -40,6 +40,18 @@ fn passwords_and_tokens_are_hidden() {
         ),
     ] {
         assert_eq!(without_secrets(text), shown);
+    }
+}
+
+#[test]
+fn a_token_is_told_from_a_name() {
+    let long = "0123456789abcdef0123456789abcdef01234567";
+    for token in ["ghp_a1", "github_pat_a1", "glpat-a1", long] {
+        assert!(is_token(token), "{token}");
+    }
+    let address = "somebody.with.a.very.long.name@mail.example.test";
+    for name in ["me", "alice-martin", "x-access-token", "", address] {
+        assert!(!is_token(name), "{name}");
     }
 }
 

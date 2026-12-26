@@ -9,6 +9,7 @@ use fluxio_core::without_secrets;
 use crate::actions::{GitFailure, GitProblem, is_branch_name};
 use crate::process::{self, Stop};
 use crate::programs::TerminalEnv;
+use crate::server;
 
 /// The first branch when the user's settings name none.
 const FIRST_BRANCH: &str = "main";
@@ -113,7 +114,7 @@ impl Creator {
         failure.done = folder.join(".git").exists();
         failure.message = without_secrets(&without_progress(&failure.message)).into_owned();
         if failure.problem.is_none() {
-            failure.problem = explain(&failure.message);
+            failure.problem = server::explain(&failure.message, false);
         }
         Err(failure)
     }
@@ -137,6 +138,12 @@ impl Creator {
             .arg(folder);
         let never = AtomicBool::new(false);
         process::run(&mut command, None, &never, false, Stop::Kill, |_| {}).map(drop)
+    }
+
+    /// The same git, which has forgotten its login for `address` and asks for another one.
+    pub fn forget_login(self, address: &str) -> Self {
+        let env = server::forget_login(&self.program, &self.env, Path::new("/"), address);
+        Self { env, ..self }
     }
 
     /// The name the user's settings give to a first branch.
@@ -217,16 +224,6 @@ fn remove_all(folder: &Path, keep: bool) {
             false => std::fs::remove_file(path),
         };
     }
-}
-
-/// What git or SSH said that Fluxio can explain better.
-fn explain(message: &str) -> Option<GitProblem> {
-    let said = |words: &str| message.contains(words);
-    if said("Host key verification failed") {
-        return Some(GitProblem::UnknownHost);
-    }
-    let no_answer = said("could not read Username") || said("could not read Password");
-    no_answer.then_some(GitProblem::MissingCredentials)
 }
 
 /// Drops the lines git keeps rewriting, of which only the last state was ever on screen.
@@ -402,14 +399,5 @@ mod tests {
         let said = "Cloning into 'a'...\nReceiving objects:   1%\rReceiving objects:   2%\n\
                     fatal: early EOF";
         assert_eq!(without_progress(said), "fatal: early EOF");
-    }
-
-    #[test]
-    fn known_refusals_are_explained() {
-        let host = "Host key verification failed.\nfatal: Could not read from remote repository.";
-        assert_eq!(explain(host), Some(GitProblem::UnknownHost));
-        let name = "fatal: could not read Username for 'https://a.test': terminal prompts disabled";
-        assert_eq!(explain(name), Some(GitProblem::MissingCredentials));
-        assert_eq!(explain("fatal: early EOF"), None);
     }
 }

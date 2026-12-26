@@ -4,7 +4,7 @@ use std::io;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use super::memory::{Answer, Caller, Memory, Recall};
@@ -22,6 +22,8 @@ pub struct Asked {
     pub question: Question,
     /// The answer given before was not the right one.
     pub refused: bool,
+    /// The name that went with a refused login.
+    pub user: Option<String>,
     answer: mpsc::Sender<Answer>,
     over: Arc<AtomicBool>,
 }
@@ -81,6 +83,11 @@ impl Line {
     pub fn address(&self) -> String {
         format!("{}:{}", self.port, self.desk.code)
     }
+
+    /// What the user answered so far.
+    pub fn memory(&self) -> MutexGuard<'_, Memory> {
+        self.desk.memory()
+    }
 }
 
 impl Drop for Line {
@@ -92,6 +99,10 @@ impl Drop for Line {
 impl Desk {
     fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Relaxed)
+    }
+
+    fn memory(&self) -> MutexGuard<'_, Memory> {
+        self.memory.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Answers one call; the line is cut when there is nothing to say.
@@ -116,20 +127,21 @@ impl Desk {
     /// The answer to a question: known already, or asked to the user. One question at a time: the
     /// others wait here for their turn.
     fn answer(&self, caller: Caller, question: Question, stream: &TcpStream) -> Option<String> {
-        let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut memory = self.memory();
         if self.is_closed() || is_gone(stream) {
             return None;
         }
-        let refused = match memory.recall(caller, &question) {
+        let (refused, user) = match memory.recall(caller, &question) {
             Recall::Known(answer) => return Some(answer),
             Recall::Refuse => return None,
-            Recall::Ask { refused } => refused,
+            Recall::Ask { refused, user } => (refused, user),
         };
         let (sender, answers) = mpsc::channel();
         let over = Arc::new(AtomicBool::new(false));
         (self.show)(Asked {
             question: question.clone(),
             refused,
+            user,
             answer: sender,
             over: over.clone(),
         });

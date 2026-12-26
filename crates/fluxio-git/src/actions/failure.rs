@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use super::SubmoduleWork;
+use crate::server::Server;
 
 /// What went wrong.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -15,6 +16,16 @@ pub struct GitFailure {
     pub done: bool,
     /// Set when git is not the one that refused.
     pub problem: Option<GitProblem>,
+}
+
+impl GitFailure {
+    /// The words of git, if it had any: a problem seen by Fluxio itself has none.
+    pub fn said(&self) -> &str {
+        match &self.problem {
+            Some(problem) if self.message == format!("{problem:?}") => "",
+            _ => &self.message,
+        }
+    }
 }
 
 impl From<GitProblem> for GitFailure {
@@ -110,4 +121,35 @@ pub enum GitProblem {
     UnknownHost,
     /// The server wants a user name or a password that git does not have.
     MissingCredentials,
+    /// The server refuses the name of the user, or the password or token that goes with it.
+    LoginRefused(Server),
+    /// The server knows the user, who may not read the repository, or may not write there.
+    NotAllowed {
+        server: Server,
+        writes: bool,
+    },
+    /// The server has no such repository, or does not show it to this user.
+    NotOnServer(Server),
+    /// The server does not answer.
+    Unreachable(Server),
+}
+
+impl GitProblem {
+    /// The server that did not do what was asked.
+    pub fn server(&self) -> Option<&Server> {
+        match self {
+            GitProblem::Unreachable(server) => Some(server),
+            _ => self.refusing_server(),
+        }
+    }
+
+    /// The server that knows who asks, or not, and refused.
+    pub fn refusing_server(&self) -> Option<&Server> {
+        match self {
+            GitProblem::LoginRefused(server)
+            | GitProblem::NotAllowed { server, .. }
+            | GitProblem::NotOnServer(server) => Some(server),
+            _ => None,
+        }
+    }
 }

@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use fluxio_core::is_token;
+
 use super::question::Question;
 
 /// What the user answers.
@@ -33,8 +35,9 @@ impl fmt::Debug for Answer {
 pub(super) enum Recall {
     /// The user gave the answer already.
     Known(String),
-    /// The user must be asked, again when the answer given before was `refused`.
-    Ask { refused: bool },
+    /// The user must be asked, again when the answer given before was `refused`; `user` is the
+    /// name it had.
+    Ask { refused: bool, user: Option<String> },
     /// The user wants to hear nothing more.
     Refuse,
 }
@@ -46,6 +49,8 @@ pub(super) type Caller = Option<u64>;
 pub(super) struct Memory {
     answers: Vec<(Question, Answer)>,
     given: Vec<(u64, Question)>,
+    /// The servers that refused a login, and the name it had, until there is another one.
+    refused: Vec<(String, String)>,
     stopped: bool,
 }
 
@@ -59,11 +64,22 @@ impl Memory {
         let mut given = self.given.iter();
         if given.any(|(who, what)| Some(*who) == caller && what == question) {
             self.forget(question);
-            return Recall::Ask { refused: true };
+            return Recall::Ask {
+                refused: true,
+                user: None,
+            };
         }
         let mut answers = self.answers.iter();
         let Some(said) = answers.find_map(|(asked, answer)| said(question, asked, answer)) else {
-            return Recall::Ask { refused: false };
+            let mut refused = self.refused.iter();
+            let user = match question {
+                Question::Login { server, .. } => refused.find(|(place, _)| place == server),
+                _ => None,
+            };
+            return Recall::Ask {
+                refused: user.is_some(),
+                user: user.map(|(_, name)| name.clone()),
+            };
         };
         self.give(caller, question);
         Recall::Known(said)
@@ -81,6 +97,36 @@ impl Memory {
         Some(said)
     }
 
+    /// Forgets the login refused at `address`, or all of them when nobody said where: it is to be
+    /// asked again. Says whether the user had given one.
+    pub fn refuse_login(&mut self, address: &str) -> bool {
+        let before = self.answers.len();
+        self.answers
+            .retain(|(asked, answer)| match (asked, answer) {
+                (Question::Login { server, .. }, Answer::Login { user, .. })
+                    if address.is_empty() || is_at(address, server) =>
+                {
+                    self.refused.push((server.clone(), user.clone()));
+                    false
+                }
+                _ => true,
+            });
+        self.answers.len() < before
+    }
+
+    /// The name the user gave at `address`, unless it is a secret too.
+    pub fn user_at(&self, address: &str) -> Option<String> {
+        let mut answers = self.answers.iter();
+        answers.find_map(|(asked, answer)| match (asked, answer) {
+            (Question::Login { server, .. }, Answer::Login { user, .. })
+                if is_at(address, server) && !is_token(user) =>
+            {
+                Some(user.clone())
+            }
+            _ => None,
+        })
+    }
+
     /// The user gave up: nothing more is asked.
     pub fn stop(&mut self) {
         self.stopped = true;
@@ -95,9 +141,18 @@ impl Memory {
 
     /// Drops an answer, and who got it: they may ask for the next one.
     fn forget(&mut self, question: &Question) {
+        if let Question::Login { server, .. } = question {
+            self.refused.retain(|(place, _)| place != server);
+        }
         self.answers.retain(|(asked, _)| !is_same(asked, question));
         self.given.retain(|(_, asked)| !is_same(asked, question));
     }
+}
+
+/// Whether the repository at `address` is on `server`.
+fn is_at(address: &str, server: &str) -> bool {
+    let rest = address.strip_prefix(server);
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// Whether an answer to one question goes for the other.
@@ -136,6 +191,14 @@ mod tests {
 
     const GIT: Caller = Some(7);
     const SSH: Caller = Some(8);
+    const FIRST: Recall = Recall::Ask {
+        refused: false,
+        user: None,
+    };
+    const AGAIN: Recall = Recall::Ask {
+        refused: true,
+        user: None,
+    };
 
     fn login(server: &str, user: Option<&str>) -> Question {
         Question::Login {
@@ -165,7 +228,7 @@ mod tests {
     fn a_name_and_its_secret_are_one_answer() {
         let mut memory = Memory::default();
         let (name, secret) = (login("https://a", None), login("https://a", Some("me")));
-        assert_eq!(memory.recall(GIT, &name), Recall::Ask { refused: false });
+        assert_eq!(memory.recall(GIT, &name), FIRST);
         assert_eq!(memory.learn(GIT, &name, me()), Some("me".into()));
         assert_eq!(memory.recall(GIT, &secret), known("token"));
         // Another git of the same action.
@@ -182,10 +245,7 @@ mod tests {
             login("http://a", None),
             login("https://a", Some("you")),
         ] {
-            assert_eq!(
-                memory.recall(GIT, &question),
-                Recall::Ask { refused: false }
-            );
+            assert_eq!(memory.recall(GIT, &question), FIRST);
         }
     }
 
@@ -195,13 +255,9 @@ mod tests {
         let text = |text: &str| Answer::Text(text.to_owned());
         memory.learn(SSH, &passphrase(), text("wrong"));
         assert_eq!(memory.recall(GIT, &passphrase()), known("wrong"));
-        let refused = Recall::Ask { refused: true };
-        assert_eq!(memory.recall(SSH, &passphrase()), refused);
+        assert_eq!(memory.recall(SSH, &passphrase()), AGAIN);
         // Forgotten for everyone.
-        assert_eq!(
-            memory.recall(Some(9), &passphrase()),
-            Recall::Ask { refused: false }
-        );
+        assert_eq!(memory.recall(Some(9), &passphrase()), FIRST);
         memory.learn(SSH, &passphrase(), text("right"));
         assert_eq!(memory.recall(Some(9), &passphrase()), known("right"));
     }
@@ -215,6 +271,40 @@ mod tests {
             assert_eq!(memory.recall(GIT, &name), known("me"));
             assert_eq!(memory.recall(GIT, &secret), known("token"));
         }
+    }
+
+    #[test]
+    fn a_login_refused_by_its_server_is_asked_again_from_its_name() {
+        let mut memory = Memory::default();
+        let (name, other) = (login("https://a", None), login("https://a.b", None));
+        memory.learn(GIT, &name, me());
+        memory.learn(GIT, &other, me());
+        assert_eq!(memory.user_at("https://a/team/x.git"), Some("me".into()));
+        assert!(memory.refuse_login("https://a/team/x.git"));
+        assert_eq!(memory.user_at("https://a/team/x.git"), None);
+        // Nothing more to refuse there.
+        assert!(!memory.refuse_login("https://a/team/x.git"));
+        let again = Recall::Ask {
+            refused: true,
+            user: Some("me".into()),
+        };
+        assert_eq!(memory.recall(GIT, &name), again);
+        assert_eq!(memory.recall(GIT, &other), known("me"));
+        memory.learn(GIT, &name, me());
+        assert_eq!(memory.recall(GIT, &name), known("me"));
+        // Forgotten once there is another answer.
+        assert!(memory.refuse_login("https://a.b"));
+        assert_eq!(memory.recall(SSH, &name), known("me"));
+    }
+
+    #[test]
+    fn every_login_is_refused_when_nobody_says_which() {
+        let mut memory = Memory::default();
+        memory.learn(GIT, &login("https://a", None), me());
+        memory.learn(SSH, &passphrase(), Answer::Text("a".into()));
+        assert!(memory.refuse_login(""));
+        assert!(!memory.refuse_login(""));
+        assert_eq!(memory.recall(GIT, &passphrase()), known("a"));
     }
 
     #[test]
@@ -234,7 +324,7 @@ mod tests {
         let given = memory.learn(SSH, &code, Answer::Text("123".into()));
         assert_eq!(given, Some("123".into()));
         for caller in [SSH, GIT] {
-            assert_eq!(memory.recall(caller, &code), Recall::Ask { refused: false });
+            assert_eq!(memory.recall(caller, &code), FIRST);
         }
     }
 

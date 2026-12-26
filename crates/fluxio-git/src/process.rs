@@ -50,6 +50,13 @@ pub fn git(program: &Path, env: &TerminalEnv, folder: &Path) -> Command {
             command.env(name, value);
         }
     }
+    if env.english {
+        command.env("LANGUAGE", "en");
+    }
+    if env.without_helpers {
+        // An empty name drops the helpers of every settings file.
+        command.args(["-c", "credential.helper="]);
+    }
     if let Some(asker) = &env.asker {
         // Git turns to it last: a program the user chose, in `core.askPass`, comes before.
         command

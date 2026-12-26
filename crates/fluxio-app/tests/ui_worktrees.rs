@@ -293,6 +293,7 @@ fn alone(cx: &mut TestAppContext) -> Alone {
         cx.subscribe(&view, move |_, event: &RepoEvent, _| match event {
             RepoEvent::OpenRepo(path) => seen.borrow_mut().push(path.clone()),
             RepoEvent::CloseRepo(path) => shut.borrow_mut().push(path.clone()),
+            RepoEvent::Asks => {}
         })
         .detach();
         view.update(cx, |view, cx| view.toggle_folder("Local:fix", cx));

@@ -1,10 +1,12 @@
 //! Current interface language, shared with GPUI Kit's own texts.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use fluxio_core::ReadError;
 use fluxio_git::OpenError;
 use fluxio_git::actions::GitProblem;
+use fluxio_git::server::Server;
 use gpui_kit::component::input::{Copy, Cut, InputState, Paste, SelectAll};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{App, Entity, Window};
@@ -112,11 +114,36 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::AlreadyRepository(_) => t!("create.already_repository"),
         GitProblem::UnknownHost => t!("clone.unknown_host"),
         GitProblem::MissingCredentials => t!("clone.missing_credentials"),
+        GitProblem::LoginRefused(server) => {
+            t!("server.login_refused", server = server_name(server))
+        }
+        GitProblem::NotAllowed { server, writes } => match (writes, &server.user) {
+            (true, Some(user)) => t!("server.may_not_write.user", user = user),
+            (true, None) => t!("server.may_not_write.you"),
+            (false, Some(user)) => t!("server.may_not_read.user", user = user),
+            (false, None) => t!("server.may_not_read.you"),
+        },
+        GitProblem::NotOnServer(server) => {
+            let name = server_name(server);
+            match &server.user {
+                Some(user) => t!("server.not_found.user", server = name, user = user),
+                None => t!("server.not_found.you", server = name),
+            }
+        }
+        GitProblem::Unreachable(server) => t!("server.unreachable", server = server_name(server)),
         GitProblem::CannotRun(program, cause) => {
             t!("error.cannot_run", program = program, error = cause)
         }
     }
     .into_owned()
+}
+
+/// Git LFS does not always name it.
+fn server_name(server: &Server) -> Cow<'_, str> {
+    match server.name() {
+        "" => t!("server.unknown"),
+        name => name.into(),
+    }
 }
 
 /// Right-click menu of the text fields: GPUI Kit has its own, but not in every language.

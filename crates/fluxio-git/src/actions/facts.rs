@@ -14,6 +14,8 @@ pub(super) struct Facts<'a> {
     /// What must still be as it was shown, checked before anything runs.
     pub seen: Option<Seen<'a>>,
     network: bool,
+    /// It changes the remote.
+    sends: bool,
     index_only: bool,
     series: bool,
     conflicts: Conflicts,
@@ -72,6 +74,13 @@ impl<'a> Facts<'a> {
         Self {
             network: true,
             ..self
+        }
+    }
+
+    fn sends(self) -> Self {
+        Self {
+            sends: true,
+            ..self.network()
         }
     }
 
@@ -208,7 +217,7 @@ impl GitAction {
                 .ids([onto, &plan.base])
                 .conflicts(Conflicts::Operation),
             GitAction::Push { branch, target } => {
-                Facts::named([branch, &target.remote, &target.branch]).network()
+                Facts::named([branch, &target.remote, &target.branch]).sends()
             }
             GitAction::ForcePush {
                 branch,
@@ -216,7 +225,7 @@ impl GitAction {
                 expected,
             } => Facts::named([branch, &target.remote, &target.branch])
                 .ids(expected)
-                .network(),
+                .sends(),
             // Files are given on the input of git, or after `--`.
             GitAction::Stage { paths: _ }
             | GitAction::Unstage { paths: _ }
@@ -259,9 +268,9 @@ impl GitAction {
                 .seen(Seen::Tag(name, object)),
             GitAction::Detach { tag, at } => Facts::named([tag]).ids([at]),
             GitAction::PushTag { name, remote } | GitAction::DeleteRemoteTag { name, remote } => {
-                Facts::named([name, remote]).network()
+                Facts::named([name, remote]).sends()
             }
-            GitAction::PushTags { remote } => Facts::named([remote]).network(),
+            GitAction::PushTags { remote } => Facts::named([remote]).sends(),
             // The folder of a worktree is given in full: it starts with no dash.
             GitAction::AddWorktree { path: _, target } => match target {
                 WorktreeTarget::Branch(name) => Facts::named([name]),
@@ -292,6 +301,11 @@ impl GitAction {
     /// Whether the action talks to a remote: it can be long, and can be stopped.
     pub fn uses_network(&self) -> bool {
         self.facts().network
+    }
+
+    /// Whether the action changes a remote.
+    pub(super) fn sends(&self) -> bool {
+        self.facts().sends
     }
 
     /// Whether the action only changes the index.

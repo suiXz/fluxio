@@ -7,6 +7,7 @@ use std::time::Instant;
 use fluxio_app::command_line::{Arguments, CommandLine};
 use fluxio_app::open_with::OpenWith;
 use fluxio_app::settings::{Settings, SettingsDir, config_dir};
+use fluxio_app::ui::ask_card::Asker;
 use fluxio_app::ui::repo_view::LAUNCHED_AT;
 use fluxio_app::ui::workspace::open_workspace_window;
 use fluxio_app::ui::{actions, theme};
@@ -38,6 +39,10 @@ fn main() -> ExitCode {
             actions::bind_keys(cx);
             actions::register_app_actions(cx);
             cx.set_global(OpenWith::here());
+            // Read once: an update can replace the program while it runs.
+            if let Ok(program) = std::env::current_exe() {
+                cx.set_global(Asker(program));
+            }
             if let Some(command) = CommandLine::find() {
                 cx.set_global(command);
             }

@@ -4,8 +4,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use fluxio_core::{ChangeArea, ChangeStatus, CommitId, FileChange, GitRef, OperationKind, RefKind};
-use fluxio_git::actions::{Git, GitAction, MergeMode, PushReport, is_branch_name};
+use fluxio_core::{
+    ChangeArea, ChangeStatus, CommitId, FileChange, GitRef, OperationKind, RefKind, has_password,
+    safe_to_copy,
+};
+use fluxio_git::actions::{Git, GitAction, GitProblem, MergeMode, PushReport, is_branch_name};
+use fluxio_git::ask::Work;
 use fluxio_git::reset::Kept;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -15,8 +19,9 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::ask_card::{self, AskCard, Asks, asker};
 use super::file_picks::StashFiles;
-use super::notifications::Failure;
+use super::notifications::{Again, Failure};
 use super::remote_actions::{RemotePrompt, remote_card};
 use super::repo_view::{RepoEvent, RepoView};
 use super::reset_prompt::{ResetPrompt, reset_card};
@@ -697,6 +702,20 @@ impl RepoView {
 
     /// Runs git in the background, one action at a time.
     pub fn run_action(&mut self, action: GitAction, cx: &mut Context<Self>) {
+        self.start_action(action, None, cx);
+    }
+
+    /// Runs `action` again once git has forgotten the login it has for the repository at `refused`.
+    pub(super) fn run_with_other_login(
+        &mut self,
+        action: GitAction,
+        refused: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_action(action, Some(refused), cx);
+    }
+
+    fn start_action(&mut self, action: GitAction, refused: Option<String>, cx: &mut Context<Self>) {
         if matches!(action, GitAction::Merge { .. }) && !self.is_acting() {
             self.last_merge = Some(action.clone());
         }
@@ -754,21 +773,25 @@ impl RepoView {
             .or_else(|| self.rebase_message(&action));
         let stop = cancelled.clone();
         let git = ready_git(cx);
+        // The quick actions have nothing to ask.
+        let asker = asker(cx).filter(|_| !action.is_index_only());
+        let purpose = self.purpose(&action);
         self._action = Some(cx.spawn(async move |this, cx| {
             let result = match git.await {
                 Some((program, env)) => {
-                    let git = Git {
-                        program: program.path,
-                        env,
-                        root,
-                    };
-                    let run = cx.background_spawn(async move {
+                    let work = Work::<_>::start(asker, env, move |env, _| {
+                        let (program, root) = (program.path.clone(), root.clone());
+                        let mut git = Git { program, env, root };
+                        if let Some(refused) = &refused {
+                            git = git.forget_login(refused);
+                        }
                         match is_tag_push(&action) {
                             true => git.push_report(&action, &stop).map(Outcome::Pushed),
                             false => git.run_keeping(&action, &stop).map(Outcome::Done),
                         }
                     });
-                    run.await.map_err(Some)
+                    let result = ask_card::follow(work, &this, purpose, |_, (), _| {}, cx);
+                    result.await.map_err(Some)
                 }
                 None => Err(None),
             };
@@ -847,16 +870,26 @@ impl RepoView {
                             view.run_action(next, cx);
                         }
                     }
-                    Err(_) if cancelled.load(Ordering::Relaxed) => {}
+                    Err(Some(failure))
+                        if cancelled.load(Ordering::Relaxed)
+                            && failure.message.is_empty()
+                            && failure.problem.is_none() => {}
                     Err(mut failure) => {
                         if view.ask_to_replace(&asked, failure.as_ref()) {
                             cx.notify();
                             return;
                         }
+                        let (mut said, mut again) = (String::new(), None);
                         if let Some(failure) = &mut failure
                             && let Some(problem) = &failure.problem
                         {
-                            failure.message = explain_git_problem(problem);
+                            if problem.server().is_some() {
+                                said = failure.said().to_owned();
+                                again = view.way_again(&asked, problem);
+                            }
+                            failure.message = view.explain(problem);
+                        } else if matches!(asked, GitAction::Fetch { remote: Some(_) }) {
+                            again = Some(Again::Retry(asked.clone()));
                         }
                         view.queue.clear();
                         if view.undone.take().is_some() {
@@ -882,18 +915,96 @@ impl RepoView {
                         let failure = Failure {
                             files_text,
                             failure,
+                            said,
+                            again,
                             details: false,
                         };
                         view.notify_failure(title, failure, cx);
-                        if matches!(asked, GitAction::Fetch { remote: Some(_) }) {
-                            view.offer_retry_on_last(asked);
-                        }
                     }
                 }
                 cx.notify();
             });
         }));
         cx.notify();
+    }
+}
+
+impl Asks for RepoView {
+    fn card(&mut self) -> &mut Option<Entity<AskCard>> {
+        &mut self.ask
+    }
+
+    fn ask_changed(&mut self, cx: &mut Context<Self>) {
+        cx.emit(RepoEvent::Asks);
+        cx.notify();
+    }
+
+    /// An action without the network goes on without its answer: stopped, it could leave files
+    /// half written.
+    fn give_up(&mut self, _: &mut Context<Self>) {
+        self.stop_network();
+    }
+}
+
+impl RepoView {
+    /// What the answer to git is for.
+    fn purpose(&self, action: &GitAction) -> String {
+        let remotes = self.snapshot().map_or(&[][..], |s| &s.remotes);
+        let only_remote = match remotes {
+            [remote] => Some(&remote.name),
+            _ => None,
+        };
+        match action {
+            GitAction::Push { branch, target } | GitAction::ForcePush { branch, target, .. } => {
+                t!("ask.for.push", branch = branch, remote = target.remote)
+            }
+            GitAction::PushTag { name, remote } => {
+                t!("ask.for.push_tag", name = name, remote = remote)
+            }
+            GitAction::PushTags { remote } => t!("ask.for.push_tags", remote = remote),
+            GitAction::DeleteRemoteTag { name, remote } => {
+                t!("ask.for.delete_tag", name = name, remote = remote)
+            }
+            GitAction::Fetch { remote } => match remote.as_ref().or(only_remote) {
+                Some(remote) => t!("ask.for.fetch", remote = remote),
+                None => t!("ask.for.fetch_all"),
+            },
+            GitAction::Pull { branch, .. } => t!("ask.for.pull", branch = branch),
+            GitAction::AddSubmodule { .. } | GitAction::UpdateSubmodules { .. } => {
+                t!("ask.for.submodules")
+            }
+            _ => t!("ask.for.action"),
+        }
+        .into_owned()
+    }
+
+    /// Whether the address of the repository at `address` holds its password: git never asks then.
+    fn is_login_written(&self, address: &str) -> bool {
+        let remotes = self.snapshot().map_or(&[][..], |s| &s.remotes);
+        let mut written = remotes
+            .iter()
+            .flat_map(|remote| remote.addresses.iter().chain(&remote.push_addresses));
+        written.any(|written| has_password(written) && safe_to_copy(written) == address)
+    }
+
+    fn explain(&self, problem: &GitProblem) -> String {
+        let text = explain_git_problem(problem);
+        match problem.refusing_server() {
+            Some(server) if self.is_login_written(&server.address) => {
+                format!("{text} {}", t!("server.login_in_address"))
+            }
+            _ => text,
+        }
+    }
+
+    /// How to do again an action that a server refused, or could not hear.
+    fn way_again(&self, action: &GitAction, problem: &GitProblem) -> Option<Again> {
+        if let GitProblem::Unreachable(_) = problem {
+            return Some(Again::Retry(action.clone()));
+        }
+        let address = &problem.refusing_server()?.address;
+        let can_change = !address.is_empty() && !self.is_login_written(address);
+        can_change.then(|| Again::OtherLogin(action.clone(), address.clone()))
     }
 }
 
@@ -906,6 +1017,7 @@ pub(super) fn render_prompt(
     let prompt = view.prompt.as_ref()?;
     // A confirmation takes the keyboard when it is first shown.
     if matches!(prompt, Prompt::Confirm(_) | Prompt::Reset(_))
+        && !view.is_asking()
         && !view.prompt_focus.is_focused(window)
     {
         view.prompt_focus.focus(window, cx);

@@ -4,12 +4,13 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
-use fluxio_core::{CommitId, OperationKind, without_secrets};
+use fluxio_core::{CommitId, OperationKind, safe_to_copy, without_secrets};
 
 use super::push::is_rejected;
 use super::{GitAction, GitFailure, GitProblem, MergeMode, check_names};
 use crate::process::{self, Stop};
 use crate::programs::TerminalEnv;
+use crate::server;
 
 /// The user's git, in one repository.
 #[derive(Clone, Debug)]
@@ -26,11 +27,39 @@ impl Git {
 
     /// Stops git as soon as `cancelled` is set; the failure is then empty.
     pub fn run_until(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
-        self.perform(action, cancelled).map_err(|mut failure| {
+        self.told(action, |git| git.perform(action, cancelled))
+    }
+
+    /// Runs an action, and says better what git says of a server it could not use.
+    pub(super) fn told<T>(
+        &self,
+        action: &GitAction,
+        run: impl FnOnce(&Git) -> Result<T, GitFailure>,
+    ) -> Result<T, GitFailure> {
+        let mut git = self.clone();
+        git.env.english = action.uses_network();
+        run(&git).map_err(|mut failure| {
             // Git names the address it could not reach, its password included.
             failure.message = without_secrets(&failure.message).into_owned();
+            if action.uses_network() && failure.problem.is_none() {
+                failure.problem = server::explain(&failure.message, action.sends());
+            }
             failure
         })
+    }
+
+    /// The same git, which has forgotten its login for `address` and asks for another one.
+    pub fn forget_login(self, address: &str) -> Self {
+        // Git never says which account the address of a remote names.
+        let remotes = self.read(&["remote", "--verbose"]).unwrap_or_default();
+        let written = remotes
+            .lines()
+            .filter_map(|line| line.split_once('\t')?.1.rsplit_once(" ("))
+            .map(|(written, _)| written)
+            .find(|written| server::is_same(&safe_to_copy(written), address))
+            .unwrap_or(address);
+        let env = server::forget_login(&self.program, &self.env, &self.root, written);
+        Self { env, ..self }
     }
 
     /// Checks an action, then takes its way. Every action is named here, without `_`: a new one
@@ -102,7 +131,7 @@ impl Git {
             } => self.undo_reset([from, to], *mode, kept, cancelled),
             GitAction::PushTag { .. }
             | GitAction::PushTags { .. }
-            | GitAction::DeleteRemoteTag { .. } => self.push_report(action, cancelled).map(drop),
+            | GitAction::DeleteRemoteTag { .. } => self.push_tags(action, cancelled).map(drop),
             GitAction::AddWorktree { path, .. } | GitAction::RemoveWorktree { path, .. } => {
                 self.worktree(action, path, cancelled)
             }

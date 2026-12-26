@@ -1,12 +1,13 @@
 //! What git and SSH ask, passed on by the real program and answered here in place of the user.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use fluxio_git::actions::{Git, GitAction, GitFailure};
+use fluxio_git::actions::{Git, GitAction, GitFailure, GitProblem};
 use fluxio_git::ask::{Answer, Asked, News, Question, Work};
 use fluxio_git::create::{CloneRequest, Creator};
 use fluxio_git::programs::TerminalEnv;
+use fluxio_git::server::Server;
 use fluxio_testkit::{WebServer, git, program, slashed};
 
 const FLUXIO: &str = env!("CARGO_BIN_EXE_fluxio");
@@ -69,25 +70,70 @@ impl Fixture {
         git(&main, &["commit", "-q", "-m", "hold lib twice"]);
     }
 
-    fn start<T: Send + 'static>(
-        &self,
-        work: impl FnOnce(&Path, TerminalEnv) -> T + Send + 'static,
-    ) -> Work<T> {
-        let (program, env) = (self.program.clone(), TerminalEnv::default());
-        Work::start(Some(FLUXIO.into()), env, move |env, _| work(&program, env))
+    /// Runs an action in `main`.
+    fn act(&self, action: GitAction) -> Work<()> {
+        let (program, root) = (self.program.clone(), self.root.join("main"));
+        Work::start(
+            Some(FLUXIO.into()),
+            TerminalEnv::default(),
+            move |env, _| {
+                let (program, root) = (program.clone(), root.clone());
+                Git { program, env, root }.run(&action)
+            },
+        )
     }
 
-    fn clone(&self, address: &str) -> Work<Result<(), GitFailure>> {
+    /// The same for a login that is not enough: git gets another one first.
+    fn act_with_other_login(&self, action: GitAction, server: &WebServer) -> Work<()> {
+        let (program, root) = (self.program.clone(), self.root.join("main"));
+        let address = server.address("lib");
+        Work::start(
+            Some(FLUXIO.into()),
+            TerminalEnv::default(),
+            move |env, _| {
+                let (program, root) = (program.clone(), root.clone());
+                let git = Git { program, env, root };
+                git.forget_login(&address).run(&action)
+            },
+        )
+    }
+
+    /// Makes git keep what it is told in a file, already filled with a login for `server`.
+    fn keep_login(&mut self, server: &WebServer, login: &str) -> PathBuf {
+        let file = self.root.join("kept");
+        let kept = server.name().replace("//", &format!("//{login}@"));
+        std::fs::write(&file, kept + "\n").unwrap();
+        let script = format!(
+            "exec git -c credential.helper='store --file=\"{}\"' \"$@\"",
+            slashed(&file)
+        );
+        self.program = program(&self.root.join("git-that-keeps"), &script);
+        file
+    }
+
+    /// Makes `origin` of `main` the repository `lib` of the server.
+    fn follow(&self, address: &str) {
+        git(
+            &self.root.join("main"),
+            &["remote", "add", "origin", address],
+        );
+    }
+
+    fn clone(&self, address: &str) -> Work<()> {
         let request = CloneRequest {
             address: address.to_owned(),
             folder: self.root.join("copy"),
             submodules: true,
         };
-        self.start(move |program, env| {
-            let program = program.to_path_buf();
-            let never = AtomicBool::new(false);
-            Creator { program, env }.clone_repository(&request, &never, |_| {})
-        })
+        let program = self.program.clone();
+        Work::start(
+            Some(FLUXIO.into()),
+            TerminalEnv::default(),
+            move |env, _| {
+                let (program, never) = (program.clone(), AtomicBool::new(false));
+                Creator { program, env }.clone_repository(&request, &never, |_| {})
+            },
+        )
     }
 
     /// The address of a repository through SSH.
@@ -105,7 +151,7 @@ fn asked<T: std::fmt::Debug + Send + 'static>(work: &Work<T>) -> Asked {
 }
 
 /// How the work ended; panics when it asks something more.
-fn ended<T: std::fmt::Debug + Send + 'static>(work: &Work<T>) -> T {
+fn ended<T: std::fmt::Debug + Send + 'static>(work: &Work<T>) -> Result<T, GitFailure> {
     match work.next() {
         Some(News::Ended(result)) => result,
         news => panic!("no end but {news:?}"),
@@ -117,6 +163,16 @@ fn login(user: &str, secret: &str) -> Answer {
         user: user.to_owned(),
         secret: secret.to_owned(),
     }
+}
+
+fn push_tags() -> GitAction {
+    GitAction::PushTags {
+        remote: "origin".into(),
+    }
+}
+
+fn fetch() -> GitAction {
+    GitAction::Fetch { remote: None }
 }
 
 #[test]
@@ -142,17 +198,8 @@ fn a_web_server_is_answered_once_for_a_clone_and_its_submodules() {
 fn a_push_asks_only_for_the_secret_of_a_known_name() {
     let f = fixture();
     let server = WebServer::start(&f.root, "me", "token");
-    let main = f.root.join("main");
-    let address = server.address("lib").replace("//", "//me@");
-    git(&main, &["remote", "add", "origin", &address]);
-    let root = main.clone();
-    let work = f.start(move |program, env| {
-        let program = program.to_path_buf();
-        let action = GitAction::PushTags {
-            remote: "origin".into(),
-        };
-        Git { program, env, root }.run(&action)
-    });
+    f.follow(&server.address("lib").replace("//", "//me@"));
+    let work = f.act(push_tags());
     let question = asked(&work);
     let expected = Question::Login {
         server: server.name(),
@@ -161,6 +208,146 @@ fn a_push_asks_only_for_the_secret_of_a_known_name() {
     assert_eq!(question.question, expected);
     question.answer(login("me", "token"));
     ended(&work).unwrap();
+}
+
+#[test]
+fn a_refused_login_is_asked_again_from_its_name() {
+    let f = fixture();
+    let server = WebServer::start(&f.root, "me", "token");
+    let add = GitAction::AddSubmodule {
+        url: server.address("lib"),
+        path: "a".into(),
+        branch: None,
+    };
+    let work = f.act(add);
+    asked(&work).answer(login("me", "old"));
+    let again = asked(&work);
+    assert!(again.refused && again.user.as_deref() == Some("me"));
+    again.answer(login("me", "token"));
+    ended(&work).unwrap();
+    assert!(f.root.join("main/a/.git").exists());
+}
+
+#[test]
+fn an_old_login_kept_by_git_is_replaced() {
+    let mut f = fixture();
+    let server = WebServer::start(&f.root, "me", "new");
+    let kept = f.keep_login(&server, "me:old");
+    f.follow(&server.address("lib"));
+    let work = f.act(fetch());
+    let question = asked(&work);
+    assert!(!question.refused && question.user.is_none());
+    question.answer(login("me", "new"));
+    ended(&work).unwrap();
+    let kept = std::fs::read_to_string(kept).unwrap();
+    assert!(kept.contains("me:new@") && !kept.contains("old"), "{kept}");
+    // Nothing is asked any more.
+    ended(&f.act(fetch())).unwrap();
+}
+
+#[test]
+fn what_a_server_does_not_allow_is_explained() {
+    let f = fixture();
+    let server = WebServer::start(&f.root, "me", "token");
+    f.follow(&server.address("lib"));
+    let told = Server {
+        address: server.address("lib"),
+        user: Some("me".into()),
+    };
+    let problems = [
+        (
+            403,
+            push_tags(),
+            GitProblem::NotAllowed {
+                server: told.clone(),
+                writes: true,
+            },
+        ),
+        (
+            403,
+            fetch(),
+            GitProblem::NotAllowed {
+                server: told.clone(),
+                writes: false,
+            },
+        ),
+        (404, fetch(), GitProblem::NotOnServer(told)),
+    ];
+    for (status, action, problem) in problems {
+        server.refuse(Some(status));
+        let work = f.act(action);
+        asked(&work).answer(login("me", "token"));
+        assert_eq!(ended(&work).unwrap_err().problem, Some(problem));
+    }
+}
+
+#[test]
+fn a_login_too_weak_is_forgotten_when_asked() {
+    let mut f = fixture();
+    let server = WebServer::start(&f.root, "me", "strong");
+    let kept = f.keep_login(&server, "other:weak");
+    f.follow(&server.address("lib"));
+    let work = f.act_with_other_login(push_tags(), &server);
+    asked(&work).answer(login("me", "strong"));
+    ended(&work).unwrap();
+    let kept = std::fs::read_to_string(kept).unwrap();
+    assert!(
+        kept.contains("me:strong@") && !kept.contains("weak"),
+        "{kept}"
+    );
+}
+
+#[test]
+fn the_other_accounts_of_a_server_are_not_forgotten() {
+    let mut f = fixture();
+    let server = WebServer::start(&f.root, "work", "strong");
+    let kept = f.keep_login(&server, "me:mine");
+    let mut both = std::fs::read_to_string(&kept).unwrap();
+    both.push_str(&both.replace("me:mine", "work:weak"));
+    std::fs::write(&kept, &both).unwrap();
+    // The address says which account is meant, as for a second one on the same server.
+    f.follow(&server.address("lib").replace("//", "//work@"));
+    let work = f.act_with_other_login(push_tags(), &server);
+    asked(&work).answer(login("work", "strong"));
+    ended(&work).unwrap();
+    let kept = std::fs::read_to_string(kept).unwrap();
+    assert!(kept.contains("me:mine@"), "{kept}");
+    assert!(
+        kept.contains("work:strong@") && !kept.contains("weak"),
+        "{kept}"
+    );
+}
+
+#[test]
+fn a_helper_that_never_forgets_is_left_out() {
+    let mut f = fixture();
+    let server = WebServer::start(&f.root, "me", "strong");
+    f.follow(&server.address("lib"));
+    let helper = "!f() { test \"$1\" = get && echo username=other && echo password=weak; }; f";
+    let main = f.root.join("main");
+    let name = format!("credential.{}.helper", server.name());
+    git(&main, &["config", &name, helper]);
+    f.program = "git".into();
+    let work = f.act_with_other_login(push_tags(), &server);
+    asked(&work).answer(login("me", "strong"));
+    ended(&work).unwrap();
+}
+
+#[test]
+fn a_server_that_is_gone_is_named() {
+    let f = fixture();
+    // Free again as soon as it is known: nobody listens there.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let place = listener.local_addr().unwrap().to_string();
+    drop(listener);
+    let address = format!("http://{place}/lib");
+    f.follow(&address);
+    let failure = ended(&f.act(fetch())).unwrap_err();
+    let Some(GitProblem::Unreachable(server)) = failure.problem else {
+        panic!("{failure:?}");
+    };
+    assert_eq!(server.name(), place);
+    assert_eq!(server.address, address);
 }
 
 #[test]
