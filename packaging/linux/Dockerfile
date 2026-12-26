@@ -15,7 +15,7 @@ RUN curl -fsSLo /tmp/rustup-init \
     && rm /tmp/rustup-init
 WORKDIR /src
 # The app looks first at the libraries that come with it. What is made belongs to the owner of the sources.
-CMD cargo rustc --release --locked -p fluxio-app --bin fluxio -- \
+CMD FLUXIO_RELEASE=1 cargo rustc --release --locked -p fluxio-app --bin fluxio -- \
         -C 'link-arg=-Wl,--disable-new-dtags,-rpath,$ORIGIN/../lib' \
     && scripts/make-appimage.sh /target/release/fluxio target/dist target/licenses.txt \
     && chown -R --reference=Makefile target/dist target/appimage-runtime-*

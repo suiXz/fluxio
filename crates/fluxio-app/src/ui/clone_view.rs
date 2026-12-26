@@ -12,13 +12,14 @@ use fluxio_git::large_files::LargeFile;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
     Context, Entity, EventEmitter, FocusHandle, Subscription, Task, TestSupportExt, Window, div,
-    prelude::*, relative,
+    prelude::*,
 };
 use rust_i18n::t;
 
 use super::ask_card::{self, AskCard, Asks, asker, copyable, forget_key, large_file_text, reason};
 use super::branch_actions::{Look, button};
 use super::clone_scope::told;
+use super::form::gauge;
 use super::notifications::home_path;
 use super::settings_window::open_connections;
 use super::theme::{code_font, skin};
@@ -256,7 +257,6 @@ impl CloneView {
     }
 
     fn render_running(&self, progress: &CloneProgress, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let (track, bar) = (cx.theme().muted, cx.theme().primary);
         let file = self.large_file.as_ref();
         let stage = file.map_or_else(|| stage_name(progress), large_file_text);
         let progress = match file {
@@ -286,14 +286,7 @@ impl CloneView {
                     .child(stage)
                     .child(numbers),
             )
-            .child(
-                div()
-                    .h(zoomed(6.))
-                    .w_full()
-                    .rounded_full()
-                    .bg(track)
-                    .child(div().h_full().w(relative(done)).rounded_full().bg(bar)),
-            );
+            .child(gauge(done, cx));
         if !self.leaving {
             let stop = button(
                 "clone-stop",

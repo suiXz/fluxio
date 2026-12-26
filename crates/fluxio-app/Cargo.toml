@@ -16,6 +16,7 @@ path = "src/main.rs"
 fluxio-core.workspace = true
 fluxio-git.workspace = true
 fluxio-terminal.workspace = true
+fluxio-update.workspace = true
 futures = "0.3.34"
 gpui-kit = { version = "=1.1.0", features = ["tree-sitter-languages"] }
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }

@@ -27,6 +27,7 @@ use super::tab_bar::{self, RepoTab};
 use super::{shell, welcome};
 use crate::i18n::{explain_open_error, sync_placeholder};
 use crate::settings::{Session, Settings, WheelZoom, change_settings, settings_dir};
+use crate::updates::updates;
 
 /// Opens a window on the tabs of the last session, or only on `repo` when given.
 pub fn open_workspace_window(
@@ -134,6 +135,8 @@ pub(super) enum Closing {
     Tab(PathBuf),
     Window,
     App,
+    /// The app, which opens again at once in its new version.
+    Restart,
 }
 
 /// Every window with tabs, as each may have something to lose when the app quits.
@@ -142,16 +145,46 @@ pub(super) struct OpenWorkspaces(Vec<WeakEntity<Workspace>>);
 
 impl Global for OpenWorkspaces {}
 
+impl OpenWorkspaces {
+    pub(super) fn all(&mut self) -> Vec<WeakEntity<Workspace>> {
+        self.0.retain(|workspace| workspace.upgrade().is_some());
+        self.0.clone()
+    }
+}
+
+/// The name of a repository where git is working, if there is one.
+pub(super) fn git_at_work(cx: &mut App) -> Option<String> {
+    let open = cx.default_global::<OpenWorkspaces>().all();
+    let open = open.iter().filter_map(WeakEntity::upgrade);
+    open.into_iter().find_map(|workspace| {
+        let workspace = workspace.read(cx);
+        let is_busy = |tab: &RepoTab| {
+            let view = tab.view.as_ref();
+            view.is_some_and(|view| view.read(cx).is_acting())
+        };
+        let index = workspace.tabs.iter().position(is_busy)?;
+        workspace.tab_names().into_iter().nth(index)
+    })
+}
+
 /// Quits, unless a window has something to lose: it comes forward and asks.
 pub(super) fn quit(cx: &mut App) {
-    let all = &mut cx.default_global::<OpenWorkspaces>().0;
-    all.retain(|workspace| workspace.upgrade().is_some());
-    let may_quit = all.clone().into_iter().all(|workspace| {
+    leave(Closing::App, cx);
+}
+
+/// Quits the same way, then opens the new version.
+pub(super) fn restart(cx: &mut App) {
+    leave(Closing::Restart, cx);
+}
+
+fn leave(closing: Closing, cx: &mut App) {
+    let all = cx.default_global::<OpenWorkspaces>().all();
+    let may_quit = all.into_iter().all(|workspace| {
         let handle = workspace.read_with(cx, |workspace, _| workspace.window);
         let asked = handle.and_then(|handle| {
             handle.update(cx, |_, window, cx| {
                 let may_close = workspace.update(cx, |workspace, cx| {
-                    workspace.may_close(Closing::App, window, cx)
+                    workspace.may_close(closing.clone(), window, cx)
                 });
                 if let Ok(false) = may_close {
                     window.activate_window();
@@ -163,6 +196,9 @@ pub(super) fn quit(cx: &mut App) {
         asked.unwrap_or(true)
     });
     if may_quit {
+        if let (Closing::Restart, Some(updates)) = (closing, updates(cx)) {
+            updates.update(cx, |updates, _| updates.reopen_after());
+        }
         cx.quit();
     }
 }

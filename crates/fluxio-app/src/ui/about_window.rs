@@ -1,4 +1,4 @@
-//! *About Fluxio*: the version in use, and where to find the others. It connects to nothing itself.
+//! *About Fluxio*: the version in use, and how to get the next one.
 
 use std::path::{Path, PathBuf};
 
@@ -8,11 +8,12 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::actions::{CloseTab, CloseWindow};
+use super::actions::{CheckForUpdates, CloseTab, CloseWindow};
 use super::app_window;
 use super::logo::logo;
 use super::theme::skin;
 use super::zoomed;
+use crate::updates::ADDRESS;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -134,14 +135,18 @@ impl Render for AboutView {
                         }),
                     )
                     .child(
-                        button("about-versions", t!("about.versions").into())
-                            .on_click(|_, _, cx| cx.open_url(&format!("{REPOSITORY}/releases"))),
+                        button("about-update", t!("update.menu").into())
+                            .on_click(|_, _, cx| cx.dispatch_action(&CheckForUpdates)),
                     ),
             )
             .child(
                 div()
                     .flex()
                     .gap_4()
+                    .child(
+                        text_link("about-versions", t!("about.versions").into())
+                            .on_click(|_, _, cx| cx.open_url(ADDRESS)),
+                    )
                     .child(
                         text_link("about-source", t!("about.source").into())
                             .on_click(|_, _, cx| cx.open_url(REPOSITORY)),

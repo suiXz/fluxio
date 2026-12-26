@@ -8,7 +8,7 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme, Disableable};
 use gpui_kit::{
     AnyElement, App, Div, ElementId, FontWeight, SharedString, TestSupportExt, Window, div,
-    prelude::*,
+    prelude::*, relative,
 };
 
 use super::theme::skin;
@@ -29,6 +29,18 @@ pub fn rows(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
         .rounded(zoomed(skin(cx).card_radius))
         .bg(cx.theme().foreground.opacity(0.045))
         .children(rows)
+}
+
+/// How far something has come, from 0 to 1.
+pub fn gauge(part: f32, cx: &App) -> Div {
+    let (track, bar) = (cx.theme().muted, cx.theme().primary);
+    let done = div().h_full().w(relative(part)).rounded_full().bg(bar);
+    div()
+        .h(zoomed(6.))
+        .w_full()
+        .rounded_full()
+        .bg(track)
+        .child(done)
 }
 
 /// What a setting is, and the control that changes it.

@@ -28,3 +28,4 @@ fluxio-core = { path = "crates/fluxio-core" }
 fluxio-git = { path = "crates/fluxio-git" }
 fluxio-testkit = { path = "crates/fluxio-testkit" }
 fluxio-terminal = { path = "crates/fluxio-terminal" }
+fluxio-update = { path = "crates/fluxio-update" }
