@@ -203,6 +203,7 @@ pub fn with_plain_shell(cx: &mut App) {
 }
 
 /// Draws the window until something is true: a shell takes the time it needs.
+#[track_caller]
 pub fn wait_for(cx: &mut TestAppContext, handle: AnyWindowHandle, is_there: impl Fn(&App) -> bool) {
     let limit = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {

@@ -612,7 +612,8 @@ fn a_tab_that_runs_a_command_asks_before_closing(cx: &mut TestAppContext) {
     common::wait_for(cx, tabs.handle, |cx| {
         let terminal = view.read(cx).shown_terminal();
         let screen = terminal.and_then(|t| Some(t.read(cx).terminal()?.screen()));
-        screen.is_some_and(|screen| screen.text()[0].starts_with('$'))
+        // cmd.exe leaves an empty row before its prompt.
+        screen.is_some_and(|screen| screen.text().iter().any(|row| row.starts_with('$')))
     });
     let sleep = if cfg!(windows) {
         "ping -n 30 127.0.0.1"
