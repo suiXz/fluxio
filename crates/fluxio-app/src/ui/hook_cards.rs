@@ -9,6 +9,7 @@ use gpui_kit::{AnyElement, ClipboardItem, Context, TestSupportExt, Window, div, 
 use rust_i18n::t;
 
 use super::branch_actions::{Look, Prompt, button, buttons, title};
+use super::hooks_window::Shown;
 use super::notifications::{code, plain_text};
 use super::repo_view::RepoView;
 use super::theme::{code_font, skin};
@@ -188,13 +189,13 @@ pub(super) fn failure_body(
         HookTrouble::Refused if !hook.is_after() => {}
         HookTrouble::Stopped | HookTrouble::NeedsTerminal => {}
         _ => {
-            let name = hook.name.clone();
+            let shown = Shown::file(&hook.name);
             row.push(button(
                 ("notification-hook-file", id),
                 t!("hook.see_script"),
                 Look::Plain,
                 cx,
-                move |view, window, cx| view.show_hooks(Some(name.clone()), window, cx),
+                move |view, window, cx| view.show_hooks(Some(shown.clone()), window, cx),
             ));
         }
     }

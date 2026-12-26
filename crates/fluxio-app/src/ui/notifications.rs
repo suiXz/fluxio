@@ -20,6 +20,7 @@ use super::ask_card::{copyable, forget_key};
 use super::branch_actions::{Look, button};
 use super::discarding::{discarded_message, discarded_part};
 use super::hook_cards::{self, late_title, running_card};
+use super::hooks_window::Shown;
 use super::repo_view::RepoView;
 use super::settings_window::{open_connections, open_git_settings};
 use super::stash_files::taken_message;
@@ -51,6 +52,8 @@ struct Notification {
     pop: Option<CommitId>,
     /// Offers to take back this line of `.gitignore`.
     rule: Option<(RuleChange, RuleKind)>,
+    /// Offers to show the hooks of the repository.
+    hooks: Option<Shown>,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -145,6 +148,7 @@ impl Notifications {
             submodules: None,
             pop: None,
             rule: None,
+            hooks: None,
             left,
             hovered: false,
         });
@@ -204,6 +208,22 @@ impl RepoView {
         self.notifications.push(title, Body::Text(text));
         if let Some(item) = self.notifications.items.last_mut() {
             item.submodules = Some(offer);
+        }
+        cx.notify();
+    }
+
+    /// Says something about the hooks that the repository brings, until it is closed.
+    pub(super) fn announce_hooks(
+        &mut self,
+        title: String,
+        text: String,
+        shown: Shown,
+        cx: &mut Context<Self>,
+    ) {
+        self.notifications.push(title, Body::Text(text));
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.hooks = Some(shown);
+            item.left = None;
         }
         cx.notify();
     }
@@ -662,6 +682,7 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
     let theme = cx.theme();
     let id = item.id;
     let (mark, color) = match item.body {
+        Body::Text(_) if item.hooks.is_some() => ("i", theme.link),
         Body::Text(_) => ("✓", theme.success),
         Body::Failure(_) => ("!", theme.danger),
     };
@@ -771,6 +792,18 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
                 move |view, _, cx| {
                     view.close_notification(id, cx);
                     view.take_rule_back(change.clone(), kind, cx);
+                },
+            ))
+        }))
+        .children(item.hooks.clone().map(|shown| {
+            button_row(button(
+                ("notification-hooks", id),
+                t!("hook.offer.see"),
+                Look::Plain,
+                cx,
+                move |view, window, cx| {
+                    view.close_notification(id, cx);
+                    view.show_hooks(Some(shown.clone()), window, cx);
                 },
             ))
         }))

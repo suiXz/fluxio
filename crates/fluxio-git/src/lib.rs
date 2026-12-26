@@ -34,6 +34,7 @@ mod save_copy;
 pub mod search;
 mod series;
 pub mod server;
+pub mod share_hooks;
 pub mod signature;
 pub mod signing;
 pub mod ssh_keys;

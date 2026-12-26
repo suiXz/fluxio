@@ -779,6 +779,7 @@ impl RepoView {
                             &asked
                         {
                             view.committed(message, cx);
+                            view.own_commit = true;
                         }
                         let moved = matches!(asked, GitAction::MoveHead { .. });
                         match view.message_moves.take().filter(|_| moved) {
