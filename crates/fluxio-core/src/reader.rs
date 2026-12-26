@@ -114,6 +114,24 @@ pub trait RepositoryReader: Send + Sync {
         target: &CommitId,
         path: &str,
     ) -> Result<FileDiff, ReadError>;
+    /// Changes from the tree of `from` to the files on disk, staged or not, sorted by path; the
+    /// other way round when `backwards` is set.
+    fn compare_with_now(
+        &self,
+        _from: &CommitId,
+        _backwards: bool,
+    ) -> Result<Vec<FileChange>, ReadError> {
+        Ok(Vec::new())
+    }
+    /// Diff of one file between a commit and the disk, by the path that `compare_with_now` gives.
+    fn compare_with_now_file_diff(
+        &self,
+        _from: &CommitId,
+        _backwards: bool,
+        path: &str,
+    ) -> Result<FileDiff, ReadError> {
+        Err(ReadError::FileUnchanged(path.to_owned()))
+    }
     /// Commits that changed a file, newest first, following its renames: those of the current
     /// branch, and those before `from`, where the file is named `path`.
     fn file_history(&self, from: &CommitId, path: &str) -> Result<Vec<FileRevision>, ReadError>;

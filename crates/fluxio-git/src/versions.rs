@@ -7,6 +7,7 @@ use fluxio_core::{DiffSource, FileVersions, ReadError, WholeFile};
 use crate::convert::backend;
 use crate::diff::{self, Side};
 use crate::lfs;
+use crate::now;
 use crate::working::{self, Terminal};
 
 /// Files larger than this are not read.
@@ -35,6 +36,10 @@ pub fn read(
     let [old, new] = match source {
         DiffSource::Commit(id) => diff::sides(&repo, id, path)?,
         DiffSource::Between(base, target) => diff::compared_sides(&repo, base, target, path)?,
+        DiffSource::Now { from, backwards } => {
+            working::make_safe(&mut repo, terminal)?;
+            now::sides(&repo, from, *backwards, path)?
+        }
         DiffSource::Working(area) => {
             working::make_safe(&mut repo, terminal)?;
             working::sides(&repo, *area, path)?

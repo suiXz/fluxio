@@ -29,20 +29,29 @@ use crate::without_lines::without_lines as lines_out;
 const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024;
 
 /// Where the content of one side of a change is.
-enum Place {
+pub(crate) enum Place {
     Nowhere,
     Git(Side),
     Disk,
     Submodule(gix::ObjectId),
 }
 
-struct Found {
-    area: ChangeArea,
-    path: BString,
-    old_path: Option<BString>,
-    status: ChangeStatus,
-    old: Place,
-    new: Place,
+pub(crate) struct Found {
+    pub(crate) area: ChangeArea,
+    pub(crate) path: BString,
+    pub(crate) old_path: Option<BString>,
+    pub(crate) status: ChangeStatus,
+    pub(crate) old: Place,
+    pub(crate) new: Place,
+}
+
+impl Found {
+    /// Name of the version that is on disk.
+    fn path_on_disk(&self) -> &BStr {
+        let old = self.old_path.as_ref();
+        let old = old.filter(|_| matches!(self.old, Place::Disk));
+        old.unwrap_or(&self.path).as_ref()
+    }
 }
 
 pub fn changes(mut repo: gix::Repository, terminal: Terminal) -> Result<WorkingChanges, ReadError> {
@@ -71,12 +80,15 @@ pub fn file_diff(
     path: &str,
 ) -> Result<FileDiff, ReadError> {
     make_safe(&mut repo, terminal)?;
-    let found = find_file(&repo, area, path)?;
-    let contents = contents(&repo, &mut Disk::new(&repo)?, &found)?;
+    diff_of(&repo, find_file(&repo, area, path)?)
+}
+
+pub(crate) fn diff_of(repo: &gix::Repository, found: Found) -> Result<FileDiff, ReadError> {
+    let contents = contents(repo, &mut Disk::new(repo)?, &found)?;
     Ok(contents.diff(text(&found.path), found.old_path.map(|p| text(&p))))
 }
 
-fn file_change(
+pub(crate) fn file_change(
     repo: &gix::Repository,
     disk: &mut Disk<'_>,
     found: Found,
@@ -146,6 +158,14 @@ pub fn make_safe(repo: &mut gix::Repository, terminal: Terminal) -> Result<(), R
 
 /// Every uncommitted change, sorted by path.
 fn find(repo: &gix::Repository) -> Result<Vec<Found>, ReadError> {
+    find_from(repo, None)
+}
+
+/// The same, what is staged being compared with `tree` in place of the last commit.
+pub(crate) fn find_from(
+    repo: &gix::Repository,
+    tree: Option<gix::ObjectId>,
+) -> Result<Vec<Found>, ReadError> {
     if repo.workdir().is_none() {
         return Ok(Vec::new());
     }
@@ -156,9 +176,11 @@ fn find(repo: &gix::Repository) -> Result<Vec<Found>, ReadError> {
             .iter()
             .any(|stage| index.entry_by_path_and_stage(path, *stage).is_some())
     };
-    let items = repo
-        .status(gix::progress::Discard)
-        .map_err(backend)?
+    let mut status = repo.status(gix::progress::Discard).map_err(backend)?;
+    if let Some(tree) = tree {
+        status = status.head_tree(tree);
+    }
+    let items = status
         .untracked_files(UntrackedFiles::Files)
         .tree_index_track_renames(TrackRenames::Given(gix::diff::Rewrites::default()))
         // What is not committed inside a submodule belongs to the submodule.
@@ -195,9 +217,15 @@ pub(crate) fn sides(
     area: ChangeArea,
     path: &str,
 ) -> Result<[Option<Stored>; 2], ReadError> {
-    let found = find_file(repo, area, path)?;
+    places(repo, find_file(repo, area, path)?)
+}
+
+pub(crate) fn places(
+    repo: &gix::Repository,
+    found: Found,
+) -> Result<[Option<Stored>; 2], ReadError> {
     let root = repo.workdir().unwrap_or_else(|| repo.git_dir());
-    let file = gix::path::from_bstr(&found.path).map_err(backend)?;
+    let file = gix::path::from_bstr(found.path_on_disk()).map_err(backend)?;
     let file = root.join(file);
     Ok([found.old, found.new].map(|place| match place {
         Place::Git(side) => Stored::of(side),
@@ -322,14 +350,16 @@ fn contents(
     disk: &mut Disk<'_>,
     found: &Found,
 ) -> Result<Contents, ReadError> {
-    let path = found.path.as_ref();
-    if matches!(found.new, Place::Disk) && lfs::keeps(&mut disk.attributes, path) {
+    let path = found.path_on_disk();
+    let on_disk = [&found.old, &found.new].map(|place| matches!(place, Place::Disk));
+    if on_disk.contains(&true) && lfs::keeps(&mut disk.attributes, path) {
         // Not read: Git LFS is there for files that are too large.
-        let old = match &found.old {
-            Place::Git(side) => lfs::size(&content(repo, Some(*side))?),
-            _ => None,
+        let size = |place: &Place| match place {
+            Place::Git(side) => Ok(lfs::size(&content(repo, Some(*side))?)),
+            Place::Disk => Ok(lfs::size_on_disk(&disk.file(path)?)),
+            Place::Nowhere | Place::Submodule(_) => Ok(None),
         };
-        let new = lfs::size_on_disk(&disk.file(path)?);
+        let (old, new) = (size(&found.old)?, size(&found.new)?);
         return Ok(Contents::Lfs(LfsSizes { old, new }));
     }
     Ok(match raw_contents(repo, disk, found)? {
@@ -339,10 +369,10 @@ fn contents(
 }
 
 /// Content of a file; nothing for one that is too large.
-type FileBytes = Option<Vec<u8>>;
+pub(crate) type FileBytes = Option<Vec<u8>>;
 
 /// Both versions of a file.
-fn raw_contents(
+pub(crate) fn raw_contents(
     repo: &gix::Repository,
     disk: &mut Disk<'_>,
     found: &Found,
@@ -351,13 +381,13 @@ fn raw_contents(
         Place::Nowhere => Ok(Some(Vec::new())),
         Place::Git(side) => content(repo, Some(*side)).map(Some),
         Place::Submodule(id) => Ok(Some(submodule_content(*id))),
-        Place::Disk => disk.read(found.path.as_ref()),
+        Place::Disk => disk.read(found.path_on_disk()),
     };
     Ok((read(&found.old)?, read(&found.new)?))
 }
 
 /// Reads files of the work tree the way git would store them.
-struct Disk<'r> {
+pub(crate) struct Disk<'r> {
     filters: gix::filter::Pipeline<'r>,
     attributes: gix::AttributeStack<'r>,
     index: gix::worktree::IndexPersistedOrInMemory,
@@ -365,7 +395,7 @@ struct Disk<'r> {
 }
 
 impl<'r> Disk<'r> {
-    fn new(repo: &'r gix::Repository) -> Result<Self, ReadError> {
+    pub(crate) fn new(repo: &'r gix::Repository) -> Result<Self, ReadError> {
         let (filters, index) = repo.filter_pipeline(None).map_err(backend)?;
         let attributes = repo.attributes_only(
             &index,

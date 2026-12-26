@@ -357,14 +357,15 @@ struct CommitCopies {
 }
 
 /// Right-click menu of a commit: copies its SHA, summary or one of its branch and tag names.
-/// With `compare`, ends with "Compare with <name>" for the commit selected before the right click.
+/// Ends with what the commit of the row can be compared with: the files on disk, and the commit
+/// selected before the right click, by its name.
 fn commit_menu(
     menu: PopupMenu,
     copies: &CommitCopies,
     create_branch: (WeakEntity<RepoView>, CommitId),
     is_head: bool,
     stash: Option<GitRef>,
-    compare: Option<(String, WeakEntity<RepoView>, usize)>,
+    compare: (WeakEntity<RepoView>, usize, Option<String>),
     picks: Vec<PickEntry>,
 ) -> PopupMenu {
     let copy = |label: SharedString, text: &str| {
@@ -429,8 +430,17 @@ fn commit_menu(
                 )
         }
     };
-    if let Some((name, entity, row)) = compare {
-        menu = menu.separator().item(
+    let (entity, row, name) = compare;
+    let now = entity.clone();
+    menu = menu
+        .separator()
+        .item(
+            PopupMenuItem::new(t!("compare.with_now")).on_click(move |_, _, cx: &mut App| {
+                let _ = now.update(cx, |view, cx| view.compare_row_with_now(row, cx));
+            }),
+        );
+    if let Some(name) = name {
+        menu = menu.item(
             PopupMenuItem::new(t!("commit_menu.compare_with", name = name)).on_click(
                 move |_, _, cx: &mut App| {
                     let _ = entity.update(cx, |view, cx| view.compare_with_previous(row, cx));
@@ -679,10 +689,10 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 let entries = view.selection_entries();
                 return selection_menu(menu, &entity, &view.chosen_commits(), entries);
             }
-            let compare = entity.upgrade().and_then(|view| {
-                let name = view.read(cx).compare_base_label()?;
-                Some((name, entity.clone(), row))
-            });
+            let selected_before = entity
+                .upgrade()
+                .and_then(|view| view.read(cx).compare_base_label());
+            let compare = (entity.clone(), row, selected_before);
             let picks = match (&stash, entity.upgrade()) {
                 (None, Some(view)) => view.read(cx).pick_entries(&id),
                 _ => Vec::new(),

@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use fluxio_core::{CommitId, EntryKind, FileChange, ReadError, TreeEntry};
+use fluxio_core::{CommitId, DiffSource, EntryKind, FileChange, ReadError, TreeEntry};
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
@@ -433,6 +433,13 @@ fn file_row(view: &RepoView, row: &Row, cx: &mut Context<RepoView>) -> AnyElemen
             }))
             .item(item(t!("version.save.menu").into(), |view, path, _, cx| {
                 view.save_copy(path.to_owned(), cx)
+            }))
+            .item(item(t!("compare.with_now").into(), |view, path, window, cx| {
+                if let Some(from) = view.commit_with_files().cloned() {
+                    let backwards = false;
+                    let source = DiffSource::Now { from, backwards };
+                    view.show_diff(path.to_owned(), source, window, cx)
+                }
             }))
             .separator()
             .item(item(t!("file_menu.history").into(), |view, path, _, cx| {

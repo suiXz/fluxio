@@ -90,7 +90,10 @@ fn commit_menu_compares_the_previous_selection_with_the_clicked_commit(cx: &mut 
     );
     cx.update(|cx| {
         let comparison = view.read(cx).comparison().unwrap();
-        assert_eq!((&comparison.base, &comparison.target), (&base, &target));
+        assert_eq!(
+            (comparison.base.as_ref(), comparison.target.as_ref()),
+            (Some(&base), Some(&target))
+        );
         assert_eq!(comparison.base_label, "v0.1");
     });
     let expected: Vec<String> = fluxio_git::GixRepository::open(&demo)
@@ -127,9 +130,9 @@ fn no_compare_entry_without_another_selected_commit(cx: &mut TestAppContext) {
         assert!(window.find_by_label("Copy SHA").visible());
         let entries = window.elements();
         assert!(
-            !entries
-                .iter()
-                .any(|e| e.label().is_some_and(|l| l.starts_with("Compare with"))),
+            !entries.iter().any(|e| e.label().is_some_and(
+                |l| l.starts_with("Compare with") && l != "Compare with Uncommitted Changes"
+            )),
             "a compare entry is shown"
         );
     })
@@ -188,7 +191,12 @@ fn swap_reverses_and_escape_closes_the_comparison(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.run_until_parked();
-    cx.update(|cx| assert_eq!(view.read(cx).comparison().unwrap().target, base));
+    cx.update(|cx| {
+        assert_eq!(
+            view.read(cx).comparison().unwrap().target.as_ref(),
+            Some(&base)
+        )
+    });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.press("escape", cx);
@@ -233,8 +241,61 @@ fn branch_menu_compares_the_current_branch_with_the_branch(cx: &mut TestAppConte
             .target
             .clone();
         let comparison = view.comparison().unwrap();
-        assert_eq!((&comparison.base, &comparison.target), (&head, &branch));
+        assert_eq!(
+            (comparison.base.as_ref(), comparison.target.as_ref()),
+            (Some(&head), Some(&branch))
+        );
         assert_eq!(comparison.base_label, "main");
         assert_eq!(comparison.target_label, "gh-pages");
+    });
+}
+
+#[gpui_kit::test]
+fn a_branch_is_compared_with_the_disk_and_follows_it(cx: &mut TestAppContext) {
+    let (_dir, demo, handle, view) = open_demo(cx);
+    let menu = "Compare with Uncommitted Changes";
+    choose(cx, handle, "ref:main".into(), menu);
+    cx.update(|cx| {
+        let comparison = view.read(cx).comparison().unwrap();
+        assert!(comparison.base.is_some() && comparison.target.is_none());
+        assert_eq!(comparison.base_label, "main");
+        assert_eq!(comparison.target_label, "Uncommitted changes");
+    });
+    let before = listed_files(cx, handle);
+
+    std::fs::write(demo.join("zz-added.txt"), "one\n").unwrap();
+    cx.update(|cx| view.update(cx, |view, cx| view.reload(cx)));
+    cx.run_until_parked();
+    let mut expected = before.clone();
+    expected.push("zz-added.txt".to_owned());
+    assert_eq!(listed_files(cx, handle), expected);
+
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("compare-follows").visible());
+        window.click(("detail-file", before.len()), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let lines = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let diff = &view.read(cx).diff_document()?.diff;
+            Some(diff.hunks[0].lines.len())
+        })
+    };
+    assert_eq!(lines(cx), Some(1));
+    std::fs::write(demo.join("zz-added.txt"), "one\ntwo\n").unwrap();
+    cx.update(|cx| view.update(cx, |view, cx| view.reload(cx)));
+    cx.run_until_parked();
+    assert_eq!(lines(cx), Some(2));
+
+    // The other way round, the file is one that goes away.
+    cx.update(|cx| view.update(cx, |view, cx| view.swap_comparison(cx)));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let view = view.read(cx);
+        assert!(view.comparison().unwrap().base.is_none());
+        let last = view.listed_changes().unwrap().last().unwrap();
+        assert_eq!(last.status, fluxio_core::ChangeStatus::Deleted);
     });
 }

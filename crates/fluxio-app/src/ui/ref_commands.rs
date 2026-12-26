@@ -38,6 +38,7 @@ pub enum RefAction {
     Show,
     ShowOnly,
     Compare,
+    CompareWithNow,
     Reflog,
     CopyName,
 }
@@ -123,6 +124,7 @@ impl RefAction {
             RefAction::Show => t!("refs_menu.show", locale = language),
             RefAction::ShowOnly => t!("refs_menu.show_only", locale = language),
             RefAction::Compare => t!("refs_menu.compare_with_head", locale = language),
+            RefAction::CompareWithNow => t!("compare.with_now", locale = language),
             RefAction::Reflog => t!("reflog.menu_branch", locale = language, name = name),
             RefAction::CopyName => t!("tag.copy_name", locale = language),
         }
@@ -179,7 +181,7 @@ impl RepoView {
             true => RefAction::Show,
             false => RefAction::Hide,
         };
-        let mut last = vec![RefAction::Compare];
+        let mut last = vec![RefAction::Compare, RefAction::CompareWithNow];
         if matches!(
             git_ref.kind,
             RefKind::LocalBranch | RefKind::RemoteBranch { .. }
@@ -326,6 +328,9 @@ impl RepoView {
             RefAction::Show => self.show_ref(name, cx),
             RefAction::ShowOnly => self.show_only_ref(name, cx),
             RefAction::Compare => self.compare_with_head(&git_ref.full_name, cx),
+            RefAction::CompareWithNow => {
+                self.compare_with_now(git_ref.target.clone(), git_ref.name.clone(), cx)
+            }
             RefAction::Reflog => self.open_reflog(name, window, cx),
             RefAction::CopyName => {
                 cx.write_to_clipboard(ClipboardItem::new_string(name.to_owned()));

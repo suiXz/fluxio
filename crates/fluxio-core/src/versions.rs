@@ -8,6 +8,8 @@ pub enum DiffSource {
     Commit(CommitId),
     /// A first commit, then a second one.
     Between(CommitId, CommitId),
+    /// From a commit to the files on disk, or the other way round when `backwards` is set.
+    Now { from: CommitId, backwards: bool },
     /// What is not committed yet.
     Working(ChangeArea),
 }

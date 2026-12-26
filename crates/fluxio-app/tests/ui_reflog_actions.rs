@@ -238,6 +238,6 @@ fn an_entry_is_compared_with_the_current_branch(cx: &mut TestAppContext) {
         let view = fixture.view.read(cx);
         assert!(view.reflog().is_none());
         let comparison = view.comparison().expect("comparison");
-        assert_eq!(comparison.target.as_str(), lost);
+        assert_eq!(comparison.target.as_ref().unwrap().as_str(), lost);
     });
 }
