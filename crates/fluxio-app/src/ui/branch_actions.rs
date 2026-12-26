@@ -31,6 +31,7 @@ use super::folders_prompt::{FoldersPrompt, folders_card};
 use super::gitflow::{FlowPrompt, StartPrompt, flow_card, start_card};
 use super::hook_cards::{self, HookOutput, late_title, refusal_title, stopped_message};
 use super::lfs_prompts::{PatternsPrompt, TrackPrompt, patterns_card, track_card};
+use super::marks::Mark;
 use super::notifications::{Again, Failure};
 use super::open_branch::{Twins, twins_buttons, twins_text};
 use super::patch_apply::{ApplyPrompt, apply_card};
@@ -1687,7 +1688,7 @@ fn merge_choice(prompt: &NamePrompt, cx: &mut Context<RepoView>) -> Option<impl 
             MergeMode::FastForwardOnly => (t!("merge.mode.ff_only"), t!("merge.mode.ff_only_hint")),
             MergeMode::Squash => (t!("merge.mode.squash"), t!("merge.mode.squash_hint")),
         };
-        let mark = if choice == mode { "◉" } else { "○" };
+        let mark = Mark::choice(choice == mode);
         div()
             .id(("merge-mode", choice as usize))
             .test_support()
@@ -1742,7 +1743,7 @@ fn switch_choice(prompt: &NamePrompt, cx: &mut Context<RepoView>) -> Option<impl
     let Purpose::Create { switch, .. } = prompt.purpose else {
         return None;
     };
-    let mark = if switch { "☑" } else { "☐" };
+    let mark = Mark::tick(switch);
     let text = t!("branch.create.switch");
     Some(
         div()

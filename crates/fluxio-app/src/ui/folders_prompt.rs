@@ -16,13 +16,14 @@ use rust_i18n::t;
 use super::actions::ShowFolders;
 use super::branch_actions::{Look, Prompt, button, title};
 use super::file_tree::indent;
+use super::marks::Mark;
 use super::repo_view::RepoView;
 use super::shell;
 use super::theme::skin;
 use super::working::files_label;
 use super::{icons, zoomed};
 use crate::git_choice::ready_git;
-use crate::model::folder_choice::{FolderChoice, FolderRow, Mark};
+use crate::model::folder_choice::{FolderChoice, FolderRow, Mark as Part};
 
 const LIST_HEIGHT: f32 = 300.0;
 /// The ignored files that are named, before the others are counted.
@@ -350,9 +351,9 @@ fn folder_row(
     let theme = cx.theme();
     let (muted, hover, warning) = (theme.muted_foreground, theme.list_hover, theme.warning);
     let mark = match choice.mark(&row.path) {
-        Mark::On => "☑",
-        Mark::Partly => "⊟",
-        Mark::Off => "☐",
+        Part::On => Mark::Ticked,
+        Part::Partly => Mark::Partly,
+        Part::Off => Mark::Unticked,
     };
     let name = row.path.rsplit('/').next().unwrap_or(&row.path).to_owned();
     let (count, color) = match held {
@@ -399,7 +400,7 @@ fn folder_row(
         .child(
             div()
                 .flex_none()
-                .when(held > 0, |mark| mark.text_color(muted))
+                .when(held > 0, |mark| mark.opacity(0.5))
                 .child(mark),
         )
         .child(Icon::new(icons::FOLDER).xsmall().text_color(muted))

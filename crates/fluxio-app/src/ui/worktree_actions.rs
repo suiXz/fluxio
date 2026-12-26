@@ -13,6 +13,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::branch_actions::{Look, Prompt, button, buttons, title};
+use super::marks::Mark;
 use super::notifications::home_path;
 use super::repo_view::RepoView;
 use crate::host::{System, home};
@@ -308,7 +309,7 @@ pub(super) fn worktree_card(
         WorktreeSource::Commit(at) => t!("worktree.create.title_commit", sha = at.short()),
     };
     let check = |id: &'static str, on: bool, text: String| {
-        let mark = if on { "☑" } else { "☐" };
+        let mark = Mark::tick(on);
         div()
             .id(id)
             .test_support()

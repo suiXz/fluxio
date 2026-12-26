@@ -11,6 +11,7 @@ use gpui_kit::{AppContext, Context, TestSupportExt, Window, div, prelude::*};
 use rust_i18n::t;
 
 use super::branch_actions::{Look, Prompt, button, buttons, title};
+use super::marks::Mark;
 use super::picking::{Pick, PickEntry};
 use super::repo_view::RepoView;
 use super::theme::{code_font, skin};
@@ -314,7 +315,7 @@ pub(super) fn reset_card(
             ResetMode::Keep => (t!("reset.keep"), t!("reset.keep_hint")),
             ResetMode::Hard => (t!("reset.hard"), t!("reset.hard_hint")),
         };
-        let mark = if mode == prompt.mode { "◉" } else { "○" };
+        let mark = Mark::choice(mode == prompt.mode);
         div()
             .id(mode.flag())
             .test_support()

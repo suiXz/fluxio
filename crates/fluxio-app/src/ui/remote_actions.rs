@@ -11,6 +11,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::branch_actions::{Confirm, Look, Prompt, button, buttons, title};
+use super::marks::Mark;
 use super::repo_view::RepoView;
 use crate::i18n::edit_menu;
 
@@ -300,7 +301,7 @@ pub(super) fn remote_card(
                 .child(error)
         }))
         .when(prompt.changed.is_none(), |card| {
-            let mark = if prompt.fetch { "☑" } else { "☐" };
+            let mark = Mark::tick(prompt.fetch);
             let text = t!("remote.add.fetch");
             card.child(
                 div()

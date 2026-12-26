@@ -59,6 +59,7 @@ pub mod init_form;
 mod lfs_prompts;
 pub mod line_staging;
 pub mod logo;
+mod marks;
 pub mod notifications;
 mod on_demand;
 mod open_branch;
