@@ -333,6 +333,7 @@ pub(super) fn reset_card(
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .child(label.into_owned())
@@ -340,6 +341,7 @@ pub(super) fn reset_card(
             )
             .child(
                 div()
+                    .flex_none()
                     .font_family(code_font(cx))
                     .text_xs()
                     .text_color(muted)
