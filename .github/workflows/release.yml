@@ -29,6 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      # How the files to try are named, before the system.
+      build: ${{ steps.version.outputs.build }}
     steps:
       - uses: actions/checkout@v7
 
@@ -38,6 +40,7 @@ jobs:
           mkdir -p target/dist
           version="$(scripts/check-release.sh target/dist/notes.md)"
           echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "build=fluxio-$version-${GITHUB_SHA::7}" >>"$GITHUB_OUTPUT"
           cat >>target/dist/notes.md <<'NOTES'
 
           ### Install
@@ -83,7 +86,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: mac
+          name: ${{ needs.version.outputs.build }}-mac
           path: target/dist/
           if-no-files-found: error
 
@@ -115,7 +118,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: linux
+          name: ${{ needs.version.outputs.build }}-linux
           path: target/dist/
           if-no-files-found: error
 
@@ -149,7 +152,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: windows
+          name: ${{ needs.version.outputs.build }}-windows
           path: target/dist/
           if-no-files-found: error
 
