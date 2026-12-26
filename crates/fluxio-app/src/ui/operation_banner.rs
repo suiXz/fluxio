@@ -71,6 +71,7 @@ pub(super) fn operation_title(operation: &Operation) -> String {
     let sha = operation.commit.as_ref().map_or("", |id| id.short());
     match (operation.kind, operation.step) {
         (OperationKind::Merge, _) => t!("operation.merge.title"),
+        (OperationKind::Squash, _) => t!("operation.squash.title"),
         (OperationKind::Rebase, Some((step, total))) => {
             t!("operation.rebase.step", step = step, total = total)
         }
@@ -88,7 +89,7 @@ pub(super) fn can_skip(operation: &Operation, conflicts: usize) -> bool {
         (Some(Stop::Between | Stop::Blocked(_)), _) => false,
         (_, OperationKind::Rebase | OperationKind::CherryPick) => true,
         (_, OperationKind::Revert) => operation.series.is_some(),
-        (_, OperationKind::Merge) => false,
+        (_, OperationKind::Merge | OperationKind::Squash) => false,
     }
 }
 
@@ -178,6 +179,10 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
         return None;
     }
     let conflicts = view.conflicts().len();
+    // The changes gathered wait for their commit, which git is making.
+    if operation.kind == OperationKind::Squash && conflicts == 0 && view.is_acting() {
+        return None;
+    }
     let empty = view.is_empty_pick(&operation, conflicts);
     let stop = edit_stop(view, &operation).filter(|_| conflicts == 0);
     let stop = stop.or_else(|| series_stop(view, &operation));

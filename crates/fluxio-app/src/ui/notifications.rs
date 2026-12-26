@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use fluxio_core::OperationKind;
 use fluxio_core::{CommitId, GitRef, PushTarget, RefKind};
-use fluxio_git::actions::{GitAction, GitFailure, GitProblem, PullMode};
+use fluxio_git::actions::{GitAction, GitFailure, GitProblem, MergeMode, PullMode};
 use fluxio_git::hook_run::{FailedHook, HookTrouble};
 use fluxio_git::rules::RuleChange;
 use gpui_kit::component::ActiveTheme;
@@ -54,6 +54,8 @@ struct Notification {
     rule: Option<(RuleChange, RuleKind)>,
     /// Offers to show the hooks of the repository.
     hooks: Option<Shown>,
+    /// Offers to delete this local branch, still on this commit.
+    joined: Option<(String, CommitId)>,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -149,6 +151,7 @@ impl Notifications {
             pop: None,
             rule: None,
             hooks: None,
+            joined: None,
             left,
             hovered: false,
         });
@@ -234,6 +237,13 @@ impl RepoView {
             item.force_push = true;
         }
         cx.notify();
+    }
+
+    /// Adds a button that deletes a branch, whose changes are kept elsewhere, to the last message.
+    pub(super) fn offer_delete_on_last(&mut self, branch: String, at: CommitId) {
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.joined = Some((branch, at));
+        }
     }
 
     /// Adds a button that brings the files of `stash` back to the last message.
@@ -539,6 +549,11 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
                 String::new(),
             ),
         },
+        GitAction::Merge {
+            mode: MergeMode::Squash,
+            message,
+            ..
+        } => (t!("operation.squash.done"), first_line(message)),
         GitAction::Merge { message, .. } => (t!("merge.done"), first_line(message)),
         GitAction::ResolveWhole { path, keep: None } => (t!("conflict.deleted"), path.clone()),
         GitAction::ResolveWhole { path, .. } => (t!("conflict.kept"), path.clone()),
@@ -618,7 +633,7 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
 
 fn aborted(kind: OperationKind) -> std::borrow::Cow<'static, str> {
     match kind {
-        OperationKind::Merge => t!("operation.merge.aborted"),
+        OperationKind::Merge | OperationKind::Squash => t!("operation.merge.aborted"),
         OperationKind::Rebase => t!("operation.rebase.aborted"),
         OperationKind::CherryPick => t!("operation.cherry_pick.aborted"),
         OperationKind::Revert => t!("operation.revert.aborted"),
@@ -628,6 +643,7 @@ fn aborted(kind: OperationKind) -> std::borrow::Cow<'static, str> {
 fn finished(kind: OperationKind) -> std::borrow::Cow<'static, str> {
     match kind {
         OperationKind::Merge => t!("operation.merge.done"),
+        OperationKind::Squash => t!("operation.squash.done"),
         OperationKind::Rebase => t!("operation.rebase.done"),
         OperationKind::CherryPick => t!("operation.cherry_pick.done"),
         OperationKind::Revert => t!("operation.revert.done"),
@@ -746,18 +762,7 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
             Body::Text(text) => vec![plain_text(id, text.clone().into(), cx)],
             Body::Failure(failure) => failure_body(id, failure, view, cx),
         })
-        .children(item.undo.then(|| {
-            button_row(button(
-                ("notification-undo", id),
-                t!("undo.button"),
-                Look::Plain,
-                cx,
-                move |view, _, cx| {
-                    view.close_notification(id, cx);
-                    view.undo_last(cx);
-                },
-            ))
-        }))
+        .children(first_answers(item, cx))
         .children(item.force_push.then(|| {
             button_row(button(
                 ("notification-force-push", id),
@@ -833,6 +838,39 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
                 .bg(color)
         }))
         .into_any_element()
+}
+
+/// Undoes what the message says, and deletes the branch it leaves of no use.
+fn first_answers(item: &Notification, cx: &mut Context<RepoView>) -> Option<AnyElement> {
+    let id = item.id;
+    let undo = item.undo.then(|| {
+        button(
+            ("notification-undo", id),
+            t!("undo.button"),
+            Look::Plain,
+            cx,
+            move |view, _, cx| {
+                view.close_notification(id, cx);
+                view.undo_last(cx);
+            },
+        )
+    });
+    let delete = item.joined.clone().map(|(branch, at)| {
+        button(
+            ("notification-delete-branch", id),
+            t!("merge.delete_branch", name = branch),
+            Look::Plain,
+            cx,
+            move |view, _, cx| {
+                view.close_notification(id, cx);
+                let (branch, at) = (branch.clone(), at.clone());
+                view.run_action(GitAction::Delete { branch, at }, cx);
+            },
+        )
+    });
+    let row = div().flex().flex_wrap().gap_2().text_xs();
+    (undo.is_some() || delete.is_some())
+        .then(|| row.children(undo).children(delete).into_any_element())
 }
 
 pub(super) fn plain_text(id: usize, text: SharedString, cx: &Context<RepoView>) -> AnyElement {

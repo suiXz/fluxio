@@ -2,7 +2,7 @@
 
 use fluxio_core::{CommitId, OperationKind};
 
-use super::{GitAction, PullMode, WorktreeTarget};
+use super::{GitAction, MergeMode, PullMode, WorktreeTarget};
 
 /// What Fluxio has to know about an action, besides how to run it.
 #[derive(Default)]
@@ -369,6 +369,19 @@ impl GitAction {
             GitAction::Commit { .. } | GitAction::Amend { .. } if is_about_commit => {
                 Some(self.clone())
             }
+            GitAction::Merge {
+                mode: MergeMode::Squash,
+                ..
+            }
+            | GitAction::Continue(OperationKind::Squash)
+                if is_about_commit =>
+            {
+                Some(GitAction::Continue(OperationKind::Squash))
+            }
+            GitAction::Merge {
+                mode: MergeMode::Squash,
+                ..
+            } => None,
             // Git waits before the commit of the merge.
             GitAction::Merge { .. }
             | GitAction::Pull { .. }

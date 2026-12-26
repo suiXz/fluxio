@@ -173,6 +173,7 @@ impl Git {
         .into_iter()
         .find(|(name, _)| folder.join(name).symlink_metadata().is_ok())
         .map(|(_, kind)| kind)
+        .or_else(|| self.is_squashing(&folder).then_some(OperationKind::Squash))
     }
 
     fn git_path(&self, name: &str) -> Option<PathBuf> {

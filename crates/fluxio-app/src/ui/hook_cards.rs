@@ -39,7 +39,8 @@ pub(super) fn refusal_title(hook: &FailedHook, action: &GitAction) -> String {
         GitAction::Push { .. } | GitAction::ForcePush { .. } => {
             t!("hook.refused.push", hook = name)
         }
-        GitAction::Merge { .. } | GitAction::Continue(OperationKind::Merge) => {
+        GitAction::Merge { .. }
+        | GitAction::Continue(OperationKind::Merge | OperationKind::Squash) => {
             t!("hook.refused.merge", hook = name)
         }
         GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => {

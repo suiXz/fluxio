@@ -13,6 +13,7 @@ mod pull;
 mod push;
 mod rebase;
 mod run;
+mod squash;
 mod submodule;
 mod worktree;
 
@@ -27,6 +28,7 @@ pub use merge::MergeMode;
 pub use pull::PullMode;
 pub use push::PushReport;
 pub use run::Git;
+pub(crate) use squash::joined as squashed_branch;
 pub use submodule::SubmoduleWork;
 pub use worktree::WorktreeTarget;
 
@@ -281,7 +283,8 @@ pub enum GitAction {
         commits: Vec<CommitId>,
         mainline: Option<u8>,
     },
-    /// Joins a commit to the current branch; `message` is the one of the merge commit, if any.
+    /// Joins a commit to the current branch; `message` is the one of the merge commit, if any,
+    /// or of the only commit.
     Merge {
         commit: CommitId,
         mode: MergeMode,

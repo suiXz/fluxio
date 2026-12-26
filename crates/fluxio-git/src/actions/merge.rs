@@ -14,13 +14,16 @@ pub enum MergeMode {
     NoFastForward,
     /// Only moves forward; refused when the branches have diverged.
     FastForwardOnly,
+    /// Gathers the changes in a single commit; git does not see the branch as merged.
+    Squash,
 }
 
 impl MergeMode {
-    pub const ALL: [MergeMode; 3] = [
+    pub const ALL: [MergeMode; 4] = [
         MergeMode::Auto,
         MergeMode::NoFastForward,
         MergeMode::FastForwardOnly,
+        MergeMode::Squash,
     ];
 
     pub fn code(self) -> &'static str {
@@ -28,6 +31,7 @@ impl MergeMode {
             MergeMode::Auto => "auto",
             MergeMode::NoFastForward => "no-ff",
             MergeMode::FastForwardOnly => "ff-only",
+            MergeMode::Squash => "squash",
         }
     }
 
@@ -40,6 +44,7 @@ impl MergeMode {
             MergeMode::Auto => "--ff",
             MergeMode::NoFastForward => "--no-ff",
             MergeMode::FastForwardOnly => "--ff-only",
+            MergeMode::Squash => "--squash",
         }
     }
 }

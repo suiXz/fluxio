@@ -94,6 +94,8 @@ pub enum GitProblem {
     BranchOnRemote,
     /// A merge asked to only move forward meets branches that have diverged.
     CannotFastForward,
+    /// The branch to join brings no change.
+    NothingToMerge,
     /// Files are staged: they would end up in the result.
     StagedChanges,
     /// Changed files that commits of a series change too: git would stop halfway.
