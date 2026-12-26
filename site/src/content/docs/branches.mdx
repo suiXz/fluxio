@@ -1,0 +1,74 @@
+---
+title: Branches
+description: Change branch, create one, start from a remote branch, and put a branch back.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Keys from '../../components/Keys.astro';
+import New from '../../components/New.astro';
+
+You can create a branch, change branch and move one from the graph or from the left panel. **Undo** brings back a
+branch that was deleted or moved.
+
+## Change branch
+
+Double click on the branch, in the panel or on its label in the graph. If another worktree uses it, Fluxio takes you
+there instead of failing.
+
+## Create a branch
+
+<Steps>
+
+1. ### Choose where it starts
+
+   Right click on a commit, then **Create a Branch Here…**
+
+2. ### Give it a name
+
+   Fluxio tells you if git refuses this name, or if it is taken.
+
+3. ### Decide whether to go there
+
+   Leave **Checkout at once** checked to work on it right away.
+
+</Steps>
+
+## Start from a remote branch
+
+<New in="1.0" />
+
+Double click on a remote branch. If you have a branch of the same name on another commit, Fluxio asks what to do.
+
+![The window that says main already exists here, with a field to name a new branch](../../assets/shots/en/branch-twin.webp)
+
+- When yours is only late, **Move main Forward Here** catches up.
+- When it has commits of its own, **Put main Back Here…** first shows which commits would leave it.
+- Or give a name, and **Create a Branch Here** leaves yours where it is.
+
+## Put a branch back
+
+Right click on a commit, then **Put main Back Here…**, with the name of your current branch. Fluxio lists the commits that leave the branch, and says
+which ones were never pushed.
+
+![The window that puts main back, with the choices soft, mixed, keep and hard](../../assets/shots/en/reset.webp)
+
+You then choose what becomes of their changes. Each choice names the option of `git reset` it uses.
+
+## Drag a branch onto another
+
+<New in="1.0" />
+
+Drag a label onto another one to merge, rebase or push. Fluxio says first whether to expect a conflict.
+
+## Rename or delete
+
+Right click on the branch. Before it deletes one, Fluxio shows the commits that only this branch keeps. A branch can
+also be deleted on its server.
+
+## Shortcuts
+
+<Keys rows={[
+  ['⌘P', 'Go to a branch by its name'],
+  ['⌘⌥F', 'Filter the branches and the tags'],
+  ['⌘J', 'Show or hide the left panel'],
+]} />

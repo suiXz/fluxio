@@ -1,0 +1,35 @@
+---
+title: Search the history
+description: Find a commit by its message, by its content or by its files.
+---
+
+import Keys from '../../components/Keys.astro';
+
+Open the search with <kbd>⌘F</kbd>, or <kbd>Ctrl+F</kbd> on Linux and Windows. The commits found stay clear in the graph,
+and the others fade.
+
+![A search for the word report, with its filters](../../assets/shots/en/search.webp)
+
+## Three ways to search
+
+- **Message** looks in the title, the description, the author and the SHA, as you type.
+- **Content** finds the commits that add or remove a text. A line only moved within a file is not found.
+- **File** finds the commits that change a file. A part of its name is enough, and a name that ends with `/` is a folder.
+
+Content and File start shortly after your last letter, or at once with <kbd>↵</kbd>. Results come while the search runs,
+and you can stop it.
+
+## Filters
+
+**Filters** adds an author, dates, a file or a folder, or only the current branch. They add up.
+
+If a result is in a hidden branch, Fluxio says so and offers to show it.
+
+## Shortcuts
+
+<Keys rows={[
+  ['⌘F', 'Open the search'],
+  ['↵ / ↓', 'Next result'],
+  ['↑', 'Previous result'],
+  ['Esc', 'Close the search'],
+]} />

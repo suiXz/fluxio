@@ -1,0 +1,46 @@
+---
+title: Pull and push
+description: Receive the commits of a server, send yours, and what to do when a push is refused.
+---
+
+import New from '../../components/New.astro';
+
+The top bar shows how many commits wait on each side: **↓** to pull, **↑** to push. The same signs are next to each
+branch in the left panel.
+
+![The top bar, with Pull, Push and the number of commits to send](../../assets/shots/en/push.webp)
+
+## Pull
+
+**Pull** receives the commits of the branch that yours follows. The arrow beside it changes how, for this repository:
+
+- **Pull (merge if needed)** makes a merge commit when both sides have moved.
+- **Pull (fast-forward only)** changes nothing when both sides have moved.
+- **Pull (rebase)** puts your commits after those you receive.
+
+**Fetch All Remotes**, in the same menu, only looks at what is new.
+
+## Push
+
+**Push** sends your commits. The first push of a branch creates it on the server.
+
+To choose the server and the name of the branch there, right click on the branch, then **Push to…**
+
+## Force push
+
+If the push is refused, the branch on the server has commits that yours does not have. Most of the time, pull first.
+
+After an amend or a rebase, you need a **Force push…**, in the arrow beside **Push**. Fluxio first lists the commits that the server would lose. If
+someone has pushed in the meantime, nothing is sent.
+
+## The branch it follows
+
+<New in="1.0" />
+
+Right click on a local branch, then **Followed Branch…** It is used to count the commits to pull and to push. Nothing is
+sent.
+
+## Several servers
+
+The **Remote** section of the left panel lists them. A right click fetches one, changes its address or removes it. Nothing
+is deleted on the server.

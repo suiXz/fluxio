@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks that every file gives the same version, then writes its changelog entry: check-release.sh <notes>.
+# Checks that every file gives the same version and that the site has its news, then writes its changelog entry:
+# check-release.sh <notes>.
 # Prints the version.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -27,4 +28,12 @@ if ! grep -q '[^[:space:]]' "$notes"; then
     echo "CHANGELOG.md: no entry for version $version" >&2
     exit 1
 fi
+
+# A fix has no news of its own: 1.0.1 is covered by 1.0.
+for news in site/src/content/docs/whats-new.mdx site/src/content/docs/fr/whats-new.mdx; do
+    if ! grep -qxF "## ${version%.*}" "$news"; then
+        echo "$news: nothing about version ${version%.*}" >&2
+        exit 1
+    fi
+done
 echo "$version"

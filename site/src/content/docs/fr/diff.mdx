@@ -1,0 +1,54 @@
+---
+title: Lire un diff
+description: Lire, copier et comparer des changements, pour le texte et pour les images.
+---
+
+import Keys from '../../../components/Keys.astro';
+import New from '../../../components/New.astro';
+
+Clique sur un fichier, dans un commit ou dans tes modifications, pour voir ce qui a changé.
+
+![Un diff côte à côte, avec les mots changés mis en avant](../../../assets/shots/fr/diff.webp)
+
+## Deux façons de lire
+
+**Unifié** montre tout en une colonne. **Côte à côte** met la version d’avant à gauche. Dans les deux, les mots changés
+sont mis en avant. Les flèches vont au hunk suivant ou précédent.
+
+## Longues lignes et fichier entier
+
+<New in="1.0" />
+
+Un diff peut passer les longues lignes à la ligne, et montrer le fichier entier au lieu des seuls alentours des
+changements.
+
+## Copier du texte
+
+Sélectionne à la souris, puis copie. Les numéros de ligne et les signes + et − ne sont pas pris. Côte à côte, seul le côté
+où tu as commencé est copié.
+
+## Images
+
+<New in="1.0" />
+
+Une image montre l’avant et l’après, côte à côte ou l’un sur l’autre, avec un curseur entre les deux.
+
+## D’où vient une ligne
+
+- **Historique** liste les commits qui ont changé le fichier, même sous un autre nom.
+- **Blame** dit qui a changé chaque ligne en dernier, et dans quel commit.
+
+## Comparer
+
+Sélectionne deux commits, clic droit, puis **Comparer ces 2 commits**. Pour une branche, clic droit dessus dans le panneau
+de gauche, puis **Comparer avec la branche courante**.
+
+## Raccourcis
+
+<Keys rows={[
+  ['⌥Z', 'Passer les longues lignes à la ligne'],
+  ['⌥F', 'Montrer le fichier entier'],
+  ['⌘C', 'Copier le texte sélectionné'],
+  ['⌘A', 'Tout sélectionner'],
+  ['Esc', 'Fermer le diff'],
+]} />

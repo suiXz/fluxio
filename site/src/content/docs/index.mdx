@@ -1,0 +1,40 @@
+---
+title: Fluxio
+description: A fast, visual Git GUI for macOS, Linux and Windows. Free and open source.
+template: splash
+editUrl: false
+hero:
+  title: See your Git repository, and never get lost in it
+  tagline: Fluxio is a fast, visual Git client written in Rust, for macOS, Linux and Windows. Free and open source, with no account and no telemetry.
+  actions:
+    - text: Install Fluxio
+      link: /fluxio/install/
+    - text: Read the guide
+      link: /fluxio/graph/
+      variant: minimal
+---
+
+import Home from '../../components/Home.astro';
+import diff from '../../assets/shots/en/diff.webp';
+import search from '../../assets/shots/en/search.webp';
+
+<Home
+  root="/fluxio/"
+  main="Fluxio in its Lagon theme, in dark: the branches on the left, the graph of the commits in the middle, the selected commit on the right"
+  tasksTitle="What would you like to do?"
+  tasks={[
+    { title: 'Start', links: [['install/', 'Install it on my computer'], ['open-or-clone/', 'Clone my first repository'], ['graph/', 'Understand the graph'], ['first-launch/#the-three-themes', 'Choose a theme']] },
+    { title: 'Work', links: [['commit/', 'Commit some of my files'], ['branches/', 'Create a branch or change branch'], ['pull-and-push/', 'Pull or push'], ['stash/', 'Put my work aside']] },
+    { title: 'Repair', links: [['commit/#undo', 'Undo my last action'], ['branches/#put-a-branch-back', 'Put a branch back'], ['graph/#find-a-lost-commit', 'Find a lost commit'], ['pull-and-push/#force-push', 'Fix a refused push']] },
+  ]}
+  shows={[
+    { title: 'Read a change line by line', text: 'Side by side or in one column, with the changed words marked. Select text and copy it without the line numbers and the signs.', link: ['diff/', 'Read a diff'], picture: { src: diff, alt: 'A diff, side by side, with the changed words marked' } },
+    { title: 'Find the commit you are looking for', text: 'By message, by content or by file. Filters on the author, the dates and the folder add up.', link: ['search/', 'Search the history'], picture: { src: search, alt: 'A search for the word report: the commits found stay clear, the others fade' } },
+  ]}
+  themes={{
+    title: 'Three themes, in light and dark',
+    text: 'Lagon, see-through like a native Mac app, is the first one. Galet is calm and precise. Récif puts the graph in front.',
+    galet: ['Galet, in light', 'Fluxio in its Galet theme, in light'],
+    recif: ['Récif, in dark', 'Fluxio in its Récif theme, in dark'],
+  }}
+/>

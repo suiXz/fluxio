@@ -1,0 +1,53 @@
+---
+title: Read a diff
+description: Read, copy and compare changes, for text and for images.
+---
+
+import Keys from '../../components/Keys.astro';
+import New from '../../components/New.astro';
+
+Click on a file, in a commit or in your changes, to see what changed.
+
+![A diff, side by side, with the changed words marked](../../assets/shots/en/diff.webp)
+
+## Two ways to read
+
+**Unified** shows everything in one column. **Side by Side** puts the version before on the left. In both, the changed
+words are marked. The arrows go to the next or the previous hunk.
+
+## Long lines and whole files
+
+<New in="1.0" />
+
+A diff can wrap long lines, and show the whole file instead of only what is around the changes.
+
+## Copy text
+
+Select with the mouse, then copy. The line numbers and the + and − signs are left out. Side by side, only the side where
+you started is taken.
+
+## Images
+
+<New in="1.0" />
+
+An image shows before and after, side by side or one over the other, with a slider between the two.
+
+## Where a line comes from
+
+- **History** lists the commits that changed the file, even under another name.
+- **Blame** says who last changed each line, and in which commit.
+
+## Compare
+
+Select two commits, right click, then **Compare These 2 Commits**. For a branch, right click on it in the left panel, then
+**Compare with Current Branch**.
+
+## Shortcuts
+
+<Keys rows={[
+  ['⌥Z', 'Wrap long lines'],
+  ['⌥F', 'Show the whole file'],
+  ['⌘C', 'Copy the selected text'],
+  ['⌘A', 'Select everything'],
+  ['Esc', 'Close the diff'],
+]} />

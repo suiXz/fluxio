@@ -1,0 +1,64 @@
+---
+title: Open or clone a repository
+description: Open a repository in a tab, clone one from a server, or start an empty one.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Keys from '../../components/Keys.astro';
+import New from '../../components/New.astro';
+
+Each repository has its tab, and Fluxio opens the same tabs again at the next launch.
+
+## Open a repository
+
+Choose **File › Open Repository…**, or pick one of the recent repositories in a new tab.
+
+From a terminal, `fluxio` opens the repository of the current folder, and `fluxio <path>` opens another one.
+
+## Clone a repository
+
+<Steps>
+
+1. ### Give its address
+
+   Choose **Clone a repository…** in a new tab, then paste the `https` or `ssh` address.
+
+2. ### Choose the folder
+
+   Fluxio shows the path it will create.
+
+3. ### Choose what to receive
+
+   **Everything** is the safest. For a large repository, the old files can come on demand, or you can take the
+   last commits only.
+
+</Steps>
+
+![The window to clone a repository, with its address, its folder and what to receive](../../assets/shots/en/clone.webp)
+
+The clone runs in its own tab, with its progress. Stopping it removes what was received.
+
+## When the server asks who you are
+
+A card takes your user name and token, or the passphrase of your SSH key. The keychain of your system can keep them,
+and **Settings** forgets them.
+
+At the first connection to an SSH server, Fluxio shows its fingerprint and says whether it is the one that the best
+known sites publish.
+
+## Favorites
+
+<New in="1.0" />
+
+In a new tab, add a repository to your favorites with its star: they stay above the recent ones.
+
+## Shortcuts
+
+<Keys rows={[
+  ['⌘O', 'Open a repository'],
+  ['⇧⌘O', 'Clone a repository'],
+  ['⌘N', 'Start an empty repository'],
+  ['⌘T', 'New tab, with the recent repositories'],
+  ['⌘W', 'Close the tab'],
+  ['⌃Tab', 'Next tab'],
+]} />

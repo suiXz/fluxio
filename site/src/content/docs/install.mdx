@@ -1,0 +1,139 @@
+---
+title: Install Fluxio
+description: Install Fluxio on macOS, Linux or Windows, and what to do when the system warns you.
+---
+
+import { Steps, TabItem, Tabs } from '@astrojs/starlight/components';
+import New from '../../components/New.astro';
+
+Choose your system. It takes a few minutes, and macOS or Windows will ask you to confirm that you trust Fluxio.
+
+<Tabs syncKey="system">
+<TabItem label="macOS">
+
+For a Mac with an Apple chip, macOS 15 or later. Git comes with the app if you have none.
+
+<Steps>
+
+1. ### Download the .dmg file
+
+   Take `Fluxio-x.y.z-arm64.dmg` in the [latest release](https://github.com/suiXz/fluxio/releases/latest).
+
+2. ### Drag Fluxio into Applications
+
+   Open the file, then drag the icon.
+
+3. ### Open Fluxio a first time
+
+   macOS blocks it and offers to move it to the Trash. Choose **Done**.
+
+4. ### Allow it
+
+   In **System Settings › Privacy & Security**, scroll down and choose **Open Anyway**, then confirm.
+
+</Steps>
+
+:::caution[There is no “Open Anyway” button?]
+It only shows after macOS has blocked the app. Open Fluxio once more, choose **Done**, then go back to
+**Privacy & Security**. [Apple explains it too](https://support.apple.com/en-us/102445).
+:::
+
+**Uninstall.** Move Fluxio from Applications to the Trash.
+
+**The `fluxio` command.** Choose **Fluxio › Install the fluxio Command…** to open a repository from the terminal.
+
+</TabItem>
+<TabItem label="Linux">
+
+For a PC with an Intel or AMD processor, a system from 2022 or later (Ubuntu 22.04, Debian 12, Fedora…) and
+a Vulkan driver, which desktops usually have. Fluxio uses the `git` of your system.
+
+<Steps>
+
+1. ### Download the AppImage
+
+   Take `Fluxio-x.y.z-x86_64.AppImage` in the [latest release](https://github.com/suiXz/fluxio/releases/latest).
+   The whole app is in this file.
+
+2. ### Make it executable
+
+   In the properties of the file, or with `chmod +x Fluxio-*.AppImage`.
+
+3. ### Open it
+
+   If your system says that FUSE is missing, install the `fuse3` package.
+
+4. ### Add it to your menu
+
+   **Settings › General** adds Fluxio to your applications, and the `fluxio` command to your terminal.
+
+</Steps>
+
+**Uninstall.** Remove Fluxio from the menu in **Settings › General**, then delete the file.
+
+</TabItem>
+<TabItem label="Windows">
+
+For Windows 10 or 11 with an Intel or AMD processor, and [Git for Windows](https://git-scm.com/downloads/win).
+
+<Steps>
+
+1. ### Download the installer
+
+   Take `Fluxio-x.y.z-x64-setup.exe` in the [latest release](https://github.com/suiXz/fluxio/releases/latest).
+
+2. ### Open it
+
+   Windows says that it does not know the app. Choose **More info**, then **Run anyway**.
+
+3. ### Install
+
+   No administrator password is needed. The `fluxio` command works in the terminals you open next.
+
+</Steps>
+
+:::caution[There is no button to go on?]
+Some Windows 11 computers have Smart App Control turned on. It blocks the apps it does not know, and
+[Microsoft gives no way to allow a single one](https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003).
+Turning it off lowers the protection of the whole computer: we do not advise it only for Fluxio.
+:::
+
+**Uninstall.** Use **Settings › Apps** in Windows.
+
+</TabItem>
+</Tabs>
+
+## Update Fluxio
+
+<New in="1.0" />
+
+Once a day, Fluxio looks for a new version, and a badge at the right of the tabs tells you. Unless you choose
+otherwise, nothing is installed without your click. The new version takes over when you quit, or at once with
+**Restart Now**. Your tabs and your settings stay.
+
+- To look for it yourself, choose **Check for Updates…** in the Fluxio menu (☰ on Linux and Windows).
+- **Settings › General › Updates** has three choices: **Automatic** installs the new version when you quit, **Notify Me**
+  only tells you, and **On Demand** never connects by itself.
+
+From version 0.27, this update is still done by hand: install the new version over the old one, with the steps above.
+
+## Why your system warns you
+
+macOS and Windows trust an app when its maker is registered with Apple, or has a certificate that Windows knows.
+Both cost money, and Fluxio has neither. The warning says that the maker is unknown, not that something bad was found.
+
+Only download Fluxio from its [releases page](https://github.com/suiXz/fluxio/releases).
+
+## Check your download
+
+Each file of a release has a `.sha256` file next to it. Download both in the same folder, then compare.
+
+| System | Command | What to look for |
+|---|---|---|
+| macOS | `shasum -a 256 Fluxio-*.dmg` | The same code as in the `.sha256` file |
+| Linux | `sha256sum --check Fluxio-*.sha256` | `OK` |
+| Windows | `certutil -hashfile Fluxio-x.y.z-x64-setup.exe SHA256` | The same code as in the `.sha256` file |
+
+## Build it yourself
+
+For a Mac with an Intel chip, or to change Fluxio, see [how to build it](https://github.com/suiXz/fluxio#readme).

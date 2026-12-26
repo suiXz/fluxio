@@ -1,0 +1,43 @@
+---
+title: Stash
+description: Mettre des changements de côté, puis les reprendre, en entier ou fichier par fichier.
+---
+
+import New from '../../../components/New.astro';
+
+Un stash garde de côté tes modifications en cours, par exemple pour changer de branche avec des fichiers propres.
+
+![Un stash choisi dans le graphe, avec ses fichiers à droite](../../../assets/shots/fr/stash.webp)
+
+## Mettre tes changements de côté
+
+Clique sur **Stash** dans la barre du haut, et donne-lui un nom pour le retrouver plus tard. Tout ce qui n’est pas commité
+y va.
+
+Pour ne mettre de côté que certains fichiers, sélectionne-les dans **Modifications en cours**, puis clic droit et
+**Stash…**
+
+## Les reprendre
+
+**Pop**, dans la barre du haut, ramène le stash le plus récent et le retire de la liste.
+
+Pour un autre, clic droit dessus, dans le graphe ou le panneau de gauche :
+
+- **Pop** le ramène et le retire.
+- **Apply** le ramène et le garde.
+- **Drop…** le supprime. **Annuler** le ramène.
+
+Si les mêmes lignes ont changé depuis, git s’arrête sur un conflit. Le stash est alors gardé.
+
+## Ne reprendre que certains fichiers
+
+<New in="1.0" />
+
+Clique sur un stash pour voir ses fichiers, puis **Reprendre** sur ceux que tu veux. Ils rejoignent tes modifications, et
+le stash reste entier.
+
+## Renommer un stash
+
+<New in="1.0" />
+
+Clique dessus, puis **Renommer…** dans le panneau de droite. Sa place dans la liste ne change pas.

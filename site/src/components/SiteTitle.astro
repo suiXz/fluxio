@@ -1,0 +1,37 @@
+---
+import Default from '@astrojs/starlight/components/SiteTitle.astro';
+
+const french = Astro.currentLocale === 'fr';
+const root = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${french ? 'fr/' : ''}`;
+const links = french
+  ? [['install', 'Installer'], ['graph', 'Guide'], ['whats-new', 'Nouveautés']]
+  : [['install', 'Install'], ['graph', 'Guide'], ['whats-new', 'What’s new']];
+---
+
+<Default />
+<nav aria-label="Site">
+  {links.map(([slug, label]) => <a href={`${root}${slug}/`}>{label}</a>)}
+</nav>
+
+<style>
+  nav {
+    display: none;
+    gap: 1.25rem;
+    margin-inline-start: 1.5rem;
+  }
+  a {
+    align-self: center;
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  a:hover {
+    color: var(--sl-color-white);
+  }
+  @media (min-width: 72rem) {
+    nav {
+      display: flex;
+    }
+  }
+</style>
