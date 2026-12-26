@@ -128,6 +128,7 @@ impl Fixture {
             folder: self.root.join("copy"),
             submodules: true,
             scope: Default::default(),
+            without_folders: false,
             profile: None,
         };
         let program = self.program.clone();

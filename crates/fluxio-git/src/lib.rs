@@ -45,6 +45,7 @@ pub mod server;
 pub mod share_hooks;
 pub mod signature;
 pub mod signing;
+pub mod sparse;
 pub mod ssh_keys;
 mod submodule;
 mod take_from_stash;
@@ -73,7 +74,8 @@ use fluxio_core::{
     ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, DiffSource, FileBlame,
     FileChange, FileContent, FileDiff, FileRevision, FileVersions, GitRef, Head, HookSet,
     MessageTemplate, Operation, ReadError, RebasePlan, ReflogEntry, Remote, RepositoryReader,
-    Submodule, SubmoduleLog, TagInfo, Tracking, TreeEntry, WithoutLines, WorkingChanges, Worktree,
+    SparseTree, Submodule, SubmoduleLog, TagInfo, Tracking, TreeEntry, WithoutLines,
+    WorkingChanges, Worktree,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -213,6 +215,14 @@ impl RepositoryReader for GixRepository {
 
     fn is_shallow(&self) -> bool {
         self.local().is_shallow().unwrap_or_default()
+    }
+
+    fn sparse_tree(&self) -> Result<Option<SparseTree>, ReadError> {
+        sparse::sparse_tree(&self.reopened()?)
+    }
+
+    fn all_paths(&self) -> Result<Vec<String>, ReadError> {
+        sparse::all_paths(&self.local())
     }
 
     fn find_in_messages(

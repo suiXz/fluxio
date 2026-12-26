@@ -184,6 +184,7 @@ impl UndoKind {
             | GitAction::RemoveRemote { .. }
             | GitAction::Fetch { .. }
             | GitAction::Deepen { .. }
+            | GitAction::ChooseFolders { .. }
             | GitAction::Pull { .. }
             | GitAction::Push { .. }
             | GitAction::ForcePush { .. }

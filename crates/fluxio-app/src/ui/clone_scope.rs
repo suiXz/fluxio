@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU32;
 
-use fluxio_git::create::CloneScope;
+use fluxio_git::create::{CloneRequest, CloneScope};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{AnyElement, App, Context, Entity, TestSupportExt, Window, div, prelude::*};
@@ -139,11 +139,12 @@ impl ScopeChoice {
 }
 
 /// What a clone that leaves something out receives, said while it runs.
-pub(super) fn told(scope: CloneScope) -> Option<String> {
-    match scope {
+pub(super) fn told(request: &CloneRequest) -> Option<String> {
+    let scope = match request.scope {
         CloneScope::Everything => None,
-        CloneScope::LastCommits(count) => {
-            Some(t!("clone.scope.last_told", count = count).into_owned())
-        }
-    }
+        CloneScope::LastCommits(count) => Some(t!("clone.scope.last_told", count = count)),
+    };
+    let folders = request.without_folders.then(|| t!("clone.folders_told"));
+    let told: Vec<_> = [scope, folders].into_iter().flatten().collect();
+    (!told.is_empty()).then(|| told.join(". "))
 }

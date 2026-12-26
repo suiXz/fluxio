@@ -5,6 +5,7 @@ pub mod column_widths;
 pub mod diff_rows;
 pub mod file_selection;
 pub mod file_tree;
+pub mod folder_choice;
 pub mod format;
 pub mod geometry;
 pub mod graph_column;

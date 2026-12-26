@@ -472,7 +472,7 @@ impl Render for CloneView {
                                     .text_color(muted)
                                     .child(from),
                             )
-                            .children(told(self.request.scope).map(|text| {
+                            .children(told(&self.request).map(|text| {
                                 div()
                                     .id("clone-scope")
                                     .test_support()

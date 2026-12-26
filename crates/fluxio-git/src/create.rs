@@ -29,6 +29,8 @@ pub struct CloneRequest {
     pub folder: PathBuf,
     pub submodules: bool,
     pub scope: CloneScope,
+    /// Only the files of the root come on the disk: the folders are chosen next.
+    pub without_folders: bool,
     /// Who works in it, when it is not the user that git knows.
     pub profile: Option<ProfileConfig>,
 }
@@ -108,6 +110,9 @@ impl Creator {
         command.env("LANGUAGE", "en").args(["clone", "--progress"]);
         if request.submodules {
             command.arg("--recurse-submodules");
+        }
+        if request.without_folders {
+            command.arg("--sparse");
         }
         if let CloneScope::LastCommits(count) = request.scope {
             // With a single branch, the others would never come. Git copies the whole of a folder

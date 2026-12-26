@@ -39,6 +39,7 @@ fn fixture() -> Fixture {
         folder: base.join("copy"),
         submodules: false,
         scope: CloneScope::LastCommits(NonZeroU32::new(2).unwrap()),
+        without_folders: false,
         profile: None,
     };
     let creator = Creator {

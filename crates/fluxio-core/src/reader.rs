@@ -12,6 +12,7 @@ use crate::operation::Operation;
 use crate::rebase::RebasePlan;
 use crate::reflog::ReflogEntry;
 use crate::refs::{GitRef, Head, Remote, TagInfo, Tracking};
+use crate::sparse::SparseTree;
 use crate::submodule::{Submodule, SubmoduleLog};
 use crate::tree::{FileContent, TreeEntry};
 use crate::versions::{DiffSource, FileVersions};
@@ -94,6 +95,14 @@ pub trait RepositoryReader: Send + Sync {
     /// Whether the start of the history was never received.
     fn is_shallow(&self) -> bool {
         false
+    }
+    /// The folders that are not on the disk; nothing when all are.
+    fn sparse_tree(&self) -> Result<Option<SparseTree>, ReadError> {
+        Ok(None)
+    }
+    /// Path of every file and submodule that git follows, on the disk or not.
+    fn all_paths(&self) -> Result<Vec<String>, ReadError> {
+        Ok(Vec::new())
     }
     /// The commits of `ids` whose whole message contains `lowercase`, whatever its case; ends early
     /// once `cancelled` is set.

@@ -249,6 +249,7 @@ impl Git {
             | GitAction::RemoveRemote { .. }
             | GitAction::Fetch { .. }
             | GitAction::Deepen { .. }
+            | GitAction::ChooseFolders { .. }
             | GitAction::Stage { .. }
             | GitAction::Unstage { .. }
             | GitAction::Patch { .. }

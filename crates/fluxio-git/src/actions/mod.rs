@@ -177,6 +177,11 @@ pub enum GitAction {
         remote: String,
         whole: bool,
     },
+    /// Keeps only these folders on the disk, with the files of the root; all of them when none is
+    /// given.
+    ChooseFolders {
+        folders: Option<Vec<String>>,
+    },
     /// Fetches from the remote, then brings the commits of the followed branch to the current one.
     Pull {
         branch: String,

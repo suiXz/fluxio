@@ -18,7 +18,7 @@ use super::commands::{RepoCommand, item_of, pull_mode_name};
 use super::repo_view::RepoView;
 use super::shell;
 use super::theme::skin;
-use super::{icons, zoomed};
+use super::{folders_prompt, icons, zoomed};
 use crate::i18n::current_language;
 use crate::model::branch_state::BranchState;
 use crate::model::skin::ActionStyle;
@@ -191,6 +191,7 @@ fn place(view: &RepoView, cx: &Context<RepoView>) -> impl IntoElement {
                 .text_color(muted)
                 .child(text)
         }))
+        .children(folders_prompt::pill(view, cx))
 }
 
 /// Says that git is at work, once it takes time; what uses the network can be stopped.
