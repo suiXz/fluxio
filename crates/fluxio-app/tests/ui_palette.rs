@@ -763,3 +763,19 @@ fn a_renamed_file_keeps_its_history(cx: &mut TestAppContext) {
         assert_eq!(history.path(), "before.txt");
     });
 }
+
+#[gpui_kit::test]
+fn the_keys_work_in_a_repository_without_commits(cx: &mut TestAppContext) {
+    let f = blank(cx);
+    let root = f.demo.with_file_name("new");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    cx.update_window(f.handle, |_, window, cx| {
+        f.workspace
+            .update(cx, |w, cx| w.open_recent(&root, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    f.press(cx, "secondary-p");
+    assert!(f.is_open(cx));
+}
