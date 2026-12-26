@@ -271,7 +271,8 @@ pub(super) fn render_row(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElem
     let content = CellContent {
         node: NodeStyle::Working,
         dotted: snapshot.working_dotted(),
-        dimmed: false,
+        opacity: view.working_opacity(),
+        bright: view.bright_line().filter(|_| view.is_working_faded()),
     };
     let (muted, entity) = (muted_on(view.on_working(), cx), cx.entity().downgrade());
     row_frame(

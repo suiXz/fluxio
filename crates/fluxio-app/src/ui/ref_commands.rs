@@ -37,6 +37,9 @@ pub enum RefAction {
     Hide,
     Show,
     ShowOnly,
+    /// Keeps the branch in the first column of the graph.
+    Pin,
+    Unpin,
     Compare,
     CompareWithNow,
     Reflog,
@@ -123,6 +126,8 @@ impl RefAction {
             RefAction::Hide => t!("refs_menu.hide", locale = language),
             RefAction::Show => t!("refs_menu.show", locale = language),
             RefAction::ShowOnly => t!("refs_menu.show_only", locale = language),
+            RefAction::Pin => t!("refs_menu.pin", locale = language),
+            RefAction::Unpin => t!("refs_menu.unpin", locale = language),
             RefAction::Compare => t!("refs_menu.compare_with_head", locale = language),
             RefAction::CompareWithNow => t!("compare.with_now", locale = language),
             RefAction::Reflog => t!("reflog.menu_branch", locale = language, name = name),
@@ -188,7 +193,12 @@ impl RepoView {
         ) {
             last.push(RefAction::Reflog);
         }
-        groups.push(self.all_of(git_ref, [hide, RefAction::ShowOnly]));
+        let pin = is_branch(git_ref).then(|| match self.is_pinned(git_ref) {
+            true => RefAction::Unpin,
+            false => RefAction::Pin,
+        });
+        let shown = pin.into_iter().chain([hide, RefAction::ShowOnly]);
+        groups.push(self.all_of(git_ref, shown));
         groups.push(self.all_of(git_ref, last));
         groups
     }
@@ -327,6 +337,8 @@ impl RepoView {
             RefAction::Hide => self.hide_ref(name, cx),
             RefAction::Show => self.show_ref(name, cx),
             RefAction::ShowOnly => self.show_only_ref(name, cx),
+            RefAction::Pin => self.pin(Some(git_ref.full_name.clone()), cx),
+            RefAction::Unpin => self.pin(None, cx),
             RefAction::Compare => self.compare_with_head(&git_ref.full_name, cx),
             RefAction::CompareWithNow => {
                 self.compare_with_now(git_ref.target.clone(), git_ref.name.clone(), cx)

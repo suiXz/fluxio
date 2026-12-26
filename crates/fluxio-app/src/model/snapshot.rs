@@ -62,6 +62,28 @@ pub struct RepoSnapshot {
     in_head: OnceLock<HashSet<CommitId>>,
     /// Row of the uncommitted changes, above the first commit; `rows` does not count it.
     working: Option<GraphRow>,
+    /// Full name of the branch that keeps the first column.
+    pinned: Option<String>,
+}
+
+/// What the user asked of the graph: none of it changes the history.
+#[derive(Clone, Default)]
+struct Shown {
+    hidden: HashSet<String>,
+    /// The whole ordered history, when some of it is hidden.
+    all: Option<Arc<Vec<Commit>>>,
+    working: bool,
+    pinned: Option<String>,
+}
+
+/// The commits of a branch on its own line of the graph, down to where it meets another one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BranchLine {
+    pub lane: usize,
+    /// Its commits, from the tip.
+    pub rows: BTreeSet<usize>,
+    /// The row where it ends: the commit of the other line it meets, or its own last one.
+    pub end: usize,
 }
 
 impl RepoSnapshot {
@@ -72,7 +94,7 @@ impl RepoSnapshot {
         // Settings that cannot be read only hide how far the remotes are.
         let tracking = reader.tracking().unwrap_or_default();
         let branches = Arc::new(branch_states(tracking, &refs, &head, &commits));
-        let mut snapshot = Self::build(head, refs, commits, branches, HashSet::new(), None, false);
+        let mut snapshot = Self::build(head, refs, commits, branches, Shown::default());
         snapshot.operation = reader.operation().unwrap_or_default();
         // A tag that cannot be read still shows as a ref, only without its message.
         snapshot.tags = Arc::new(reader.tags().unwrap_or_default());
@@ -100,14 +122,23 @@ impl RepoSnapshot {
             true => (all.as_ref().clone(), None),
             false => (reachable(&all, &self.refs, &hidden, &self.head), Some(all)),
         };
+        let shown = Shown {
+            hidden,
+            all,
+            working: self.has_working(),
+            pinned: self.pinned.clone(),
+        };
+        self.rebuilt(commits, shown)
+    }
+
+    /// The same repository with other commits shown, or shown in another way.
+    fn rebuilt(&self, commits: Vec<Commit>, shown: Shown) -> Self {
         let mut snapshot = Self::build(
             self.head.clone(),
             self.refs.clone(),
             commits,
             self.branches.clone(),
-            hidden,
-            all,
-            self.has_working(),
+            shown,
         );
         snapshot.operation = self.operation.clone();
         snapshot.tags = self.tags.clone();
@@ -117,28 +148,72 @@ impl RepoSnapshot {
         snapshot
     }
 
+    fn shown(&self) -> Shown {
+        Shown {
+            hidden: self.hidden.clone(),
+            all: self.all.clone(),
+            working: self.has_working(),
+            pinned: self.pinned.clone(),
+        }
+    }
+
+    /// The same history with the branch of this full name in the first column, whatever is checked
+    /// out; a branch that is not there pins nothing.
+    pub fn with_pinned(mut self, pinned: Option<&str>) -> Self {
+        let pinned = pinned.filter(|name| self.refs.iter().any(|r| r.full_name == **name));
+        if pinned == self.pinned.as_deref() {
+            return self;
+        }
+        let shown = Shown {
+            pinned: pinned.map(str::to_owned),
+            ..self.shown()
+        };
+        let commits = std::mem::take(&mut self.commits);
+        self.rebuilt(commits, shown)
+    }
+
+    /// Full name of the branch that keeps the first column.
+    pub fn pinned(&self) -> Option<&str> {
+        self.pinned.as_deref()
+    }
+
+    /// The line of the branch whose last commit is `tip`; none when the graph does not show it.
+    pub fn branch_line(&self, tip: &CommitId) -> Option<BranchLine> {
+        let mut row = self.row_of(tip)?;
+        let lane = self.rows[row].lane;
+        let mut rows = BTreeSet::from([row]);
+        loop {
+            let parent = self.commits[row].parents.first();
+            let Some(next) = parent.and_then(|id| self.row_of(id)) else {
+                return Some(BranchLine {
+                    lane,
+                    rows,
+                    end: row,
+                });
+            };
+            if self.rows[next].lane != lane {
+                return Some(BranchLine {
+                    lane,
+                    rows,
+                    end: next,
+                });
+            }
+            row = next;
+            rows.insert(row);
+        }
+    }
+
     /// The same history with or without the row of the uncommitted changes.
-    pub fn with_working(self, working: bool) -> Self {
+    pub fn with_working(mut self, working: bool) -> Self {
         if working == self.has_working() {
             return self;
         }
-        let (operation, tags, worktrees) = (self.operation, self.tags, self.worktrees);
-        let (submodules, remotes) = (self.submodules, self.remotes);
-        let mut snapshot = Self::build(
-            self.head,
-            self.refs,
-            self.commits,
-            self.branches,
-            self.hidden,
-            self.all,
+        let shown = Shown {
             working,
-        );
-        snapshot.operation = operation;
-        snapshot.tags = tags;
-        snapshot.worktrees = worktrees;
-        snapshot.submodules = submodules;
-        snapshot.remotes = remotes;
-        snapshot
+            ..self.shown()
+        };
+        let commits = std::mem::take(&mut self.commits);
+        self.rebuilt(commits, shown)
     }
 
     /// Whether a remote branch has this commit.
@@ -227,16 +302,28 @@ impl RepoSnapshot {
         refs: Vec<GitRef>,
         commits: Vec<Commit>,
         branches: Arc<HashMap<String, BranchState>>,
-        hidden: HashSet<String>,
-        all: Option<Arc<Vec<Commit>>>,
-        working: bool,
+        shown: Shown,
     ) -> Self {
+        let Shown {
+            hidden,
+            all,
+            working,
+            pinned,
+        } = shown;
         let visible: Vec<GitRef> = refs
             .iter()
             .filter(|r| !hidden.contains(&r.name))
             .cloned()
             .collect();
-        let mut graph = GraphBuilder::new(head.target());
+        let tip = refs
+            .iter()
+            .find(|r| Some(&r.full_name) == pinned.as_ref())
+            .map(|r| &r.target)
+            .filter(|tip| commits.iter().any(|c| c.id == **tip));
+        let mut graph = match tip {
+            Some(tip) => GraphBuilder::pinned(tip, head.target()),
+            None => GraphBuilder::new(head.target()),
+        };
         // Laid out first, on HEAD's commit: it takes the lane kept for HEAD.
         let working = working.then(|| {
             let parent = head
@@ -285,6 +372,7 @@ impl RepoSnapshot {
             all,
             in_head: OnceLock::new(),
             working,
+            pinned,
         }
     }
 

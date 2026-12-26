@@ -12,6 +12,7 @@ use rust_i18n::t;
 
 use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
 use super::branch_drop;
+use super::branch_hover;
 use super::column_resize::{HANDLE, handle, measure, tracker};
 use super::graph_cell::{CellContent, NodeStyle, graph_cell};
 use super::icons;
@@ -485,7 +486,7 @@ fn branch_menus(
 pub(super) fn row_frame(
     view: &RepoView,
     row: &GraphRow,
-    content: CellContent,
+    content: CellContent<'_>,
     text: SharedString,
     selected: bool,
     cx: &App,
@@ -570,10 +571,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         .into();
     let selected = view.is_chosen(row);
     // The commits a search did not find step back; the lines of the graph stay whole.
-    let dimmed = !selected
-        && view
-            .search()
-            .is_some_and(|search| search.is_active() && !search.is_match(row));
+    let opacity = view.row_opacity(row);
     let lane = snapshot.rows[row].lane;
     let node = if snapshot.is_stash(row) {
         NodeStyle::Stash
@@ -625,7 +623,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             true => row.bg(selection(cx)),
             false => row.hover(move |row| row.bg(hover)),
         })
-        .children(lane_band(view, row, lane, selected, cx))
+        .children(lane_band(view, row, lane, selected, cx).filter(|_| !view.is_faded(row)))
         .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
             view.list_focus.focus(window, cx);
             view.click_row(row, event.modifiers(), cx);
@@ -634,7 +632,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             div()
                 .flex_none()
                 .h_full()
-                .when(dimmed, |cell| cell.opacity(DIMMED))
+                .when_some(opacity, |cell, opacity| cell.opacity(opacity))
                 .child(refs_cell(
                     row,
                     &snapshot.labels[row],
@@ -649,7 +647,8 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             let content = CellContent {
                 node,
                 dotted: snapshot.dotted(row),
-                dimmed,
+                opacity,
+                bright: view.bright_line(),
             };
             graph_cell(
                 row,
@@ -663,7 +662,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             message_cell(summary, cx)
                 .id(("commit-message", row))
                 .test_support()
-                .when(dimmed, |cell| cell.opacity(DIMMED)),
+                .when_some(opacity, |cell, opacity| cell.opacity(opacity)),
         )
         .children(shown_columns(columns).map(|c| {
             div()
@@ -674,6 +673,9 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 .ml(zoomed(COLUMN_GAP))
                 .truncate()
                 .text_color(muted)
+                .when_some(opacity.filter(|_| view.is_faded(row)), |cell, opacity| {
+                    cell.opacity(opacity)
+                })
                 .child(optional_text(c.column))
         }))
         .on_mouse_down(
@@ -815,7 +817,14 @@ fn refs_cell(
             .child(Icon::new(icon).xsmall())
     };
     let current = is_head.then_some(("label-current", icons::CURRENT));
-    let places = places(&first.kind);
+    let has_pin = labels
+        .iter()
+        .filter_map(|label| view.label_ref(label))
+        .any(|branch| view.is_pinned(&branch));
+    let mut places = places(&first.kind);
+    if has_pin {
+        places.insert(0, ("label-pin", icons::PINNED));
+    }
     let shown = places.len() + usize::from(is_head) + usize::from(busy.is_some());
     let name_room = width - 16. - 2. * LABEL_PADDING - shown as f32 * LABEL_ICON;
     let outlined = skin(cx).labels == LabelStyle::Outlined;
@@ -868,6 +877,7 @@ fn refs_cell(
                     label.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 })
                 .when_some(branch, |label, branch| {
+                    let label = branch_hover::hoverable(label, &branch, view_for_drop.clone());
                     branch_drop::draggable(label, &branch, is_target, view_for_drop, cx)
                 })
                 .on_click(move |event: &ClickEvent, window, cx| {

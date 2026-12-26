@@ -348,6 +348,7 @@ impl SettingsView {
             Page::Appearance => {
                 let mut rows = vec![appearance_row(cx)];
                 rows.extend(shell::shows_desktop(cx).then(|| transparency_row(&self.slider, cx)));
+                rows.push(hover_row(cx));
                 vec![rows]
             }
             Page::Git => vec![
@@ -556,6 +557,19 @@ fn submodules_row(cx: &App) -> AnyElement {
     form::row(
         t!("settings.submodules.label"),
         note(t!("settings.submodules.note")),
+        control,
+        cx,
+    )
+}
+
+fn hover_row(cx: &App) -> AnyElement {
+    let on = !Settings::load(&settings_dir(cx)).hover_dims_nothing;
+    let control = form::switch("settings-hover", on, |on, _, cx| {
+        change(cx, |settings| settings.hover_dims_nothing = !on)
+    });
+    form::row(
+        t!("settings.hover.label"),
+        note(t!("settings.hover.note")),
         control,
         cx,
     )
