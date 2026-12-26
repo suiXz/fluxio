@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use fluxio_app::model::column_widths::{ColumnWidths, SizedColumn};
-use fluxio_app::settings::{Appearance, Column, Columns, DiffLayout, Language, Settings, SkinName};
+use fluxio_app::settings::{
+    Appearance, Column, Columns, DiffLayout, FileLayout, Language, Settings, SkinName,
+};
 use tempfile::TempDir;
 
 const FILE: &str = "settings.json";
@@ -201,6 +203,18 @@ fn diff_layout_is_saved() {
     assert_eq!(Settings::load(dir.path()).diff_layout, DiffLayout::Split);
     let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
     assert!(text.contains(r#""diff_layout": "split""#), "{text}");
+}
+
+#[test]
+fn files_are_a_list_by_default_and_the_choice_is_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(Settings::load(dir.path()).file_layout, FileLayout::List);
+    let settings = Settings {
+        file_layout: FileLayout::Tree,
+        ..Settings::default()
+    };
+    settings.save(dir.path()).unwrap();
+    assert_eq!(Settings::load(dir.path()).file_layout, FileLayout::Tree);
 }
 
 #[test]

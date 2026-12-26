@@ -38,6 +38,7 @@ use super::commit_form::{CommitForm, CommitPush};
 use super::connections::ssh_folder;
 use super::diff_view::{self, DiffDocument, SearchedText};
 use super::file_history::FileHistory;
+use super::file_tree::FileFolders;
 use super::history_search::{self, LastSearch, SearchUi};
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
@@ -196,6 +197,7 @@ pub struct RepoView {
     /// The commit list, or what takes its place.
     pub(super) center: Center,
     diff_layout: DiffLayout,
+    pub(super) folders: FileFolders,
     pub(super) diff_scroll: VirtualListScrollHandle,
     pub(super) _blame_load: Option<Task<()>>,
     pub(super) blame_scroll: VirtualListScrollHandle,
@@ -311,6 +313,7 @@ impl RepoView {
             resizing: None,
             list_width: None,
             diff_layout: settings.diff_layout,
+            folders: FileFolders::new(settings.file_layout),
             state: LoadState::Loading,
             refresh_error: None,
             snapshot: None,
@@ -471,6 +474,7 @@ impl RepoView {
         self.columns = settings.columns;
         self.column_widths = settings.column_widths;
         self.set_diff_layout(settings.diff_layout, cx);
+        self.set_file_layout(settings.file_layout, cx);
         if let Some(Prompt::Name(prompt)) = &self.prompt {
             prompt.focus(window, cx);
         } else if let Some(Prompt::Tag(prompt)) = &self.prompt {
@@ -673,14 +677,28 @@ impl RepoView {
 
     /// Shows the diff of one file of the selected commit in place of the commit list.
     pub fn open_diff(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
-        let source = match &self.comparison {
+        if let Some(source) = self.listed_source() {
+            self.show_diff(path, source, window, cx);
+        }
+    }
+
+    /// The versions that the files listed for a commit, or a comparison, are between.
+    fn listed_source(&self) -> Option<DiffSource> {
+        Some(match &self.comparison {
             Some(c) => DiffSource::Between(c.base.clone(), c.target.clone()),
-            None => match self.selected_commit_id() {
-                Some(id) => DiffSource::Commit(id),
-                None => return,
-            },
+            None => DiffSource::Commit(self.selected_commit_id()?),
+        })
+    }
+
+    /// The file of the side panel whose diff is shown, and its group when it is not committed.
+    pub(super) fn open_file(&self) -> Option<(&str, Option<ChangeArea>)> {
+        let open = self.center.diff()?;
+        let area = match open.source {
+            DiffSource::Working(area) => Some(area),
+            _ if self.listed_source().as_ref() == Some(&open.source) => None,
+            _ => return None,
         };
-        self.show_diff(path, source, window, cx);
+        Some((&open.path, area))
     }
 
     /// Shows one file's diff in place of the commit list.
@@ -703,6 +721,7 @@ impl RepoView {
             searched,
             current_find: 0,
         });
+        self.leave_folder();
         self.line_selection.clear();
         self.code_selection.clear();
         self.diff_scroll = VirtualListScrollHandle::new();
@@ -1674,6 +1693,10 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_undo_last))
                     .on_action(cx.listener(Self::on_extend_files_down))
                     .on_action(cx.listener(Self::on_extend_files_up))
+                    .on_action(cx.listener(Self::on_next_file))
+                    .on_action(cx.listener(Self::on_previous_file))
+                    .on_action(cx.listener(Self::on_fold_folder))
+                    .on_action(cx.listener(Self::on_unfold_folder))
                     .on_action(cx.listener(Self::on_show_reflog))
                     .on_action(cx.listener(Self::on_search))
                     .on_action(cx.listener(Self::on_focus_refs_filter))

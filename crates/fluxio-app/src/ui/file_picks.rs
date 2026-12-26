@@ -10,6 +10,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::{ExtendDown, ExtendUp};
+use super::file_tree::FilePlace;
 use super::ignoring;
 use super::repo_view::{DiffSource, RepoView};
 use super::theme::{selection, skin};
@@ -98,7 +99,7 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let files = self.working.files(area);
+        let files = &self.shown_files(FilePlace::Group(area));
         let Some(index) = files.iter().position(|file| file.path == path) else {
             return;
         };
@@ -125,11 +126,11 @@ impl RepoView {
             return;
         };
         let mut chosen = self.working.selection.clone();
-        let Some(path) = chosen.step(self.working.files(area), down) else {
+        let Some(path) = chosen.step(&self.shown_files(FilePlace::Group(area)), down) else {
             return;
         };
         self.working.selection = chosen;
-        self.scroll_to_file(area, &path);
+        self.scroll_to_file(FilePlace::Group(area), &path);
         self.show_diff(path, DiffSource::Working(area), window, cx);
         cx.notify();
     }
@@ -170,7 +171,18 @@ impl RepoView {
         if files.len() < 2 {
             return self.ask_discard(Some(path), window, cx);
         }
-        let files: Vec<FileChange> = files.into_iter().cloned().collect();
+        let files = files.into_iter().cloned().collect();
+        self.discard_several(files, window, cx);
+    }
+
+    /// Asks before losing the unstaged changes of several files, except those in conflict.
+    pub(super) fn discard_several(
+        &mut self,
+        mut files: Vec<FileChange>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        files.retain(|file| file.status != ChangeStatus::Conflicted);
         let label = files_label(files.len());
         let title = t!("discard.some.title", files = label).into_owned();
         let text = t!("discard.all.text", files = label).into_owned();
@@ -216,19 +228,8 @@ impl RepoView {
         taken
     }
 
-    fn can_stash(&self, file: &FileChange) -> bool {
+    pub(super) fn can_stash(&self, file: &FileChange) -> bool {
         file.status != ChangeStatus::Conflicted && !self.is_submodule(&file.path)
-    }
-
-    fn scroll_to_file(&self, area: ChangeArea, path: &str) {
-        let files = self.working.files(area);
-        let scroll = match area {
-            ChangeArea::Unstaged => &self.files_scroll,
-            ChangeArea::Staged => &self.staged_scroll,
-        };
-        if let Some(index) = files.iter().position(|file| file.path == path) {
-            scroll.scroll_to_item(index, gpui_kit::ScrollStrategy::Nearest);
-        }
     }
 }
 

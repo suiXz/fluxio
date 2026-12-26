@@ -28,6 +28,7 @@ pub struct Settings {
     pub appearance: Appearance,
     pub theme: SkinName,
     pub diff_layout: DiffLayout,
+    pub file_layout: FileLayout,
     /// Applications files and folders are opened with; `None` until the user picks one.
     pub editor: Option<String>,
     pub terminal: Option<String>,
@@ -93,6 +94,7 @@ impl Default for Settings {
             appearance: Appearance::default(),
             theme: SkinName::default(),
             diff_layout: DiffLayout::default(),
+            file_layout: FileLayout::default(),
             editor: None,
             terminal: None,
             git: None,
@@ -216,6 +218,15 @@ pub enum DiffLayout {
     #[default]
     Unified,
     Split,
+}
+
+/// How the changed files are laid out: one list, or their folders.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileLayout {
+    #[default]
+    List,
+    Tree,
 }
 
 /// Optional columns of the commit list.

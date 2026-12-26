@@ -309,3 +309,103 @@ fn the_chosen_files_are_only_discarded_once_confirmed(cx: &mut TestAppContext) {
     assert_eq!(fixture.status().len(), 5);
     assert!(!fixture.repo.join("new/n.txt").exists());
 }
+
+/// New files in `src/ui/table` and in `src`, shown in their folders.
+fn open_in_folders(cx: &mut TestAppContext) -> Fixture {
+    let fixture = open(cx);
+    common::resize(cx, fixture.handle, 1200., 1200.);
+    for path in ["src/ui/table/cell.rs", "src/ui/table/row.rs", "src/main.rs"] {
+        write(&fixture.repo, path, "new\n");
+    }
+    fixture.settle(cx);
+    fixture.plain(cx, "files-as-tree");
+    fixture
+}
+
+/// Position of `path` among the files not staged yet.
+fn unstaged(path: &str) -> (&'static str, usize) {
+    let files = [
+        "a.txt",
+        "b.txt",
+        "c.txt",
+        "d.txt",
+        "new/n.txt",
+        "src/main.rs",
+        "src/ui/table/cell.rs",
+        "src/ui/table/row.rs",
+    ];
+    let place = files.iter().position(|file| *file == path);
+    ("unstaged-file", place.unwrap())
+}
+
+#[gpui_kit::test]
+fn a_folder_of_the_tree_stages_and_unstages_its_files(cx: &mut TestAppContext) {
+    let fixture = open_in_folders(cx);
+    assert_eq!(
+        fixture.label(cx, "unstaged-folder:src").as_deref(),
+        Some("src, 3 files")
+    );
+    assert_eq!(fixture.label(cx, "unstaged-folder:src/ui"), None, "one row");
+    fixture.plain(cx, "stage-folder:src/ui/table");
+    fixture.settle(cx);
+    let staged = ["A  src/ui/table/cell.rs", "A  src/ui/table/row.rs"];
+    let status = fixture.status();
+    assert!(staged.iter().all(|line| status.iter().any(|s| s == line)));
+    assert!(status.iter().any(|line| line == "?? src/main.rs"));
+    fixture.plain(cx, "unstage-folder:src/ui/table");
+    fixture.settle(cx);
+    assert!(!fixture.status().iter().any(|line| line.starts_with('A')));
+}
+
+#[gpui_kit::test]
+fn a_range_follows_the_tree_without_the_folded_folders(cx: &mut TestAppContext) {
+    let fixture = open_in_folders(cx);
+    // Folders first: new/n.txt, then src/ui/table, then src/main.rs.
+    fixture.plain(cx, unstaged("new/n.txt"));
+    fixture.click(cx, unstaged("src/main.rs"), SHIFT);
+    assert_eq!(fixture.counts(cx), (4, 0));
+    fixture.plain(cx, "unstaged-folder:src/ui/table");
+    assert_eq!(fixture.counts(cx), (2, 0), "none is chosen out of sight");
+    fixture.plain(cx, unstaged("new/n.txt"));
+    fixture.click(cx, unstaged("src/main.rs"), SHIFT);
+    assert_eq!(fixture.counts(cx), (2, 0));
+}
+
+#[gpui_kit::test]
+fn arrows_go_through_the_files_and_fold_their_folders(cx: &mut TestAppContext) {
+    let fixture = open_in_folders(cx);
+    fixture.plain(cx, unstaged("new/n.txt"));
+    fixture.press(cx, "down");
+    assert_eq!(
+        fixture.open_file(cx).as_deref(),
+        Some("src/ui/table/cell.rs")
+    );
+    assert_eq!(fixture.counts(cx), (1, 0));
+    fixture.press(cx, "left");
+    assert_eq!(fixture.label(cx, unstaged("src/ui/table/cell.rs")), None);
+    fixture.press(cx, "right");
+    assert!(
+        fixture
+            .label(cx, unstaged("src/ui/table/cell.rs"))
+            .is_some()
+    );
+    fixture.press(cx, "left");
+    fixture.press(cx, "down");
+    assert_eq!(fixture.open_file(cx).as_deref(), Some("src/main.rs"));
+    fixture.press(cx, "up");
+    assert_eq!(fixture.open_file(cx).as_deref(), Some("new/n.txt"));
+    fixture.plain(cx, "files-as-list");
+    fixture.press(cx, "up");
+    assert_eq!(fixture.open_file(cx).as_deref(), Some("d.txt"));
+}
+
+#[gpui_kit::test]
+fn a_folder_is_discarded_after_a_question(cx: &mut TestAppContext) {
+    let fixture = open_in_folders(cx);
+    fixture.choose(cx, "unstaged-folder:src", "Discard…");
+    fixture.plain(cx, "prompt-confirm");
+    fixture.settle(cx);
+    let status = fixture.status();
+    assert!(!status.iter().any(|line| line.contains("src/")));
+    assert!(status.iter().any(|line| line.contains("new/n.txt")));
+}

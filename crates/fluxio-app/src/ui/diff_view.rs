@@ -19,6 +19,7 @@ use super::detail_panel::lfs_mark;
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::line_staging::{LinePosition, hunk_button, margin_button, selection_bar};
 use super::repo_view::RepoView;
+use super::switch::switch;
 use super::theme::{code_font, rgb_hex, skin};
 use super::{scrolling, zoomed};
 use crate::model::diff_rows::{changed_words, pair_lines};
@@ -34,8 +35,8 @@ pub const MAX_HIGHLIGHTED_LINES: usize = 5_000;
 pub(super) const LINE_HEIGHT: f32 = 20.0;
 /// Bar above a diff or a blame: the file, then the buttons.
 pub(super) const HEADER_HEIGHT: f32 = 48.0;
-const BUTTON_HEIGHT: f32 = 26.0;
-const BUTTON_TEXT: f32 = 12.0;
+pub(super) const BUTTON_HEIGHT: f32 = 26.0;
+pub(super) const BUTTON_TEXT: f32 = 12.0;
 const NUMBER_WIDTH: f32 = 44.0;
 const ADDED: u32 = 0x2EA043;
 const REMOVED: u32 = 0xF85149;
@@ -626,48 +627,19 @@ pub(super) fn scroll_to_row(handle: &VirtualListScrollHandle, row: usize, zoom: 
 }
 
 fn layout_switch(current: DiffLayout, cx: &mut Context<RepoView>) -> impl IntoElement {
-    let (idle, active, on_active, hover) = {
-        let theme = cx.theme();
+    let options = [
         (
-            theme.muted,
-            theme.primary,
-            theme.primary_foreground,
-            theme.accent,
-        )
-    };
-    let option = |id: &'static str, layout: DiffLayout, label: SharedString| {
-        div()
-            .id(id)
-            .test_support()
-            .aria_label(label.clone())
-            .h_full()
-            .px(zoomed(10.))
-            .flex()
-            .items_center()
-            .rounded(zoomed(skin(cx).button_radius))
-            .cursor_pointer()
-            .when(layout == current, |d| d.bg(active).text_color(on_active))
-            .when(layout != current, |d| d.hover(move |d| d.bg(hover)))
-            .on_click(cx.listener(move |view, _, _, cx| view.set_diff_layout(layout, cx)))
-            .child(label)
-    };
-    div()
-        .flex_none()
-        .h(zoomed(BUTTON_HEIGHT))
-        .flex()
-        .rounded(zoomed(skin(cx).button_radius))
-        .bg(idle)
-        .text_size(zoomed(BUTTON_TEXT))
-        .child(option(
             "diff-layout-unified",
             DiffLayout::Unified,
             t!("diff.unified").into(),
-        ))
-        .child(option(
+        ),
+        (
             "diff-layout-split",
             DiffLayout::Split,
             t!("diff.split").into(),
-        ))
+        ),
+    ];
+    switch(options, current, RepoView::set_diff_layout, cx)
 }
 
 /// A selected line stands out from the other changed ones.

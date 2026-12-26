@@ -722,6 +722,7 @@ fn off_graph(
             area: None,
             chosen: false,
             versions: view.versions_in(commit, change),
+            depth: None,
         };
         pane = pane.child(change_row(
             view,

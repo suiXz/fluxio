@@ -17,6 +17,7 @@ use super::commit_form;
 use super::commit_list::row_frame;
 use super::detail_panel::{FileRow, change_row};
 use super::file_picks;
+use super::file_tree::{FilePlace, folder_row, layout_switch};
 use super::file_versions::Taking;
 use super::graph_cell::{CellContent, NodeStyle};
 use super::repo_view::RepoView;
@@ -24,6 +25,8 @@ use super::theme::{muted_on, skin};
 use super::{scrolling, zoomed};
 use crate::i18n::explain_read_error;
 use crate::model::file_selection::FileSelection;
+use crate::model::file_tree::TreeRow;
+use crate::settings::FileLayout;
 
 /// After a reading, the files rest this many times as long, however often they change.
 const REST: u32 = 10;
@@ -302,18 +305,24 @@ pub(super) fn render_panel(
     });
     panel
         .child(
-            div().flex().justify_between().items_start().child(
-                div()
-                    .id("working-title")
-                    .test_support()
-                    .child(t!("working.title"))
-                    .children(place.map(|name| {
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t!("working.on", name = name))
-                    })),
-            ),
+            div()
+                .flex()
+                .justify_between()
+                .items_start()
+                .gap_2()
+                .child(
+                    div()
+                        .id("working-title")
+                        .test_support()
+                        .child(t!("working.title"))
+                        .children(place.map(|name| {
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(t!("working.on", name = name))
+                        })),
+                )
+                .child(layout_switch(view, cx)),
         )
         .children(AREAS.map(|area| group(view, area, cx)))
         .child(commit_form::render(view, cx))
@@ -354,6 +363,7 @@ fn file_row(
     view: &RepoView,
     area: ChangeArea,
     index: usize,
+    depth: Option<usize>,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
     let Some(change) = view.working.files(area).get(index) else {
@@ -394,6 +404,7 @@ fn file_row(
         area: Some(area),
         chosen: view.working.selection.holds(area, &change.path),
         versions: None,
+        depth,
     };
     change_row(view, row, change, cx, move |view, keys, window, cx| {
         view.click_file(area, &path, keys, window, cx)
@@ -428,12 +439,21 @@ fn group(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyEl
     };
     let [header, all, files, scrolled] = ids;
     let count = view.working.files(area).len();
+    let place = FilePlace::Group(area);
+    let rows = view.file_rows(place);
     let sizes = Rc::new(vec![
         size(px(1.), px(skin(cx).file_row * view.zoom()));
-        count
+        rows.len()
     ]);
+    let is_tree = view.file_layout() == FileLayout::Tree;
     let list = v_virtual_list(cx.entity(), files, sizes, move |view, range, _, cx| {
-        range.map(|i| file_row(view, area, i, cx)).collect()
+        let row = |row: &TreeRow| match row {
+            TreeRow::Folder(folder) => folder_row(view, place, folder.clone(), cx),
+            TreeRow::File { index, depth } => {
+                file_row(view, area, *index, is_tree.then_some(*depth), cx)
+            }
+        };
+        rows[range].iter().map(row).collect()
     });
     let button = (count > 0).then(|| {
         let action = move |view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>| {
