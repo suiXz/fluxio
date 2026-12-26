@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicBool;
 use fluxio_core::CommitId;
 
 use crate::actions::{Git, GitAction, GitFailure, GitProblem, check_id, check_names};
+use crate::delete_branches::{BranchAt, NotDeleted};
 use crate::discard::Discarded;
 
 /// Names are arguments: a command line only holds so many.
@@ -64,6 +65,9 @@ pub struct Kept {
     pub discarded: Vec<Discarded>,
     /// The patch to put in the clipboard.
     pub patch: Option<String>,
+    /// The branches deleted together, with what they followed.
+    pub gone: Vec<BranchAt>,
+    pub not_deleted: Vec<NotDeleted>,
     /// The files taken from a commit were already so in the last one.
     pub same: bool,
 }
@@ -93,6 +97,10 @@ impl Git {
         let mut kept = Kept::default();
         if let GitAction::ExportPatch { what, to } = action {
             kept.patch = self.told(action, |git| git.export_patch(what, to, cancelled))?;
+            return Ok(kept);
+        }
+        if let GitAction::DeleteBranches { branches } = action {
+            (kept.gone, kept.not_deleted) = self.delete_branches(branches, cancelled)?;
             return Ok(kept);
         }
         let resets = matches!(action, GitAction::ResetBranch { .. });
@@ -141,7 +149,7 @@ impl Git {
         Ok(kept)
     }
 
-    fn followed_by(&self, branch: &str) -> Option<Followed> {
+    pub(crate) fn followed_by(&self, branch: &str) -> Option<Followed> {
         let setting = |name: &str| {
             let key = format!("branch.{branch}.{name}");
             self.read(&["config", "--get", &key])

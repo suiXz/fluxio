@@ -21,6 +21,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ask_card::{self, AskCard, Asks, asker, reason};
+use super::branch_picks::{self, DeletePrompt};
 use super::commit_form::CommitPush;
 use super::discarding::{self, DiscardedPrompt};
 use super::file_picks::StashFiles;
@@ -77,6 +78,7 @@ pub enum Prompt {
     Template(TemplatePrompt),
     Export(ExportPrompt),
     Apply(ApplyPrompt),
+    DeleteBranches(DeletePrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -188,7 +190,10 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::DeleteRemoteBranch { name, remote, .. } => {
             t!("branch.failed.delete", name = format!("{remote}/{name}"))
         }
-        GitAction::RestoreRemoteBranch { .. } => t!("undo.failed"),
+        GitAction::DeleteBranches { .. } => t!("branches.failed"),
+        GitAction::RestoreRemoteBranch { .. } | GitAction::RestoreBranches { .. } => {
+            t!("undo.failed")
+        }
         GitAction::AddRemote { name, .. } => t!("remote.failed.add", name = name),
         GitAction::RenameRemote { from: name, .. } | GitAction::SetRemoteAddress { name, .. } => {
             t!("remote.failed.edit", name = name)
@@ -516,6 +521,7 @@ impl RepoView {
         match self.prompt.as_ref()? {
             Prompt::Confirm(confirm) => confirm.actions.first().cloned(),
             Prompt::Reset(prompt) => Some(prompt.action()),
+            Prompt::DeleteBranches(prompt) => prompt.action(),
             // Answered by a click on one of them.
             Prompt::Destination(_) => None,
             // They change a file of the repository, without git.
@@ -1101,6 +1107,7 @@ impl RepoView {
             GitAction::RestoreRemoteBranch { name, remote, .. } => {
                 t!("ask.for.push", branch = name, remote = remote)
             }
+            GitAction::DeleteBranches { .. } => t!("ask.for.delete_branches"),
             GitAction::DeleteRemoteTag { name, remote } => {
                 t!("ask.for.delete_tag", name = name, remote = remote)
             }
@@ -1131,7 +1138,7 @@ impl RepoView {
         written.any(|written| has_password(written) && safe_to_copy(written) == address)
     }
 
-    fn explain(&self, problem: &GitProblem) -> String {
+    pub(super) fn explain(&self, problem: &GitProblem) -> String {
         let text = explain_git_problem(problem);
         match problem.refusing_server() {
             Some(server) if self.is_login_written(&server.address) => {
@@ -1255,6 +1262,9 @@ pub(super) fn render_prompt(
         Prompt::Template(prompt) => template_card(prompt, view.path(), card, cx).into_any_element(),
         Prompt::Export(prompt) => export_card(view, prompt, card, cx).into_any_element(),
         Prompt::Apply(prompt) => apply_card(view, prompt, card, cx),
+        Prompt::DeleteBranches(prompt) => {
+            branch_picks::card(view, prompt, card, cx).into_any_element()
+        }
         Prompt::HookOutput(output) => hook_cards::output_card(output, card, cx),
         Prompt::Patterns(prompt) => patterns_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card

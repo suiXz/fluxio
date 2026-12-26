@@ -29,6 +29,12 @@ pub fn written(keys: &str, cx: &App) -> String {
     spelled(keys.modifiers, &keys.key, cx)
 }
 
+/// The key held to add to a choice, as this system writes it.
+pub fn adding_key(cx: &App) -> String {
+    let held = spelled(Modifiers::secondary_key(cx), "", cx);
+    held.trim_end_matches('+').to_owned()
+}
+
 fn spelled(held: Modifiers, key: &str, cx: &App) -> String {
     let key = match key {
         "enter" => "↵".to_owned(),

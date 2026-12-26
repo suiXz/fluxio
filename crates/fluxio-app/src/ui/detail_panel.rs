@@ -15,6 +15,7 @@ use rust_i18n::t;
 /// A longer message scrolls, to leave room for the files.
 const MAX_MESSAGE_HEIGHT: f32 = 240.0;
 
+use super::branch_picks;
 use super::commit_files;
 use super::file_history;
 use super::file_picks;
@@ -92,6 +93,9 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .rounded(zoomed(skin(cx).panel_radius))
         .bg(theme.sidebar)
         .text_size(zoomed(skin(cx).text));
+    if view.has_several_branches() {
+        return branch_picks::render(view, panel, cx);
+    }
     if let Some(history) = view.file_history() {
         return file_history::render(view, history, panel, cx);
     }

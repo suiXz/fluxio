@@ -17,6 +17,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::branch_drop;
+use super::branch_picks;
 use super::commands::{RepoCommand, item_of};
 use super::icons;
 use super::notifications::home_path;
@@ -25,7 +26,7 @@ use super::ref_commands::ref_menu;
 use super::remote_actions::change_entries;
 use super::repo_view::RepoView;
 use super::shell;
-use super::theme::{lane_hsla, skin};
+use super::theme::{lane_hsla, selection, skin};
 use super::{roomy, scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::format::{remote_summary, tag_summary};
@@ -57,9 +58,20 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                 .unwrap_or_default();
             let counts = |row: &PanelRow| remote_counts(view, row);
             let tip = |row: &PanelRow| tag_tip(view, row).or_else(|| busy_tip(view, row));
-            let is_target = |row: &PanelRow, cx: &Context<RepoView>| match row {
-                PanelRow::Leaf { git_ref, .. } => view.is_drop_target(git_ref, cx),
-                _ => false,
+            let marks = |row: &PanelRow, cx: &Context<RepoView>| match row {
+                PanelRow::Leaf { git_ref, .. } => Marks {
+                    is_target: view.is_drop_target(git_ref, cx),
+                    is_picked: view.is_picked(git_ref),
+                    has_merged: false,
+                },
+                PanelRow::Section {
+                    kind: SectionKind::Local,
+                    ..
+                } => Marks {
+                    has_merged: view.has_merged_branches(),
+                    ..Marks::default()
+                },
+                _ => Marks::default(),
             };
             let remotes = view.snapshot().map(|s| s.remotes.clone());
             let remotes = remotes.unwrap_or_default();
@@ -74,7 +86,7 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                             counts(row),
                             tip(row),
                             &hidden,
-                            is_target(row, cx),
+                            marks(row, cx),
                             cx,
                         ),
                     };
@@ -191,16 +203,59 @@ fn tag_tip(view: &RepoView, row: &PanelRow) -> Option<String> {
     Some(tag_summary(tag))
 }
 
+/// Chooses at once every branch already merged.
+fn merged_button(cx: &mut Context<RepoView>) -> impl IntoElement {
+    let theme = cx.theme();
+    let hover = theme.list_hover;
+    let label = t!("branches.pick_merged");
+    div()
+        .id("pick-merged")
+        .test_support()
+        .aria_label(label.clone())
+        .px_2()
+        .rounded_full()
+        .border_1()
+        .border_color(theme.border)
+        .text_color(theme.foreground)
+        .cursor_pointer()
+        .hover(move |button| button.bg(hover))
+        .on_click(cx.listener(|view, _, _, cx| {
+            cx.stop_propagation();
+            view.pick_merged(cx);
+        }))
+        .child(label)
+}
+
+/// How a row stands out in the panel.
+#[derive(Clone, Copy, Default)]
+struct Marks {
+    /// It can receive the branch being dragged.
+    is_target: bool,
+    is_picked: bool,
+    /// Branches can be chosen from the title of the section.
+    has_merged: bool,
+}
+
+fn several(view: &WeakEntity<RepoView>, cx: &App) -> bool {
+    let view = view.upgrade();
+    view.is_some_and(|view| view.read(cx).has_several_branches())
+}
+
 fn render_row(
     row: &PanelRow,
     tint: Hsla,
     counts: Option<String>,
     tip: Option<String>,
     hidden: &HashSet<String>,
-    is_target: bool,
+    marks: Marks,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
     let muted = shell::quiet_text(cx);
+    let Marks {
+        is_target,
+        is_picked,
+        has_merged,
+    } = marks;
     match row {
         PanelRow::Section {
             kind,
@@ -226,6 +281,10 @@ fn render_row(
                 .on_click(cx.listener(move |view, _, _, cx| view.toggle_section(kind, cx)))
                 .child(
                     div()
+                        .id(ElementId::Name(
+                            format!("section-title:{}", section_title(kind)).into(),
+                        ))
+                        .test_support()
                         .flex()
                         .items_center()
                         .gap_1()
@@ -235,7 +294,10 @@ fn render_row(
                             title.child(Icon::new(icons::FOLDED).xsmall())
                         }),
                 )
-                .child(count.to_string());
+                .map(|row| match has_merged {
+                    true => row.child(merged_button(cx)),
+                    false => row.child(count.to_string()),
+                });
             match kind {
                 SectionKind::Remote => {
                     let entity = cx.entity().downgrade();
@@ -308,9 +370,13 @@ fn render_row(
             .when(*is_head, |row| {
                 row.bg(current).font_weight(FontWeight::SEMIBOLD)
             })
+            .when(is_picked, |row| row.bg(selection(cx)))
             .when_some(vivid, |row, ink| row.text_color(ink))
             .when(is_hidden, |row| row.text_color(muted).line_through())
             .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
+                if view.pick_branch(&target, event.modifiers(), cx) {
+                    return;
+                }
                 if event.click_count() == 2 {
                     view.open_branch(&target, window, cx);
                 } else {
@@ -347,6 +413,9 @@ fn render_row(
             }))
             .context_menu(move |menu, window, cx| {
                 let menu = roomy(menu, window);
+                if is_picked && several(&entity, cx) {
+                    return branch_picks::menu(menu, &entity, cx);
+                }
                 let menu = match menu_ref.kind {
                     RefKind::Stash => stash_entries(menu, &menu_ref, &entity).separator(),
                     _ => menu,

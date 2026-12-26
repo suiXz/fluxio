@@ -255,7 +255,9 @@ impl RepoView {
 
     /// Closes what the side panel shows besides a commit, or the last message.
     fn close_panel(&mut self, cx: &mut Context<Self>) {
-        if self.history.is_some() {
+        if self.has_several_branches() {
+            self.leave_branches(cx);
+        } else if self.history.is_some() {
             self.close_history(cx);
         } else if self.reflog.is_some() {
             self.close_reflog(cx);

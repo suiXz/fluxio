@@ -210,6 +210,10 @@ impl Git {
             GitAction::DeleteRemoteBranch { .. } => {
                 self.delete_on_remote(action, cancelled).map(drop)
             }
+            GitAction::DeleteBranches { branches } => {
+                self.delete_branches(branches, cancelled).map(drop)
+            }
+            GitAction::RestoreBranches { branches } => self.restore_branches(branches, cancelled),
             GitAction::AddWorktree { path, .. } | GitAction::RemoveWorktree { path, .. } => {
                 self.worktree(action, path, cancelled)
             }

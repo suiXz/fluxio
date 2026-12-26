@@ -32,6 +32,7 @@ pub(crate) use squash::joined as squashed_branch;
 pub use submodule::SubmoduleWork;
 pub use worktree::WorktreeTarget;
 
+use crate::delete_branches::BranchAt;
 use crate::discard::{Discarded, DiscardedPart};
 use crate::patch::{PatchOf, PatchTo};
 use crate::patch_apply::PatchText;
@@ -70,6 +71,14 @@ pub enum GitAction {
     Delete {
         branch: String,
         at: CommitId,
+    },
+    /// Deletes branches one after the other, here or on remotes; the ones that cannot be are told.
+    DeleteBranches {
+        branches: Vec<BranchAt>,
+    },
+    /// Creates them again where they were.
+    RestoreBranches {
+        branches: Vec<BranchAt>,
     },
     /// Creates again a branch deleted on `at`, with what it followed.
     RestoreBranch {
@@ -131,7 +140,7 @@ pub enum GitAction {
         from: CommitId,
         to: CommitId,
         mode: ResetMode,
-        kept: Kept,
+        kept: Box<Kept>,
     },
 
     // Remotes.
