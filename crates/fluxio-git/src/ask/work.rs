@@ -1,11 +1,15 @@
 //! Work that may ask the user something before it ends.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
+use super::key;
 use super::line::{Asked, Line};
+use super::memory::Answer;
+use super::question::Question;
 use crate::actions::{GitFailure, GitProblem};
 use crate::programs::{AskProgram, TerminalEnv};
+use crate::server;
 
 /// What is heard from work under way: `Ended` comes last.
 #[derive(Debug)]
@@ -24,20 +28,31 @@ pub struct Work<T, P = ()> {
 
 impl<T: Send + 'static, P: Send + 'static> Work<T, P> {
     /// Starts `work`, which gets the environment to give to git and a way to tell how far it is.
-    /// It is done again when a server refuses a login: nothing has changed by then.
+    /// It is done again when a server refuses a login, or has not waited for the user: nothing has
+    /// changed by then.
     ///
     /// Git starts `asker` to ask something; without it, what needs an answer fails.
     pub fn start(
         asker: Option<PathBuf>,
+        git: &Path,
         env: TerminalEnv,
         work: impl Fn(TerminalEnv, &dyn Fn(P)) -> Result<T, GitFailure> + Send + 'static,
     ) -> Self {
         let (sender, news) = mpsc::channel();
+        let git = git.to_owned();
         std::thread::spawn(move || {
             let told = sender.clone();
             let line = asker.and_then(|program| {
                 let show = move |asked| drop(told.send(News::Asked(asked)));
-                Some((program, Line::open(show).ok()?))
+                let (judge, env) = (program.clone(), env.clone());
+                let is_right = move |question: &Question, answer: &Answer| match (question, answer)
+                {
+                    (Question::Passphrase { key: Some(path) }, Answer::Text(text)) => {
+                        !key::is_wrong(&git, &env, &judge, path, text)
+                    }
+                    _ => true,
+                };
+                Some((program, Line::open(show, is_right).ok()?))
             });
             let asker = line.as_ref().map(|(program, line)| AskProgram {
                 path: program.clone(),
@@ -70,6 +85,7 @@ fn until_known<T>(line: &Line, work: impl Fn() -> Result<T, GitFailure>) -> Resu
     // Git drops the login it kept once it is refused: it then asks for another one.
     let mut may_have_dropped = true;
     loop {
+        let learned = line.memory().learned();
         let mut result = work();
         let Err(failure) = &mut result else {
             return result;
@@ -87,6 +103,13 @@ fn until_known<T>(line: &Line, work: impl Fn() -> Result<T, GitFailure>) -> Resu
                 | GitProblem::NotAllowed { server, .. }
                 | GitProblem::NotOnServer(server),
             ) if server.user.is_none() => server.user = line.memory().user_at(&server.address),
+            // A server waits a minute or two, not for the time a user needs.
+            None if !failure.done
+                && server::was_cut(&failure.message)
+                && line.memory().learned() > learned =>
+            {
+                continue;
+            }
             _ => {}
         }
         return result;
@@ -104,6 +127,10 @@ mod tests {
     use crate::server::Server;
 
     const ADDRESS: &str = "https://a/team/x.git";
+
+    fn git() -> &'static Path {
+        Path::new("git")
+    }
 
     fn server(user: Option<&str>) -> Server {
         Server {
@@ -141,13 +168,17 @@ mod tests {
     #[test]
     fn a_refused_login_is_asked_again_from_its_name() {
         let program = Some("fluxio".into());
-        let work = Work::<_>::start(program, TerminalEnv::default(), |env, _| {
-            match ask_login(&env).as_deref() {
-                Some("right") => Ok(()),
-                Some(_) => Err(GitProblem::LoginRefused(server(None)).into()),
-                None => Err(GitFailure::default()),
-            }
-        });
+        let work =
+            Work::<_>::start(
+                program,
+                git(),
+                TerminalEnv::default(),
+                |env, _| match ask_login(&env).as_deref() {
+                    Some("right") => Ok(()),
+                    Some(_) => Err(GitProblem::LoginRefused(server(None)).into()),
+                    None => Err(GitFailure::default()),
+                },
+            );
         let first = asked(&work);
         assert!(!first.refused && first.user.is_none());
         first.answer(login("wrong"));
@@ -164,7 +195,7 @@ mod tests {
         for (program, tries) in [(Some("fluxio".into()), 2), (None, 1)] {
             let count = Arc::new(AtomicUsize::new(0));
             let counted = count.clone();
-            let work = Work::<()>::start(program, TerminalEnv::default(), move |_, _| {
+            let work = Work::<()>::start(program, git(), TerminalEnv::default(), move |_, _| {
                 counted.fetch_add(1, Ordering::Relaxed);
                 Err(GitProblem::LoginRefused(server(None)).into())
             });
@@ -176,7 +207,7 @@ mod tests {
     #[test]
     fn a_failure_names_who_was_refused() {
         let program = Some("fluxio".into());
-        let work = Work::<()>::start(program, TerminalEnv::default(), |env, _| {
+        let work = Work::<()>::start(program, git(), TerminalEnv::default(), |env, _| {
             ask_login(&env);
             Err(GitProblem::NotOnServer(server(None)).into())
         });
@@ -192,6 +223,7 @@ mod tests {
     fn work_tells_how_far_it_is_then_asks_then_ends() {
         let work = Work::start(
             Some("fluxio".into()),
+            git(),
             TerminalEnv::default(),
             |env, tell| {
                 tell(50);
@@ -213,14 +245,39 @@ mod tests {
     }
 
     #[test]
+    fn a_server_that_has_not_waited_is_called_again() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let counted = count.clone();
+        let program = Some("fluxio".into());
+        let work = Work::<()>::start(program, git(), TerminalEnv::default(), move |env, _| {
+            let line = env.asker.unwrap().line;
+            let said = ask(&line, None, "", "me@a's password: ").unwrap();
+            assert_eq!(said, "secret");
+            counted.fetch_add(1, Ordering::Relaxed);
+            Err(GitFailure {
+                message: "Connection closed by 192.0.2.1 port 22".into(),
+                ..Default::default()
+            })
+        });
+        asked(&work).answer(Answer::Text("secret".into()));
+        // Not for ever: the second time, nothing kept it waiting.
+        assert!(matches!(work.next(), Some(News::Ended(Err(_)))));
+        assert_eq!(count.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
     fn work_that_nobody_follows_is_refused_an_answer() {
         let (sender, said) = mpsc::channel();
-        let work =
-            Work::<(), ()>::start(Some("a".into()), TerminalEnv::default(), move |env, _| {
+        let work = Work::<(), ()>::start(
+            Some("a".into()),
+            git(),
+            TerminalEnv::default(),
+            move |env, _| {
                 let line = env.asker.unwrap().line;
                 sender.send(ask(&line, None, "", "Code: ").ok()).unwrap();
                 Ok(())
-            });
+            },
+        );
         drop(work);
         assert_eq!(said.recv().unwrap(), None);
     }
@@ -232,7 +289,7 @@ mod tests {
             ..Default::default()
         };
         let expected = env.clone();
-        let work = Work::<_>::start(None, env, |env, _| Ok(env));
+        let work = Work::<_>::start(None, git(), env, |env, _| Ok(env));
         let Some(News::Ended(Ok(env))) = work.next() else {
             panic!("no end");
         };

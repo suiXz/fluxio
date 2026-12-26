@@ -51,6 +51,8 @@ pub(super) struct Memory {
     given: Vec<(u64, Question)>,
     /// The servers that refused a login, and the name it had, until there is another one.
     refused: Vec<(String, String)>,
+    /// How many answers the user gave.
+    learned: usize,
     stopped: bool,
 }
 
@@ -88,6 +90,7 @@ impl Memory {
     /// Keeps what the user answered to `question`, and gives what `caller` waits for.
     pub fn learn(&mut self, caller: Caller, question: &Question, answer: Answer) -> Option<String> {
         let said = said(question, question, &answer)?;
+        self.learned += 1;
         // A code changes each time; a touch has no answer.
         if !matches!(question, Question::Other { .. } | Question::Touch { .. }) {
             self.forget(question);
@@ -95,6 +98,10 @@ impl Memory {
             self.give(caller, question);
         }
         Some(said)
+    }
+
+    pub fn learned(&self) -> usize {
+        self.learned
     }
 
     /// Forgets the login refused at `address`, or all of them when nobody said where: it is to be

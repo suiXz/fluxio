@@ -8,6 +8,7 @@ use fluxio_core::{CommitId, OperationKind, safe_to_copy, without_secrets};
 
 use super::push::is_rejected;
 use super::{GitAction, GitFailure, GitProblem, MergeMode, check_names};
+use crate::ask;
 use crate::process::{self, Stop};
 use crate::programs::TerminalEnv;
 use crate::server;
@@ -43,6 +44,9 @@ impl Git {
             failure.message = without_secrets(&failure.message).into_owned();
             if action.uses_network() && failure.problem.is_none() {
                 failure.problem = server::explain(&failure.message, action.sends());
+            }
+            if failure.problem.is_none() && ask::is_wrong_passphrase(&failure.message) {
+                failure.problem = Some(GitProblem::WrongPassphrase);
             }
             failure
         })

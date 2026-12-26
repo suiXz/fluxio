@@ -75,6 +75,7 @@ impl Fixture {
         let (program, root) = (self.program.clone(), self.root.join("main"));
         Work::start(
             Some(FLUXIO.into()),
+            &self.program,
             TerminalEnv::default(),
             move |env, _| {
                 let (program, root) = (program.clone(), root.clone());
@@ -89,6 +90,7 @@ impl Fixture {
         let address = server.address("lib");
         Work::start(
             Some(FLUXIO.into()),
+            &self.program,
             TerminalEnv::default(),
             move |env, _| {
                 let (program, root) = (program.clone(), root.clone());
@@ -128,6 +130,7 @@ impl Fixture {
         let program = self.program.clone();
         Work::start(
             Some(FLUXIO.into()),
+            &self.program,
             TerminalEnv::default(),
             move |env, _| {
                 let (program, never) = (program.clone(), AtomicBool::new(false));
@@ -373,6 +376,38 @@ fn ssh_that_asks_again_was_refused() {
         question.answer(Answer::Text(said.into()));
     }
     ended(&work).unwrap();
+}
+
+#[test]
+fn a_wrong_passphrase_is_known_before_ssh_has_it() {
+    let mut f = fixture();
+    // In a folder with a space, as many are on Windows.
+    let folder = f.root.join("my keys");
+    std::fs::create_dir(&folder).unwrap();
+    let key = slashed(&folder.join("id"));
+    let made = std::process::Command::new("git")
+        .args(["-c", "alias.k=!ssh-keygen", "k", "-q", "-t", "ed25519"])
+        .args(["-N", "sésame", "-f", &key])
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    let asks = format!(
+        r#"said=$("$SSH_ASKPASS" "Enter passphrase for key '{key}': ") || exit 255
+echo "$said" >&2
+exit 255"#
+    );
+    let ssh = slashed(&program(&f.root.join("ssh"), &asks));
+    let script = format!("exec git -c core.sshCommand='{ssh}' \"$@\"");
+    f.program = program(&f.root.join("git-with-key"), &script);
+    let work = f.clone("git@example.test:a");
+    // More times than SSH would ask.
+    for (tries, said) in ["a", "b", "c", "d", "sésame"].iter().enumerate() {
+        let question = asked(&work);
+        assert_eq!(question.refused, tries > 0);
+        question.answer(Answer::Text((*said).into()));
+    }
+    let failure = ended(&work).unwrap_err();
+    assert!(failure.message.contains("sésame"), "{failure:?}");
 }
 
 #[test]

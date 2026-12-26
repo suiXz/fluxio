@@ -131,6 +131,18 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
             }
         }
         GitProblem::Unreachable(server) => t!("server.unreachable", server = server_name(server)),
+        GitProblem::KeyRefused {
+            server,
+            by_password,
+        } => match by_password {
+            true => t!(
+                "server.key_or_password_refused",
+                server = server_name(server)
+            ),
+            false => t!("server.key_refused", server = server_name(server)),
+        },
+        GitProblem::KeyChanged(server) => t!("server.key_changed", server = server_name(server)),
+        GitProblem::WrongPassphrase => t!("server.wrong_passphrase"),
         GitProblem::CannotRun(program, cause) => {
             t!("error.cannot_run", program = program, error = cause)
         }
