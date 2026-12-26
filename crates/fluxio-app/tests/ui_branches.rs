@@ -524,3 +524,60 @@ fn a_branch_pushed_elsewhere_once_follows_what_it_did(cx: &mut TestAppContext) {
     let followed = ["rev-parse", "--abbrev-ref", "main@{upstream}"];
     assert_eq!(git(demo, &followed), "origin/main");
 }
+
+#[gpui_kit::test]
+fn the_followed_branch_is_chosen_in_a_list(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let demo = &fixture.demo;
+    let followed = [
+        "for-each-ref",
+        "--format=%(upstream:short)",
+        "refs/heads/main",
+    ];
+    let before = git(demo, &followed);
+    assert_eq!(before, "");
+    let row = |cx: &mut TestAppContext, name: &str| {
+        (0..20usize).find(|i| {
+            let label = fixture.label(cx, ("upstream", *i));
+            label.is_some_and(|label| label.split(", ").next() == Some(name))
+        })
+    };
+
+    fixture.choose(cx, "ref:main", "Followed Branch…");
+    // It follows nothing yet.
+    assert_eq!(fixture.label(cx, "upstream-none"), None);
+    let main = row(cx, "origin/main").unwrap();
+    let label = fixture.label(cx, ("upstream", main));
+    assert_eq!(label.as_deref(), Some("origin/main, same name"));
+    fixture.press(cx, "enter");
+    assert!(fixture.label(cx, "prompt").is_some());
+    fixture.type_name(cx, "EXPORT");
+    assert_eq!(row(cx, "origin/main"), None);
+    let export = row(cx, "origin/feature/export").unwrap();
+    fixture.click(cx, ("upstream", export));
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(git(demo, &followed), "origin/feature/export");
+    let text = fixture.label(cx, ("notification-text", 0usize));
+    assert_eq!(text.as_deref(), Some("main follows origin/feature/export."));
+
+    let entry = "Followed Branch: origin/feature/export…";
+    fixture.choose(cx, "ref:main", entry);
+    fixture.click(cx, "upstream-none");
+    fixture.press(cx, "enter");
+    assert_eq!(git(demo, &followed), "");
+}
+
+#[gpui_kit::test]
+fn a_branch_that_is_gone_can_stop_being_followed(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let demo = &fixture.demo;
+    let follow = ["branch", "-q", "--set-upstream-to", "origin/main", "main"];
+    git(demo, &follow);
+    git(demo, &["update-ref", "-d", "refs/remotes/origin/main"]);
+    fixture.reload(cx);
+    fixture.choose(cx, "ref:main", "Followed Branch: origin/main…");
+    fixture.click(cx, "upstream-none");
+    fixture.click(cx, "prompt-confirm");
+    let followed = ["for-each-ref", "--format=%(upstream)", "refs/heads/main"];
+    assert_eq!(git(demo, &followed), "");
+}

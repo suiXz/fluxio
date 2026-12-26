@@ -149,6 +149,7 @@ impl Git {
             | GitAction::Create { .. }
             | GitAction::Rename { .. }
             | GitAction::Delete { .. }
+            | GitAction::SetUpstream { .. }
             | GitAction::MoveBranch { .. }
             | GitAction::UndoTo { .. }
             | GitAction::MoveHead { .. }

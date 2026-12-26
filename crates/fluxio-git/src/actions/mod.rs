@@ -71,6 +71,11 @@ pub enum GitAction {
         at: CommitId,
         upstream: Option<Followed>,
     },
+    /// Makes a branch follow this remote one, named in full, or none.
+    SetUpstream {
+        branch: String,
+        upstream: Option<String>,
+    },
     /// Puts back `branch`, not the current one, from `from` to `to`; refused once it has moved.
     MoveBranch {
         branch: String,

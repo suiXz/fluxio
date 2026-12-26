@@ -385,6 +385,14 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::Create { branch, .. } => (t!("branch.done.create"), branch.clone()),
         GitAction::Rename { from, to } => (t!("branch.done.rename"), format!("{from} → {to}")),
         GitAction::Delete { branch, .. } => (t!("branch.done.delete"), branch.clone()),
+        GitAction::SetUpstream { branch, upstream } => {
+            let name = |name: &String| name.trim_start_matches("refs/remotes/").to_owned();
+            let text = match upstream.as_ref().map(name) {
+                Some(name) => t!("upstream.done.follows", branch = branch, name = name),
+                None => t!("upstream.done.none", branch = branch),
+            };
+            (t!("upstream.done.title"), text.into_owned())
+        }
         GitAction::Commit { message } => (t!("commit.done"), first_line(message)),
         GitAction::Amend { message, .. } => (t!("commit.amend.done"), first_line(message)),
         GitAction::StashPush { message, .. } => (t!("stash.push.done"), first_line(message)),
