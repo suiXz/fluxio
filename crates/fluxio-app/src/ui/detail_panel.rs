@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use fluxio_core::{ChangeArea, ChangeStatus, FileChange, SigningKind, TagInfo};
+use fluxio_core::{ChangeArea, ChangeStatus, FileChange, RefKind, SigningKind, TagInfo};
 use fluxio_git::signature::{Checked, Verdict};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
@@ -23,6 +23,7 @@ use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
 use super::signing_form::short_id;
 use super::theme::{muted_on, selection, skin};
+use super::working::small_button;
 use super::{PANEL_PADDING, scrolling, selection_panel, working, zoomed};
 use crate::model::format::{
     display_summary, full_date, initials, short_tag_message, size_text, tagged_by,
@@ -112,14 +113,34 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .join(", ");
     let muted = theme.muted_foreground;
 
+    let hash = div()
+        .id("detail-hash")
+        .test_support()
+        .aria_label(commit.id.to_string())
+        .text_color(muted)
+        .child(t!("detail.commit", sha = commit.id.short()));
+    let stash = snapshot
+        .refs
+        .iter()
+        .find(|r| r.kind == RefKind::Stash && r.target == commit.id);
+    let rename = stash.cloned().map(|stash| {
+        let text = t!("stash.rename.menu");
+        small_button(
+            "rename-stash".into(),
+            text.to_string(),
+            text.into_owned(),
+            cx,
+            move |view, window, cx| view.ask_rename_stash(&stash, window, cx),
+        )
+    });
     let mut panel = panel
         .child(
             div()
-                .id("detail-hash")
-                .test_support()
-                .aria_label(commit.id.to_string())
-                .text_color(muted)
-                .child(t!("detail.commit", sha = commit.id.short())),
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(hash)
+                .children(rename),
         )
         .child(
             div()

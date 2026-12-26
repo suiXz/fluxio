@@ -116,6 +116,8 @@ pub struct RepoView {
     /// The commits chosen with the selected one.
     pub(super) selection: Selection,
     pub(super) working: Working,
+    /// The last stash renamed: its old commit, then the new one, which stays selected.
+    pub(super) renamed_stash: Option<(CommitId, CommitId)>,
     pub(super) form: CommitForm,
     /// Text to write in the form at the next render.
     pub(super) fill_form: Option<Draft>,
@@ -313,6 +315,7 @@ impl RepoView {
             selected: None,
             selection: Selection::default(),
             working: Working::default(),
+            renamed_stash: None,
             form,
             fill_form: None,
             follow_head: false,
@@ -878,7 +881,12 @@ impl RepoView {
         if self.refs_rows_key.as_ref() != Some(&key) {
             let rows = match &self.snapshot {
                 Some(snapshot) => {
-                    let mut sections = ref_tree(&snapshot.refs, &snapshot.head, &filter);
+                    let mut sections = ref_tree(
+                        &snapshot.refs,
+                        &snapshot.head,
+                        &filter,
+                        &snapshot.stash_names(),
+                    );
                     let remotes = &snapshot.remotes;
                     add_bare_remotes(&mut sections, remotes, &snapshot.refs, &filter);
                     let worktrees = &snapshot.worktrees;

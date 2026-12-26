@@ -1,7 +1,7 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use fluxio_core::{GitRef, Head, RefKind, Remote, Submodule, Worktree, WorktreeHead};
+use fluxio_core::{CommitId, GitRef, Head, RefKind, Remote, Submodule, Worktree, WorktreeHead};
 use rust_i18n::t;
 
 use super::version_order::newest_first;
@@ -47,7 +47,13 @@ pub struct RefSection {
 }
 
 /// Sections of the left panel; a non-empty filter drops sections and folders without matches.
-pub fn ref_tree(refs: &[GitRef], head: &Head, filter: &str) -> Vec<RefSection> {
+/// The stashes that have a name show it.
+pub fn ref_tree(
+    refs: &[GitRef],
+    head: &Head,
+    filter: &str,
+    stash_names: &HashMap<CommitId, String>,
+) -> Vec<RefSection> {
     let needle = filter.trim().to_lowercase().replace(':', "/");
     let head_branch = match head {
         Head::Branch { name, .. } => Some(name.as_str()),
@@ -59,16 +65,28 @@ pub fn ref_tree(refs: &[GitRef], head: &Head, filter: &str) -> Vec<RefSection> {
             .filter(|r| needle.is_empty() || r.name.to_lowercase().contains(&needle))
             .collect()
     };
+    let stashes = refs.iter().filter(|r| r.kind == RefKind::Stash);
+    let stashes = stashes
+        .map(|r| (r, stash_names.get(&r.target).unwrap_or(&r.name)))
+        .filter(|(_, name)| {
+            let name = name.to_lowercase();
+            // As it is typed, for a name is no path.
+            name.contains(&needle) || name.contains(&filter.trim().to_lowercase())
+        })
+        .map(|(git_ref, name)| RefNode::Leaf {
+            name: name.clone(),
+            git_ref: git_ref.clone(),
+            is_head: false,
+        });
 
     let local = matching(|k| *k == RefKind::LocalBranch);
     let remote = matching(|k| matches!(k, RefKind::RemoteBranch { .. }));
-    let stashes = matching(|k| *k == RefKind::Stash);
     let tags = matching(|k| *k == RefKind::Tag);
 
     let sections = [
         (SectionKind::Local, tree(&local, head_branch)),
         (SectionKind::Remote, tree(&remote, None)),
-        (SectionKind::Stashes, flat(&stashes)),
+        (SectionKind::Stashes, stashes.collect()),
         (SectionKind::Tags, newest_versions_first(tree(&tags, None))),
     ];
     sections
@@ -259,16 +277,6 @@ fn newest_versions_first(mut nodes: Vec<RefNode>) -> Vec<RefNode> {
                 children: newest_versions_first(children),
             },
             leaf => leaf,
-        })
-        .collect()
-}
-
-fn flat(refs: &[&GitRef]) -> Vec<RefNode> {
-    refs.iter()
-        .map(|git_ref| RefNode::Leaf {
-            name: git_ref.name.clone(),
-            git_ref: (*git_ref).clone(),
-            is_head: false,
         })
         .collect()
 }

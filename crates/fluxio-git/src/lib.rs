@@ -24,6 +24,7 @@ pub mod programs;
 mod rebase;
 mod reflog;
 mod refs;
+mod rename_stash;
 pub mod reset;
 pub mod rules;
 pub mod search;

@@ -143,6 +143,7 @@ impl UndoKind {
             | GitAction::RestoreBranch { .. }
             | GitAction::RestoreRemoteBranch { .. }
             | GitAction::RestoreStash { .. }
+            | GitAction::RenameStash { .. }
             | GitAction::RestoreTag { .. }
             | GitAction::RestoreSubmodule { .. } => None,
             // No undo is offered.

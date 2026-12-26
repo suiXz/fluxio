@@ -390,6 +390,48 @@ fn a_drop_is_confirmed(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_stash_is_renamed_and_shown_under_its_name(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(demo, &["stash", "clear"]);
+        for text in ["one", "two", "three"] {
+            edit(demo);
+            std::fs::write(demo.join("README.md"), text).unwrap();
+            git(demo, &["stash", "push", "-q", "-u", "-m", text]);
+        }
+        edit(demo);
+        git(demo, &["stash", "push", "-q"]);
+    });
+    let names = |cx: &mut TestAppContext| {
+        ["ref:stash@{0}", "ref:stash@{1}", "ref:stash@{2}"].map(|id| fixture.label(cx, id).unwrap())
+    };
+    // The newest has no name.
+    assert_eq!(names(cx), ["stash@{0}", "three", "two"]);
+    fixture.click(cx, "ref:stash@{2}");
+    let files = fixture.label(cx, "detail-summary");
+    assert_eq!(files.as_deref(), Some("1 added, 1 modified"));
+    fixture.click(cx, "rename-stash");
+    fixture.press(cx, "enter");
+    assert!(fixture.label(cx, "prompt-title").is_some(), "same name");
+    fixture.press(cx, "end");
+    cx.update_window(fixture.handle, |_, window, cx| window.input(" bis", cx))
+        .unwrap();
+    fixture.press(cx, "enter");
+    assert_eq!(names(cx), ["stash@{0}", "three", "two bis"]);
+    let title = fixture.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("Stash renamed"));
+    // It is still the selected one.
+    let message = fixture.label(cx, "detail-message");
+    assert_eq!(message.as_deref(), Some("two bis"));
+    // Its panel has the same words as the menu.
+    fixture.click(cx, "ref:main");
+    fixture.choose(cx, "ref:stash@{0}", "Rename…");
+    cx.update_window(fixture.handle, |_, window, cx| window.input("last", cx))
+        .unwrap();
+    fixture.press(cx, "enter");
+    assert_eq!(names(cx), ["last", "three", "two bis"]);
+}
+
+#[gpui_kit::test]
 fn a_stash_in_conflict_names_the_files_and_stays(cx: &mut TestAppContext) {
     let fixture = open(cx, |demo| {
         git(demo, &["stash", "clear"]);

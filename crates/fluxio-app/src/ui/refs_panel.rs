@@ -286,7 +286,10 @@ fn render_row(
                 cx,
             )
             .test_support()
-            .aria_label(git_ref.name.clone())
+            .aria_label(match git_ref.kind {
+                RefKind::Stash => name.clone(),
+                _ => git_ref.name.clone(),
+            })
             .when(*is_head, |row| {
                 row.bg(current).font_weight(FontWeight::SEMIBOLD)
             })
@@ -799,6 +802,9 @@ pub(super) fn stash_entries(
     .item(item("stash.apply.menu", |view, stash, _, cx| {
         let stash = stash.target.clone();
         view.run_action(GitAction::StashApply { stash }, cx)
+    }))
+    .item(item("stash.rename.menu", |view, stash, window, cx| {
+        view.ask_rename_stash(stash, window, cx)
     }))
     .item(item("stash.drop.menu", |view, stash, window, cx| {
         view.ask_drop(stash, window, cx)

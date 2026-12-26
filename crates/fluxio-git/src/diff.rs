@@ -157,7 +157,29 @@ fn raw_changes(repo: &gix::Repository, oid: gix::ObjectId) -> Result<Vec<RawChan
         ),
         None => None,
     };
-    tree_changes(repo, parent_tree.as_ref(), &tree)
+    let mut changes = tree_changes(repo, parent_tree.as_ref(), &tree)?;
+    if let Some(new) = new_files_of_stash(repo, &commit) {
+        changes.extend(tree_changes(repo, None, &new)?);
+        changes.sort_by(|a, b| a.path.cmp(&b.path));
+    }
+    Ok(changes)
+}
+
+/// The new files of a stash: git keeps them apart, in a third parent that has no parent itself.
+fn new_files_of_stash<'r>(
+    repo: &'r gix::Repository,
+    commit: &gix::Commit<'_>,
+) -> Option<gix::Tree<'r>> {
+    let parents: Vec<gix::ObjectId> = commit.parent_ids().map(gix::Id::detach).collect();
+    let [base, index, new] = parents.as_slice() else {
+        return None;
+    };
+    let (index, new) = (repo.find_commit(*index).ok()?, repo.find_commit(*new).ok()?);
+    let mut of_index = index.parent_ids().map(gix::Id::detach);
+    let is_stash = of_index.next() == Some(*base) && of_index.next().is_none();
+    (is_stash && new.parent_ids().next().is_none())
+        .then(|| new.tree().ok())
+        .flatten()
 }
 
 /// Changed files from `old` (none: an empty tree) to `new`, with renames, sorted by path.

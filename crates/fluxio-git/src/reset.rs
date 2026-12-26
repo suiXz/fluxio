@@ -58,6 +58,8 @@ pub struct Kept {
     pub message: Option<String>,
     /// The stash just made of a few files.
     pub stashed: Option<CommitId>,
+    /// The commit of a stash under its new name.
+    pub renamed: Option<CommitId>,
     /// The files whose changes were discarded.
     pub discarded: Vec<Discarded>,
     /// The files taken from a commit were already so in the last one.
@@ -121,6 +123,9 @@ impl Git {
         }
         if matches!(action, GitAction::StashPush { paths, .. } if !paths.is_empty()) {
             kept.stashed = self.read(&["rev-parse", "refs/stash"]).map(CommitId::new);
+        }
+        if let GitAction::RenameStash { stash, name } = action {
+            kept.renamed = self.renamed_stash(stash, name).ok();
         }
         if let GitAction::TakeVersion { paths, .. } = action {
             kept.same = self

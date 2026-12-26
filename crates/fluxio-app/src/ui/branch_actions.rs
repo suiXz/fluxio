@@ -40,7 +40,7 @@ use super::zoomed;
 use crate::git_choice::ready_git;
 use crate::i18n::{edit_menu, explain_git_problem};
 use crate::keeping::forget_logins;
-use crate::model::snapshot::{LabelKind, RefLabel};
+use crate::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
 use crate::settings::Draft;
 
 const CARD_WIDTH: f32 = 440.0;
@@ -107,6 +107,10 @@ enum Purpose {
     },
     /// Every uncommitted file, or only these ones.
     Stash(StashFiles),
+    RenameStash {
+        stash: CommitId,
+        from: String,
+    },
     /// The text is the message of the merge commit.
     Merge {
         commit: CommitId,
@@ -174,6 +178,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::StashApply { .. } => t!("stash.apply.failed"),
         GitAction::StashPop { .. } => t!("stash.pop.failed"),
         GitAction::StashDrop { .. } => t!("stash.drop.failed"),
+        GitAction::RenameStash { .. } => t!("stash.rename.failed"),
         GitAction::Abort(_) => t!("operation.abort_failed"),
         GitAction::Continue(_) | GitAction::SkipCommit(_) | GitAction::KeepEmpty => {
             t!("operation.continue_failed")
@@ -377,7 +382,7 @@ impl RepoView {
             warning: None,
             other: None,
             lines: Vec::new(),
-            title: t!("stash.drop.title", name = stash.name).into_owned(),
+            title: t!("stash.drop.title", name = self.stash_name(stash)).into_owned(),
             text: t!("stash.drop.text").into_owned(),
             button: t!("stash.drop.confirm").into_owned(),
             actions: vec![GitAction::StashDrop {
@@ -385,6 +390,29 @@ impl RepoView {
             }],
         };
         self.ask(confirm, window, cx);
+    }
+
+    pub fn ask_rename_stash(
+        &mut self,
+        stash: &GitRef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let names = self.snapshot().map(RepoSnapshot::stash_names);
+        let from = names.and_then(|names| names.get(&stash.target).cloned());
+        let from = from.unwrap_or_default();
+        let purpose = Purpose::RenameStash {
+            stash: stash.target.clone(),
+            from: from.clone(),
+        };
+        self.ask_name(purpose, &from, window, cx);
+    }
+
+    /// The name of a stash, or its number when it has none.
+    fn stash_name(&self, stash: &GitRef) -> String {
+        let names = self.snapshot().map(RepoSnapshot::stash_names);
+        let name = names.and_then(|names| names.get(&stash.target).cloned());
+        name.unwrap_or_else(|| stash.name.clone())
     }
 
     pub(super) fn ask(&mut self, confirm: Confirm, window: &mut Window, cx: &mut Context<Self>) {
@@ -411,7 +439,10 @@ impl RepoView {
     /// Why the name typed cannot be used; nothing while there is none.
     fn name_error(&self, name: &str, purpose: &Purpose) -> Option<String> {
         let unchanged = matches!(purpose, Purpose::Rename { from } if from == name);
-        let free = matches!(purpose, Purpose::Stash(_) | Purpose::Merge { .. });
+        let free = matches!(
+            purpose,
+            Purpose::Stash(_) | Purpose::RenameStash { .. } | Purpose::Merge { .. }
+        );
         if name.is_empty() || unchanged || free {
             return None;
         }
@@ -466,6 +497,9 @@ impl RepoView {
                     }),
                     Purpose::Rename { from } => {
                         (from != name).then_some(GitAction::Rename { from, to: name })
+                    }
+                    Purpose::RenameStash { stash, from } => {
+                        (from != name).then_some(GitAction::RenameStash { stash, name })
                     }
                     Purpose::Stash(_) | Purpose::Merge { .. } => None,
                 }
@@ -716,6 +750,12 @@ impl RepoView {
                             && let Some(taking) = &mut view.working.taking
                         {
                             taking.same = kept.same;
+                        }
+                        if let (Outcome::Done(kept), GitAction::RenameStash { stash, .. }) =
+                            (&outcome, &asked)
+                        {
+                            let new = kept.renamed.clone();
+                            view.renamed_stash = new.map(|new| (stash.clone(), new));
                         }
                         if let Outcome::Done(kept) = outcome {
                             view.keep_for_undo(&asked, kept);
@@ -1280,6 +1320,7 @@ fn name_card(
             t!("branch.rename.title", name = from),
             t!("branch.rename.confirm"),
         ),
+        Purpose::RenameStash { .. } => (t!("stash.rename.title"), t!("branch.rename.confirm")),
         Purpose::Stash(files) if files.names.is_empty() => {
             (t!("stash.push.title"), t!("stash.push.confirm"))
         }
@@ -1311,6 +1352,18 @@ fn name_card(
                 .text_color(danger)
                 .child(error)
         }))
+        .when(
+            matches!(prompt.purpose, Purpose::RenameStash { .. }),
+            |card| {
+                let muted = cx.theme().muted_foreground;
+                card.child(
+                    div()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(t!("stash.rename.text")),
+                )
+            },
+        )
         .when_some(stashed_files(prompt, cx), |card, files| card.child(files))
         .when_some(switch_choice(prompt, cx), |card, choice| card.child(choice))
         .when_some(merge_choice(prompt, cx), |card, choice| card.child(choice))

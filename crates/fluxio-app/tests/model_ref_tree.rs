@@ -1,6 +1,7 @@
 mod common;
 
 use common::make_demo;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use fluxio_app::model::ref_tree::{
@@ -40,7 +41,7 @@ fn counts(tree: &[fluxio_app::model::ref_tree::RefSection]) -> Vec<(SectionKind,
 #[test]
 fn local_branches_are_grouped_by_prefix() {
     let (_dir, refs, head) = demo_refs();
-    let tree = ref_tree(&refs, &head, "");
+    let tree = ref_tree(&refs, &head, "", &HashMap::new());
     let local = &tree[0];
     assert_eq!((local.kind, local.count), (SectionKind::Local, 8));
     assert_eq!(
@@ -61,7 +62,7 @@ fn local_branches_are_grouped_by_prefix() {
 #[test]
 fn remotes_get_one_folder_each() {
     let (_dir, refs, head) = demo_refs();
-    let remote = &ref_tree(&refs, &head, "")[1];
+    let remote = &ref_tree(&refs, &head, "", &HashMap::new())[1];
     assert_eq!((remote.kind, remote.count), (SectionKind::Remote, 2));
     assert_eq!(names(&remote.nodes), ["origin/"]);
 }
@@ -69,7 +70,7 @@ fn remotes_get_one_folder_each() {
 #[test]
 fn stashes_keep_their_order_and_tags_show_the_newest_version_first() {
     let (_dir, refs, head) = demo_refs();
-    let tree = ref_tree(&refs, &head, "");
+    let tree = ref_tree(&refs, &head, "", &HashMap::new());
     assert_eq!(
         counts(&tree)[2..],
         [(SectionKind::Stashes, 2), (SectionKind::Tags, 2)]
@@ -93,7 +94,7 @@ fn tags_are_sorted_as_versions_in_each_folder() {
     let head = Head::Unborn {
         name: "main".into(),
     };
-    let tree = ref_tree(&refs, &head, "");
+    let tree = ref_tree(&refs, &head, "", &HashMap::new());
     let tags = &tree.last().unwrap().nodes;
     assert_eq!(names(tags), ["v0.10.0", "v0.9.0", "demo", "app/", "x/"]);
     let RefNode::Folder { children, .. } = &tags[3] else {
@@ -105,7 +106,7 @@ fn tags_are_sorted_as_versions_in_each_folder() {
 #[test]
 fn filter_keeps_matching_refs_only() {
     let (_dir, refs, head) = demo_refs();
-    let tree = ref_tree(&refs, &head, "EXPORT");
+    let tree = ref_tree(&refs, &head, "EXPORT", &HashMap::new());
     assert_eq!(
         counts(&tree),
         [(SectionKind::Local, 1), (SectionKind::Remote, 1)]
@@ -115,7 +116,7 @@ fn filter_keeps_matching_refs_only() {
 #[test]
 fn colon_targets_a_remote() {
     let (_dir, refs, head) = demo_refs();
-    let tree = ref_tree(&refs, &head, "origin:main");
+    let tree = ref_tree(&refs, &head, "origin:main", &HashMap::new());
     assert_eq!(counts(&tree), [(SectionKind::Remote, 1)]);
 }
 
@@ -235,7 +236,7 @@ fn a_remote_without_a_branch_is_listed_too() {
         default_branch: None,
     });
     let remote_names = |filter: &str| {
-        let mut tree = ref_tree(&refs, &head, filter);
+        let mut tree = ref_tree(&refs, &head, filter, &HashMap::new());
         add_bare_remotes(&mut tree, &remotes, &refs, filter);
         let place = tree.iter().position(|s| s.kind == SectionKind::Remote);
         place.map(|i| (i, tree[i].count, names(&tree[i].nodes)))

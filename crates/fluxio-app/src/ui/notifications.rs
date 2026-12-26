@@ -469,6 +469,7 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::StashPush { message, .. } => (t!("stash.push.done"), first_line(message)),
         GitAction::StashApply { .. } => (t!("stash.apply.done"), String::new()),
         GitAction::StashPop { .. } => (t!("stash.pop.done"), String::new()),
+        GitAction::RenameStash { name, .. } => (t!("stash.rename.done"), name.clone()),
         GitAction::StashDrop { .. } => (t!("stash.drop.done"), String::new()),
         GitAction::Abort(kind) => (aborted(*kind), String::new()),
         GitAction::Continue(kind) => (finished(*kind), String::new()),
