@@ -8,6 +8,7 @@ pub mod app_window;
 pub mod ask_card;
 pub mod blame_view;
 pub mod branch_actions;
+mod branch_drop;
 mod center;
 pub mod clone_form;
 pub mod clone_view;

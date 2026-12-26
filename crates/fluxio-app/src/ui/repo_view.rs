@@ -33,6 +33,7 @@ use super::actions::{
 use super::after_checkout::AfterCheckout;
 use super::ask_card::AskCard;
 use super::branch_actions::{self, Prompt};
+use super::branch_drop::DropMenu;
 use super::center::{Center, Shown};
 use super::code_selection::CodeSelection;
 use super::column_resize::Resizing;
@@ -131,6 +132,9 @@ pub struct RepoView {
     pub(super) fill_form: Option<Draft>,
     /// The selection goes to HEAD when it next moves, unless the user selects something before.
     pub(super) follow_head: bool,
+    /// Full name of the branch being dragged; may be left from a drag that ended nowhere.
+    pub(super) dragged: Option<String>,
+    pub(super) drop_menu: Option<DropMenu>,
     /// What waits for the checkout that was started for it.
     pub(super) after_checkout: Option<AfterCheckout>,
     pub(super) prompt: Option<Prompt>,
@@ -370,6 +374,8 @@ impl RepoView {
             form,
             fill_form: None,
             follow_head: false,
+            dragged: None,
+            drop_menu: None,
             after_checkout: None,
             prompt: None,
             prompt_focus: cx.focus_handle(),
@@ -1819,6 +1825,7 @@ impl Render for RepoView {
             .child(body)
             .children(notifications)
             .children(self.hooks.as_ref().map(OpenHooks::window))
+            .children(self.render_drop_menu())
             .children(branch_actions::render_prompt(self, window, cx))
             .children(self.ask.clone())
     }

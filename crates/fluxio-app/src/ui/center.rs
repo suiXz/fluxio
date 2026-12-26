@@ -222,9 +222,12 @@ impl RepoView {
     pub(super) fn on_close_overlay(
         &mut self,
         _: &CloseOverlay,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if cx.stop_active_drag(window) {
+            return;
+        }
         if let Some(card) = &self.ask {
             return card.update(cx, |card, _| card.cancel());
         }

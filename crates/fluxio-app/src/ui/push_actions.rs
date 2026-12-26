@@ -65,7 +65,7 @@ enum Outlook {
     Invalid(String),
 }
 
-fn name_of(target: &PushTarget) -> String {
+pub(super) fn name_of(target: &PushTarget) -> String {
     format!("{}/{}", target.remote, target.branch)
 }
 
@@ -195,6 +195,25 @@ impl RepoView {
         let Some(target) = state.and_then(|state| self.push_target(state)) else {
             return self.say_no_remote(cx);
         };
+        self.ask_push_there(
+            branch,
+            PushTarget {
+                follow: true,
+                ..target
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Asks before `branch` is sent to `target`, which can still be changed.
+    pub(super) fn ask_push_there(
+        &mut self,
+        branch: &str,
+        target: PushTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let name = cx.new(|cx| InputState::new(window, cx).default_value(target.branch));
         let events =
             cx.subscribe_in(
@@ -210,7 +229,7 @@ impl RepoView {
             branch: branch.to_owned(),
             remote: target.remote,
             name,
-            follow: true,
+            follow: target.follow,
             _events: events,
         };
         prompt.focus(window, cx);

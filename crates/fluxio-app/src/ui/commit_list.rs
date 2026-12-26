@@ -11,6 +11,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
+use super::branch_drop;
 use super::column_resize::{HANDLE, handle, measure, tracker};
 use super::graph_cell::{CellContent, NodeStyle, graph_cell};
 use super::icons;
@@ -839,8 +840,11 @@ fn refs_cell(
         true => theme.foreground,
         false => theme.input,
     };
+    let branch = view.label_ref(&first);
+    let is_target = branch.as_ref().is_some_and(|b| view.is_drop_target(b, cx));
     let view = cx.entity().downgrade();
     let view_for_menu = view.clone();
+    let view_for_drop = view.clone();
     cell.pl_1()
         .child(
             div()
@@ -862,6 +866,9 @@ fn refs_cell(
                 .when(is_head, |label| label.font_weight(FontWeight::MEDIUM))
                 .when_some(tip.or_else(|| branch_tip(&first)), |label, tip| {
                     label.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                })
+                .when_some(branch, |label, branch| {
+                    branch_drop::draggable(label, &branch, is_target, view_for_drop, cx)
                 })
                 .on_click(move |event: &ClickEvent, window, cx| {
                     if event.click_count() == 2 {

@@ -140,20 +140,25 @@ impl RepoView {
         let Head::Branch { target: head, .. } = &snapshot.head else {
             return Some(t!("rebase.detached").into_owned());
         };
+        self.replay_reason(head, &self.head_name(), id)
+    }
+
+    /// Why the commits of the branch `name`, on `head`, cannot be replayed from `id`.
+    fn replay_reason(&self, head: &CommitId, name: &str, id: &CommitId) -> Option<String> {
         if head == id {
             return Some(t!("rebase.is_head").into_owned());
         }
         let mut current = head.clone();
         while &current != id {
             let Some(commit) = self.commit_by_id(&current) else {
-                return Some(t!("pick.not_in", name = self.head_name()).into_owned());
+                return Some(t!("pick.not_in", name = name).into_owned());
             };
             if commit.parents.len() > 1 {
                 return Some(t!("rebase.merge_in_range").into_owned());
             }
             match commit.parents.first() {
                 Some(parent) => current = parent.clone(),
-                None => return Some(t!("pick.not_in", name = self.head_name()).into_owned()),
+                None => return Some(t!("pick.not_in", name = name).into_owned()),
             }
         }
         None
@@ -459,7 +464,13 @@ impl RepoView {
     pub fn rebase_onto_entries(&self, git_ref: &fluxio_core::GitRef) -> Vec<PickEntry> {
         let head = self.head_name();
         let name = git_ref.name.clone();
-        let reason = self.onto_reason(&git_ref.target, &name);
+        let current = self.snapshot().and_then(|s| s.head.target());
+        let reason = current.and_then(|id| self.onto_reason((id, &head), &git_ref.target, &name));
+        let is_detached = self
+            .snapshot()
+            .is_some_and(|s| matches!(s.head, Head::Detached { .. }));
+        let detached = is_detached.then(|| t!("rebase.detached").into_owned());
+        let reason = reason.or(detached);
         let entry = |label: String, interactive| PickEntry {
             label,
             reason: reason.clone(),
@@ -481,10 +492,9 @@ impl RepoView {
         ]
     }
 
-    /// The commit the current branch left `tip` from: the newest of its own that `tip` has.
-    fn fork_point(&self, tip: &CommitId) -> Option<CommitId> {
+    /// The commit the branch on `head` left `tip` from: the newest of its own that `tip` has.
+    fn fork_point(&self, head: &CommitId, tip: &CommitId) -> Option<CommitId> {
         let snapshot = self.snapshot()?;
-        let head = snapshot.head.target()?;
         let own: std::collections::HashSet<&CommitId> = snapshot
             .only_in(head, tip)
             .into_iter()
@@ -497,15 +507,24 @@ impl RepoView {
         Some(current)
     }
 
-    fn onto_reason(&self, tip: &CommitId, name: &str) -> Option<String> {
+    /// Why the branch `moved`, given by its commit and its name, cannot be replayed on `tip`.
+    pub(super) fn onto_reason(
+        &self,
+        moved: (&CommitId, &str),
+        tip: &CommitId,
+        name: &str,
+    ) -> Option<String> {
         let snapshot = self.snapshot()?;
-        let head = snapshot.head.target()?;
+        let (head, moved) = moved;
         if snapshot.only_in(tip, head).is_empty() {
-            let text = t!("rebase.already_on", head = self.head_name(), name = name);
+            let text = t!("rebase.already_on", head = moved, name = name);
             return Some(text.into_owned());
         }
-        match self.fork_point(tip) {
-            Some(base) => self.rebase_reason(&base),
+        if snapshot.operation.is_some() {
+            return Some(t!("pick.busy").into_owned());
+        }
+        match self.fork_point(head, tip) {
+            Some(base) => self.replay_reason(head, moved, &base),
             None => Some(t!("rebase.no_common").into_owned()),
         }
     }
@@ -519,7 +538,8 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(base) = self.fork_point(&onto) else {
+        let head = self.snapshot().and_then(|s| s.head.target());
+        let Some(base) = head.and_then(|head| self.fork_point(head, &onto)) else {
             return;
         };
         if interactive {
