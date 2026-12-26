@@ -8,7 +8,7 @@ use fluxio_app::tool_choice::{change_tool, current_tool};
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_app::ui::settings_window::open_settings;
 use fluxio_git::external_tools::ToolKind;
-use fluxio_testkit::{git, write_script};
+use fluxio_testkit::{git, program, write_script};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
 
@@ -161,9 +161,8 @@ fn the_display_menu_leads_to_the_choice_of_a_tool(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_tool_of_git_is_used_until_another_choice(cx: &mut TestAppContext) {
     let fixture = Fixture::open(cx, false);
-    let script = fixture.dir.path().join("bin/git");
-    write_script(
-        &script,
+    let script = program(
+        &fixture.dir.path().join("git-for-tests"),
         "case \"$*\" in *--get-regexp*tool*) printf 'merge.tool\\nkdiff3\\0' ;; *) exec git \"$@\" ;; esac",
     );
     cx.update(|cx| {
