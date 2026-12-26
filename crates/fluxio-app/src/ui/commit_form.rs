@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::actions::{COMMIT_FORM, CommitAndPush, ShowHooks};
+use super::actions::{COMMIT_FORM, CommitAndPush, ShowHooks, ShowTemplate};
 use super::icons;
 use super::repo_view::RepoView;
 use super::shortcuts::written;
@@ -22,6 +22,7 @@ use super::theme::skin;
 use super::working::files_label;
 use super::zoomed;
 use crate::i18n::{edit_menu, sync_placeholder};
+use crate::model::message_form::FormTemplate;
 use crate::settings::Draft;
 
 /// Pause in the typing after which the draft is saved.
@@ -31,8 +32,11 @@ pub struct CommitForm {
     title: Entity<InputState>,
     body: Entity<TextareaState>,
     amend: Option<Amend>,
+    /// What an empty form starts from.
+    template: FormTemplate,
     _amend_load: Option<Task<()>>,
     _save: Option<Task<()>>,
+    _template: Option<Task<()>>,
     _events: [Subscription; 2],
 }
 
@@ -110,8 +114,10 @@ impl CommitForm {
             title,
             body,
             amend: None,
+            template: FormTemplate::default(),
             _amend_load: None,
             _save: None,
+            _template: None,
             _events: events,
         }
     }
@@ -158,8 +164,12 @@ impl RepoView {
         }
     }
 
-    /// Keeps the message for the next launch.
+    /// Keeps the message for the next launch; the template alone is no message.
     fn save_draft(&self, draft: Draft, cx: &mut App) {
+        let draft = match draft == self.form.template.draft {
+            true => Draft::default(),
+            false => draft,
+        };
         self.change_settings(|settings| settings.keep_draft(self.path(), draft), cx);
     }
 
@@ -175,14 +185,16 @@ impl RepoView {
         if typed.title.trim().is_empty() || self.form._amend_load.is_some() {
             return None;
         }
-        let message = typed.message();
         match &self.form.amend {
             Some(amend) => Some(GitAction::Amend {
-                message,
+                message: typed.message(),
                 head: amend.head.clone(),
             }),
             None if self.working.files(ChangeArea::Staged).is_empty() => None,
-            None => Some(GitAction::Commit { message }),
+            None if self.form.template.has_title(&typed.title) => None,
+            None => Some(GitAction::Commit {
+                message: self.form.template.clean(&typed),
+            }),
         }
     }
 
@@ -257,7 +269,7 @@ impl RepoView {
         let typed = self.form.typed(cx);
         let next = match amend {
             Some(amend) => amend.draft,
-            None if typed.message() == message => Draft::default(),
+            None if self.form.template.clean(&typed) == message => self.form.template.draft.clone(),
             None => typed,
         };
         self.form._save = None;
@@ -274,7 +286,8 @@ impl RepoView {
             None => self.form.typed(cx),
         };
         self.form._amend_load = None;
-        let next = match draft.message().is_empty() {
+        let is_free = draft.message().is_empty() || draft == self.form.template.draft;
+        let next = match is_free {
             true => Draft::from_message(message),
             false => draft,
         };
@@ -282,6 +295,39 @@ impl RepoView {
         self.save_draft(next.clone(), cx);
         self.fill_form = Some(next);
         self.open_working_panel(cx);
+    }
+
+    /// Reads the template again, and puts it in a form where nothing is typed.
+    pub(super) fn read_template(&mut self, cx: &mut Context<Self>) {
+        let reader = self.reader.clone();
+        let task = cx.background_spawn(async move { reader.message_template() });
+        self.form._template = Some(cx.spawn(async move |this, cx| {
+            let template = FormTemplate::new(&task.await);
+            let _ = this.update(cx, |view, cx| view.take_template(template, cx));
+        }));
+    }
+
+    fn take_template(&mut self, template: FormTemplate, cx: &mut Context<Self>) {
+        let old = std::mem::replace(&mut self.form.template, template);
+        if self.form.template == old {
+            return;
+        }
+        let new = self.form.template.draft.clone();
+        let typed = match &mut self.form.amend {
+            Some(amend) => &mut amend.draft,
+            // Read, and not written in the form yet.
+            None => match &mut self.fill_form {
+                Some(draft) => draft,
+                None => &mut self.form.typed(cx),
+            },
+        };
+        if *typed == old.draft || *typed == Draft::default() {
+            match self.form.amend.as_mut() {
+                Some(amend) => amend.draft = new,
+                None => self.fill_form = Some(new),
+            }
+        }
+        cx.notify();
     }
 
     /// Starts rewriting the last commit with its own message, or gives it up.
@@ -542,4 +588,5 @@ fn commit_menu(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &App) -> PopupM
         })
         .separator()
         .menu(t!("hook.window.menu"), Box::new(ShowHooks))
+        .menu(t!("template.menu"), Box::new(ShowTemplate))
 }

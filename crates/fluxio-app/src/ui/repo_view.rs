@@ -1188,6 +1188,7 @@ impl RepoView {
                     self.announce_news(news, cx);
                 }
                 self.push_commit(cx);
+                self.read_template(cx);
                 self.check_submodules(cx);
                 if is_first || head_moved {
                     self.check_shared_hooks(cx);
@@ -1726,6 +1727,7 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_unfold_folder))
                     .on_action(cx.listener(Self::on_show_reflog))
                     .on_action(cx.listener(Self::on_show_hooks))
+                    .on_action(cx.listener(Self::on_show_template))
                     .on_action(cx.listener(Self::on_search))
                     .on_action(cx.listener(Self::on_focus_refs_filter))
                     .on_action(cx.listener(Self::on_toggle_author))

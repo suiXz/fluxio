@@ -11,6 +11,7 @@ pub mod graph_column;
 pub mod hook_templates;
 pub mod line_map;
 pub mod merge_result;
+pub mod message_form;
 pub mod palette_search;
 pub mod ref_tree;
 pub mod reflog_list;

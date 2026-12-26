@@ -20,6 +20,7 @@ mod ignored;
 pub mod large_files;
 mod lfs;
 pub mod lfs_track;
+pub mod message_template;
 mod operation;
 mod partial_stash;
 mod process;
@@ -61,9 +62,9 @@ pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
     ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, FileBlame, FileChange,
-    FileContent, FileDiff, FileRevision, GitRef, Head, HookSet, Operation, ReadError, RebasePlan,
-    ReflogEntry, Remote, RepositoryReader, Submodule, SubmoduleLog, TagInfo, Tracking, TreeEntry,
-    WithoutLines, WorkingChanges, Worktree,
+    FileContent, FileDiff, FileRevision, GitRef, Head, HookSet, MessageTemplate, Operation,
+    ReadError, RebasePlan, ReflogEntry, Remote, RepositoryReader, Submodule, SubmoduleLog, TagInfo,
+    Tracking, TreeEntry, WithoutLines, WorkingChanges, Worktree,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -259,6 +260,13 @@ impl RepositoryReader for GixRepository {
     fn active_hooks(&self) -> Vec<String> {
         self.reopened()
             .map_or_else(|_| Vec::new(), |repo| hooks::active(&repo))
+    }
+
+    fn message_template(&self) -> MessageTemplate {
+        self.reopened().map_or_else(
+            |_| MessageTemplate::default(),
+            |repo| message_template::read(&repo),
+        )
     }
 
     fn rebase_plan(&self, base: &CommitId) -> Result<RebasePlan, ReadError> {
