@@ -4,11 +4,13 @@
 //! Only the owner of the private key can write one that Fluxio accepts.
 
 pub mod download;
+pub mod install;
 pub mod release;
 pub mod signature;
 pub mod source;
 pub mod version;
 
+pub use install::{Installation, Obstacle, Ready};
 pub use release::{Release, ReleaseFile};
 pub use source::Source;
 pub use version::Version;
