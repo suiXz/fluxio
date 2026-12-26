@@ -138,6 +138,11 @@ pub fn is_executable(_: &Metadata) -> bool {
     false
 }
 
+/// Git runs any hook here.
+pub fn may_run(_: &Metadata) -> bool {
+    true
+}
+
 /// There was a link already: the user has the right to make some.
 pub fn make_link(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::windows::fs::symlink_file(target, link)
