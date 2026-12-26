@@ -1,6 +1,7 @@
 //! How the window of the hooks looks.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -8,6 +9,7 @@ use fluxio_core::{HOOK_NAMES, Hook, HookPlace, HookSet, HookSource, Timestamp};
 use fluxio_git::actions::GitProblem;
 use fluxio_git::hook_run::{FailedHook, HookRun, HookTrouble};
 use fluxio_git::hooks::Room;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Editor;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme, Icon};
@@ -16,8 +18,8 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::branch_actions::{Look, backdrop, button, buttons};
-use super::hooks_window::{Closed, HooksWindow, Key, NewHook, Shown, Try, USUAL};
+use super::branch_actions::{Look, backdrop, button, buttons, title};
+use super::hooks_window::{HooksEvent, HooksWindow, Key, NewHook, Shown, Try, USUAL};
 use super::theme::{code_font, skin};
 use super::{form, icons, zoomed};
 use crate::i18n::explain_git_problem;
@@ -36,6 +38,11 @@ fn open_file(file: &Path, cx: &App) {
     if let Some(editor) = current_app(AppKind::Editor, cx) {
         editor.open(file, cx);
     }
+}
+
+fn count_text(count: usize) -> String {
+    let form = if count == 1 { "one" } else { "other" };
+    t!(format!("hook.window.count.{form}"), count = count).into_owned()
 }
 
 /// A moment in words: `Before a commit`.
@@ -125,6 +132,24 @@ impl HooksWindow {
                             .text_color(muted),
                     ),
             )
+            .children(self.can_share().then(|| {
+                button(
+                    "hooks-share",
+                    t!("hook.share.menu"),
+                    Look::Plain,
+                    cx,
+                    |page: &mut Self, _, cx| page.ask_to_share(cx),
+                )
+            }))
+            .children(self.can_leave().then(|| {
+                button(
+                    "hooks-unshare",
+                    t!("hook.share.leave"),
+                    Look::Plain,
+                    cx,
+                    |page: &mut Self, _, cx| page.leave_shared(cx),
+                )
+            }))
             .child(
                 div()
                     .id("hooks-close")
@@ -204,17 +229,17 @@ impl HooksWindow {
             })
             .collect();
         if !set.of_lfs.is_empty() {
-            let form = if set.of_lfs.len() == 1 {
-                "one"
-            } else {
-                "other"
-            };
-            let count = t!(
-                format!("hook.window.count.{form}"),
-                count = set.of_lfs.len()
-            );
-            let words = ["Git LFS".to_owned(), count.into_owned(), String::new()];
+            let count = count_text(set.of_lfs.len());
+            let words = ["Git LFS".to_owned(), count, String::new()];
             rows.push(self.row(set.hooks.len(), Shown::LargeFiles, words, cx));
+        }
+        if self.is_offered() {
+            let words = [
+                t!("hook.offer.name").into_owned(),
+                count_text(self.offer.scripts.len()),
+                String::new(),
+            ];
+            rows.push(self.row(set.hooks.len() + 1, Shown::Offer, words, cx));
         }
         let removed = self.removed.as_ref().map(|hook| {
             let said = t!("hook.window.removed", hook = hook.name).into_owned();
@@ -353,6 +378,8 @@ impl HooksWindow {
         let last = last.or_else(|| hook.is_on.then(|| t!("hook.last.never").into_owned()));
         let is_added = hook.is_on && self.added.as_ref() == Some(&Key::of(hook));
         let added = is_added.then(|| t!("hook.add.done").into_owned());
+        let is_shared = self.is_shared && self.can_leave() && self.failure.is_none();
+        let shared = is_shared.then(|| t!("hook.share.done").into_owned());
         let too_old = (hook.is_on && !self.can_try).then(|| t!("hook.try.too_old").into_owned());
         let note = |id, said: Option<String>, color| {
             said.map(|said| text(id, said).test_support().text_color(color))
@@ -376,6 +403,7 @@ impl HooksWindow {
                 None => note("hook-last", last, muted).map(IntoElement::into_any_element),
             })
             .children(note("hook-added", added, muted))
+            .children(note("hooks-shared", shared, muted))
             .children(note("hook-too-old", too_old, muted))
             .children(note("hook-failure", self.failure.clone(), danger))
             .child(self.hook_buttons(hook, is_changed, cx))
@@ -726,6 +754,210 @@ impl HooksWindow {
             .into_any_element()
     }
 
+    /// What the repository brings, in full: nothing of it runs without the consent of the user.
+    fn offer_page(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let (muted, border, danger) = (theme.muted_foreground, theme.border, theme.danger);
+        let scripts = self.offer.scripts.iter().enumerate().map(|(i, hook)| {
+            let script = hook.script.clone();
+            let script = script.unwrap_or_else(|| t!("hook.origin.binary").into_owned());
+            let lines = script.trim_end().lines().map(|line| {
+                // An empty line keeps its height.
+                let line = if line.is_empty() { " " } else { line };
+                div().child(line.to_owned())
+            });
+            div()
+                .id(("hook-offered", i))
+                .test_support()
+                .aria_label(format!("{}\n{script}", hook.name))
+                .flex_none()
+                .rounded(zoomed(skin(cx).row_radius))
+                .border_1()
+                .border_color(border)
+                .bg(theme.background)
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .items_center()
+                        .px_3()
+                        .py_1()
+                        .border_b_1()
+                        .border_color(border)
+                        .child(
+                            div()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(moment(&hook.name)),
+                        )
+                        .child(
+                            div()
+                                .font_family(code_font(cx))
+                                .text_xs()
+                                .text_color(muted)
+                                .child(hook.name.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .px_3()
+                        .py_2()
+                        .font_family(code_font(cx))
+                        .text_xs()
+                        .children(lines),
+                )
+        });
+        let scripts: Vec<_> = scripts.collect();
+        let is_husky = self.offer.is_husky;
+        let says = match is_husky {
+            true => t!("hook.offer.husky"),
+            false => t!("hook.offer.warning"),
+        };
+        let has_own = self.set.as_ref().is_some_and(|set| {
+            let is_file = |hook: &Hook| !matches!(hook.source, HookSource::Settings { .. });
+            set.hooks.iter().any(|hook| hook.is_on && is_file(hook))
+        });
+        let loses = (has_own && !is_husky)
+            .then(|| text("hook-offer-loses", t!("hook.offer.loses").into_owned()).test_support());
+        let failure = self.failure.clone();
+        let failure =
+            failure.map(|said| text("hook-failure", said).test_support().text_color(danger));
+        let activate = (!is_husky).then(|| {
+            button(
+                "hooks-activate",
+                t!("hook.offer.activate"),
+                Look::Main,
+                cx,
+                |page: &mut Self, _, cx| page.activate(cx),
+            )
+        });
+        div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                text("hook-moment", t!("hook.offer.name").into_owned())
+                    .test_support()
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(
+                text("hook-effect", says.into_owned())
+                    .test_support()
+                    .text_color(muted),
+            )
+            .child(
+                div()
+                    .id("hooks-offered")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .children(scripts),
+            )
+            .children(loses)
+            .children(failure)
+            .child(buttons(activate))
+            .into_any_element()
+    }
+
+    /// Asks which hooks go to the team.
+    fn share_card(&self, names: &BTreeSet<String>, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let hooks = self.set.iter().flat_map(|set| &set.hooks);
+        let rows = hooks.filter(|hook| hook.can_be_changed()).enumerate();
+        let rows: Vec<_> = rows
+            .map(|(i, hook)| {
+                let (name, label) = (hook.name.clone(), moment(&hook.name));
+                let is_chosen = names.contains(&name);
+                let choose = cx.listener({
+                    let name = name.clone();
+                    move |page, chosen: &bool, _, cx| {
+                        if let Some(names) = &mut page.sharing {
+                            match chosen {
+                                true => drop(names.insert(name.clone())),
+                                false => drop(names.remove(&name)),
+                            }
+                            cx.notify();
+                        }
+                    }
+                });
+                div()
+                    .id(("hook-share", i))
+                    .test_support()
+                    .aria_label(form::marked(&name, is_chosen))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div().flex_1().child(
+                            Checkbox::new(("hook-share-box", i))
+                                .label(label)
+                                .checked(is_chosen)
+                                .on_click(choose),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .font_family(code_font(cx))
+                            .text_xs()
+                            .text_color(muted)
+                            .child(name),
+                    )
+            })
+            .collect();
+        let look = if names.is_empty() {
+            Look::Off
+        } else {
+            Look::Main
+        };
+        let card = div()
+            .id("hooks-sharing")
+            .test_support()
+            .w(zoomed(440.))
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .rounded(zoomed(skin(cx).card_radius))
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .child(title(t!("hook.share.title")))
+            .child(
+                div()
+                    .text_color(muted)
+                    .child(t!("hook.share.text").into_owned()),
+            )
+            .child(div().flex().flex_col().gap_2().children(rows))
+            .child(
+                div()
+                    .text_color(muted)
+                    .child(t!("hook.share.note").into_owned()),
+            )
+            .child(buttons([
+                button(
+                    "hooks-share-cancel",
+                    t!("branch.cancel"),
+                    Look::Plain,
+                    cx,
+                    |page: &mut Self, _, cx| page.close(cx),
+                ),
+                button(
+                    "hooks-share-confirm",
+                    t!("hook.share.confirm"),
+                    look,
+                    cx,
+                    |page: &mut Self, _, cx| page.share(cx),
+                ),
+            ]));
+        over(card, cx).into_any_element()
+    }
+
     /// Over the window, when closing it would lose something.
     fn leaving(&self, cx: &mut Context<Self>) -> AnyElement {
         let said = t!("hook.window.unsaved").into_owned();
@@ -755,7 +987,7 @@ impl HooksWindow {
                     t!("hook.window.leave"),
                     Look::Danger,
                     cx,
-                    |_: &mut Self, _, cx| cx.emit(Closed),
+                    |_: &mut Self, _, cx| cx.emit(HooksEvent::Closed),
                 ),
             ]));
         over(card, cx).into_any_element()
@@ -785,6 +1017,7 @@ impl Render for HooksWindow {
             let page = match (&self.shown, self.hook()) {
                 (Some(Shown::New), _) if let Some(new) = &self.new_hook => self.new_page(new, cx),
                 (_, Some(hook)) => self.hook_page(hook, cx),
+                (Some(Shown::Offer), _) => self.offer_page(cx),
                 (Some(Shown::LargeFiles), _) => self.lfs_page(set, cx),
                 _ => {
                     let none = SharedString::from(t!("hook.window.none").into_owned());
@@ -827,6 +1060,11 @@ impl Render for HooksWindow {
             .text_sm()
             .child(self.header(cx))
             .children(body)
+            .children(
+                self.sharing
+                    .as_ref()
+                    .map(|names| self.share_card(names, cx)),
+            )
             .children(self.is_leaving.then(|| self.leaving(cx)));
         over(sheet, cx)
     }

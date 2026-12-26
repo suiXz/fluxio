@@ -1,6 +1,6 @@
 //! The window that shows the hooks of a repository, to read them, change them and turn them off.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +11,7 @@ use fluxio_git::actions::GitFailure;
 use fluxio_git::ask::{News, Work};
 use fluxio_git::hook_run::{HookRun, RunningHook};
 use fluxio_git::hooks::{self, Room};
+use fluxio_git::share_hooks::{self, Offer, Sharing};
 use fluxio_git::try_hook::{self, Trial};
 use gpui_kit::component::input::{EditorState, InputEvent};
 use gpui_kit::{
@@ -23,6 +24,7 @@ use super::actions::ShowHooks;
 use super::repo_view::RepoView;
 use crate::git_choice::ready_git;
 use crate::model::hook_templates::{Project, Template};
+use crate::settings::Settings;
 
 /// The first git that reads hooks in its settings.
 const READS_SETTINGS: (u32, u32) = (2, 54);
@@ -36,7 +38,7 @@ pub(super) type HookRuns = HashMap<String, HookRun>;
 /// The window over a repository.
 pub(super) struct OpenHooks {
     window: Entity<HooksWindow>,
-    _closed: Subscription,
+    _events: Subscription,
 }
 
 impl OpenHooks {
@@ -63,10 +65,10 @@ impl RepoView {
         self.show_hooks(None, window, cx);
     }
 
-    /// Opens the window of the hooks, on the one called `name` if there is one.
+    /// Opens the window of the hooks, on `shown` if it is there.
     pub(super) fn show_hooks(
         &mut self,
-        name: Option<String>,
+        shown: Option<Shown>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -75,17 +77,104 @@ impl RepoView {
         }
         let (reader, root) = (self.reader.clone(), self.path().to_path_buf());
         let runs = self.hook_runs.clone();
-        let page = cx.new(|cx| HooksWindow::new(reader, root, runs, name, window, cx));
-        let closed = cx.subscribe_in(&page, window, |view, _, _: &Closed, window, cx| {
-            view.hooks = None;
-            view.focus_center(window, cx);
-            cx.notify();
+        let page = cx.new(|cx| HooksWindow::new(reader, root, runs, shown, window, cx));
+        let events = cx.subscribe_in(&page, window, |view, _, event, window, cx| match event {
+            HooksEvent::Closed => {
+                view.hooks = None;
+                view.focus_center(window, cx);
+                cx.notify();
+            }
+            HooksEvent::Seen(marks) => view.keep_known_hooks(marks.clone(), cx),
         });
         self.hooks = Some(OpenHooks {
             window: page,
-            _closed: closed,
+            _events: events,
         });
         cx.notify();
+    }
+
+    fn keep_known_hooks(&self, marks: BTreeMap<String, String>, cx: &mut App) {
+        let path = self.path().to_path_buf();
+        self.change_settings(
+            |settings| drop(settings.known_hooks.insert(path, marks)),
+            cx,
+        );
+    }
+
+    /// Tells once of the hooks that the repository brings, then each time others come in use.
+    pub(super) fn check_shared_hooks(&mut self, cx: &mut Context<Self>) {
+        let is_own = std::mem::take(&mut self.own_commit);
+        let (reader, root) = (self.reader.clone(), self.path().to_path_buf());
+        cx.spawn(async move |this, cx| {
+            let read = async move {
+                let offer = Offer::read(&root);
+                let is_there = !offer.scripts.is_empty();
+                is_there.then(|| (offer, reader.hooks().place))
+            };
+            let Some((offer, place)) = cx.background_spawn(read).await else {
+                return;
+            };
+            let _ = this.update(cx, |view, cx| {
+                let settings = Settings::load(view.settings_dir());
+                let known = settings.known_hooks.get(view.path());
+                let is_used = matches!(place, HookPlace::Shared(_));
+                match known {
+                    None if !is_used && !is_own => view.tell_offer(&offer, cx),
+                    Some(known) if is_used && !is_own => view.tell_change(known, &offer, cx),
+                    _ => {}
+                }
+                if is_used || known.is_none() {
+                    view.keep_known_hooks(offer.marks(), cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn tell_offer(&mut self, offer: &Offer, cx: &mut Context<Self>) {
+        let count = offer.scripts.len();
+        let form = if count == 1 { "one" } else { "other" };
+        let title = t!(format!("hook.offer.title.{form}"), count = count).into_owned();
+        let text = t!("hook.offer.text").into_owned();
+        self.announce_hooks(title, text, Shown::Offer, cx);
+    }
+
+    /// Says which of the hooks in use are not the ones that were known.
+    fn tell_change(
+        &mut self,
+        known: &BTreeMap<String, String>,
+        offer: &Offer,
+        cx: &mut Context<Self>,
+    ) {
+        let now = offer.marks();
+        let named = |names: Vec<&String>, says: fn(String) -> String| {
+            let names: Vec<_> = names.into_iter().map(String::as_str).collect();
+            (!names.is_empty()).then(|| says(names.join(", ")))
+        };
+        let (mut changed, mut added) = (Vec::new(), Vec::new());
+        for (name, mark) in &now {
+            match known.get(name) {
+                Some(before) if before != mark => changed.push(name),
+                None => added.push(name),
+                Some(_) => {}
+            }
+        }
+        // Those that are gone do nothing any more.
+        let Some(first) = changed.first().or(added.first()) else {
+            return;
+        };
+        let shown = Shown::file(first);
+        let parts = [
+            named(changed, |names| {
+                t!("hook.offer.modified", names = names).into_owned()
+            }),
+            named(added, |names| {
+                t!("hook.offer.added", names = names).into_owned()
+            }),
+        ];
+        let text: Vec<_> = parts.into_iter().flatten().collect();
+        let title = t!("hook.offer.changed").into_owned();
+        self.announce_hooks(title, text.join("\n"), shown, cx);
     }
 
     /// Another program may have changed them.
@@ -106,8 +195,12 @@ impl RepoView {
     }
 }
 
-/// The window wants to go.
-pub(super) struct Closed;
+pub(super) enum HooksEvent {
+    /// The window wants to go.
+    Closed,
+    /// The user sees the scripts that the repository brings.
+    Seen(BTreeMap<String, String>),
+}
 
 /// Tells a hook from the others: git may run several at the same moment.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -137,6 +230,18 @@ pub(super) enum Shown {
     LargeFiles,
     /// A hook that is not there yet.
     New,
+    /// The ones that the repository brings, not used yet.
+    Offer,
+}
+
+impl Shown {
+    /// The script of this name.
+    pub fn file(name: &str) -> Self {
+        Self::Hook(Key {
+            name: name.to_owned(),
+            section: None,
+        })
+    }
 }
 
 /// A script on screen, which keeps what was typed while another one is shown.
@@ -186,6 +291,11 @@ pub(super) struct HooksWindow {
     pub(super) shown: Option<Shown>,
     pub(super) scripts: HashMap<Key, Script>,
     pub(super) runs: HookRuns,
+    pub(super) offer: Offer,
+    /// The hooks to share, while they are being chosen.
+    pub(super) sharing: Option<BTreeSet<String>>,
+    /// They have just been shared.
+    pub(super) is_shared: bool,
     pub(super) new_hook: Option<NewHook>,
     pub(super) tried: Option<Try>,
     /// Whether git can run a hook alone.
@@ -201,15 +311,14 @@ pub(super) struct HooksWindow {
     _trying: Option<Task<()>>,
 }
 
-impl EventEmitter<Closed> for HooksWindow {}
+impl EventEmitter<HooksEvent> for HooksWindow {}
 
 impl HooksWindow {
-    /// Shows one hook first when `name` is given.
     pub fn new(
         reader: Arc<dyn RepositoryReader>,
         root: PathBuf,
         runs: HookRuns,
-        name: Option<String>,
+        shown: Option<Shown>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -219,12 +328,10 @@ impl HooksWindow {
             reader,
             root,
             set: None,
-            shown: name.map(|name| {
-                Shown::Hook(Key {
-                    name,
-                    section: None,
-                })
-            }),
+            shown,
+            offer: Offer::default(),
+            sharing: None,
+            is_shared: false,
             scripts: HashMap::new(),
             runs,
             new_hook: None,
@@ -249,8 +356,10 @@ impl HooksWindow {
     /// Reads the hooks again: another program may have changed them.
     pub fn read(&mut self, cx: &mut Context<Self>) {
         let (git, reader) = (ready_git(cx), self.reader.clone());
+        let root = self.root.clone();
         cx.spawn(async move |this, cx| {
-            let set = cx.background_spawn(async move { reader.hooks() }).await;
+            let read = async move { (reader.hooks(), Offer::read(&root)) };
+            let (set, offer) = cx.background_spawn(read).await;
             // The hooks of the settings are nothing for an older git, or for none.
             let git = git.await;
             let is_since = |(major, minor)| {
@@ -260,6 +369,7 @@ impl HooksWindow {
             let (reads_settings, can_try) = (is_since(READS_SETTINGS), is_since(try_hook::SINCE));
             let _ = this.update(cx, |page, cx| {
                 page.can_try = can_try;
+                page.offer = offer;
                 page.take(set, reads_settings, cx)
             });
         })
@@ -274,16 +384,24 @@ impl HooksWindow {
         // A script that is gone is forgotten, unless something was typed in it.
         self.scripts
             .retain(|key, script| is_there(key) || script.is_changed(cx));
+        let is_offered = set.place == HookPlace::Own && !self.offer.scripts.is_empty();
         let is_shown = match &self.shown {
             Some(Shown::Hook(key)) => is_there(key),
             Some(Shown::LargeFiles) => !set.of_lfs.is_empty(),
             Some(Shown::New) => self.new_hook.is_some(),
+            Some(Shown::Offer) => is_offered,
             None => false,
         };
+        if is_offered && self.shown.as_ref() == Some(&Shown::Offer)
+            || matches!(set.place, HookPlace::Shared(_))
+        {
+            cx.emit(HooksEvent::Seen(self.offer.marks()));
+        }
         if !is_shown {
             let first = set.hooks.first().map(|hook| Shown::Hook(Key::of(hook)));
             let lfs = || (!set.of_lfs.is_empty()).then_some(Shown::LargeFiles);
-            self.shown = first.or_else(lfs);
+            let offer = || is_offered.then_some(Shown::Offer);
+            self.shown = first.or_else(offer).or_else(lfs);
         }
         self.set = Some(set);
         cx.notify();
@@ -360,7 +478,77 @@ impl HooksWindow {
         self.shown = Some(shown);
         self.failure = None;
         self.added = None;
+        self.is_shared = false;
         self.stop_trying();
+        cx.notify();
+    }
+
+    /// Whether the repository brings hooks that git does not run here.
+    pub(super) fn is_offered(&self) -> bool {
+        self.is_own() && !self.offer.scripts.is_empty()
+    }
+
+    pub(super) fn can_share(&self) -> bool {
+        let set = self.set.as_ref();
+        self.offer.scripts.is_empty()
+            && set.is_some_and(|set| share_hooks::can_share(&set.hooks, &set.place))
+    }
+
+    /// Whether the folder in use is the one that Fluxio shares.
+    pub(super) fn can_leave(&self) -> bool {
+        let place = self.set.as_ref().map(|set| &set.place);
+        matches!(place, Some(HookPlace::Shared(folder)) if folder == share_hooks::FOLDER)
+    }
+
+    /// Asks which hooks to share: the ones that run, at first.
+    pub(super) fn ask_to_share(&mut self, cx: &mut Context<Self>) {
+        let hooks = self.set.iter().flat_map(|set| &set.hooks);
+        let shared = hooks.filter(|hook| hook.is_on && hook.can_be_changed());
+        self.sharing = Some(shared.map(|hook| hook.name.clone()).collect());
+        cx.notify();
+    }
+
+    pub(super) fn share(&mut self, cx: &mut Context<Self>) {
+        let (Some(names), Some(set)) = (self.sharing.take(), &self.set) else {
+            return;
+        };
+        let hooks = set.hooks.iter();
+        let hooks: Vec<_> = hooks
+            .filter(|hook| hook.can_be_changed() && names.contains(&hook.name))
+            .cloned()
+            .collect();
+        let of_lfs = set.of_lfs.clone();
+        self.is_shared = true;
+        self.change_sharing(move |sharing| sharing.share(&hooks, &of_lfs), cx);
+    }
+
+    pub(super) fn activate(&mut self, cx: &mut Context<Self>) {
+        let of_lfs = self.set.as_ref().map(|set| set.of_lfs.clone());
+        let of_lfs = of_lfs.unwrap_or_default();
+        self.change_sharing(move |sharing| sharing.activate(&of_lfs), cx);
+    }
+
+    pub(super) fn leave_shared(&mut self, cx: &mut Context<Self>) {
+        self.is_shared = false;
+        self.change_sharing(Sharing::leave, cx);
+    }
+
+    fn change_sharing(
+        &mut self,
+        change: impl FnOnce(&Sharing) -> std::io::Result<()> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let (git, root) = (ready_git(cx), self.root.clone());
+        cx.spawn(async move |this, cx| {
+            let Some((git, env)) = git.await else { return };
+            let sharing = Sharing {
+                git: git.path,
+                env,
+                root,
+            };
+            let _ = this.update(cx, |page, cx| page.change(move || change(&sharing), cx));
+        })
+        .detach();
         cx.notify();
     }
 
@@ -625,11 +813,12 @@ impl HooksWindow {
 
     /// Goes at once when nothing would be lost.
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        if self.is_leaving {
+        if self.sharing.take().is_some() {
+        } else if self.is_leaving {
             self.is_leaving = false;
         } else if !self.has_unsaved(cx) {
             self.stop_trying();
-            cx.emit(Closed);
+            cx.emit(HooksEvent::Closed);
         } else {
             self.is_leaving = true;
         }

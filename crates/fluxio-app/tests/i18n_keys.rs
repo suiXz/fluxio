@@ -135,6 +135,7 @@ fn runtime_keys() -> BTreeMap<&'static str, Vec<String>> {
         ),
         ("discard.returns.{form}", forms("discard.returns").into()),
         ("hook.effect.{name}", of_hooks("hook.effect")),
+        ("hook.offer.title.{form}", forms("hook.offer.title").into()),
         ("hook.moment.{name}", of_hooks("hook.moment")),
         (
             "hook.window.count.{form}",

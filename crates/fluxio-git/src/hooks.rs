@@ -15,7 +15,7 @@ use crate::{host, process};
 const OFF: &str = ".disabled";
 const PRE_PUSH: &str = "pre-push";
 /// The ones that Git LFS writes.
-const OF_LFS: [&str; 4] = [PRE_PUSH, "post-checkout", "post-commit", "post-merge"];
+pub(crate) const OF_LFS: [&str; 4] = [PRE_PUSH, "post-checkout", "post-commit", "post-merge"];
 /// The folder of Husky, that its own scripts look in.
 const HUSKY: &str = ".husky";
 
@@ -182,7 +182,7 @@ fn is_local(source: Source) -> bool {
     matches!(source, Source::Local | Source::Worktree)
 }
 
-fn script_of(file: &Path) -> Option<String> {
+pub(crate) fn script_of(file: &Path) -> Option<String> {
     let bytes = std::fs::read(file).ok()?;
     String::from_utf8(bytes)
         .ok()
@@ -417,7 +417,7 @@ fn leave_lfs(hook: &Hook) -> Result<()> {
 }
 
 /// What Git LFS writes itself.
-fn script_of_lfs(name: &str) -> String {
+pub(crate) fn script_of_lfs(name: &str) -> String {
     let says = format!(
         "This repository is configured for Git LFS but 'git-lfs' was not found on your path. \
          If you no longer wish to use Git LFS, remove this hook by deleting the '{name}' file in \
@@ -429,7 +429,7 @@ fn script_of_lfs(name: &str) -> String {
 }
 
 /// Whether a script does nothing else than what Git LFS writes in it.
-fn is_of_lfs(script: &str) -> bool {
+pub(crate) fn is_of_lfs(script: &str) -> bool {
     let mut lines = script
         .lines()
         .map(str::trim)

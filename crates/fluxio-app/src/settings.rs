@@ -61,6 +61,8 @@ pub struct Settings {
     pub keeps_logins: bool,
     /// Submodules follow the parent after a checkout, a pull, a merge or a rebase.
     pub update_submodules_automatically: bool,
+    /// The scripts of the hooks that each repository brings, as they were last told of.
+    pub known_hooks: BTreeMap<PathBuf, BTreeMap<String, String>>,
     /// What a newer Fluxio added, kept as it is for the day it is used again.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -111,6 +113,7 @@ impl Default for Settings {
             transparency: None,
             kept_logins: Vec::new(),
             keeps_logins: true,
+            known_hooks: BTreeMap::new(),
             update_submodules_automatically: false,
             other: serde_json::Map::new(),
         }

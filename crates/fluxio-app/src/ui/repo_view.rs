@@ -157,6 +157,8 @@ pub struct RepoView {
     /// The hook that failed once the work was done.
     pub(super) late_hook: Option<Box<FailedHook>>,
     pub(super) hook_runs: HookRuns,
+    /// The last commit was made here: what it changed is known.
+    pub(super) own_commit: bool,
     /// The window of the hooks, while it is open.
     pub(super) hooks: Option<OpenHooks>,
     pub(super) _slow: Option<Task<()>>,
@@ -355,6 +357,7 @@ impl RepoView {
             hook: None,
             late_hook: None,
             hook_runs: HookRuns::new(),
+            own_commit: false,
             hooks: None,
             _slow: None,
             changing_index: false,
@@ -1163,6 +1166,7 @@ impl RepoView {
                     .snapshot
                     .as_ref()
                     .is_some_and(|old| old.head.target() != snapshot.head.target());
+                let is_first = self.snapshot.is_none();
                 let follows_head = head_moved && std::mem::take(&mut self.follow_head);
                 let previous = self.selected_commit_id().filter(|_| !follows_head);
                 let row = self.row_kept(&snapshot, previous.as_ref());
@@ -1185,6 +1189,9 @@ impl RepoView {
                 }
                 self.push_commit(cx);
                 self.check_submodules(cx);
+                if is_first || head_moved {
+                    self.check_shared_hooks(cx);
+                }
                 if head_moved {
                     self.load_history(cx);
                     let head = self.snapshot().and_then(|s| s.head.target().cloned());
