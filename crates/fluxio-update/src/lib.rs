@@ -5,6 +5,7 @@
 
 pub mod download;
 pub mod install;
+pub mod publish;
 pub mod release;
 pub mod signature;
 pub mod source;
