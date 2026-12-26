@@ -300,7 +300,7 @@ impl RepoView {
             RefAction::Reveal => self.bring_ref(git_ref, window, cx),
             RefAction::Checkout if is_tag => self.ask_checkout_tag(name, at, window, cx),
             // The worktree opens instead of a branch it has.
-            RefAction::Checkout | RefAction::GoToWorktree => self.switch_to(git_ref, cx),
+            RefAction::Checkout | RefAction::GoToWorktree => self.open_branch(git_ref, window, cx),
             RefAction::NewBranch => self.ask_new_branch(at, window, cx),
             RefAction::NewTag => self.ask_new_tag(at, window, cx),
             RefAction::NewWorktree => {

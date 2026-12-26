@@ -297,7 +297,7 @@ fn render_row(
             .when(is_hidden, |row| row.text_color(muted).line_through())
             .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
                 if event.click_count() == 2 {
-                    view.switch_to(&target, cx);
+                    view.open_branch(&target, window, cx);
                 } else {
                     view.reveal_ref(&target, window, cx);
                 }

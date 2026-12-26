@@ -27,6 +27,7 @@ use super::file_picks::StashFiles;
 use super::hook_cards::{self, HookOutput, late_title, refusal_title, stopped_message};
 use super::lfs_prompts::{PatternsPrompt, TrackPrompt, patterns_card, track_card};
 use super::notifications::{Again, Failure};
+use super::open_branch::{Twins, twins_buttons, twins_text};
 use super::push_actions::{DestinationPrompt, PushToPrompt, destination_card, push_to_card};
 use super::remote_actions::{RemotePrompt, remote_card};
 use super::repo_view::{RepoEvent, RepoView};
@@ -117,6 +118,13 @@ impl NamePrompt {
         );
         self.squash.as_ref().filter(|_| squashes)
     }
+
+    fn twins(&self) -> Option<&Twins> {
+        match &self.purpose {
+            Purpose::Create { twins, .. } => twins.as_ref(),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -124,6 +132,8 @@ enum Purpose {
     Create {
         at: CommitId,
         switch: bool,
+        /// The branches of the same name this question came from.
+        twins: Option<Twins>,
     },
     Rename {
         from: String,
@@ -258,15 +268,8 @@ impl RepoView {
         }
     }
 
-    /// Checks out the branch a graph label names; a tag label does nothing.
-    pub fn switch_to_label(&mut self, label: &RefLabel, cx: &mut Context<Self>) {
-        if let Some(git_ref) = self.label_ref(label) {
-            self.switch_to(&git_ref, cx);
-        }
-    }
-
     /// The branch behind a graph label, the local one when there is one.
-    fn label_ref(&self, label: &RefLabel) -> Option<GitRef> {
+    pub(super) fn label_ref(&self, label: &RefLabel) -> Option<GitRef> {
         let LabelKind::Branch { local, remote, .. } = &label.kind else {
             return None;
         };
@@ -338,7 +341,21 @@ impl RepoView {
 
     /// Asks for the name of a branch to create on a commit.
     pub fn ask_new_branch(&mut self, at: CommitId, window: &mut Window, cx: &mut Context<Self>) {
-        let purpose = Purpose::Create { at, switch: true };
+        let purpose = Purpose::Create {
+            at,
+            switch: true,
+            twins: None,
+        };
+        self.ask_name(purpose, "", window, cx);
+    }
+
+    /// Asks between a new branch on the remote one, and the local one that has its name.
+    pub(super) fn ask_twin(&mut self, twins: Twins, window: &mut Window, cx: &mut Context<Self>) {
+        let purpose = Purpose::Create {
+            at: twins.there.target.clone(),
+            switch: true,
+            twins: Some(twins),
+        };
         self.ask_name(purpose, "", window, cx);
     }
 
@@ -359,6 +376,9 @@ impl RepoView {
             match &purpose {
                 Purpose::Stash(files) if !files.names.is_empty() => {
                     input.placeholder(t!("stash.files.name"))
+                }
+                Purpose::Create { twins: Some(_), .. } => {
+                    input.placeholder(t!("branch.twin.new_name"))
                 }
                 _ => input,
             }
@@ -524,7 +544,7 @@ impl RepoView {
                     return None;
                 }
                 match prompt.purpose.clone() {
-                    Purpose::Create { at, switch } => Some(GitAction::Create {
+                    Purpose::Create { at, switch, .. } => Some(GitAction::Create {
                         branch: name,
                         at,
                         switch,
@@ -771,6 +791,7 @@ impl RepoView {
                 }
                 if result.is_err() {
                     view.commit_push = None;
+                    view.after_checkout = None;
                 }
                 if !asked.is_index_only() {
                     view.reload(cx);
@@ -1138,6 +1159,7 @@ pub(super) fn render_prompt(
     }
     let width = match prompt {
         Prompt::Confirm(confirm) if confirm.other.is_some() => WIDE_CARD,
+        Prompt::Name(prompt) if prompt.twins().is_some() => WIDE_CARD,
         Prompt::Discarded(_) | Prompt::HookOutput(_) => WIDE_CARD,
         _ => CARD_WIDTH,
     };
@@ -1406,6 +1428,12 @@ fn name_card(
     let error = view.name_error(&name, &prompt.purpose);
     let ready = view.prompted_action(cx).is_some();
     let (heading, confirm) = match &prompt.purpose {
+        Purpose::Create {
+            twins: Some(twins), ..
+        } => (
+            t!("branch.twin.title", name = twins.here.name),
+            t!("branch.twin.create"),
+        ),
         Purpose::Create { at, .. } => (
             t!("branch.create.title", sha = at.short()),
             t!("branch.create.confirm"),
@@ -1431,7 +1459,9 @@ fn name_card(
         ),
     };
     let danger = cx.theme().danger;
+    let twins = prompt.twins();
     card.child(title(heading))
+        .children(twins.map(twins_text))
         .child(match prompt.squash() {
             Some(squash) => squash.fields().into_any_element(),
             None => Input::new(&prompt.input)
@@ -1463,22 +1493,24 @@ fn name_card(
         .when_some(stashed_files(prompt, cx), |card, files| card.child(files))
         .when_some(switch_choice(prompt, cx), |card, choice| card.child(choice))
         .when_some(merge_choice(prompt, cx), |card, choice| card.child(choice))
-        .child(buttons([
-            button(
+        .child(buttons(
+            [button(
                 "prompt-cancel",
                 t!("branch.cancel"),
                 Look::Plain,
                 cx,
                 |view, _, cx| view.close_prompt(cx),
-            ),
-            button(
+            )]
+            .into_iter()
+            .chain(twins.map_or(Vec::new(), |twins| twins_buttons(view, twins, cx)))
+            .chain([button(
                 "prompt-confirm",
                 confirm,
                 if ready { Look::Main } else { Look::Off },
                 cx,
                 |view, window, cx| view.confirm_prompt(window, cx),
-            ),
-        ]))
+            )]),
+        ))
 }
 
 /// The files a stash takes, and what becomes of the others.

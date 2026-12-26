@@ -380,15 +380,117 @@ fn a_double_click_on_a_graph_label_switches(cx: &mut TestAppContext) {
     cx.update(|cx| assert!(!fixture.view.read(cx).is_acting()));
 }
 
-#[gpui_kit::test]
-fn a_double_click_on_a_remote_label_uses_the_local_branch(cx: &mut TestAppContext) {
-    let fixture = open(cx, true);
+/// Double-clicks the remote label of feature/export, whose local branch is on another commit.
+fn open_remote_export(fixture: &Fixture, cx: &mut TestAppContext) {
     let row = fixture.row_of(cx, "Tweak export on remote");
-    assert_eq!(
-        fixture.label(cx, ("ref-label", row)).as_deref(),
-        Some("feature/export")
-    );
     fixture.double_click(cx, ("ref-label", row));
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("feature/export already exists here"));
+    assert_eq!(current(&fixture.demo), "main");
+}
+
+fn tip(fixture: &Fixture, rev: &str) -> String {
+    git(&fixture.demo, &["rev-parse", rev])
+}
+
+#[gpui_kit::test]
+fn the_current_branch_is_put_back_on_its_remote_one(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let (made, there) = (tip(&fixture, "main"), tip(&fixture, "origin/main"));
+    let row = fixture.row_of(cx, "Merge topics a, b and c");
+    fixture.double_click(cx, ("ref-label", row));
+    let text = fixture.label(cx, "prompt-text").unwrap();
+    assert!(text.starts_with("origin/main is on "), "{text}");
+    assert_eq!(fixture.label(cx, "twin-checkout"), None);
+    fixture.click(cx, "twin-reset");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title, Some(format!("Put main back on {}?", &there[..7])));
+    let warning = fixture.label(cx, "prompt-warning").unwrap();
+    assert!(warning.contains("never pushed"), "{warning}");
+    assert_eq!(tip(&fixture, "main"), made);
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(tip(&fixture, "main"), there);
+}
+
+#[gpui_kit::test]
+fn the_panel_asks_too_and_a_branch_is_created_on_the_remote_one(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let (local, there) = (tip(&fixture, "main"), tip(&fixture, "origin/main"));
+    fixture.click(cx, "folder:Remote:origin");
+    fixture.double_click(cx, "ref:origin/main");
+    // Without a name, Enter does nothing.
+    fixture.press(cx, "enter");
+    assert!(fixture.label(cx, "prompt").is_some());
+    fixture.type_name(cx, "from-remote");
+    fixture.press(cx, "enter");
+    assert_eq!(current(&fixture.demo), "from-remote");
+    assert_eq!(tip(&fixture, "HEAD"), there);
+    assert_eq!(tip(&fixture, "main"), local);
+}
+
+#[gpui_kit::test]
+fn a_local_branch_that_differs_is_still_checked_out_as_it_is(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let local = tip(&fixture, "feature/export");
+    open_remote_export(&fixture, cx);
+    fixture.click(cx, "twin-checkout");
+    assert_eq!(current(&fixture.demo), "feature/export");
+    assert_eq!(tip(&fixture, "HEAD"), local);
+}
+
+#[gpui_kit::test]
+fn another_branch_is_checked_out_before_its_reset(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let main = tip(&fixture, "main");
+    open_remote_export(&fixture, cx);
+    fixture.click(cx, "twin-reset");
+    assert_eq!(current(&fixture.demo), "feature/export");
+    let title = fixture.label(cx, "prompt-title").unwrap();
+    assert!(title.starts_with("Put feature/export back on "), "{title}");
+    fixture.click(cx, "prompt-confirm");
+    let there = tip(&fixture, "origin/feature/export");
+    assert_eq!(tip(&fixture, "feature/export"), there);
+    assert_eq!(tip(&fixture, "main"), main);
+}
+
+#[gpui_kit::test]
+fn a_refused_checkout_resets_nothing(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let local = tip(&fixture, "feature/export");
+    std::fs::write(fixture.demo.join("NOTES.md"), "mine\n").unwrap();
+    open_remote_export(&fixture, cx);
+    fixture.click(cx, "twin-reset");
+    assert_eq!(current(&fixture.demo), "main");
+    assert_eq!(fixture.label(cx, "prompt"), None);
+    assert_eq!(tip(&fixture, "feature/export"), local);
+}
+
+#[gpui_kit::test]
+fn nothing_is_put_back_during_a_merge(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    git(
+        &fixture.demo,
+        &["merge", "--no-commit", "--no-ff", "feature/export"],
+    );
+    fixture.reload(cx);
+    open_remote_export(&fixture, cx);
+    fixture.click(cx, "twin-reset");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("feature/export already exists here"));
+}
+
+#[gpui_kit::test]
+fn a_local_branch_on_the_same_commit_is_checked_out_at_once(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    git(
+        &fixture.demo,
+        &["branch", "-qf", "feature/export", "origin/feature/export"],
+    );
+    fixture.reload(cx);
+    fixture.click(cx, "folder:Remote:origin");
+    fixture.click(cx, "folder:Remote:origin/feature");
+    fixture.double_click(cx, "ref:origin/feature/export");
+    assert_eq!(fixture.label(cx, "prompt"), None);
     assert_eq!(current(&fixture.demo), "feature/export");
 }
 
