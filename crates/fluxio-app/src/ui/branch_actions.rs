@@ -9,6 +9,7 @@ use fluxio_git::actions::{
     Git, GitAction, GitFailure, GitProblem, MergeMode, PushReport, is_branch_name,
 };
 use fluxio_git::ask::Work;
+use fluxio_git::hook_run::{FailedHook, HookTrouble, RunningHook};
 use fluxio_git::large_files::LargeFile;
 use fluxio_git::reset::Kept;
 use gpui_kit::component::ActiveTheme;
@@ -23,6 +24,7 @@ use super::ask_card::{self, AskCard, Asks, asker, reason};
 use super::commit_form::CommitPush;
 use super::discarding::{self, DiscardedPrompt};
 use super::file_picks::StashFiles;
+use super::hook_cards::{self, HookOutput, late_title, refusal_title, stopped_message};
 use super::lfs_prompts::{PatternsPrompt, TrackPrompt, patterns_card, track_card};
 use super::notifications::{Again, Failure};
 use super::push_actions::{DestinationPrompt, PushToPrompt, destination_card, push_to_card};
@@ -66,6 +68,7 @@ pub enum Prompt {
     Track(TrackPrompt),
     Patterns(PatternsPrompt),
     Discarded(DiscardedPrompt),
+    HookOutput(HookOutput),
 }
 
 /// Asks before something that is hard to undo.
@@ -465,7 +468,7 @@ impl RepoView {
             // They change a file of the repository, without git.
             Prompt::Track(_) | Prompt::Patterns(_) => None,
             // Only shown.
-            Prompt::Discarded(_) => None,
+            Prompt::Discarded(_) | Prompt::HookOutput(_) => None,
             Prompt::PushTo(prompt) => self.prompted_push(prompt, cx),
             Prompt::Upstream(prompt) => self.prompted_upstream(prompt),
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
@@ -720,7 +723,9 @@ impl RepoView {
                 view._slow = None;
                 view.acting_slowly = false;
                 view.large_file = None;
+                view.hook = None;
                 let left_out = view.left_out.take();
+                let late_hook = view.late_hook.take();
                 view.network = None;
                 let gave_up = std::mem::take(&mut view.gave_up);
                 view.read_files_now(cx);
@@ -815,6 +820,9 @@ impl RepoView {
                             };
                             view.tell_left_out(title.into_owned(), problem, cx);
                         }
+                        if let Some(hook) = late_hook {
+                            view.tell_late_hook(&asked, hook, cx);
+                        }
                         if let Some(next) = view.queue.pop_front() {
                             view.run_action(next, cx);
                         }
@@ -872,7 +880,23 @@ impl RepoView {
                             view.open_working_panel(cx);
                             return;
                         }
+                        let hook = match failure.as_ref().map(|failure| &failure.problem) {
+                            Some(Some(GitProblem::Hook(hook))) => Some(hook),
+                            _ => None,
+                        };
+                        if let Some(hook) = hook
+                            && hook.why == HookTrouble::Stopped
+                            && !done
+                        {
+                            let (title, text) = stopped_message(hook, &asked);
+                            view.announce(title, text, cx);
+                            return;
+                        }
                         let title = match after_commit {
+                            _ if let Some(hook) = hook => match done {
+                                true => late_title(hook, &asked),
+                                false => refusal_title(hook, &asked),
+                            },
                             Some(note) => {
                                 view.close_commit_note(note, cx);
                                 t!("commit.push.failed").into_owned()
@@ -934,6 +958,15 @@ impl Asks for RepoView {
 
     fn left_out(&mut self, problem: GitProblem) {
         self.left_out = Some(problem);
+    }
+
+    fn hook_runs(&mut self, hook: Option<RunningHook>, cx: &mut Context<Self>) {
+        self.hook = hook;
+        cx.notify();
+    }
+
+    fn hook_failed(&mut self, hook: Box<FailedHook>) {
+        self.late_hook = Some(hook);
     }
 
     /// An action without the network goes on without its answer: stopped, it could leave files
@@ -1045,6 +1078,7 @@ pub(super) fn render_prompt(
             | Prompt::Destination(_)
             | Prompt::Track(_)
             | Prompt::Discarded(_)
+            | Prompt::HookOutput(_)
     ) && !view.is_asking()
         && !view.prompt_focus.is_focused(window)
     {
@@ -1052,7 +1086,7 @@ pub(super) fn render_prompt(
     }
     let width = match prompt {
         Prompt::Confirm(confirm) if confirm.other.is_some() => WIDE_CARD,
-        Prompt::Discarded(_) => WIDE_CARD,
+        Prompt::Discarded(_) | Prompt::HookOutput(_) => WIDE_CARD,
         _ => CARD_WIDTH,
     };
     let theme = cx.theme();
@@ -1107,6 +1141,7 @@ pub(super) fn render_prompt(
         Prompt::Discarded(prompt) => {
             discarding::discarded_card(prompt, card, cx).into_any_element()
         }
+        Prompt::HookOutput(output) => hook_cards::output_card(output, card, cx),
         Prompt::Patterns(prompt) => patterns_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
             .child(title(confirm.title.clone()))

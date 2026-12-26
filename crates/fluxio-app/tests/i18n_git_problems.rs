@@ -2,6 +2,7 @@ use fluxio_app::host::System;
 use fluxio_app::i18n::{apply_language, explain_git_problem};
 use fluxio_app::settings::Language;
 use fluxio_git::actions::GitProblem;
+use fluxio_git::hook_run::{FailedHook, HookTrouble};
 use fluxio_git::server::Server;
 use fluxio_git::signing::SigningProblem;
 
@@ -23,7 +24,20 @@ fn problems() -> Vec<GitProblem> {
         files: vec![],
         can_add,
     };
+    let hook = |why| {
+        GitProblem::Hook(Box::new(FailedHook {
+            name: "pre-commit".into(),
+            file: ".git/hooks/pre-commit".into(),
+            code: 1,
+            why,
+            said: String::new(),
+        }))
+    };
     vec![
+        hook(HookTrouble::MissingProgram),
+        hook(HookTrouble::BadFirstLine),
+        hook(HookTrouble::WindowsLines),
+        hook(HookTrouble::NeedsTerminal),
         GitProblem::InvalidName("a..b".into()),
         GitProblem::HeadMoved,
         GitProblem::StashGone,
@@ -91,6 +105,10 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
     assert_eq!(
         english,
         [
+            "A program that this hook calls cannot be found. Install it, or fix the hook.",
+            "Git cannot run this hook: its first line names a program that is not there.",
+            "Git cannot run this hook: its lines end as on Windows. Save it with LF line endings.",
+            "This hook asks a question in a terminal. Fluxio cannot answer it: do this in your terminal.",
             "Git does not accept this name.",
             "Another commit was made in the meantime: nothing was changed.",
             "This stash does not exist any more.",

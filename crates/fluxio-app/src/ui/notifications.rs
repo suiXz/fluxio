@@ -7,6 +7,7 @@ use std::time::Duration;
 use fluxio_core::OperationKind;
 use fluxio_core::{CommitId, GitRef, PushTarget, RefKind};
 use fluxio_git::actions::{GitAction, GitFailure, GitProblem, PullMode};
+use fluxio_git::hook_run::{FailedHook, HookTrouble};
 use fluxio_git::rules::RuleChange;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
@@ -18,6 +19,7 @@ use rust_i18n::t;
 use super::ask_card::{copyable, forget_key};
 use super::branch_actions::{Look, button};
 use super::discarding::{discarded_message, discarded_part};
+use super::hook_cards::{self, late_title, running_card};
 use super::repo_view::RepoView;
 use super::settings_window::{open_connections, open_git_settings};
 use super::stash_files::taken_message;
@@ -314,6 +316,29 @@ impl RepoView {
         self.notify_failure(title, failure, cx);
     }
 
+    /// Tells of a hook that failed once the work was done: git says nothing of it.
+    pub(super) fn tell_late_hook(
+        &mut self,
+        action: &GitAction,
+        hook: Box<FailedHook>,
+        cx: &mut Context<Self>,
+    ) {
+        let title = late_title(&hook, action);
+        if hook.why == HookTrouble::Stopped {
+            return self.announce(title, String::new(), cx);
+        }
+        let failure = GitFailure {
+            problem: Some(GitProblem::Hook(hook)),
+            done: true,
+            ..Default::default()
+        };
+        let failure = Failure {
+            failure: Some(failure),
+            ..Default::default()
+        };
+        self.notify_failure(title, failure, cx);
+    }
+
     fn close_notification(&mut self, id: usize, cx: &mut Context<Self>) {
         self.notifications.items.retain(|item| item.id != id);
         cx.notify();
@@ -598,7 +623,9 @@ fn first_line(text: &str) -> String {
 
 /// The messages, at the bottom right of what they are put in.
 pub(super) fn render(view: &mut RepoView, cx: &mut Context<RepoView>) -> Option<AnyElement> {
-    if view.notifications.items.is_empty() {
+    // Git LFS says better how far it is than the hook that starts it.
+    let hook = view.hook.clone().filter(|_| view.large_file.is_none());
+    if view.notifications.items.is_empty() && hook.is_none() {
         return None;
     }
     view.run_clock(cx);
@@ -624,6 +651,7 @@ pub(super) fn render(view: &mut RepoView, cx: &mut Context<RepoView>) -> Option<
             .flex_col()
             .gap_2()
             .children(cards)
+            .children(hook.map(|hook| running_card(&hook, cx)))
             .into_any_element(),
     )
 }
@@ -772,7 +800,7 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
         .into_any_element()
 }
 
-fn plain_text(id: usize, text: SharedString, cx: &Context<RepoView>) -> AnyElement {
+pub(super) fn plain_text(id: usize, text: SharedString, cx: &Context<RepoView>) -> AnyElement {
     div()
         .id(("notification-text", id))
         .test_support()
@@ -803,6 +831,9 @@ fn failure_body(
         let text = t!("branch.failed.no_git").into_owned();
         return vec![plain_text(id, text.into(), cx), button_row(settings)];
     };
+    if let Some(problem @ GitProblem::Hook(hook)) = &failure.problem {
+        return hook_cards::failure_body(id, hook, problem, cx);
+    }
     let (mut shown, mut buttons) = (vec![], vec![]);
     if let Some(problem) = &failure.problem {
         shown.push(plain_text(id, failure.message.clone().into(), cx));
@@ -998,7 +1029,11 @@ fn button_row(button: AnyElement) -> AnyElement {
 }
 
 /// Lines as git writes them, scrolled when there are many.
-fn code(id: impl Into<ElementId>, lines: Vec<String>, cx: &Context<RepoView>) -> AnyElement {
+pub(super) fn code(
+    id: impl Into<ElementId>,
+    lines: Vec<String>,
+    cx: &Context<RepoView>,
+) -> AnyElement {
     div()
         .id(id)
         .test_support()

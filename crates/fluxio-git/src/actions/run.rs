@@ -9,6 +9,7 @@ use fluxio_core::{CommitId, OperationKind, safe_to_copy, without_secrets};
 use super::push::is_rejected;
 use super::{GitAction, GitFailure, GitProblem, MergeMode, check_names};
 use crate::ask;
+use crate::hook_run::{HookTrouble, HookWatch};
 use crate::process::{self, Stop};
 use crate::programs::TerminalEnv;
 use crate::server;
@@ -40,7 +41,19 @@ impl Git {
     ) -> Result<T, GitFailure> {
         let mut git = self.clone();
         git.env.english = action.uses_network();
+        let hooks = self.env.hooks.as_ref();
+        let may_begin = hooks.is_some() && action.leaves_operation() && self.under_way().is_none();
         run(&git).map_err(|mut failure| {
+            if let Some(hook) = hooks.and_then(HookWatch::refusal)
+                && failure.problem.is_none()
+                && failure.files.is_empty()
+                && hook.is_after() == failure.done
+            {
+                if hook.why == HookTrouble::Stopped && may_begin {
+                    self.abort_what_began(&mut failure);
+                }
+                failure.problem = Some(GitProblem::Hook(Box::new(hook)));
+            }
             // Git names the address it could not reach, its password included.
             failure.message = without_secrets(&failure.message).into_owned();
             if action.uses_network() && failure.problem.is_none() {
@@ -54,6 +67,17 @@ impl Git {
             }
             failure
         })
+    }
+
+    /// Everything is as before an action whose hook was stopped.
+    fn abort_what_began(&self, failure: &mut GitFailure) {
+        let Some(kind) = self.under_way() else {
+            return;
+        };
+        let abort = GitAction::Abort(kind);
+        let never = AtomicBool::new(false);
+        let aborted = self.launch(self.command().args(abort.args()), None, &never);
+        failure.done &= aborted.is_err();
     }
 
     /// The same git, which has forgotten its login for `address` and asks for another one.

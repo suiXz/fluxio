@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
+use crate::hook_run::HookWatch;
 use crate::large_files::LeftOuts;
 use crate::{host, process};
 
@@ -54,6 +55,8 @@ pub struct TerminalEnv {
     pub lfs_progress: Option<PathBuf>,
     /// Git goes on without the large files it cannot get, and names them here.
     pub left_out: Option<LeftOuts>,
+    /// Follows the hooks that git runs.
+    pub hooks: Option<HookWatch>,
 }
 
 /// Whether git can use Git LFS.
