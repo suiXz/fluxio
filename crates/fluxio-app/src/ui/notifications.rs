@@ -7,7 +7,7 @@ use std::time::Duration;
 use fluxio_core::OperationKind;
 use fluxio_core::{CommitId, GitRef, PushTarget, RefKind};
 use fluxio_git::actions::{GitAction, GitFailure, GitProblem, PullMode};
-use fluxio_git::ignore::AddedRule;
+use fluxio_git::rules::RuleChange;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
     AnyElement, Context, ElementId, SharedString, Task, TestSupportExt, Window, div, prelude::*,
@@ -46,7 +46,7 @@ struct Notification {
     /// Offers to bring back the files of this stash.
     pop: Option<CommitId>,
     /// Offers to take back this line of `.gitignore`.
-    ignored: Option<AddedRule>,
+    rule: Option<(RuleChange, RuleKind)>,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -70,6 +70,13 @@ pub(super) struct Failure {
     pub pushed: Option<(String, PushTarget)>,
     /// Git's words are shown too.
     pub details: bool,
+}
+
+/// What a rule was changed for.
+#[derive(Clone, Copy)]
+pub(super) enum RuleKind {
+    Ignored,
+    LargeFiles,
 }
 
 /// Offers to do again what failed.
@@ -129,7 +136,7 @@ impl Notifications {
             force_push: false,
             submodules: None,
             pop: None,
-            ignored: None,
+            rule: None,
             left,
             hovered: false,
         });
@@ -208,10 +215,10 @@ impl RepoView {
         }
     }
 
-    /// Adds a button that takes back the line just ignored to the last message.
-    pub(super) fn offer_unignore_on_last(&mut self, ignored: AddedRule) {
+    /// Adds a button that undoes a change of the rules to the last message.
+    pub(super) fn offer_rule_back_on_last(&mut self, change: RuleChange, kind: RuleKind) {
         if let Some(item) = self.notifications.items.last_mut() {
-            item.ignored = Some(ignored);
+            item.rule = Some((change, kind));
         }
     }
 
@@ -711,15 +718,15 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
                 },
             ))
         }))
-        .children(item.ignored.clone().map(|ignored| {
+        .children(item.rule.clone().map(|(change, kind)| {
             button_row(button(
-                ("notification-unignore", id),
+                ("notification-rule-back", id),
                 t!("undo.button"),
                 Look::Plain,
                 cx,
                 move |view, _, cx| {
                     view.close_notification(id, cx);
-                    view.unignore(ignored.clone(), cx);
+                    view.take_rule_back(change.clone(), kind, cx);
                 },
             ))
         }))

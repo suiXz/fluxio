@@ -5,7 +5,8 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::git;
-use fluxio_git::ignore::{AddedRule, IgnoreScope};
+use fluxio_git::ignore;
+use fluxio_git::rules::RuleScope;
 
 fn write(root: &Path, path: &str, content: &str) {
     let file = root.join(path);
@@ -43,15 +44,15 @@ fn seen(root: &Path) -> Vec<String> {
 
 #[test]
 fn each_scope_ignores_what_it_says() {
-    let cases: [(IgnoreScope, &str, &[&str]); 3] = [
+    let cases: [(RuleScope, &str, &[&str]); 3] = [
         (
-            IgnoreScope::File,
+            RuleScope::File,
             "/build/trace.log",
             &["build/out.txt", "sub/build/trace.log", "trace.log"],
         ),
-        (IgnoreScope::Extension, "*.log", &["build/out.txt"]),
+        (RuleScope::Extension, "*.log", &["build/out.txt"]),
         (
-            IgnoreScope::Folder,
+            RuleScope::Folder,
             "/build/",
             &["sub/build/trace.log", "trace.log"],
         ),
@@ -66,8 +67,11 @@ fn each_scope_ignores_what_it_says() {
         ] {
             write(&root, path, "x\n");
         }
-        assert_eq!(scope.line("build/trace.log").as_deref(), Some(line));
-        AddedRule::add(&root, line).unwrap();
+        assert_eq!(
+            ignore::line(scope, "build/trace.log").as_deref(),
+            Some(line)
+        );
+        ignore::add(&root, line).unwrap();
         assert_eq!(seen(&root), left, "{line}");
     }
 }
@@ -75,11 +79,11 @@ fn each_scope_ignores_what_it_says() {
 #[test]
 fn a_file_may_have_no_extension_and_no_folder() {
     for path in ["Makefile", ".env", "folder.d/Makefile", "odd."] {
-        assert_eq!(IgnoreScope::Extension.line(path), None, "{path}");
+        assert_eq!(ignore::line(RuleScope::Extension, path), None, "{path}");
     }
-    assert_eq!(IgnoreScope::Folder.line("notes.txt"), None);
-    assert_eq!(IgnoreScope::Extension.target("a.tar.gz"), Some("gz"));
-    assert_eq!(IgnoreScope::Folder.target("a/b/c.txt"), Some("a/b"));
+    assert_eq!(ignore::line(RuleScope::Folder, "notes.txt"), None);
+    assert_eq!(RuleScope::Extension.target("a.tar.gz"), Some("gz"));
+    assert_eq!(RuleScope::Folder.target("a/b/c.txt"), Some("a/b"));
 }
 
 #[test]
@@ -89,10 +93,10 @@ fn names_are_never_read_as_patterns() {
         let (_dir, root) = repository();
         write(&root, name, "x\n");
         write(&root, "a.txt", "x\n");
-        AddedRule::add(&root, &IgnoreScope::File.line(name).unwrap()).unwrap();
+        ignore::add(&root, &ignore::line(RuleScope::File, name).unwrap()).unwrap();
         assert_eq!(seen(&root), ["a.txt"], "{name}");
     }
-    let line = IgnoreScope::File.line("a*b?c\\d  ");
+    let line = ignore::line(RuleScope::File, "a*b?c\\d  ");
     assert_eq!(line.as_deref(), Some("/a\\*b\\?c\\\\d\\ \\ "));
 }
 
@@ -111,7 +115,7 @@ fn the_line_goes_at_the_end_and_can_be_taken_back() {
         if let Some(before) = before {
             std::fs::write(&file, before).unwrap();
         }
-        let ignored = AddedRule::add(&root, "*.log").unwrap();
+        let ignored = ignore::add(&root, "*.log").unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), after);
         assert!(ignored.undo().unwrap());
         assert_eq!(std::fs::read_to_string(&file).ok().as_deref(), before);
@@ -121,7 +125,7 @@ fn the_line_goes_at_the_end_and_can_be_taken_back() {
 #[test]
 fn an_undo_leaves_a_file_changed_since() {
     let (_dir, root) = repository();
-    let ignored = AddedRule::add(&root, "*.log").unwrap();
+    let ignored = ignore::add(&root, "*.log").unwrap();
     write(&root, ".gitignore", "*.log\nmine\n");
     assert!(!ignored.undo().unwrap());
     let kept = std::fs::read_to_string(root.join(".gitignore")).unwrap();
@@ -134,6 +138,6 @@ fn an_undo_leaves_a_file_changed_since() {
 #[test]
 fn a_name_on_two_lines_is_refused() {
     let (_dir, root) = repository();
-    assert!(AddedRule::add(&root, "/a\nb").is_err());
+    assert!(ignore::add(&root, "/a\nb").is_err());
     assert!(!root.join(".gitignore").exists());
 }

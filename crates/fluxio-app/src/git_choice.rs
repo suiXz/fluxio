@@ -58,6 +58,11 @@ impl KnownGits {
         self.found.as_ref()?.lfs.as_ref()
     }
 
+    /// Whether a search has ended without any Git LFS.
+    pub fn lacks_lfs(&self) -> bool {
+        self.found.as_ref().is_some_and(|found| found.lfs.is_none())
+    }
+
     pub fn is_terminal(&self, program: &GitProgram) -> bool {
         let found = self.found.as_ref();
         found.is_some_and(|found| found.terminal.as_ref() == Some(&program.path))

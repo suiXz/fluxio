@@ -35,6 +35,7 @@ pub mod icons;
 pub mod identity_form;
 mod ignoring;
 pub mod init_form;
+mod lfs_prompts;
 pub mod line_staging;
 pub mod logo;
 pub mod notifications;
