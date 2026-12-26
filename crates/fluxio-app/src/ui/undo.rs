@@ -402,7 +402,10 @@ impl RepoView {
             (GitAction::RemoveSubmodule { .. }, last) => matches!(last, LastAction::Submodule(_)),
             (_, LastAction::Moved(undoable)) => match action {
                 GitAction::Continue(
-                    OperationKind::Merge | OperationKind::CherryPick | OperationKind::Revert,
+                    OperationKind::Merge
+                    | OperationKind::Squash
+                    | OperationKind::CherryPick
+                    | OperationKind::Revert,
                 )
                 | GitAction::SkipCommit(OperationKind::CherryPick | OperationKind::Revert)
                 | GitAction::KeepEmpty => true,

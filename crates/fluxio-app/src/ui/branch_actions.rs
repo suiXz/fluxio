@@ -31,6 +31,7 @@ use super::push_actions::{DestinationPrompt, PushToPrompt, destination_card, pus
 use super::remote_actions::{RemotePrompt, remote_card};
 use super::repo_view::{RepoEvent, RepoView};
 use super::reset_prompt::{ResetPrompt, reset_card};
+use super::squash_prompt::{Gathered, SquashMessage};
 use super::submodule_actions::{SubmodulePrompt, submodule_card};
 use super::tag_actions::{TagPrompt, is_reported, tag_card, tag_push_message};
 use super::theme::{code_font, skin};
@@ -90,12 +91,29 @@ pub struct Confirm {
 pub struct NamePrompt {
     purpose: Purpose,
     input: Entity<InputState>,
+    /// The message of a merge that makes a single commit, next to the one of a merge commit.
+    pub(super) squash: Option<SquashMessage>,
     _events: Subscription,
 }
 
 impl NamePrompt {
     pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
-        self.input.update(cx, |input, cx| input.focus(window, cx));
+        match self.squash() {
+            Some(squash) => squash.focus(window, cx),
+            None => self.input.update(cx, |input, cx| input.focus(window, cx)),
+        }
+    }
+
+    /// The message of the single commit, when that is what the merge is to make.
+    pub(super) fn squash(&self) -> Option<&SquashMessage> {
+        let squashes = matches!(
+            self.purpose,
+            Purpose::Merge {
+                mode: MergeMode::Squash,
+                ..
+            }
+        );
+        self.squash.as_ref().filter(|_| squashes)
     }
 }
 
@@ -357,6 +375,7 @@ impl RepoView {
         self.prompt = Some(Prompt::Name(NamePrompt {
             purpose,
             input,
+            squash: None,
             _events: events,
         }));
         cx.notify();
@@ -368,7 +387,7 @@ impl RepoView {
         commit: CommitId,
         name: String,
         count: usize,
-        message: String,
+        gathered: Gathered,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -379,7 +398,12 @@ impl RepoView {
             count,
             mode,
         };
-        self.ask_name(purpose, &message, window, cx);
+        self.ask_name(purpose, &gathered.message, window, cx);
+        let squash = SquashMessage::new(gathered, window, cx);
+        if let Some(Prompt::Name(prompt)) = &mut self.prompt {
+            prompt.squash = Some(squash);
+            prompt.focus(window, cx);
+        }
     }
 
     pub fn ask_drop(&mut self, stash: &GitRef, window: &mut Window, cx: &mut Context<Self>) {
@@ -484,7 +508,10 @@ impl RepoView {
                     });
                 }
                 if let Purpose::Merge { commit, mode, .. } = &prompt.purpose {
-                    let message = prompt.input.read(cx).value().trim().to_owned();
+                    let message = match prompt.squash() {
+                        Some(squash) => squash.message(cx)?,
+                        None => prompt.input.read(cx).value().trim().to_owned(),
+                    };
                     return (!message.is_empty()).then(|| GitAction::Merge {
                         commit: commit.clone(),
                         mode: *mode,
@@ -689,6 +716,7 @@ impl RepoView {
         }
         .into_owned();
         let root = self.path().to_path_buf();
+        let squashed = self.squashed_by(&action);
         let asked = action.clone();
         let cancelled = Arc::new(AtomicBool::new(false));
         self.network = action.uses_network().then(|| cancelled.clone());
@@ -809,6 +837,9 @@ impl RepoView {
                             }
                             if let Some(stash) = stashed {
                                 view.offer_pop_on_last(stash);
+                            }
+                            if let Some(commit) = squashed {
+                                view.offer_delete_squashed(commit);
                             }
                             if force {
                                 view.offer_force_push_on_last(cx);
@@ -1397,11 +1428,13 @@ fn name_card(
     };
     let danger = cx.theme().danger;
     card.child(title(heading))
-        .child(
-            Input::new(&prompt.input)
+        .child(match prompt.squash() {
+            Some(squash) => squash.fields().into_any_element(),
+            None => Input::new(&prompt.input)
                 .id("branch-name")
-                .context_menu(edit_menu),
-        )
+                .context_menu(edit_menu)
+                .into_any_element(),
+        })
         .children(error.map(|error| {
             div()
                 .id("branch-name-error")
@@ -1493,6 +1526,7 @@ fn merge_choice(prompt: &NamePrompt, cx: &mut Context<RepoView>) -> Option<impl 
             MergeMode::Auto => (t!("merge.mode.auto"), t!("merge.mode.auto_hint")),
             MergeMode::NoFastForward => (t!("merge.mode.no_ff"), t!("merge.mode.no_ff_hint")),
             MergeMode::FastForwardOnly => (t!("merge.mode.ff_only"), t!("merge.mode.ff_only_hint")),
+            MergeMode::Squash => (t!("merge.mode.squash"), t!("merge.mode.squash_hint")),
         };
         let mark = if choice == mode { "◉" } else { "○" };
         div()
@@ -1506,11 +1540,12 @@ fn merge_choice(prompt: &NamePrompt, cx: &mut Context<RepoView>) -> Option<impl 
             .rounded(zoomed(skin(cx).row_radius))
             .cursor_pointer()
             .hover(move |d| d.bg(hover))
-            .on_click(cx.listener(move |view, _, _, cx| {
+            .on_click(cx.listener(move |view, _, window, cx| {
                 if let Some(Prompt::Name(prompt)) = &mut view.prompt
                     && let Purpose::Merge { mode, .. } = &mut prompt.purpose
                 {
                     *mode = choice;
+                    prompt.focus(window, cx);
                     view.keep_merge_mode(choice, cx);
                     cx.notify();
                 }
@@ -1518,6 +1553,8 @@ fn merge_choice(prompt: &NamePrompt, cx: &mut Context<RepoView>) -> Option<impl 
             .child(mark)
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .child(label.into_owned())

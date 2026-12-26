@@ -4,6 +4,8 @@ use crate::commit::CommitId;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OperationKind {
     Merge,
+    /// The changes of a branch, gathered to be a single commit.
+    Squash,
     Rebase,
     CherryPick,
     Revert,
@@ -14,7 +16,8 @@ pub struct Operation {
     pub kind: OperationKind,
     /// For a rebase: the commit being replayed, counted from 1, and how many there are.
     pub step: Option<(usize, usize)>,
-    /// For a cherry-pick or a revert: the commit being applied.
+    /// For a cherry-pick or a revert: the commit being applied. For a squash: the top of the
+    /// branch.
     pub commit: Option<CommitId>,
     /// For several commits cherry-picked or reverted at once: how far git is.
     pub series: Option<Series>,

@@ -88,6 +88,10 @@ impl Git {
         };
         let abort = GitAction::Abort(kind);
         let never = AtomicBool::new(false);
+        if kind == OperationKind::Squash {
+            failure.done &= self.abort_squash(&never).is_err();
+            return;
+        }
         let aborted = self.launch(self.command().args(abort.args()), None, &never);
         failure.done &= aborted.is_err();
     }
@@ -155,6 +159,13 @@ impl Git {
                 mode: MergeMode::FastForwardOnly,
                 ..
             } if !self.is_in_line(commit) => Err(GitProblem::CannotFastForward.into()),
+            GitAction::Merge {
+                commit,
+                mode: MergeMode::Squash,
+                message,
+            } => self.squash(action, commit, message, cancelled),
+            GitAction::Continue(OperationKind::Squash) => self.end_squash(cancelled),
+            GitAction::Abort(OperationKind::Squash) => self.abort_squash(cancelled),
             GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => {
                 self.rebase(action, cancelled)
             }

@@ -111,6 +111,7 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::ChangedFilesInSeries(_) => t!("pick.series.changed_files"),
         GitProblem::MergeInSeries => t!("pick.series.merge"),
         GitProblem::SeriesBlocked => t!("pick.series.blocked"),
+        GitProblem::NothingToMerge => t!("merge.nothing"),
         GitProblem::CannotFastForward => t!("merge.diverged"),
         GitProblem::InvalidPlan => t!("rebase.invalid_plan"),
         GitProblem::CannotSign(problem) => match problem {

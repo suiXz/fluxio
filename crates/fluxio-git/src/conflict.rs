@@ -132,7 +132,8 @@ fn labels(repo: &gix::Repository, rebasing: bool) -> Result<(SideLabel, SideLabe
     // Empty when git stopped on something else, such as a stash.
     let incoming = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]
         .into_iter()
-        .find_map(|name| read(&git_dir.join(name)));
+        .find_map(|name| read(&git_dir.join(name)))
+        .or_else(|| Some(crate::actions::squashed_branch(git_dir)?.to_string()));
     let right = incoming.map_or_else(SideLabel::default, |id| commit_label(repo, &refs, &id));
     Ok((left, right))
 }

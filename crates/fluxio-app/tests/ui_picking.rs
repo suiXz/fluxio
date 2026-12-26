@@ -367,3 +367,107 @@ fn a_pushed_cherry_pick_is_undone_by_a_revert(cx: &mut TestAppContext) {
     fixture.undo(cx);
     assert_eq!(fixture.last(), "Revert \"Add CSV export\"");
 }
+
+impl Fixture {
+    /// Opens the merge of `feature/export` on the single commit.
+    fn ask_squash(&self, cx: &mut TestAppContext) {
+        self.open_menu(cx, "Add logo");
+        self.choose(cx, "Merge feature/export into main…");
+        self.click(cx, ("merge-mode", 3usize));
+    }
+
+    fn title(&self, cx: &mut TestAppContext) -> Option<String> {
+        self.label(cx, ("notification-title", 0usize))
+    }
+}
+
+#[gpui_kit::test]
+fn a_branch_is_merged_in_a_single_commit_then_deleted(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    let before = git(&fixture.demo, &["rev-parse", "main"]);
+    fixture.ask_squash(cx);
+    fixture.click(cx, "prompt-confirm");
+    let title = fixture.title(cx);
+    assert_eq!(title.as_deref(), Some("Merge done, in a single commit"));
+    assert_eq!(
+        git(&fixture.demo, &["log", "-1", "--format=%P%n%B"]).trim(),
+        format!("{before}\nAdd CSV export\n\n- Add CSV export\n- Add logo")
+    );
+    let delete = ("notification-delete-branch", 0usize);
+    assert_eq!(
+        fixture.label(cx, delete).as_deref(),
+        Some("Delete feature/export")
+    );
+    fixture.click(cx, delete);
+    let branches = || git(&fixture.demo, &["branch", "--list", "feature/export"]);
+    assert_eq!(branches(), "");
+    fixture.undo(cx);
+    assert!(branches().contains("feature/export"));
+}
+
+#[gpui_kit::test]
+fn a_single_commit_is_undone_like_a_merge(cx: &mut TestAppContext) {
+    let fixture = open(cx, |_| {});
+    let before = git(&fixture.demo, &["rev-parse", "main"]);
+    fixture.ask_squash(cx);
+    fixture.click(cx, "prompt-confirm");
+    fixture.click(cx, ("notification-undo", 0usize));
+    assert_eq!(git(&fixture.demo, &["rev-parse", "main"]), before);
+    // The choice is kept for the next merge.
+    fixture.open_menu(cx, "Add logo");
+    fixture.choose(cx, "Merge feature/export into main…");
+    let choice = fixture.label(cx, ("merge-mode", 3usize));
+    assert_eq!(choice.as_deref(), Some("◉ A single commit (squash)"));
+}
+
+#[gpui_kit::test]
+fn the_only_commit_keeps_its_whole_message(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(demo, &["switch", "-q", "-c", "lone"]);
+        std::fs::write(demo.join("lone.txt"), "lone\n").unwrap();
+        git(demo, &["add", "lone.txt"]);
+        git(demo, &["commit", "-q", "-m", "Lone", "-m", "Why it is."]);
+        git(demo, &["switch", "-q", "main"]);
+    });
+    fixture.right_click(cx, "ref:lone");
+    fixture.choose(cx, "Merge lone into main…");
+    fixture.click(cx, ("merge-mode", 3usize));
+    fixture.click(cx, "prompt-confirm");
+    let message = git(&fixture.demo, &["log", "-1", "--format=%B"]);
+    assert_eq!(message.trim(), "Lone\n\nWhy it is.");
+    assert!(!git(&fixture.demo, &["branch", "--contains", "main"]).contains("lone"));
+}
+
+#[gpui_kit::test]
+fn a_single_commit_in_conflict_is_ended_or_given_up(cx: &mut TestAppContext) {
+    let clash = |demo: &Path| {
+        for (branch, text) in [("clash", "theirs\n"), ("main", "ours\n")] {
+            if branch == "clash" {
+                git(demo, &["switch", "-q", "-c", branch]);
+            } else {
+                git(demo, &["switch", "-q", branch]);
+            }
+            std::fs::write(demo.join("clash.txt"), text).unwrap();
+            git(demo, &["add", "clash.txt"]);
+            git(demo, &["commit", "-q", "-m", &format!("Clash on {branch}")]);
+        }
+    };
+    let fixture = open(cx, clash);
+    fixture.right_click(cx, "ref:clash");
+    fixture.choose(cx, "Merge clash into main…");
+    fixture.click(cx, ("merge-mode", 3usize));
+    fixture.click(cx, "prompt-confirm");
+    let text = fixture.label(cx, "operation-text");
+    assert_eq!(
+        text.as_deref(),
+        Some("Squash merge in progress: 1 file in conflict")
+    );
+    std::fs::write(fixture.demo.join("clash.txt"), "both\n").unwrap();
+    git(&fixture.demo, &["add", "clash.txt"]);
+    fixture.reload(cx);
+    fixture.click(cx, "operation-continue");
+    assert_eq!(fixture.last(), "Clash on clash");
+    assert_eq!(fixture.label(cx, "operation-text"), None);
+    let left = git(&fixture.demo, &["status", "--porcelain", "clash.txt"]);
+    assert_eq!(left, "");
+}
