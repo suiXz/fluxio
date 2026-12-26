@@ -235,6 +235,10 @@ impl GitAction {
             GitAction::PushTag { .. } => vec!["push", "--porcelain"],
             GitAction::PushTags { remote } => vec!["push", "--porcelain", "--tags", remote],
             GitAction::DeleteRemoteTag { .. } => vec!["push", "--porcelain", "--delete"],
+            // Followed by what the branch must be there, the remote and the branch.
+            GitAction::DeleteRemoteBranch { .. } | GitAction::RestoreRemoteBranch { .. } => {
+                vec!["push", "--porcelain"]
+            }
             // Followed by the folder, then the branch or the commit.
             GitAction::AddWorktree { target, .. } => match target {
                 WorktreeTarget::Branch(_) => vec!["worktree", "add"],
@@ -325,6 +329,21 @@ impl GitAction {
                 vec![remote.clone(), format!("{}:{}", tag(name), tag(name))]
             }
             GitAction::DeleteRemoteTag { name, remote } => vec![remote.clone(), tag(name)],
+            GitAction::DeleteRemoteBranch {
+                name,
+                remote,
+                expected,
+            } => vec![
+                format!("--force-with-lease=refs/heads/{name}:{expected}"),
+                remote.clone(),
+                format!(":refs/heads/{name}"),
+            ],
+            // The empty value refuses a branch that exists.
+            GitAction::RestoreRemoteBranch { name, remote, at } => vec![
+                format!("--force-with-lease=refs/heads/{name}:"),
+                remote.clone(),
+                format!("{at}:refs/heads/{name}"),
+            ],
             _ => Vec::new(),
         }
     }

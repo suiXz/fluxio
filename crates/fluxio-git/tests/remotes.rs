@@ -4,9 +4,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use common::{git, make_demo};
-use fluxio_core::{Operation, OperationKind, PushTarget, Remote, RepositoryReader, Tracking};
+use fluxio_core::{
+    CommitId, Operation, OperationKind, PushTarget, Remote, RepositoryReader, Tracking,
+};
 use fluxio_git::GixRepository;
-use fluxio_git::actions::{Git, GitAction, GitProblem, PullMode};
+use fluxio_git::actions::{Git, GitAction, GitFailure, GitProblem, PullMode, PushReport};
 use fluxio_git::programs::TerminalEnv;
 
 struct Fixture {
@@ -626,6 +628,7 @@ fn every_remote_is_listed_with_its_addresses_as_soon_as_it_is_added() {
         name: "backup".into(),
         addresses: vec!["/srv/a".into()],
         push_addresses: vec!["/srv/b".into()],
+        default_branch: None,
     };
     assert_eq!(remotes[0], backup);
 }
@@ -723,4 +726,95 @@ fn a_branch_follows_the_one_chosen_or_none() {
     assert_eq!(followed(), None);
     assert!(set(Some("refs/remotes/origin/never")).is_err());
     assert!(set(Some("--unset-upstream")).is_err());
+}
+
+impl Fixture {
+    /// Deletes `feature/export` on origin, as seen here.
+    fn delete_export(&self) -> Result<PushReport, GitFailure> {
+        let action = GitAction::DeleteRemoteBranch {
+            name: "feature/export".into(),
+            remote: "origin".into(),
+            expected: CommitId::new(git(&self.demo, &["rev-parse", "origin/feature/export"])),
+        };
+        self.user.push_report(&action, &AtomicBool::new(false))
+    }
+
+    fn restore_export(&self, at: &str) -> Result<(), GitFailure> {
+        self.user.run(&GitAction::RestoreRemoteBranch {
+            name: "feature/export".into(),
+            remote: "origin".into(),
+            at: CommitId::new(at),
+        })
+    }
+
+    fn export_on_origin(&self) -> String {
+        let args = ["for-each-ref", "--format=%(objectname)"];
+        git(
+            &self.origin,
+            &[&args[..], &["refs/heads/feature/export"]].concat(),
+        )
+    }
+}
+
+#[test]
+fn a_remote_branch_is_deleted_then_sent_back() {
+    let fixture = fixture();
+    let was = fixture.export_on_origin();
+    let report = fixture.delete_export().unwrap();
+    assert_eq!(report.deleted, ["feature/export"]);
+    assert_eq!(fixture.export_on_origin(), "");
+    fixture.restore_export(&was).unwrap();
+    assert_eq!(fixture.export_on_origin(), was);
+    // Somebody may have made it again since, on another commit.
+    let again = ["update-ref", "refs/heads/feature/export", "main"];
+    git(&fixture.origin, &again);
+    let failure = fixture.restore_export(&was).unwrap_err();
+    assert_eq!(failure.problem, Some(GitProblem::BranchOnRemote));
+}
+
+#[test]
+fn a_remote_branch_that_moved_is_not_deleted() {
+    let fixture = fixture();
+    fixture.push_elsewhere("More");
+    let refspec = ["update-ref", "refs/heads/feature/export", "main"];
+    git(&fixture.origin, &refspec);
+    let now = fixture.export_on_origin();
+    let failure = fixture.delete_export().unwrap_err();
+    assert_eq!(failure.problem, Some(GitProblem::DeletedMoved));
+    assert_eq!(fixture.export_on_origin(), now);
+}
+
+#[test]
+fn a_remote_branch_already_gone_leaves_no_trace_here() {
+    let fixture = fixture();
+    let gone = ["update-ref", "-d", "refs/heads/feature/export"];
+    git(&fixture.origin, &gone);
+    let report = fixture.delete_export().unwrap();
+    assert_eq!(report.absent, ["feature/export"]);
+    let trace = ["for-each-ref", "refs/remotes/origin/feature/export"];
+    assert_eq!(git(&fixture.demo, &trace), "");
+}
+
+#[test]
+fn the_server_says_why_it_keeps_a_branch() {
+    let fixture = fixture();
+    let refuse = ["config", "receive.denyDeletes", "true"];
+    git(&fixture.origin, &refuse);
+    let failure = fixture.delete_export().unwrap_err();
+    assert_eq!(failure.problem, None);
+    let said = "[remote rejected] (deletion prohibited)";
+    assert!(failure.message.contains(said), "{}", failure.message);
+}
+
+#[test]
+fn the_default_branch_of_a_remote_is_read() {
+    let fixture = fixture();
+    let default = || {
+        let reader = GixRepository::open(&fixture.demo).unwrap();
+        reader.remotes().unwrap()[0].default_branch.clone()
+    };
+    git(&fixture.demo, &["remote", "set-head", "origin", "--delete"]);
+    assert_eq!(default(), None);
+    git(&fixture.demo, &["remote", "set-head", "origin", "main"]);
+    assert_eq!(default().as_deref(), Some("main"));
 }

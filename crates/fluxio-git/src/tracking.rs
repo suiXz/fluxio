@@ -40,12 +40,21 @@ pub fn remotes(repo: &gix::Repository) -> Vec<Remote> {
     let remotes = names.into_iter().map(|name| Remote {
         addresses: all(&name, "url"),
         push_addresses: all(&name, "pushurl"),
+        default_branch: default_branch(repo, &name),
         name,
     });
     // One without an address only holds settings, often those of the user for any "origin".
     remotes
         .filter(|r| !r.addresses.is_empty() || !r.push_addresses.is_empty())
         .collect()
+}
+
+/// The branch the HEAD kept for a remote is on.
+fn default_branch(repo: &gix::Repository, remote: &str) -> Option<String> {
+    let folder = format!("refs/remotes/{remote}/");
+    let head = repo.find_reference(&format!("{folder}HEAD")).ok()?;
+    let name = text(head.target().try_name()?.as_bstr());
+    Some(name.strip_prefix(&folder)?.to_owned())
 }
 
 /// The followed branch; a local one that is followed does not count.

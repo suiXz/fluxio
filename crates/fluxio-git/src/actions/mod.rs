@@ -76,6 +76,18 @@ pub enum GitAction {
         branch: String,
         upstream: Option<String>,
     },
+    /// Deletes a branch of a remote, still on `expected`; one the remote does not have is no failure.
+    DeleteRemoteBranch {
+        name: String,
+        remote: String,
+        expected: CommitId,
+    },
+    /// Sends again a branch deleted on a remote; refused once somebody has made it again.
+    RestoreRemoteBranch {
+        name: String,
+        remote: String,
+        at: CommitId,
+    },
     /// Puts back `branch`, not the current one, from `from` to `to`; refused once it has moved.
     MoveBranch {
         branch: String,

@@ -30,11 +30,10 @@ pub enum LastAction {
     Tag(DeletedTag),
     /// A submodule removed, until it is committed.
     Submodule(String),
-    /// A branch deleted: its commit, and what it followed.
+    /// A branch deleted here, on a remote, or both.
     Branch {
-        name: String,
-        at: CommitId,
-        upstream: Option<Followed>,
+        here: Option<DeletedBranch>,
+        there: Option<DeletedThere>,
     },
     /// A stash dropped, and its name.
     Stash {
@@ -66,6 +65,24 @@ pub struct DeletedTag {
     name: String,
     object: CommitId,
     remote: Option<String>,
+}
+
+/// A branch deleted here: its commit, and what it followed.
+#[derive(Clone, Debug)]
+pub struct DeletedBranch {
+    name: String,
+    at: CommitId,
+    upstream: Option<Followed>,
+}
+
+/// A branch deleted on a remote, with the commit it was on.
+#[derive(Clone, Debug)]
+pub struct DeletedThere {
+    name: String,
+    remote: String,
+    at: CommitId,
+    /// The local branch deleted right after it, by the same answer.
+    also: Option<String>,
 }
 
 /// Commit a branch is on; none before its first one.
@@ -105,6 +122,7 @@ impl UndoKind {
             GitAction::Delete { .. }
             | GitAction::DeleteTag { .. }
             | GitAction::DeleteRemoteTag { .. }
+            | GitAction::DeleteRemoteBranch { .. }
             | GitAction::StashDrop { .. }
             | GitAction::RemoveSubmodule { .. } => None,
             // Undone with the action it goes on with, or already an undo.
@@ -116,6 +134,7 @@ impl UndoKind {
             | GitAction::UndoReset { .. }
             | GitAction::MoveBranch { .. }
             | GitAction::RestoreBranch { .. }
+            | GitAction::RestoreRemoteBranch { .. }
             | GitAction::RestoreStash { .. }
             | GitAction::RestoreTag { .. }
             | GitAction::RestoreSubmodule { .. } => None,
@@ -198,6 +217,8 @@ impl RepoView {
                 self.last_action = Some(LastAction::Submodule(path.clone()));
                 return;
             }
+            // Its other half is undone with it.
+            GitAction::Delete { branch, .. } if self.deletes_both(branch) => return,
             // A branch that moved is checked against its commit: anything may come after it.
             _ if !action.is_index_only() && self.undoable().is_none() => self.last_action = None,
             _ => {}
@@ -261,10 +282,17 @@ impl RepoView {
     pub(super) fn keep_for_undo(&mut self, action: &GitAction, kept: Kept) {
         match action {
             GitAction::Delete { branch, at } => {
+                let there = match self.last_action.take() {
+                    Some(LastAction::Branch { there, .. }) => there,
+                    _ => None,
+                };
                 self.last_action = Some(LastAction::Branch {
-                    name: branch.clone(),
-                    at: at.clone(),
-                    upstream: kept.upstream,
+                    here: Some(DeletedBranch {
+                        name: branch.clone(),
+                        at: at.clone(),
+                        upstream: kept.upstream,
+                    }),
+                    there,
                 });
                 return;
             }
@@ -288,6 +316,50 @@ impl RepoView {
         }
     }
 
+    /// Whether `branch` goes with the one just deleted on its remote.
+    pub(super) fn deletes_both(&self, branch: &str) -> bool {
+        matches!(
+            &self.last_action,
+            Some(LastAction::Branch { there: Some(there), .. })
+                if there.also.as_deref() == Some(branch)
+        )
+    }
+
+    /// The remote where the branch just deleted here was deleted too.
+    pub(super) fn deleted_on(&self) -> Option<&str> {
+        match &self.last_action {
+            Some(LastAction::Branch {
+                here: Some(_),
+                there: Some(there),
+            }) => Some(&there.remote),
+            _ => None,
+        }
+    }
+
+    /// Remembers a branch deleted on a remote, and the local one about to be with it.
+    pub(super) fn keep_deleted_there(&mut self, name: &str, remote: &str, at: &CommitId) {
+        let also = match self.queue.front() {
+            Some(GitAction::Delete { branch, .. }) => Some(branch.clone()),
+            _ => None,
+        };
+        self.last_action = Some(LastAction::Branch {
+            here: None,
+            there: Some(DeletedThere {
+                name: name.to_owned(),
+                remote: remote.to_owned(),
+                at: at.clone(),
+                also,
+            }),
+        });
+    }
+
+    /// Keeps the undo of a remote branch that could not be sent back: it can be tried again.
+    pub(super) fn keep_restorable(&mut self, action: &GitAction) {
+        if let GitAction::RestoreRemoteBranch { name, remote, at } = action {
+            self.keep_deleted_there(name, remote, at);
+        }
+    }
+
     fn undoable(&self) -> Option<&Undoable> {
         match &self.last_action {
             Some(LastAction::Moved(undoable)) => Some(undoable),
@@ -304,7 +376,9 @@ impl RepoView {
             (GitAction::DeleteTag { .. } | GitAction::DeleteRemoteTag { .. }, last) => {
                 matches!(last, LastAction::Tag(_))
             }
-            (GitAction::Delete { .. }, last) => matches!(last, LastAction::Branch { .. }),
+            (GitAction::Delete { .. } | GitAction::DeleteRemoteBranch { .. }, last) => {
+                matches!(last, LastAction::Branch { .. })
+            }
             (GitAction::StashDrop { .. }, last) => matches!(last, LastAction::Stash { .. }),
             (GitAction::RemoveSubmodule { .. }, last) => matches!(last, LastAction::Submodule(_)),
             (_, LastAction::Moved(undoable)) => match action {
@@ -470,12 +544,26 @@ impl RepoView {
                 action
             }
             Some(LastAction::Submodule(path)) => GitAction::RestoreSubmodule { path },
-            Some(LastAction::Branch { name, at, upstream }) => {
-                self.undone = Some(Undone::Branch(name.clone()));
-                GitAction::RestoreBranch {
-                    branch: name,
-                    at,
-                    upstream,
+            Some(LastAction::Branch { here, there }) => {
+                let there = there.map(|there| GitAction::RestoreRemoteBranch {
+                    name: there.name,
+                    remote: there.remote,
+                    at: there.at,
+                });
+                match here {
+                    Some(DeletedBranch { name, at, upstream }) => {
+                        self.undone = Some(Undone::Branch(name.clone()));
+                        self.queue.extend(there);
+                        GitAction::RestoreBranch {
+                            branch: name,
+                            at,
+                            upstream,
+                        }
+                    }
+                    None => match there {
+                        Some(there) => there,
+                        None => return,
+                    },
                 }
             }
             Some(LastAction::Stash { stash, message }) => {

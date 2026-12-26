@@ -86,6 +86,7 @@ fn a_remote_tells_its_push_address_only_when_it_differs() {
         name: "origin".into(),
         addresses: vec!["/a".into()],
         push_addresses: Vec::new(),
+        default_branch: None,
     };
     assert_eq!(
         (remote.address(), remote.push_address()),

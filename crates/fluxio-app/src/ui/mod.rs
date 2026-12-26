@@ -20,6 +20,7 @@ pub mod commit_form;
 pub mod commit_list;
 pub mod conflict_editor;
 pub mod connections;
+mod delete_branch;
 pub mod detail_panel;
 pub mod diff_view;
 pub mod file_commands;

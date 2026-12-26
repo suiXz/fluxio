@@ -218,6 +218,10 @@ impl RepoView {
             return self.taken_message();
         }
         let (title, text) = done_message(action)?;
+        if let (GitAction::Delete { .. }, Some(remote)) = (action, self.deleted_on()) {
+            let title = t!("branch.remote.done_both", remote = remote).into_owned();
+            return Some((title, text));
+        }
         if let GitAction::StashPush { message, paths } = action
             && !paths.is_empty()
         {
@@ -393,6 +397,15 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
             };
             (t!("upstream.done.title"), text.into_owned())
         }
+        GitAction::RestoreRemoteBranch { name, remote, at } => (
+            t!("branch.remote.restored", remote = remote),
+            t!(
+                "branch.remote.back",
+                name = format!("{remote}/{name}"),
+                sha = at.short()
+            )
+            .into_owned(),
+        ),
         GitAction::Commit { message } => (t!("commit.done"), first_line(message)),
         GitAction::Amend { message, .. } => (t!("commit.amend.done"), first_line(message)),
         GitAction::StashPush { message, .. } => (t!("stash.push.done"), first_line(message)),
@@ -466,6 +479,7 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         | GitAction::PushTag { .. }
         | GitAction::PushTags { .. }
         | GitAction::DeleteRemoteTag { .. }
+        | GitAction::DeleteRemoteBranch { .. }
         | GitAction::TakeVersion { .. }
         | GitAction::UndoTo { .. }
         | GitAction::UndoReset { .. }
@@ -753,9 +767,11 @@ fn failure_body(
                 "pull.stash_and_rebase",
                 |view, _, cx| view.retry_stashed(cx),
             )],
-            GitProblem::RemoteMoved => &[("notification-fetch", "fetch.button", |view, _, cx| {
-                view.fetch(cx)
-            })],
+            GitProblem::RemoteMoved | GitProblem::DeletedMoved => {
+                &[("notification-fetch", "fetch.button", |view, _, cx| {
+                    view.fetch(cx)
+                })]
+            }
             GitProblem::CannotFastForward => &[(
                 "notification-merge-commit",
                 "merge.with_commit",

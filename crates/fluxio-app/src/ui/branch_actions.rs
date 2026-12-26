@@ -27,7 +27,7 @@ use super::remote_actions::{RemotePrompt, remote_card};
 use super::repo_view::{RepoEvent, RepoView};
 use super::reset_prompt::{ResetPrompt, reset_card};
 use super::submodule_actions::{SubmodulePrompt, submodule_card};
-use super::tag_actions::{TagPrompt, is_tag_push, tag_card, tag_push_message};
+use super::tag_actions::{TagPrompt, is_reported, tag_card, tag_push_message};
 use super::theme::{code_font, skin};
 use super::undo::MessageMove;
 use super::upstream_prompt::{UpstreamPrompt, upstream_card};
@@ -41,6 +41,8 @@ use crate::model::snapshot::{LabelKind, RefLabel};
 use crate::settings::Draft;
 
 const CARD_WIDTH: f32 = 440.0;
+/// Of a card with three buttons.
+const WIDE_CARD: f32 = 540.0;
 const NAMES_AT_ONCE: usize = 500;
 /// More commits than this are counted, not listed.
 const MAX_LISTED: usize = 20;
@@ -137,6 +139,10 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Rename { from, .. } => t!("branch.failed.rename", name = from),
         GitAction::Delete { branch, .. } => t!("branch.failed.delete", name = branch),
         GitAction::SetUpstream { .. } => t!("upstream.failed"),
+        GitAction::DeleteRemoteBranch { name, remote, .. } => {
+            t!("branch.failed.delete", name = format!("{remote}/{name}"))
+        }
+        GitAction::RestoreRemoteBranch { .. } => t!("undo.failed"),
         GitAction::AddRemote { name, .. } => t!("remote.failed.add", name = name),
         GitAction::RenameRemote { from: name, .. } | GitAction::SetRemoteAddress { name, .. } => {
             t!("remote.failed.edit", name = name)
@@ -356,43 +362,6 @@ impl RepoView {
             mode,
         };
         self.ask_name(purpose, &message, window, cx);
-    }
-
-    pub fn ask_delete(&mut self, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(snapshot) = self.snapshot() else {
-            return;
-        };
-        let mut refs = snapshot.refs.iter();
-        let Some(at) = refs
-            .find(|r| r.kind == RefKind::LocalBranch && r.name == branch)
-            .map(|r| r.target.clone())
-        else {
-            return;
-        };
-        let lost = snapshot.only_on(branch);
-        let lines = listed(&lost);
-        let warning = match lost.len() {
-            0 => None,
-            1 => Some(t!("branch.delete.lost.one", count = 1).into_owned()),
-            count => Some(t!("branch.delete.lost.other", count = count).into_owned()),
-        };
-        let button = match lost.is_empty() {
-            true => t!("branch.delete.confirm"),
-            false => t!("branch.delete.anyway"),
-        };
-        let confirm = Confirm {
-            warning,
-            other: None,
-            lines,
-            title: t!("branch.delete.title", name = branch).into_owned(),
-            text: t!("branch.delete.text").into_owned(),
-            button: button.into_owned(),
-            actions: vec![GitAction::Delete {
-                branch: branch.to_owned(),
-                at,
-            }],
-        };
-        self.ask(confirm, window, cx);
     }
 
     pub fn ask_drop(&mut self, stash: &GitRef, window: &mut Window, cx: &mut Context<Self>) {
@@ -736,7 +705,7 @@ impl RepoView {
                             if let Some(refused) = &refused {
                                 git = git.forget_login(refused);
                             }
-                            match is_tag_push(&action) {
+                            match is_reported(&action) {
                                 true => git.push_report(&action, &stop).map(Outcome::Pushed),
                                 false => git.run_keeping(&action, &stop).map(Outcome::Done),
                             }
@@ -762,7 +731,8 @@ impl RepoView {
                 match result {
                     Ok(outcome) => {
                         let sent = sent.or_else(|| match &outcome {
-                            Outcome::Pushed(report) => tag_push_message(&asked, report),
+                            Outcome::Pushed(report) => tag_push_message(&asked, report)
+                                .or_else(|| view.remote_deleted(&asked, report)),
                             Outcome::Done(_) => None,
                         });
                         let stashed = match &outcome {
@@ -857,6 +827,7 @@ impl RepoView {
                             view.last_action = view.undoing.take();
                         }
                         view.message_moves = None;
+                        view.keep_restorable(&asked);
                         let done = failure.as_ref().is_some_and(|failure| failure.done);
                         // The banner over the graph already says that conflicts are left.
                         let in_banner = done && asked.leaves_operation();
@@ -930,6 +901,12 @@ impl RepoView {
                 t!("ask.for.push_tag", name = name, remote = remote)
             }
             GitAction::PushTags { remote } => t!("ask.for.push_tags", remote = remote),
+            GitAction::DeleteRemoteBranch { name, remote, .. } => {
+                t!("ask.for.delete_branch", name = name, remote = remote)
+            }
+            GitAction::RestoreRemoteBranch { name, remote, .. } => {
+                t!("ask.for.push", branch = name, remote = remote)
+            }
             GitAction::DeleteRemoteTag { name, remote } => {
                 t!("ask.for.delete_tag", name = name, remote = remote)
             }
@@ -996,12 +973,16 @@ pub(super) fn render_prompt(
     {
         view.prompt_focus.focus(window, cx);
     }
+    let width = match prompt {
+        Prompt::Confirm(confirm) if confirm.other.is_some() => WIDE_CARD,
+        _ => CARD_WIDTH,
+    };
     let theme = cx.theme();
     let card = div()
         .id("prompt")
         .test_support()
         .track_focus(&view.prompt_focus)
-        .w(zoomed(CARD_WIDTH))
+        .w(zoomed(width))
         .max_h_full()
         .p_4()
         .flex()
@@ -1237,7 +1218,8 @@ pub(super) fn button<V: 'static>(
 }
 
 pub(super) fn buttons(buttons: impl IntoIterator<Item = AnyElement>) -> impl IntoElement {
-    div().pt_1().flex().justify_end().gap_2().children(buttons)
+    let row = div().pt_1().flex().flex_wrap().justify_end().gap_2();
+    row.children(buttons)
 }
 
 fn name_card(

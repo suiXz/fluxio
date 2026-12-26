@@ -16,6 +16,7 @@ use super::graph_cell::{CellContent, NodeStyle, graph_cell};
 use super::icons;
 use super::notifications::home_path;
 use super::picking::{PickEntry, pick_menu};
+use super::ref_commands::{is_branch, ref_menu};
 use super::refs_panel::stash_entries;
 use super::repo_view::RepoView;
 use super::selection_panel::selection_menu;
@@ -440,6 +441,30 @@ fn commit_menu(
     menu
 }
 
+/// Under the menu of a commit, the menu of each branch that is on it.
+fn branch_menus(
+    menu: PopupMenu,
+    id: &CommitId,
+    view: &WeakEntity<RepoView>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let branches: Vec<GitRef> = view.upgrade().map_or(Vec::new(), |view| {
+        let refs = view.read(cx).snapshot().map_or(&[][..], |s| &s.refs);
+        let on_it = refs.iter().filter(|r| r.target == *id && is_branch(r));
+        on_it.cloned().collect()
+    });
+    if branches.is_empty() {
+        return menu;
+    }
+    branches.into_iter().fold(menu.separator(), |menu, branch| {
+        let (name, view) = (branch.name.clone(), view.clone());
+        menu.submenu(name, window, cx, move |menu, _, cx| {
+            ref_menu(menu, &branch, &view, cx)
+        })
+    })
+}
+
 /// Start of a row that is not a commit: its graph cell, then its text.
 pub(super) fn row_frame(
     view: &RepoView,
@@ -662,7 +687,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 (None, Some(view)) => view.read(cx).pick_entries(&id),
                 _ => Vec::new(),
             };
-            commit_menu(
+            let menu = commit_menu(
                 menu,
                 &copies,
                 (entity.clone(), id.clone()),
@@ -670,7 +695,8 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 stash.clone(),
                 compare,
                 picks,
-            )
+            );
+            branch_menus(menu, &id, &entity, window, cx)
         })
         .into_any_element()
 }
