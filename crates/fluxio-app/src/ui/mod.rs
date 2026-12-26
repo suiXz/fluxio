@@ -9,6 +9,7 @@ pub mod ask_card;
 pub mod blame_view;
 pub mod branch_actions;
 mod branch_drop;
+pub mod branch_hover;
 mod branch_picks;
 mod center;
 pub mod clone_form;

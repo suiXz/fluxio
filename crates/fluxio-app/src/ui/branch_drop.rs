@@ -124,6 +124,7 @@ where
         },
         move |dragged, grip, _, cx: &mut App| {
             let _ = started.update(cx, |view, cx| {
+                view.stop_hover(cx);
                 view.dragged = Some(dragged.git_ref.full_name.clone());
                 cx.notify();
             });

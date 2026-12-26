@@ -27,7 +27,8 @@ icon_assets!(
         LayoutGrid,
         Menu,
         BadgeCheck,
-        BadgeX
+        BadgeX,
+        Pin
     ]
 );
 
@@ -81,6 +82,8 @@ pub const GENERAL: IconName = IconName::Settings;
 pub const APPEARANCE: IconName = IconName::Palette;
 pub const APPS: IconName = IconName::LayoutGrid;
 pub const MENU: IconName = IconName::Menu;
+/// The branch kept in the first column of the graph.
+pub const PINNED: IconName = IconName::Pin;
 pub const SHOW: IconName = IconName::Eye;
 pub const HIDE: IconName = IconName::EyeOff;
 pub const KEY: IconName = IconName::KeyRound;
@@ -89,7 +92,7 @@ pub const COPY: IconName = IconName::Copy;
 pub const OUTSIDE: IconName = IconName::ExternalLink;
 
 /// Every icon the app draws; each must be in `AppAssets`.
-pub const ALL: [IconName; 33] = [
+pub const ALL: [IconName; 34] = [
     STASH,
     COLUMNS_MENU,
     OPEN_REPO,
@@ -123,4 +126,5 @@ pub const ALL: [IconName; 33] = [
     COPY,
     KEY,
     OUTSIDE,
+    PINNED,
 ];

@@ -22,6 +22,8 @@ impl Lane {
 pub struct GraphBuilder {
     lanes: Vec<Lane>,
     row: usize,
+    /// Commit kept in lane 0 before HEAD's; nothing sits on it but its own line.
+    pinned: Option<CommitId>,
 }
 
 impl GraphBuilder {
@@ -31,7 +33,19 @@ impl GraphBuilder {
             lanes: head
                 .map(|h| vec![Lane::Reserved(h.clone())])
                 .unwrap_or_default(),
-            row: 0,
+            ..Self::default()
+        }
+    }
+
+    /// `pinned`, a commit of the history, and its first parents have lane 0; HEAD has the next one.
+    pub fn pinned(pinned: &CommitId, head: Option<&CommitId>) -> Self {
+        let next = head.filter(|head| *head != pinned);
+        let kept = [pinned].into_iter().chain(next).cloned();
+        Self {
+            lanes: kept.map(Lane::Reserved).collect(),
+            // On the branch checked out, what sits on it is its own: the uncommitted changes, say.
+            pinned: (head != Some(pinned)).then(|| pinned.clone()),
+            ..Self::default()
         }
     }
 
@@ -108,7 +122,7 @@ impl GraphBuilder {
 
     /// The lane kept for HEAD, when this new tip sits right on HEAD's commit (a stash, say).
     fn head_lane_for(&self, first_parent: Option<&CommitId>) -> Option<usize> {
-        let parent = first_parent?;
+        let parent = first_parent.filter(|parent| self.pinned.as_ref() != Some(*parent))?;
         self.lanes
             .iter()
             .position(|lane| matches!(lane, Lane::Reserved(x) if x == parent))

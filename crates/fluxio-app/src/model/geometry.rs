@@ -1,5 +1,7 @@
 use fluxio_core::{GraphRow, Segment};
 
+use super::snapshot::BranchLine;
+
 /// Sizes of the graph column, in logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
@@ -49,6 +51,16 @@ pub struct Stroke {
     pub points: Vec<Pt>,
     pub rounded: bool,
     pub dotted: bool,
+}
+
+impl Stroke {
+    /// Whether it belongs to `line`, a branch brought out, in this row.
+    pub fn is_of(&self, line: &BranchLine, row: usize) -> bool {
+        let first = line.rows.first().copied().unwrap_or(line.end);
+        // What comes from above the tip is another branch, started from it.
+        let above = row == first && self.points.first().is_some_and(|p| p.y == 0.0);
+        self.lane == line.lane && (first..=line.end).contains(&row) && !above
+    }
 }
 
 /// Parts of a row drawn dotted because they link a stash to its base commit.

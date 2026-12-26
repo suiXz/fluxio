@@ -17,6 +17,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::branch_drop;
+use super::branch_hover;
 use super::branch_picks;
 use super::commands::{RepoCommand, item_of};
 use super::icons;
@@ -107,6 +108,7 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
     div()
         .id("refs-panel")
         .test_support()
+        .on_scroll(cx.listener(|view, _, _, cx| view.stop_hover(cx)))
         .size_full()
         .when(skin(cx).vivid.is_some(), |panel| {
             panel.pt(zoomed(skin(cx).panel_gap))
@@ -388,6 +390,7 @@ fn render_row(
             })
             .map(|row| {
                 let view = cx.entity().downgrade();
+                let row = branch_hover::hoverable(row, git_ref, view.clone());
                 branch_drop::draggable(row, git_ref, is_target, view, cx)
             })
             .child(row_icon(icon, tint))

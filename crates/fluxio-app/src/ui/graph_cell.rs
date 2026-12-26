@@ -5,12 +5,13 @@ use gpui_kit::{
     canvas, div, linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
-use super::commit_list::DIMMED;
+use super::branch_hover::FADED;
 use super::icons;
 use super::theme::{lane_hsla, rgb_hex, skin};
 use crate::model::geometry::{Dotted, Metrics, Pt, Stroke, corner, lane_x, row_strokes};
 use crate::model::graph_column::{GraphColumn, Pile};
 use crate::model::skin::Skin;
+use crate::model::snapshot::BranchLine;
 
 const MERGE_DOT: f32 = 10.0;
 const STASH_BOX: f32 = 18.0;
@@ -53,11 +54,13 @@ impl NodeStyle {
 }
 
 /// What a row's graph cell shows on top of its lanes.
-pub struct CellContent {
+pub struct CellContent<'a> {
     pub node: NodeStyle,
     pub dotted: Dotted,
-    /// A search did not find the commit: its node steps back, not its lanes.
-    pub dimmed: bool,
+    /// What is left of its node, when it steps back; not of its lanes.
+    pub opacity: Option<f32>,
+    /// The line of the branch brought out: the other ones fade.
+    pub bright: Option<&'a BranchLine>,
 }
 
 /// Dash then gap of a stash link: every row holds a whole number of them, so rows join up.
@@ -70,21 +73,28 @@ fn dashes(row_height: f32) -> [f32; 2] {
 pub fn graph_cell(
     row_ix: usize,
     row: &GraphRow,
-    content: CellContent,
+    content: CellContent<'_>,
     column: GraphColumn,
     cx: &App,
 ) -> impl IntoElement {
     let CellContent {
         node,
         dotted,
-        dimmed,
+        opacity,
+        bright,
     } = content;
     let GraphColumn {
         metrics,
         width,
         pile,
     } = column;
-    let strokes = row_strokes(row, &metrics, &dotted);
+    let strokes: Vec<(Stroke, f32)> = row_strokes(row, &metrics, &dotted)
+        .into_iter()
+        .map(|stroke| {
+            let faded = bright.is_some_and(|line| !stroke.is_of(line, row_ix));
+            (stroke, if faded { FADED } else { 1. })
+        })
+        .collect();
     let node_x = column.node_x(row.lane);
     let mid = metrics.row_height / 2.0;
     let skin = skin(cx);
@@ -158,8 +168,8 @@ pub fn graph_cell(
                     canvas(
                         |_, _, _| {},
                         move |bounds, _, window, cx| {
-                            for stroke in &strokes {
-                                let color = lane_hsla(stroke.lane, cx);
+                            for (stroke, opacity) in &strokes {
+                                let color = lane_hsla(stroke.lane, cx).opacity(*opacity);
                                 paint_stroke(window, bounds, stroke, &metrics, skin, color);
                             }
                         },
@@ -181,10 +191,10 @@ pub fn graph_cell(
                 .left(px(node_x - node_size / 2.0))
                 .top(px(mid - node_size / 2.0))
                 // Hides the lane that would show through.
-                .when(dimmed, |node| node.rounded_full().bg(background))
+                .when(opacity.is_some(), |node| node.rounded_full().bg(background))
                 .child(
                     div()
-                        .when(dimmed, |node| node.opacity(DIMMED))
+                        .when_some(opacity, |node, opacity| node.opacity(opacity))
                         .child(node_element),
                 ),
         )

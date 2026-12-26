@@ -57,6 +57,10 @@ pub struct Settings {
     pub merge_modes: BTreeMap<PathBuf, String>,
     /// In each repository, the branches pushed to one of another name, such as "origin/main".
     pub push_destinations: BTreeMap<PathBuf, BTreeMap<String, String>>,
+    /// Full name of the branch kept in the first column of each graph.
+    pub pinned_branches: BTreeMap<PathBuf, String>,
+    /// The branch under the pointer does not dim the other ones.
+    pub hover_dims_nothing: bool,
     /// Repositories where a new tag is pushed at once.
     pub tag_pushes: BTreeSet<PathBuf>,
     /// A new worktree does not open in a tab.
@@ -120,6 +124,8 @@ impl Default for Settings {
             pull_modes: BTreeMap::new(),
             merge_modes: BTreeMap::new(),
             push_destinations: BTreeMap::new(),
+            pinned_branches: BTreeMap::new(),
+            hover_dims_nothing: false,
             tag_pushes: BTreeSet::new(),
             worktrees_stay_closed: false,
             transparency: None,
@@ -294,7 +300,16 @@ impl Settings {
         self.pull_modes.remove(repo);
         self.merge_modes.remove(repo);
         self.push_destinations.remove(repo);
+        self.pinned_branches.remove(repo);
         self.tag_pushes.remove(repo);
+    }
+
+    /// Keeps this branch in the first column of the graph of `repo`, or none.
+    pub fn pin_branch(&mut self, repo: &Path, branch: Option<String>) {
+        match branch {
+            Some(branch) => self.pinned_branches.insert(repo.to_path_buf(), branch),
+            None => self.pinned_branches.remove(repo),
+        };
     }
 
     /// Whether a new tag of `repo` is pushed at once; not at first.

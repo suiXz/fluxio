@@ -34,6 +34,7 @@ use super::after_checkout::AfterCheckout;
 use super::ask_card::AskCard;
 use super::branch_actions::{self, Prompt};
 use super::branch_drop::DropMenu;
+use super::branch_hover::BranchHover;
 use super::branch_picks::BranchPicks;
 use super::center::{Center, Shown};
 use super::code_selection::CodeSelection;
@@ -134,6 +135,9 @@ pub struct RepoView {
     /// The selection goes to HEAD when it next moves, unless the user selects something before.
     pub(super) follow_head: bool,
     pub(super) branch_picks: BranchPicks,
+    pub(super) hover: BranchHover,
+    /// Full name of the branch kept in the first column of the graph.
+    pub(super) pinned: Option<String>,
     /// Full name of the branch being dragged; may be left from a drag that ended nowhere.
     pub(super) dragged: Option<String>,
     pub(super) drop_menu: Option<DropMenu>,
@@ -351,6 +355,7 @@ impl RepoView {
         let merge_mode = settings.merge_mode(&path);
         let mut view = Self {
             reader,
+            pinned: settings.pinned_branches.get(&path).cloned(),
             hidden_keys: settings.hidden_refs.get(&path).cloned().unwrap_or_default(),
             path,
             settings_dir: settings_dir.to_path_buf(),
@@ -377,6 +382,7 @@ impl RepoView {
             fill_form: None,
             follow_head: false,
             branch_picks: BranchPicks::default(),
+            hover: BranchHover::default(),
             dragged: None,
             drop_menu: None,
             after_checkout: None,
@@ -1130,10 +1136,12 @@ impl RepoView {
         self.files_changed(cx);
         let reader = self.reader.clone();
         let hidden = self.hidden_keys.clone();
+        let pinned = self.pinned.clone();
         let working = self.snapshot().is_some_and(|s| s.has_working());
         let task = cx.background_spawn(async move {
             let snapshot = RepoSnapshot::load(reader.as_ref())?;
-            Ok(snapshot.with_hidden_keys(&hidden).with_working(working))
+            let snapshot = snapshot.with_hidden_keys(&hidden).with_working(working);
+            Ok(snapshot.with_pinned(pinned.as_deref()))
         });
         self._load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -1228,8 +1236,12 @@ impl RepoView {
                 // The filter may have changed during the reading; refs gone from git leave it.
                 let snapshot = snapshot
                     .with_hidden_keys(&self.hidden_keys)
-                    .with_working(!self.working.is_empty());
+                    .with_working(!self.working.is_empty())
+                    .with_pinned(self.pinned.as_deref());
                 self.keep_hidden_keys(snapshot.hidden_keys(), cx);
+                // A branch gone from git takes its pin along.
+                self.keep_pinned(snapshot.pinned().map(str::to_owned), cx);
+                self.stop_hover(cx);
                 let head_moved = self
                     .snapshot
                     .as_ref()
@@ -1659,6 +1671,8 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_select_previous))
                     .on_action(cx.listener(Self::on_extend_down))
                     .on_action(cx.listener(Self::on_extend_up))
+                    // Its label may leave without a word: the pointer never moved.
+                    .on_scroll(cx.listener(|view, _, _, cx| view.stop_hover(cx)))
                     .child(commit_list::render(self, window, cx));
                 self.drop_stale_conflict(cx);
                 if self.ask.is_none() && std::mem::take(&mut self.refocus) {

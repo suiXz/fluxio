@@ -35,6 +35,40 @@ fn head_branch_stays_in_lane_zero() {
     assert_eq!(draw(&h, None), "*    x\n| *  b\n*-'  a\n");
 }
 
+fn draw_pinned(history: &[(&str, &[&str])], pinned: &str, head: &str) -> String {
+    let mut builder = GraphBuilder::pinned(&CommitId::new(pinned), Some(&CommitId::new(head)));
+    let mut row = |id: &str, parents: &[&str]| {
+        let parents: Vec<CommitId> = parents.iter().map(|p| CommitId::new(*p)).collect();
+        builder.push(&CommitId::new(id), &parents)
+    };
+    let rows: Vec<GraphRow> = history.iter().map(|(id, p)| row(id, p)).collect();
+    let labels: Vec<&str> = history.iter().map(|(id, _)| *id).collect();
+    render_ascii(&rows, &labels)
+}
+
+#[test]
+fn a_pinned_branch_and_its_first_parents_keep_lane_zero() {
+    // `h` is checked out; `x` starts from the tip of the pinned branch.
+    let h: [(&str, &[&str]); 6] = [
+        ("h", &["b"]),
+        ("x", &["p"]),
+        ("p", &["o"]),
+        ("o", &["b"]),
+        ("b", &["a"]),
+        ("a", &[]),
+    ];
+    assert_eq!(
+        draw_pinned(&h, "p", "h"),
+        "  *    h\n  | *  x\n*-+-'  p\n* |    o\n*-'    b\n*      a\n"
+    );
+}
+
+#[test]
+fn a_pinned_branch_that_is_checked_out_is_drawn_as_before() {
+    let h: [(&str, &[&str]); 4] = [("x", &["a"]), ("s", &["b"]), ("b", &["a"]), ("a", &[])];
+    assert_eq!(draw_pinned(&h, "b", "b"), draw(&h, Some("b")));
+}
+
 #[test]
 fn octopus_merge_opens_one_lane_per_extra_parent() {
     let h: [(&str, &[&str]); 4] = [
