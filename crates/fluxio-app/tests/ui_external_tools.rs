@@ -126,7 +126,7 @@ fn the_diff_opens_in_the_tool_chosen_in_settings(cx: &mut TestAppContext) {
     let settings = windows.into_iter().find(|w| *w != fixture.handle).unwrap();
     cx.update_window(settings, |_, window, cx| {
         window.render_frame(cx);
-        window.click(("settings-page", 4usize), cx);
+        window.click(("settings-page", 5usize), cx);
         window.render_frame(cx);
         assert_eq!(window.find("settings-diff-tool").label(), Some("None"));
         assert_eq!(window.find("settings-merge-tool").label(), Some("None"));

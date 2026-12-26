@@ -11,6 +11,7 @@ pub mod keeping;
 pub mod model;
 pub mod open_with;
 pub mod pictures;
+pub mod profiles;
 pub mod settings;
 mod settings_file;
 pub mod tool_choice;

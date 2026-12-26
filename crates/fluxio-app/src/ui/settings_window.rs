@@ -17,6 +17,7 @@ use super::command_window::open_command;
 use super::connections::ConnectionsPage;
 use super::form::{self, Choice, Entry};
 use super::identity_form::{IdentityForm, IdentityTyped};
+use super::profiles_page::ProfilesPage;
 use super::shell::failure_line;
 use super::signing_form::SigningForm;
 use super::theme::{
@@ -68,6 +69,12 @@ pub fn open_app_settings(cx: &mut App) {
     open_settings(cx);
 }
 
+/// Opens the settings where the profiles are.
+pub fn open_profiles(cx: &mut App) {
+    cx.set_global(LastPage(Page::Profiles));
+    open_settings(cx);
+}
+
 /// What the settings are sorted into.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
@@ -75,15 +82,17 @@ pub enum Page {
     General,
     Appearance,
     Git,
+    Profiles,
     Logins,
     Apps,
 }
 
 impl Page {
-    pub const ALL: [Page; 5] = [
+    pub const ALL: [Page; 6] = [
         Page::General,
         Page::Appearance,
         Page::Git,
+        Page::Profiles,
         Page::Logins,
         Page::Apps,
     ];
@@ -93,6 +102,7 @@ impl Page {
             Page::General => t!("settings.general"),
             Page::Appearance => t!("settings.appearance.group"),
             Page::Git => t!("settings.git.group"),
+            Page::Profiles => t!("settings.profiles.group"),
             Page::Logins => t!("settings.logins.group"),
             Page::Apps => t!("settings.apps.group"),
         }
@@ -105,6 +115,7 @@ impl Page {
             Page::General => icons::GENERAL,
             Page::Appearance => icons::APPEARANCE,
             Page::Git => icons::BRANCH,
+            Page::Profiles => icons::PROFILES,
             Page::Logins => icons::KEY,
             Page::Apps => icons::APPS,
         }
@@ -133,6 +144,7 @@ pub struct SettingsView {
     menu_error: Option<String>,
     connections: Entity<ConnectionsPage>,
     signing_form: Entity<SigningForm>,
+    profiles: Entity<ProfilesPage>,
 }
 
 impl SettingsView {
@@ -148,6 +160,8 @@ impl SettingsView {
         cx.observe(&connections, |_, _, cx| cx.notify()).detach();
         let signing_form = cx.new(|_| SigningForm::new());
         cx.observe(&signing_form, |_, _, cx| cx.notify()).detach();
+        let profiles = cx.new(|cx| ProfilesPage::new(identity.clone(), window, cx));
+        cx.observe(&profiles, |_, _, cx| cx.notify()).detach();
         // Another window may ask for a page.
         cx.observe_global_in::<LastPage>(window, |view, _, cx| {
             view.page = last_page(cx);
@@ -164,6 +178,7 @@ impl SettingsView {
             menu_error: None,
             connections,
             signing_form,
+            profiles,
         };
         view.read_page(cx);
         view
@@ -284,6 +299,7 @@ impl SettingsView {
         match self.page {
             Page::Logins => self.connections.update(cx, |page, cx| page.refresh(cx)),
             Page::Git => self.signing_form.update(cx, |form, cx| form.refresh(cx)),
+            Page::Profiles => self.profiles.update(cx, |page, cx| page.refresh(cx)),
             Page::General | Page::Appearance | Page::Apps => {}
         }
     }
@@ -360,6 +376,12 @@ impl SettingsView {
                 self.signing_form.update(cx, |form, cx| form.rows(cx)),
                 vec![submodules_row(cx), worktree_row(cx)],
             ],
+            Page::Profiles => {
+                let identity = self.identity_row(cx);
+                return self
+                    .profiles
+                    .update(cx, |page, cx| page.content(identity, cx));
+            }
             Page::Logins => {
                 return self.connections.update(cx, |page, cx| page.content(cx));
             }

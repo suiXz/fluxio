@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 use fluxio_core::without_secrets;
 
 use crate::actions::{GitFailure, GitProblem, is_branch_name};
+use crate::identity::UserConfig;
 use crate::process::{self, Stop};
+use crate::profile::ProfileConfig;
 use crate::programs::TerminalEnv;
 use crate::server;
 
@@ -25,6 +27,8 @@ pub struct CloneRequest {
     /// The folder to make, given in full.
     pub folder: PathBuf,
     pub submodules: bool,
+    /// Who works in it, when it is not the user that git knows.
+    pub profile: Option<ProfileConfig>,
 }
 
 /// What git is doing during a clone.
@@ -93,6 +97,19 @@ impl Creator {
         command.env("LANGUAGE", "en").args(["clone", "--progress"]);
         if request.submodules {
             command.arg("--recurse-submodules");
+        }
+        if let Some(profile) = &request.profile {
+            let user = UserConfig {
+                program: self.program.clone(),
+                env: self.env.clone(),
+            };
+            for option in user.clone_options(profile) {
+                command.arg("-c").arg(option);
+            }
+            // The submodules are cloned apart, without the settings of the new repository.
+            if let Some(ssh) = user.profile_ssh(profile) {
+                command.env("GIT_SSH_COMMAND", ssh);
+            }
         }
         command.arg("--").arg(address).arg(folder);
 

@@ -50,6 +50,7 @@ use super::hooks_window::{HookRuns, OpenHooks};
 use super::image_diff::ImageView;
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
+use super::profile::RepoProfile;
 use super::reflog_panel::ReflogPanel;
 use super::stash_files::StashPicks;
 use super::theme::skin;
@@ -206,6 +207,7 @@ pub struct RepoView {
     /// The message of the commit being taken back or put again.
     pub(super) message_moves: Option<MessageMove>,
     pub(super) notifications: Notifications,
+    pub(super) profile: RepoProfile,
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
     pub(super) row_sizes: Rc<Vec<Size<Pixels>>>,
@@ -347,6 +349,7 @@ impl RepoView {
             if window.is_window_active() {
                 view.files_changed(cx);
                 view.read_hooks(cx);
+                view.read_profile(cx);
             }
         });
         let settings = Settings::load(settings_dir);
@@ -422,6 +425,7 @@ impl RepoView {
             undone: None,
             message_moves: None,
             notifications: Notifications::default(),
+            profile: RepoProfile::default(),
             list_focus,
             scroll: VirtualListScrollHandle::new(),
             row_sizes: Rc::new(Vec::new()),
@@ -472,6 +476,7 @@ impl RepoView {
             _subscriptions: vec![filter_changes, window_shown],
         };
         view.reload(cx);
+        view.read_profile(cx);
         view
     }
 

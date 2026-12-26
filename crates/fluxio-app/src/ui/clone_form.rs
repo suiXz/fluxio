@@ -7,16 +7,20 @@ use fluxio_git::create::CloneRequest;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, PathPromptOptions, Subscription, TestSupportExt, Window,
-    div, prelude::*,
+    AnyElement, App, Context, Entity, EventEmitter, PathPromptOptions, Subscription,
+    TestSupportExt, Window, div, prelude::*,
 };
 use rust_i18n::t;
 
 use super::actions::{CloseOverlay, DIALOG};
 use super::branch_actions::{Look, button, buttons, dialog, title};
+use super::form::{Entry, select};
 use super::notifications::home_path;
+use super::profile::label;
 use super::worktree_actions::{holds_files, typed_path};
 use crate::i18n::edit_menu;
+use crate::profiles::{Profile, ProfileId};
+use crate::settings::Settings;
 
 /// What the window answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +34,10 @@ pub struct CloneForm {
     parent: Entity<InputState>,
     name: Entity<InputState>,
     submodules: bool,
+    /// Where the profiles are, and their folders.
+    settings: Settings,
+    /// The profile the user chose, rather than the one of the folder.
+    picked: Option<ProfileId>,
     /// The name last proposed; once the name differs, it is the user's.
     proposed: String,
     _events: [Subscription; 3],
@@ -39,7 +47,12 @@ impl EventEmitter<CloneFormEvent> for CloneForm {}
 
 impl CloneForm {
     /// An empty form, to clone in `parent`.
-    pub fn new(parent: &Path, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        parent: &Path,
+        settings: Settings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let field = |value: String, window: &mut Window, cx: &mut Context<Self>| {
             cx.new(|cx| InputState::new(window, cx).default_value(value))
         };
@@ -69,19 +82,27 @@ impl CloneForm {
             parent,
             name,
             submodules: true,
+            settings,
+            picked: None,
             proposed: String::new(),
             _events: events,
         }
     }
 
     /// The form as it was when `request` was confirmed.
-    pub fn again(request: &CloneRequest, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn again(
+        request: &CloneRequest,
+        settings: Settings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let parent = request.folder.parent().unwrap_or(Path::new("/"));
-        let mut form = Self::new(parent, window, cx);
+        let mut form = Self::new(parent, settings, window, cx);
         let name = request.folder.file_name().unwrap_or_default();
         let name = name.to_string_lossy().into_owned();
         form.proposed = folder_of_address(&request.address);
         form.submodules = request.submodules;
+        form.picked = form.settings.profile_with(request.profile.as_ref());
         for (field, value) in [(&form.address, &request.address), (&form.name, &name)] {
             field.update(cx, |input, cx| input.set_value(value.clone(), window, cx));
         }
@@ -108,6 +129,65 @@ impl CloneForm {
     fn folder(&self, cx: &App) -> Option<PathBuf> {
         let (parent, name) = (Self::text(&self.parent, cx), Self::text(&self.name, cx));
         (!parent.is_empty() && !name.is_empty()).then(|| typed_path(&parent).join(name))
+    }
+
+    /// Who will work in the repository, and the folder that says so.
+    fn profile(&self, cx: &App) -> (&Profile, Option<&Path>) {
+        let picked = self.picked.and_then(|id| self.settings.profile(id));
+        if let Some(profile) = picked {
+            return (profile, None);
+        }
+        let folder = self.folder(cx);
+        let attached = folder.and_then(|folder| self.settings.attached_profile(&folder));
+        match attached {
+            Some((profile, folder)) => (profile, Some(folder)),
+            None => (&self.settings.default_profile, None),
+        }
+    }
+
+    /// The menu of the profiles; nothing while there is only one.
+    fn profile_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let choices = self.settings.usable_profiles();
+        if choices.is_empty() {
+            return None;
+        }
+        let (profile, folder) = self.profile(cx);
+        let entries = choices.iter().map(|profile| Entry {
+            key: profile.id.to_string().into(),
+            name: label(profile).into(),
+        });
+        let entity = cx.entity().downgrade();
+        let shown = label(profile);
+        let entries = entries.collect();
+        let control = select("clone-profile", shown, entries, move |key, cx| {
+            let _ = entity.update(cx, |form, cx| {
+                form.picked = key.parse().ok();
+                cx.notify();
+            });
+        });
+        let why = folder.map(|folder| {
+            let why = t!("clone.profile_why", folder = home_path(folder)).into_owned();
+            div()
+                .id("clone-profile-why")
+                .test_support()
+                .aria_label(why.clone())
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(why)
+        });
+        let row = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(t!("clone.profile"))
+                    .children(why),
+            )
+            .child(control);
+        Some(row.into_any_element())
     }
 
     /// Why the folder cannot be used.
@@ -138,6 +218,7 @@ impl CloneForm {
             address,
             folder: self.folder(cx)?,
             submodules: self.submodules,
+            profile: self.profile(cx).0.config(),
         })
     }
 
@@ -242,6 +323,7 @@ impl Render for CloneForm {
                     }))
                     .child(submodules),
             )
+            .children(self.profile_row(cx))
             .child(buttons([
                 button(
                     "prompt-cancel",

@@ -87,6 +87,7 @@ pub const PINNED: IconName = IconName::Pin;
 pub const SHOW: IconName = IconName::Eye;
 pub const HIDE: IconName = IconName::EyeOff;
 pub const KEY: IconName = IconName::KeyRound;
+pub const PROFILES: IconName = IconName::User;
 pub const COPY: IconName = IconName::Copy;
 pub const FAVORITE: IconName = IconName::StarFill;
 /// Makes a repository a favorite.
@@ -97,7 +98,8 @@ pub const MOVE_DOWN: IconName = IconName::ArrowDown;
 pub const OUTSIDE: IconName = IconName::ExternalLink;
 
 /// Every icon the app draws; each must be in `AppAssets`.
-pub const ALL: [IconName; 38] = [
+pub const ALL: [IconName; 39] = [
+    PROFILES,
     STASH,
     COLUMNS_MENU,
     OPEN_REPO,

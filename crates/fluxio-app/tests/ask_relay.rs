@@ -127,6 +127,7 @@ impl Fixture {
             address: address.to_owned(),
             folder: self.root.join("copy"),
             submodules: true,
+            profile: None,
         };
         let program = self.program.clone();
         Work::start(
