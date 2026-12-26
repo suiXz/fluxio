@@ -20,6 +20,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::ask_card::{self, AskCard, Asks, asker, reason};
+use super::commit_form::CommitPush;
 use super::file_picks::StashFiles;
 use super::notifications::{Again, Failure};
 use super::push_actions::{DestinationPrompt, PushToPrompt, destination_card, push_to_card};
@@ -612,6 +613,8 @@ impl RepoView {
 
     pub fn close_prompt(&mut self, cx: &mut Context<Self>) {
         if self.prompt.take().is_some() {
+            // Not sent after all: the commit stays, and its message with it.
+            self.commit_push = None;
             self.refocus = true;
             cx.notify();
         }
@@ -658,6 +661,13 @@ impl RepoView {
             return;
         }
         self.changing_index = action.is_index_only();
+        let after_commit = match self.commit_push {
+            Some(CommitPush::Pushing { note }) => {
+                self.commit_push = None;
+                matches!(action, GitAction::Push { .. }).then_some(note)
+            }
+            _ => None,
+        };
         self.before_undoable(&action);
         self._slow = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SLOW).await;
@@ -725,11 +735,18 @@ impl RepoView {
                 if result.is_ok() && news.is_some() {
                     view.news = news;
                 }
+                if result.is_err() {
+                    view.commit_push = None;
+                }
                 if !asked.is_index_only() {
                     view.reload(cx);
                 }
                 match result {
                     Ok(outcome) => {
+                        let sent = sent.map(|(title, text)| match after_commit {
+                            Some(_) => (t!("commit.push.done").into_owned(), text),
+                            None => (title, text),
+                        });
                         let sent = sent.or_else(|| match &outcome {
                             Outcome::Pushed(report) => tag_push_message(&asked, report)
                                 .or_else(|| view.remote_deleted(&asked, report)),
@@ -766,6 +783,9 @@ impl RepoView {
                         if matches!(asked, GitAction::Abort(OperationKind::Rebase)) {
                             view.offer_force_push = false;
                         }
+                        if let Some(note) = after_commit {
+                            view.close_commit_note(note, cx);
+                        }
                         if let Some((title, text)) = view.undone_message() {
                             view.announce(title, text, cx);
                         } else if let Some((title, text)) =
@@ -782,6 +802,7 @@ impl RepoView {
                                 view.offer_force_push_on_last(cx);
                             }
                         }
+                        view.commit_made();
                         if let GitAction::AddWorktree { path, .. } = &asked
                             && view.open_added.as_ref() == Some(path)
                         {
@@ -840,7 +861,14 @@ impl RepoView {
                             view.open_working_panel(cx);
                             return;
                         }
-                        let title = if done { done_title } else { title };
+                        let title = match after_commit {
+                            Some(note) => {
+                                view.close_commit_note(note, cx);
+                                t!("commit.push.failed").into_owned()
+                            }
+                            None if done => done_title,
+                            None => title,
+                        };
                         let overwritten = t!("branch.failed.files").into_owned();
                         let files_text = if done { files_text } else { overwritten };
                         let pushed = match &asked {

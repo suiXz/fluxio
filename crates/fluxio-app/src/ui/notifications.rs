@@ -272,6 +272,18 @@ impl RepoView {
         cx.notify();
     }
 
+    /// The last message shown.
+    pub(super) fn last_notification(&self) -> Option<usize> {
+        self.notifications.items.last().map(|item| item.id)
+    }
+
+    /// Closes the message of a commit, once another one tells of its push too.
+    pub(super) fn close_commit_note(&mut self, note: Option<usize>, cx: &mut Context<Self>) {
+        if let Some(note) = note {
+            self.close_notification(note, cx);
+        }
+    }
+
     pub(super) fn close_last_notification(&mut self, cx: &mut Context<Self>) {
         if self.notifications.items.pop().is_some() {
             cx.notify();

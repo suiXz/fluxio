@@ -31,7 +31,7 @@ use super::branch_actions::{self, Prompt};
 use super::center::{Center, Shown};
 use super::code_selection::CodeSelection;
 use super::column_resize::Resizing;
-use super::commit_form::CommitForm;
+use super::commit_form::{CommitForm, CommitPush};
 use super::diff_view::{self, DiffDocument, SearchedText};
 use super::file_history::FileHistory;
 use super::history_search::{self, LastSearch, SearchUi};
@@ -140,6 +140,8 @@ pub struct RepoView {
     pub(super) network: Option<Arc<AtomicBool>>,
     /// What to announce once the repository is read again.
     pub(super) news: Option<News>,
+    /// A push asked with a commit, until it has ended.
+    pub(super) commit_push: Option<CommitPush>,
     /// What the Pull button does in this repository.
     pub(super) pull_mode: PullMode,
     /// How a merge started from the graph joins, in this repository.
@@ -317,6 +319,7 @@ impl RepoView {
             changing_index: false,
             network: None,
             news: None,
+            commit_push: None,
             pull_mode,
             merge_mode,
             last_merge: None,
@@ -1108,6 +1111,7 @@ impl RepoView {
                 if let Some(news) = self.news.take() {
                     self.announce_news(news, cx);
                 }
+                self.push_commit(cx);
                 self.check_submodules(cx);
                 if head_moved {
                     self.load_history(cx);

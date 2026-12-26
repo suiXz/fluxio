@@ -2,17 +2,22 @@
 
 use std::time::Duration;
 
-use fluxio_core::{ChangeArea, CommitId};
+use fluxio_core::{ChangeArea, CommitId, Head};
 use fluxio_git::actions::GitAction;
-use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FontWeight, Subscription, Task, TestSupportExt, Window, div,
-    prelude::*,
+    AnyElement, App, Context, Entity, FontWeight, Subscription, Task, TestSupportExt, WeakEntity,
+    Window, div, prelude::*,
 };
 use rust_i18n::t;
 
+use super::actions::{COMMIT_FORM, CommitAndPush};
+use super::icons;
 use super::repo_view::RepoView;
+use super::shortcuts::written;
 use super::theme::skin;
 use super::working::files_label;
 use super::zoomed;
@@ -38,6 +43,20 @@ struct Amend {
     pushed: bool,
     /// What was typed before, found again when the amend is given up.
     draft: Draft,
+}
+
+/// Where a commit to be pushed is.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum CommitPush {
+    Committing,
+    /// Made, and told by this message.
+    Reading {
+        note: Option<usize>,
+    },
+    /// Being pushed, or the user is asked where.
+    Pushing {
+        note: Option<usize>,
+    },
 }
 
 impl Draft {
@@ -174,6 +193,51 @@ impl RepoView {
         }
     }
 
+    /// Why a commit cannot be pushed at once.
+    pub fn commit_push_reason(&self) -> Option<String> {
+        let is_detached = self
+            .snapshot()
+            .is_none_or(|s| matches!(s.head, Head::Detached { .. }));
+        let is_pushed = self.form.amend.as_ref().is_some_and(|amend| amend.pushed);
+        let reason = match (self.remotes().is_empty(), is_detached, is_pushed) {
+            (true, ..) => t!("palette.why.no_remote"),
+            (_, true, _) => t!("palette.why.no_branch"),
+            (.., true) => t!("commit.push.needs_force"),
+            _ => return None,
+        };
+        Some(reason.into_owned())
+    }
+
+    /// Commits, then pushes the branch as the Push button does; nothing goes if the commit fails.
+    pub fn commit_and_push(&mut self, cx: &mut Context<Self>) {
+        if self.commit_push_reason().is_some() || self.is_acting() {
+            return;
+        }
+        if let Some(action) = self.commit_action(cx) {
+            self.commit_push = Some(CommitPush::Committing);
+            self.run_action(action, cx);
+        }
+    }
+
+    /// The commit is made: the push waits until the history is read again.
+    pub(super) fn commit_made(&mut self) {
+        if let Some(CommitPush::Committing) = self.commit_push {
+            let note = self.last_notification();
+            self.commit_push = Some(CommitPush::Reading { note });
+        }
+    }
+
+    /// Pushes the commit just made, now that it is in the history.
+    pub(super) fn push_commit(&mut self, cx: &mut Context<Self>) {
+        if self.is_acting() {
+            return;
+        }
+        if let Some(CommitPush::Reading { note }) = self.commit_push {
+            self.commit_push = Some(CommitPush::Pushing { note });
+            self.push(cx);
+        }
+    }
+
     /// Empties the form once git has made the commit, unless something else was typed meanwhile.
     pub(super) fn committed(&mut self, message: &str, cx: &mut Context<Self>) {
         let amend = self.form.amend.take();
@@ -302,15 +366,19 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement 
     let pushed = view.form.amend.as_ref().is_some_and(|amend| amend.pushed);
     let ready = view.commit_action(cx).is_some();
     let staged = view.working.files(ChangeArea::Staged).len();
+    let entity = cx.entity().downgrade();
     let label = match (amending, staged) {
         (true, _) => t!("commit.amend.button").into_owned(),
         (false, 0) => t!("commit.button").into_owned(),
         (false, count) => format!("{} {}", t!("commit.button"), files_label(count)),
     };
+    let ink = if ready { on_primary } else { muted };
     let mark = if amending { "☑" } else { "☐" };
     div()
         .id("commit-form")
         .test_support()
+        .key_context(COMMIT_FORM)
+        .on_action(cx.listener(|view, _: &CommitAndPush, _, cx| view.commit_and_push(cx)))
         .flex_none()
         .pt_1()
         .flex()
@@ -353,24 +421,101 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement 
         })
         .child(
             div()
-                .id("commit-button")
-                .test_support()
-                .aria_label(label.clone())
+                .flex()
                 .h(zoomed(BUTTON_HEIGHT))
                 .rounded(zoomed(skin(cx).button_radius))
-                .flex()
-                .items_center()
-                .justify_center()
-                .font_weight(FontWeight::SEMIBOLD)
-                .map(|button| match ready {
-                    true => button
-                        .cursor_pointer()
-                        .bg(primary)
-                        .text_color(on_primary)
-                        .on_click(cx.listener(|view, _, _, cx| view.commit(cx))),
-                    false => button.bg(idle).text_color(muted),
+                .overflow_hidden()
+                .map(|buttons| match ready {
+                    true => buttons.bg(primary).text_color(on_primary),
+                    false => buttons.bg(idle).text_color(muted),
                 })
-                .child(label),
+                .child(
+                    div()
+                        .id("commit-button")
+                        .test_support()
+                        .aria_label(label.clone())
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .when(ready, |button| {
+                            button
+                                .cursor_pointer()
+                                .on_click(cx.listener(|view, _, _, cx| view.commit(cx)))
+                        })
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .id("commit-menu")
+                        .test_support()
+                        .aria_label(t!("commit.menu"))
+                        .flex_none()
+                        .h_full()
+                        .px_1()
+                        .flex()
+                        .items_center()
+                        .border_l_1()
+                        .border_color(ink.opacity(0.35))
+                        .child(
+                            Button::new("commit-menu-button")
+                                .icon(Icon::new(icons::MORE).text_color(ink))
+                                .ghost()
+                                .xsmall()
+                                .dropdown_menu(move |menu, _, cx| commit_menu(menu, &entity, cx)),
+                        ),
+                ),
         )
         .into_any_element()
+}
+
+/// The ways to commit, with their keys, or why one cannot be used.
+fn commit_menu(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &App) -> PopupMenu {
+    let Some(entity) = view.upgrade() else {
+        return menu;
+    };
+    let repo = entity.read(cx);
+    let ready = repo.commit_action(cx).is_some();
+    let commit = match repo.is_amending() {
+        true => t!("commit.amend.button"),
+        false => t!("commit.button"),
+    };
+    let both = match repo.is_amending() {
+        true => t!("commit.push.amend"),
+        false => t!("commit.push.button"),
+    };
+    let reason = repo.commit_push_reason();
+    let is_free = reason.is_none();
+    let note = reason.unwrap_or_else(|| written("secondary-shift-enter", cx));
+    let item = |label: String,
+                note: String,
+                ready: bool,
+                act: fn(&mut RepoView, &mut Context<RepoView>)| {
+        let (view, spoken) = (view.clone(), label.clone());
+        PopupMenuItem::element(move |_, cx| {
+            let muted = cx.theme().muted_foreground;
+            div()
+                .w_full()
+                .flex()
+                .gap_4()
+                .child(div().flex_1().child(label.clone()))
+                .child(div().text_xs().text_color(muted).child(note.clone()))
+        })
+        .accessibility_label(spoken)
+        .disabled(!ready)
+        .on_click(move |_, _, cx| {
+            let _ = view.update(cx, act);
+        })
+    };
+    let keys = written("secondary-enter", cx);
+    menu.item(item(commit.into_owned(), keys, ready, RepoView::commit))
+        .item(item(
+            both.into_owned(),
+            note,
+            ready && is_free,
+            RepoView::commit_and_push,
+        ))
 }
