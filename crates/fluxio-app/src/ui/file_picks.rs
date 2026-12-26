@@ -1,6 +1,6 @@
 //! Choosing several uncommitted files, and what can be done with them together.
 
-use fluxio_core::{ChangeArea, ChangeStatus, FileChange};
+use fluxio_core::{ChangeArea, ChangeStatus, DiffSource, FileChange};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{
@@ -12,7 +12,7 @@ use rust_i18n::t;
 use super::actions::{ExtendDown, ExtendUp};
 use super::file_tree::FilePlace;
 use super::ignoring;
-use super::repo_view::{DiffSource, RepoView};
+use super::repo_view::RepoView;
 use super::theme::{selection, skin};
 use super::working::{files_label, index_action, small_button};
 use super::zoomed;

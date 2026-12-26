@@ -575,6 +575,8 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::UpdateSubmodules { .. } => (t!("submodule.done.update"), String::new()),
         GitAction::SendLargeFiles { .. } => (t!("lfs.sent"), String::new()),
         GitAction::PullLargeFiles => (t!("lfs.done"), String::new()),
+        // The diff that asked for it shows it.
+        GitAction::DownloadLargeFile { .. } => return None,
         GitAction::SyncSubmodules => (t!("submodule.done.sync"), String::new()),
         GitAction::AddSubmodule { path, .. } => (
             t!("submodule.done.add"),

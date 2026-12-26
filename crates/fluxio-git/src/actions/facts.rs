@@ -319,6 +319,10 @@ impl GitAction {
                 in_hook: _,
             } => Facts::named([remote]).sends(),
             GitAction::PullLargeFiles => Facts::default().network(),
+            GitAction::DownloadLargeFile {
+                path: _,
+                pointers: _,
+            } => Facts::default().network(),
             GitAction::UpdateSubmodules { paths: _ } => Facts::default().network(),
             GitAction::AddSubmodule {
                 url: _,

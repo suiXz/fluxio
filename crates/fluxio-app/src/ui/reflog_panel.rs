@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use fluxio_core::{CommitDetails, CommitId, ReflogEntry, ReflogRow};
+use fluxio_core::{CommitDetails, CommitId, DiffSource, ReflogEntry, ReflogRow};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
@@ -18,7 +18,7 @@ use rust_i18n::t;
 
 use super::detail_panel::{FileRow, change_row};
 use super::reflog_actions::entry_menu;
-use super::repo_view::{DiffSource, RepoView};
+use super::repo_view::RepoView;
 use super::theme::{muted_on, selection, skin};
 use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::i18n::edit_menu;

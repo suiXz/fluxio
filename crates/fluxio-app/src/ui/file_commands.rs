@@ -3,12 +3,12 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fluxio_core::{ChangeArea, ChangeStatus, FileChange, ReadError, RepositoryReader};
+use fluxio_core::{ChangeArea, ChangeStatus, DiffSource, FileChange, ReadError, RepositoryReader};
 use gpui_kit::{App, ClipboardItem, Context, Window};
 use rust_i18n::t;
 
 use super::commands::{Command, RepoCommand};
-use super::repo_view::{DiffSource, RepoView};
+use super::repo_view::RepoView;
 use crate::model::palette_search::Target;
 use crate::open_with::{AppKind, containing_folder, current_app, working_file};
 

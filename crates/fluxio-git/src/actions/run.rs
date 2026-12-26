@@ -219,6 +219,9 @@ impl Git {
                 in_hook,
             } => self.send_large_files(remote, ids, *in_hook, cancelled),
             GitAction::PullLargeFiles => self.pull_large_files(cancelled),
+            GitAction::DownloadLargeFile { path, pointers } => {
+                self.download_large_file(path, pointers, cancelled)
+            }
             GitAction::Switch { .. }
             | GitAction::Track { .. }
             | GitAction::Create { .. }

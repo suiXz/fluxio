@@ -6,7 +6,10 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use common::git;
-use fluxio_core::{ChangeArea, CommitId, LfsSizes, PushTarget, RepositoryReader};
+use fluxio_core::{
+    ChangeArea, CommitId, DiffSource, FileVersions, LfsSizes, PushTarget, RepositoryReader,
+    WholeFile,
+};
 use fluxio_git::GixRepository;
 use fluxio_git::actions::{Git, GitAction, GitProblem};
 use fluxio_git::ask::{News, Work};
@@ -253,4 +256,138 @@ fn a_hook_of_the_user_that_forgets_git_lfs_is_told_and_changed() {
     assert!(is_sent(id));
     let heard = std::fs::read_to_string(root.join("heard")).unwrap();
     assert!(heard.starts_with("refs/heads/main "), "{heard}");
+}
+
+/// Puts the file of a pointer where Git LFS would, without Git LFS.
+fn keep_object(folder: &Path, pointer: &str, data: &[u8]) {
+    let id = &pointer.split_once("sha256:").unwrap().1[..64];
+    let folder = folder.join("objects").join(&id[..2]).join(&id[2..4]);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(id), data).unwrap();
+}
+
+#[test]
+fn a_version_kept_by_git_lfs_is_whole_once_it_is_here() {
+    let dir = repository();
+    let head = DiffSource::Commit(CommitId::new(
+        git(dir.path(), &["rev-parse", "HEAD"]).trim(),
+    ));
+    let read = || {
+        let repo = open(dir.path(), TerminalEnv::default());
+        repo.file_versions(&head, "a.psd").unwrap()
+    };
+    let away = |size| {
+        let pointer = pointer(size).into_bytes();
+        Some(WholeFile::NotDownloaded { size, pointer })
+    };
+    let expected = FileVersions {
+        old: away(12 * MEGABYTE),
+        new: away(14 * MEGABYTE),
+    };
+    assert_eq!(read(), expected);
+
+    keep_object(&dir.path().join(".git/lfs"), &pointer(1), b"the image");
+    assert_eq!(read().new, Some(WholeFile::Here(b"the image".to_vec())));
+
+    let moved = dir.path().join("elsewhere");
+    git(
+        dir.path(),
+        &["config", "lfs.storage", moved.to_str().unwrap()],
+    );
+    assert_eq!(read(), expected);
+    keep_object(&moved, &pointer(1), b"moved");
+    assert_eq!(read().new, Some(WholeFile::Here(b"moved".to_vec())));
+}
+
+#[test]
+fn a_version_of_a_file_is_got_from_the_server() {
+    let Some(found) = git_with_lfs() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (origin, root) = (dir.path().join("origin.git"), dir.path().join("work"));
+    std::fs::create_dir(&root).unwrap();
+    git(dir.path(), &["init", "-q", "--bare", "origin.git"]);
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(
+        &root,
+        &["remote", "add", "origin", origin.to_str().unwrap()],
+    );
+    std::fs::write(root.join(".gitattributes"), "*.png filter=lfs -text\n").unwrap();
+    std::fs::write(root.join("a.png"), "the image").unwrap();
+    for (key, value) in [("user.name", "Zoe"), ("user.email", "zoe@example.test")] {
+        git(&root, &["config", key, value]);
+    }
+    let user = Git {
+        program: found.programs[0].path.clone(),
+        env: found.env,
+        root: root.clone(),
+    };
+    let paths = vec![".gitattributes".to_owned(), "a.png".to_owned()];
+    user.run(&GitAction::Stage { paths }).unwrap();
+    let message = "a.png".to_owned();
+    user.run(&GitAction::Commit { message }).unwrap();
+    let target = PushTarget {
+        remote: "origin".into(),
+        branch: "main".into(),
+        follow: false,
+    };
+    let branch = "main".to_owned();
+    user.run(&GitAction::Push { branch, target }).unwrap();
+    std::fs::remove_dir_all(root.join(".git/lfs/objects")).unwrap();
+
+    let head = DiffSource::Commit(CommitId::new(git(&root, &["rev-parse", "HEAD"]).trim()));
+    let new = || {
+        let repo = open(&root, TerminalEnv::default());
+        repo.file_versions(&head, "a.png").unwrap().new
+    };
+    let Some(WholeFile::NotDownloaded { size: 9, pointer }) = new() else {
+        panic!("the image is there");
+    };
+    let download = |pointer: Vec<u8>| {
+        user.run(&GitAction::DownloadLargeFile {
+            path: "a.png".into(),
+            pointers: vec![pointer],
+        })
+    };
+    download(pointer.clone()).unwrap();
+    assert_eq!(new(), Some(WholeFile::Here(b"the image".to_vec())));
+
+    let failure = download(self::pointer(5).into_bytes()).unwrap_err();
+    let missing = GitProblem::LargeFilesLeftOut {
+        files: vec!["a.png".to_owned()],
+        missing: true,
+    };
+    assert_eq!(failure.problem, Some(missing), "{}", failure.message);
+}
+
+#[test]
+fn both_versions_of_an_uncommitted_file_are_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "-q", "-b", "main"]);
+    let write = |data: &[u8]| std::fs::write(dir.path().join("a.png"), data).unwrap();
+    write(b"\0one");
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-q", "-m", "one"]);
+    write(b"\0two");
+    git(dir.path(), &["add", "-A"]);
+    write(b"\0three");
+    let repo = open(dir.path(), TerminalEnv::default());
+    let here = |data: &[u8]| Some(WholeFile::Here(data.to_vec()));
+    let read = |area| repo.file_versions(&DiffSource::Working(area), "a.png");
+    let expected = |old, new| FileVersions { old, new };
+    assert_eq!(
+        read(ChangeArea::Unstaged).unwrap(),
+        expected(here(b"\0two"), here(b"\0three"))
+    );
+    assert_eq!(
+        read(ChangeArea::Staged).unwrap(),
+        expected(here(b"\0one"), here(b"\0two"))
+    );
+    let head = CommitId::new(git(dir.path(), &["rev-parse", "HEAD"]).trim());
+    assert_eq!(
+        repo.file_versions(&DiffSource::Commit(head), "a.png")
+            .unwrap(),
+        expected(None, here(b"\0one"))
+    );
 }

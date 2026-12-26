@@ -5,8 +5,8 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use fluxio_core::{
-    CommitId, DiffLine, FileDiff, Gap, LfsSizes, LineEnding, LineKind, RepositoryReader,
-    SubmoduleLog,
+    CommitId, DiffLine, DiffSource, FileDiff, Gap, LfsSizes, LineEnding, LineKind,
+    RepositoryReader, SubmoduleLog,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::ContextMenuExt;
@@ -26,11 +26,12 @@ use super::line_staging::{LinePosition, hunk_button, margin_button, selection_ba
 use super::repo_view::RepoView;
 use super::switch::switch;
 use super::theme::{code_font, rgb_hex, skin};
-use super::{diff_display, scrolling, zoomed};
+use super::{diff_display, image_diff, scrolling, zoomed};
 use crate::model::diff_rows::{changed_words, pair_lines};
 use crate::model::format::size_text;
 use crate::model::search::find_ranges;
 use crate::model::text_selection::Pane;
+use crate::pictures::{Pictures, is_image, is_svg};
 use crate::settings::DiffLayout;
 
 /// Diffs longer than this are cut, to keep the window responsive.
@@ -112,6 +113,8 @@ impl Unfolded {
 pub struct DiffDocument {
     /// Set when the file is a submodule: shown as commits, not lines.
     pub submodule: Option<SubmoduleDiff>,
+    /// Set when the file is an image: both its versions.
+    pub pictures: Option<Pictures>,
     pub diff: FileDiff,
     pub unfolded: Unfolded,
     /// Lines of each gap, none while it is folded.
@@ -214,6 +217,7 @@ impl DiffDocument {
         }
         Self {
             submodule: None,
+            pictures: None,
             truncated: items.truncated || split_items.truncated,
             items: items.rows,
             split_items: split_items.rows,
@@ -307,6 +311,25 @@ impl DiffDocument {
             _ => None,
         };
         self.submodule = Some(SubmoduleDiff { from, to, log });
+        self
+    }
+
+    /// Reads the versions of an image; those already drawn are taken from `known` when they are the
+    /// same. `any_size` draws even the ones that Fluxio asks about first.
+    pub fn with_pictures(
+        mut self,
+        reader: &dyn RepositoryReader,
+        source: &DiffSource,
+        any_size: bool,
+        known: Option<Pictures>,
+    ) -> Self {
+        let path = &self.diff.path;
+        let is_drawn = self.diff.is_binary || is_svg(path);
+        if is_drawn && is_image(path) && self.submodule.is_none() {
+            let versions = reader.file_versions(source, path).ok();
+            self.pictures =
+                versions.and_then(|v| Pictures::read(path, v, any_size, known.as_ref()));
+        }
         self
     }
 
@@ -405,6 +428,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
     };
     view.code_selection.start_frame();
     let has_history = view.file_origin(path).is_some();
+    let has_pictures = view.shown_pictures().is_some();
     let is_lfs = view
         .diff_document()
         .is_some_and(|doc| doc.diff.lfs.is_some());
@@ -434,7 +458,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 move |view, _, cx| view.open_history(&path, cx),
             ))
         })
-        .when(has_history, |header| {
+        .when(has_history && !has_pictures, |header| {
             let path = path.to_owned();
             header.child(button(
                 "diff-blame",
@@ -443,25 +467,29 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 move |view, window, cx| view.open_blame(&path, window, cx),
             ))
         })
-        .child(layout_switch(view.diff_layout(), cx))
-        .children(view.diff_find().map(|(current, count)| {
-            let text = t!("search.find", current = current + 1, count = count).into_owned();
-            div()
-                .id("diff-find")
-                .test_support()
-                .aria_label(text.clone())
-                .flex_none()
-                .text_xs()
-                .text_color(muted)
-                .child(text)
-        }))
-        .child(diff_display::menu_button(view, cx))
-        .child(button("diff-prev-hunk", "↑", cx, |view, _, cx| {
-            view.step_hunk(-1, cx)
-        }))
-        .child(button("diff-next-hunk", "↓", cx, |view, _, cx| {
-            view.step_hunk(1, cx)
-        }))
+        .children(image_diff::switches(view, cx))
+        .when(!has_pictures, |header| {
+            header
+                .child(layout_switch(view.diff_layout(), cx))
+                .children(view.diff_find().map(|(current, count)| {
+                    let text = t!("search.find", current = current + 1, count = count).into_owned();
+                    div()
+                        .id("diff-find")
+                        .test_support()
+                        .aria_label(text.clone())
+                        .flex_none()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(text)
+                }))
+                .child(diff_display::menu_button(view, cx))
+                .child(button("diff-prev-hunk", "↑", cx, |view, _, cx| {
+                    view.step_hunk(-1, cx)
+                }))
+                .child(button("diff-next-hunk", "↓", cx, |view, _, cx| {
+                    view.step_hunk(1, cx)
+                }))
+        })
         .child(button("diff-close", "✕", cx, |view, _, cx| {
             view.close_diff(cx)
         }));
@@ -473,6 +501,10 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
             .child(t!("status.loading"))
             .into_any_element(),
         Some(doc) if doc.submodule.is_some() => submodule_summary(path, doc, cx),
+        Some(DiffDocument {
+            pictures: Some(pictures),
+            ..
+        }) if has_pictures => image_diff::render(view, pictures, cx),
         Some(DiffDocument {
             diff: FileDiff {
                 lfs: Some(sizes), ..

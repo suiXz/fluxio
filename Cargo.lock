@@ -1984,6 +1984,7 @@ dependencies = [
  "futures",
  "gpui-kit",
  "image",
+ "resvg",
  "rust-i18n",
  "serde",
  "serde_json",

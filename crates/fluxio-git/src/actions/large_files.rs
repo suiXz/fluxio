@@ -42,6 +42,30 @@ impl Git {
         })
     }
 
+    /// Git LFS writes what a pointer stands for, once it has got it and kept it.
+    pub(super) fn download_large_file(
+        &self,
+        path: &str,
+        pointers: &[Vec<u8>],
+        cancelled: &AtomicBool,
+    ) -> Result<(), GitFailure> {
+        for pointer in pointers {
+            let mut command = self.command();
+            command.args(["lfs", "smudge", "--", path]);
+            let result = self.launch(&mut command, Some(pointer.clone()), cancelled);
+            result.map_err(|mut failure| {
+                if says_missing(&failure.message) {
+                    failure.problem = Some(GitProblem::LargeFilesLeftOut {
+                        files: vec![path.to_owned()],
+                        missing: true,
+                    });
+                }
+                failure
+            })?;
+        }
+        Ok(())
+    }
+
     /// The large files that a push of `branch` is about to leave here: Git LFS adds its hook by
     /// itself, but not over the one of the user, and says nothing of it.
     pub(super) fn large_files_forgotten(&self, branch: &str, remote: &str) -> Option<GitProblem> {

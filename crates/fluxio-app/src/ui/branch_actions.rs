@@ -236,7 +236,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::PruneWorktrees => t!("worktree.failed.prune"),
         GitAction::UpdateSubmodules { .. } => t!("submodule.failed.update"),
         GitAction::SendLargeFiles { .. } => t!("lfs.send_failed"),
-        GitAction::PullLargeFiles => t!("lfs.failed"),
+        GitAction::PullLargeFiles | GitAction::DownloadLargeFile { .. } => t!("lfs.failed"),
         GitAction::SyncSubmodules => t!("submodule.failed.sync"),
         GitAction::AddSubmodule { .. } => t!("submodule.failed.add"),
         GitAction::RemoveSubmodule { .. } => t!("submodule.failed.remove"),
@@ -868,6 +868,9 @@ impl RepoView {
                                 view.offer_force_push_on_last(cx);
                             }
                         }
+                        if matches!(asked, GitAction::DownloadLargeFile { .. }) {
+                            view.load_diff(cx);
+                        }
                         view.commit_made();
                         if let GitAction::AddWorktree { path, .. } = &asked
                             && view.open_added.as_ref() == Some(path)
@@ -1081,7 +1084,9 @@ impl RepoView {
                 t!("ask.for.submodules")
             }
             GitAction::SendLargeFiles { .. } => t!("ask.for.send_large_files"),
-            GitAction::PullLargeFiles => t!("ask.for.large_files"),
+            GitAction::PullLargeFiles | GitAction::DownloadLargeFile { .. } => {
+                t!("ask.for.large_files")
+            }
             GitAction::Commit { .. } | GitAction::Amend { .. } => t!("ask.for.commit"),
             _ => t!("ask.for.action"),
         }
