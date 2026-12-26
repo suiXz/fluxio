@@ -193,9 +193,41 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
         ))
         .child(handle(SizedColumn::Refs, refs_end, view, cx))
         .child(handle(SizedColumn::Graph, graph_end, view, cx))
+        .child(optional_handles(view, graph_end, cx))
         .child(measure(view, cx))
         .children(tracker(view, cx));
     div().size_full().px(zoomed(LIST_INSET)).child(list)
+}
+
+/// The edges of the optional columns, all along the list: laid out like the header, with nothing else in it.
+fn optional_handles(
+    view: &RepoView,
+    graph_end: f32,
+    cx: &mut Context<RepoView>,
+) -> impl IntoElement + use<> {
+    let edges: Vec<_> = shown_columns(view.columns())
+        .map(|c| {
+            let width = column_width(view, c.sized, cx);
+            div()
+                .relative()
+                .h_full()
+                .w(zoomed(width))
+                .flex_none()
+                .ml(zoomed(COLUMN_GAP))
+                // Its left edge, in the middle of the gap before it.
+                .child(handle(c.sized, -COLUMN_GAP / 2.0, view, cx))
+        })
+        .collect();
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .pl(zoomed(graph_end))
+        .pr(zoomed(COLUMN_GAP))
+        .child(div().flex_1().min_w(zoomed(MIN_MESSAGE_WIDTH)))
+        .children(edges)
 }
 
 /// Titles aligned on the row cells; right click or the button opens the column menu.
@@ -210,11 +242,7 @@ fn header(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
     let graph_width = column_width(view, SizedColumn::Graph, cx);
     let muted = cx.theme().muted_foreground;
     let optional: Vec<_> = shown_columns(columns)
-        .map(|c| {
-            let width = column_width(view, c.sized, cx);
-            // Its left edge, in the middle of the gap before it.
-            (c, width, handle(c.sized, -COLUMN_GAP / 2.0, view, cx))
-        })
+        .map(|c| (c, column_width(view, c.sized, cx)))
         .collect();
     let cell = |id: &'static str, text: &SharedString| {
         div()
@@ -276,15 +304,11 @@ fn header(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
                 .min_w(zoomed(MIN_MESSAGE_WIDTH))
                 .pl(zoomed(MESSAGE_INSET)),
         )
-        .children(optional.into_iter().map(|(c, width, handle)| {
-            div()
-                .relative()
-                .h_full()
+        .children(optional.into_iter().map(|(c, width)| {
+            title(c.header_id, c.title_key)
                 .w(zoomed(width))
                 .flex_none()
                 .ml(zoomed(COLUMN_GAP))
-                .child(title(c.header_id, c.title_key).w_full())
-                .child(handle)
         }))
         .child(
             div()
