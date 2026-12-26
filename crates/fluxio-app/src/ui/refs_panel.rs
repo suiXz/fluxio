@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::branch_drop;
 use super::commands::{RepoCommand, item_of};
 use super::icons;
 use super::notifications::home_path;
@@ -56,6 +57,10 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                 .unwrap_or_default();
             let counts = |row: &PanelRow| remote_counts(view, row);
             let tip = |row: &PanelRow| tag_tip(view, row).or_else(|| busy_tip(view, row));
+            let is_target = |row: &PanelRow, cx: &Context<RepoView>| match row {
+                PanelRow::Leaf { git_ref, .. } => view.is_drop_target(git_ref, cx),
+                _ => false,
+            };
             let remotes = view.snapshot().map(|s| s.remotes.clone());
             let remotes = remotes.unwrap_or_default();
             range
@@ -63,7 +68,15 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                     let (row, tint) = (&rows[i], tint(view, &rows[i], cx));
                     let shown = match remote_of(&remotes, row) {
                         Some(remote) => remote_row(remote, row, tint, cx),
-                        None => render_row(row, tint, counts(row), tip(row), &hidden, cx),
+                        None => render_row(
+                            row,
+                            tint,
+                            counts(row),
+                            tip(row),
+                            &hidden,
+                            is_target(row, cx),
+                            cx,
+                        ),
                     };
                     match row {
                         PanelRow::Section { .. } => shown,
@@ -184,6 +197,7 @@ fn render_row(
     counts: Option<String>,
     tip: Option<String>,
     hidden: &HashSet<String>,
+    is_target: bool,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
     let muted = shell::quiet_text(cx);
@@ -305,6 +319,10 @@ fn render_row(
             }))
             .when_some(tip, |row, tip| {
                 row.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            })
+            .map(|row| {
+                let view = cx.entity().downgrade();
+                branch_drop::draggable(row, git_ref, is_target, view, cx)
             })
             .child(row_icon(icon, tint))
             .child(div().flex_1().min_w_0().truncate().child(name.clone()))

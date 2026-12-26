@@ -11,6 +11,7 @@ mod diff;
 pub mod discard;
 pub mod external_tools;
 mod files;
+mod foresee;
 mod history;
 pub mod hook_run;
 pub mod hooks;
