@@ -2,6 +2,7 @@
 
 pub mod about_window;
 pub mod actions;
+mod after_checkout;
 pub mod app_menu;
 pub mod app_window;
 pub mod ask_card;
@@ -47,6 +48,7 @@ mod lfs_prompts;
 pub mod line_staging;
 pub mod logo;
 pub mod notifications;
+mod open_branch;
 pub mod operation_banner;
 pub mod picking;
 pub mod push_actions;

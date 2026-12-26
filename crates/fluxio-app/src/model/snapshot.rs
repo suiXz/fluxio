@@ -390,6 +390,10 @@ impl RepoSnapshot {
 
     /// The other worktree that has this branch checked out, if any: `here` is the one on screen.
     pub fn worktree_using(&self, branch: &str, here: &std::path::Path) -> Option<&Worktree> {
+        // The path of this folder may be written in another way: its branch is here anyway.
+        if matches!(&self.head, Head::Branch { name, .. } if name == branch) {
+            return None;
+        }
         let mut others = self.worktrees.iter().filter(|w| w.path != here);
         others.find(|worktree| worktree.branch() == Some(branch))
     }

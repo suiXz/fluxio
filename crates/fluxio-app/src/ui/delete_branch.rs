@@ -39,7 +39,7 @@ fn losses(lost: &[&Commit], both: Option<&Both>) -> (Option<String>, Vec<String>
 }
 
 /// The name a remote branch has there.
-fn name_there(git_ref: &GitRef) -> Option<(&str, &str)> {
+pub(super) fn name_there(git_ref: &GitRef) -> Option<(&str, &str)> {
     let RefKind::RemoteBranch { remote } = &git_ref.kind else {
         return None;
     };

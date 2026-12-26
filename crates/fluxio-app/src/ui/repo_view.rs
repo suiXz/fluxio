@@ -30,6 +30,7 @@ use super::actions::{
     FocusRefsFilter, REPO_VIEW, SelectNext, SelectPrevious, ToggleAuthorColumn, ToggleDateColumn,
     ToggleRefsPanel, ToggleShaColumn,
 };
+use super::after_checkout::AfterCheckout;
 use super::ask_card::AskCard;
 use super::branch_actions::{self, Prompt};
 use super::center::{Center, Shown};
@@ -129,6 +130,8 @@ pub struct RepoView {
     pub(super) fill_form: Option<Draft>,
     /// The selection goes to HEAD when it next moves, unless the user selects something before.
     pub(super) follow_head: bool,
+    /// What waits for the checkout that was started for it.
+    pub(super) after_checkout: Option<AfterCheckout>,
     pub(super) prompt: Option<Prompt>,
     pub(super) prompt_focus: FocusHandle,
     /// What git asks while it acts, over everything else.
@@ -347,6 +350,7 @@ impl RepoView {
             form,
             fill_form: None,
             follow_head: false,
+            after_checkout: None,
             prompt: None,
             prompt_focus: cx.focus_handle(),
             ask: None,
@@ -1186,6 +1190,7 @@ impl RepoView {
                 }
                 self.push_commit(cx);
                 self.read_template(cx);
+                self.go_on_after_checkout(cx);
                 self.check_submodules(cx);
                 if is_first || head_moved {
                     self.check_shared_hooks(cx);

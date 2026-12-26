@@ -702,7 +702,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
 }
 
 /// First ref of the row, then "+N" for the others, linked to the node by a thin line.
-/// A double click on it checks out that first branch.
+/// A double click on it opens that first branch.
 /// The first label of a row, when it is a tag: what it is, its name and its commit.
 struct TagLabel {
     tip: String,
@@ -847,9 +847,9 @@ fn refs_cell(
                 .when_some(tip.or_else(|| branch_tip(&first)), |label, tip| {
                     label.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 })
-                .on_click(move |event: &ClickEvent, _, cx| {
+                .on_click(move |event: &ClickEvent, window, cx| {
                     if event.click_count() == 2 {
-                        let _ = view.update(cx, |view, cx| view.switch_to_label(&first, cx));
+                        let _ = view.update(cx, |view, cx| view.open_label(&first, window, cx));
                     }
                 })
                 .map(|label| match small {
