@@ -159,6 +159,43 @@ fn the_text_stays_behind_the_diff(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_save_is_said_and_the_user_goes_on_writing(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    fixture.edit(cx, FILE);
+    assert!(!fixture.shows(cx, "edit-saved"));
+    fixture.typed(cx, "x");
+    assert!(!fixture.shows(cx, "edit-saved"));
+    fixture.click(cx, "edit-save");
+    assert_eq!(fixture.on_disk(), "xone\n2\n");
+    assert!(fixture.shows(cx, "edit-saved"));
+    // The keyboard is still in the text.
+    fixture.typed(cx, "y");
+    assert_eq!(fixture.text(cx).unwrap(), "xyone\n2\n");
+    assert!(!fixture.shows(cx, "edit-saved"));
+}
+
+#[gpui_kit::test]
+fn the_diff_says_that_it_leaves_out_what_is_not_saved(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    fixture.edit(cx, FILE);
+    fixture.click(cx, "file-diff");
+    assert!(!fixture.shows(cx, "edit-left-out"));
+    fixture.click(cx, "file-edit");
+    fixture.typed(cx, "x");
+    fixture.click(cx, "file-diff");
+    assert!(fixture.shows(cx, "edit-left-out"));
+    fixture.click(cx, "edit-save");
+    assert_eq!(fixture.on_disk(), "xone\n2\n");
+    assert!(!fixture.shows(cx, "edit-left-out"));
+    let shows_it = fixture.view.read_with(cx, |view, _| {
+        let hunks = &view.diff_document().unwrap().diff.hunks;
+        let mut lines = hunks.iter().flat_map(|hunk| &hunk.lines);
+        lines.any(|line| line.content == "xone")
+    });
+    assert!(shows_it);
+}
+
+#[gpui_kit::test]
 fn undoing_what_was_typed_leaves_nothing_to_save(cx: &mut TestAppContext) {
     let fixture = open(cx);
     fixture.edit(cx, FILE);
