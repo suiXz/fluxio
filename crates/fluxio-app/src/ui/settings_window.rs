@@ -10,6 +10,7 @@ use rust_i18n::t;
 
 use super::actions::{CloseTab, CloseWindow};
 use super::command_window::open_command;
+use super::connections::ConnectionsPage;
 use super::form::{self, Choice, Entry};
 use super::identity_form::{IdentityForm, IdentityTyped};
 use super::shell::failure_line;
@@ -23,7 +24,6 @@ use crate::command_line::{Installed, command_line};
 use crate::git_choice::{change_git, current_git, find_gits, known_gits, pick_git};
 use crate::host::desktop_menu::desktop_menu;
 use crate::i18n::{change_language, current_language};
-use crate::keeping::{Place, forget};
 use crate::model::skin::MAX_TRANSPARENCY;
 use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
 use crate::settings::{Appearance, Language, Settings, change_settings, settings_dir};
@@ -40,6 +40,12 @@ pub fn open_settings(cx: &mut App) {
         SettingsView::new,
         cx,
     );
+}
+
+/// Opens the settings where the SSH keys are.
+pub fn open_connections(cx: &mut App) {
+    cx.set_global(LastPage(Page::Logins));
+    open_settings(cx);
 }
 
 /// What the settings are sorted into.
@@ -90,6 +96,11 @@ struct LastPage(Page);
 
 impl Global for LastPage {}
 
+fn last_page(cx: &App) -> Page {
+    let last = cx.try_global::<LastPage>();
+    last.map_or(Page::default(), |last| last.0)
+}
+
 /// Content of the settings window.
 pub struct SettingsView {
     focus: FocusHandle,
@@ -100,6 +111,7 @@ pub struct SettingsView {
     signing: bool,
     /// Why the menu of the desktop stayed as it was.
     menu_error: Option<String>,
+    connections: Entity<ConnectionsPage>,
 }
 
 impl SettingsView {
@@ -111,16 +123,26 @@ impl SettingsView {
         cx.observe(&identity, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&identity, |view, _, _: &IdentityTyped, cx| view.sign(cx))
             .detach();
-        Self {
+        let connections = cx.new(|_| ConnectionsPage::new(identity.clone()));
+        cx.observe(&connections, |_, _, cx| cx.notify()).detach();
+        // Another window may ask for a page.
+        cx.observe_global_in::<LastPage>(window, |view, _, cx| {
+            view.page = last_page(cx);
+            view.read_page(cx);
+            cx.notify();
+        })
+        .detach();
+        let view = Self {
             focus,
-            page: cx
-                .try_global::<LastPage>()
-                .map_or(Page::default(), |last| last.0),
+            page: last_page(cx),
             slider: transparency_slider(cx),
             identity,
             signing: false,
             menu_error: None,
-        }
+            connections,
+        };
+        view.read_page(cx);
+        view
     }
 
     /// Writes the name and the email address, and closes the fields once git has them.
@@ -233,6 +255,13 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// Reads what the page shows, if it may have changed since the last time.
+    fn read_page(&self, cx: &mut Context<Self>) {
+        if self.page == Page::Logins {
+            self.connections.update(cx, |page, cx| page.refresh(cx));
+        }
+    }
+
     fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let (active, hover) = (cx.theme().accent, cx.theme().list_hover);
         let radius = skin(cx).row_radius;
@@ -302,7 +331,9 @@ impl SettingsView {
                     .collect(),
                 vec![submodules_row(cx), worktree_row(cx)],
             ],
-            Page::Logins => vec![login_rows(cx)],
+            Page::Logins => {
+                return self.connections.update(cx, |page, cx| page.content(cx));
+            }
             Page::Apps => vec![app_rows(cx)],
         };
         let boxes = boxes
@@ -444,40 +475,6 @@ fn git_row(cx: &App) -> AnyElement {
     form::row(t!("settings.git.label"), place, control, cx)
 }
 
-/// What is kept in the vault of the system.
-fn login_rows(cx: &App) -> Vec<AnyElement> {
-    let kept = Settings::load(&settings_dir(cx)).kept_logins;
-    let mut rows: Vec<_> = kept
-        .into_iter()
-        .enumerate()
-        .map(|(i, place)| {
-            let (name, what) = match &place {
-                Place::Login { server, user } => {
-                    let name = server.split_once("://").map_or(&**server, |(_, name)| name);
-                    (name, t!("settings.logins.login", user = user))
-                }
-                Place::Password { account } => (&**account, t!("settings.logins.password")),
-                Place::Key { path } => (&**path, t!("settings.logins.passphrase")),
-            };
-            let (name, what) = (name.to_owned(), note(what));
-            let control = form::button(("settings-forget", i), t!("settings.logins.forget"), {
-                move |_, cx| {
-                    forget(|other| *other == place, cx);
-                    cx.refresh_windows();
-                }
-            });
-            form::row(name, what, control, cx)
-        })
-        .collect();
-    let title = match rows.is_empty() {
-        true => t!("settings.logins.none"),
-        false => t!("settings.logins.others"),
-    };
-    let about = note(t!("settings.logins.note"));
-    rows.push(form::row(title, about, div(), cx));
-    rows
-}
-
 fn submodules_row(cx: &App) -> AnyElement {
     let on = Settings::load(&settings_dir(cx)).update_submodules_automatically;
     let control = form::switch("settings-submodules", on, |on, cx| {
@@ -555,8 +552,10 @@ impl Render for SettingsView {
             .filter(|_| self.page == Page::General)
             .map(|error| failure_line("settings-menu-failed", error, cx));
         let sidebar = self.sidebar(window, cx);
+        let overlay = self.connections.update(cx, |page, cx| page.overlay(cx));
         div()
             .id("settings-window")
+            .relative()
             .size_full()
             .track_focus(&self.focus)
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
@@ -593,5 +592,6 @@ impl Render for SettingsView {
                     .children(refused)
                     .children(menu_error),
             )
+            .children(overlay)
     }
 }

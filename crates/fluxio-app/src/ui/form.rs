@@ -1,9 +1,9 @@
 //! Pieces of the settings and of the first launch: rows in a box, and what is on their right.
 
-use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{ActiveTheme, Disableable};
 use gpui_kit::{
     AnyElement, App, Div, ElementId, FontWeight, SharedString, TestSupportExt, Window, div,
     prelude::*,
@@ -153,6 +153,12 @@ pub fn switch(id: &'static str, on: bool, change: fn(bool, &mut App)) -> AnyElem
                 .on_change(move |on, _, cx| change(*on, cx)),
         )
         .into_any_element()
+}
+
+/// A button that cannot be used for now.
+pub fn button_off(id: &'static str, name: impl Into<SharedString>) -> AnyElement {
+    let button = Button::new("button").label(name).disabled(true);
+    div().id(id).child(button).into_any_element()
 }
 
 pub fn button(

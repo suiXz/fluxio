@@ -12,7 +12,7 @@ mod relay;
 mod wire;
 mod work;
 
-pub(crate) use key::is_wrong_passphrase;
+pub(crate) use key::{is_wrong_passphrase, ssh_keygen};
 pub use line::Asked;
 pub use memory::Answer;
 pub use published::Published;

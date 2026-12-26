@@ -135,3 +135,8 @@ pub fn link_support() -> bool {
 pub fn is_executable(_: &Metadata) -> bool {
     false
 }
+
+/// Makes a folder; the one of the user is closed to the others already.
+pub fn make_private_folder(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)
+}

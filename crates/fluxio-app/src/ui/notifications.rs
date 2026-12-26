@@ -18,6 +18,7 @@ use rust_i18n::t;
 use super::ask_card::{copyable, forget_key};
 use super::branch_actions::{Look, button};
 use super::repo_view::RepoView;
+use super::settings_window::open_connections;
 use super::theme::{code_font, skin};
 use super::zoomed;
 use crate::host::{System, home};
@@ -74,6 +75,8 @@ pub(super) enum Again {
     Retry(GitAction),
     /// Once git has forgotten its login for the repository at this address.
     OtherLogin(GitAction, String),
+    /// Once the user has a key the server knows.
+    Keys,
 }
 
 /// A button that runs `git submodule update` on some submodules.
@@ -805,10 +808,14 @@ fn again_button(id: usize, again: Again, cx: &Context<RepoView>) -> AnyElement {
     let (name, label) = match &again {
         Again::Retry(_) => ("notification-retry", t!("clone.retry")),
         Again::OtherLogin(..) => ("notification-login", t!("server.other_login")),
+        Again::Keys => ("notification-keys", t!("server.keys")),
     };
     button((name, id), label, Look::Plain, cx, move |view, _, cx| {
-        view.close_notification(id, cx);
+        if !matches!(again, Again::Keys) {
+            view.close_notification(id, cx);
+        }
         match again.clone() {
+            Again::Keys => open_connections(cx),
             Again::Retry(action) => view.run_action(action, cx),
             Again::OtherLogin(action, refused) => view.run_with_other_login(action, refused, cx),
         }

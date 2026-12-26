@@ -18,6 +18,7 @@ use rust_i18n::t;
 use super::ask_card::{self, AskCard, Asks, asker, copyable, forget_key, reason};
 use super::branch_actions::{Look, button};
 use super::notifications::home_path;
+use super::settings_window::open_connections;
 use super::theme::{code_font, skin};
 use super::zoomed;
 use crate::git_choice::ready_git;
@@ -56,6 +57,8 @@ struct CloneFailure {
     refused: Option<String>,
     /// What to type in a terminal before the next try.
     command: Option<String>,
+    /// The server knows none of the SSH keys.
+    needs_key: bool,
 }
 
 pub struct CloneView {
@@ -216,6 +219,7 @@ impl CloneView {
                         Some(GitProblem::KeyChanged(server)) => forget_key(server),
                         _ => None,
                     },
+                    needs_key: matches!(problem, Some(GitProblem::KeyRefused { .. })),
                     refused: refused.map(|server| server.address.clone()),
                 };
                 self.fail(failure, cx);
@@ -357,6 +361,12 @@ impl CloneView {
                         |view: &mut Self, _, cx| view.start(None, cx),
                     ))
                     .children(other_login)
+                    .children(failure.needs_key.then(|| {
+                        let keys = t!("server.keys");
+                        button("clone-keys", keys, Look::Plain, cx, |_, _, cx| {
+                            open_connections(cx)
+                        })
+                    }))
                     .child(button(
                         "clone-edit",
                         t!("clone.edit"),
