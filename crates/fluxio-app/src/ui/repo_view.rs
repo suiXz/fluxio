@@ -187,6 +187,10 @@ pub struct RepoView {
     pub(super) last_action: Option<LastAction>,
     /// The action being undone, taken again if its undo fails.
     pub(super) undoing: Option<LastAction>,
+    /// The action just undone, while it can be done again.
+    pub(super) redo: Option<LastAction>,
+    /// The action being done again.
+    pub(super) redoing: Option<LastAction>,
     /// What is being undone, announced once it is back.
     pub(super) undone: Option<Undone>,
     /// The message of the commit being taken back or put again.
@@ -398,6 +402,8 @@ impl RepoView {
             offer_force_push: false,
             last_action: None,
             undoing: None,
+            redo: None,
+            redoing: None,
             undone: None,
             message_moves: None,
             notifications: Notifications::default(),
@@ -1790,6 +1796,7 @@ impl Render for RepoView {
             .when(self.ask.is_none(), |view| {
                 view.on_action(cx.listener(Self::on_toggle_refs))
                     .on_action(cx.listener(Self::on_undo_last))
+                    .on_action(cx.listener(Self::on_redo_last))
                     .on_action(cx.listener(Self::on_extend_files_down))
                     .on_action(cx.listener(Self::on_extend_files_up))
                     .on_action(cx.listener(Self::on_next_file))

@@ -8,8 +8,8 @@ use rust_i18n::t;
 
 use super::actions::{
     ChooseTheme, CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout, OpenPatch, OpenRepo,
-    OpenSettings, Quit, ShowHooks, ShowReflog, ShowTemplate, ToggleAuthorColumn, ToggleDateColumn,
-    ToggleRefsPanel, ToggleShaColumn, UndoLast, ZoomIn, ZoomOut, ZoomReset,
+    OpenSettings, Quit, RedoLast, ShowHooks, ShowReflog, ShowTemplate, ToggleAuthorColumn,
+    ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, UndoLast, ZoomIn, ZoomOut, ZoomReset,
 };
 use super::file_commands::FileAction;
 use super::operation_banner::can_skip;
@@ -65,6 +65,7 @@ pub enum RepoCommand {
     DiscardAll,
     Amend,
     Undo,
+    Redo,
     Reflog,
     PushTags(String),
     AddRemote,
@@ -199,6 +200,7 @@ impl RepoCommand {
     pub fn action(&self) -> Option<Box<dyn Action>> {
         Some(match self {
             RepoCommand::Undo => Box::new(UndoLast),
+            RepoCommand::Redo => Box::new(RedoLast),
             RepoCommand::Reflog => Box::new(ShowReflog),
             RepoCommand::Hooks => Box::new(ShowHooks),
             RepoCommand::MessageTemplate => Box::new(ShowTemplate),
@@ -328,6 +330,7 @@ impl RepoView {
             RepoCommand::DiscardAll,
             RepoCommand::Amend,
             RepoCommand::Undo,
+            RepoCommand::Redo,
             RepoCommand::Reflog,
         ]);
         ids.extend(remotes.into_iter().map(RepoCommand::PushTags));
@@ -459,6 +462,7 @@ impl RepoView {
             RepoCommand::DiscardAll => t!("discard.all.button", locale = language),
             RepoCommand::Amend => t!("commit.amend.choice", locale = language),
             RepoCommand::Undo => t!("menu.repo.undo", locale = language),
+            RepoCommand::Redo => t!("menu.repo.redo", locale = language),
             RepoCommand::Reflog => t!("reflog.menu", locale = language),
             RepoCommand::PushTags(remote) => {
                 t!("tag.push.all_menu", locale = language, remote = remote)
@@ -547,6 +551,7 @@ impl RepoView {
                 RepoCommand::DiscardAll => (!holds(ChangeArea::Unstaged, false))
                     .then(|| t!("palette.why.nothing_to_discard")),
                 RepoCommand::Undo => (!self.can_undo()).then(|| t!("palette.why.nothing_to_undo")),
+                RepoCommand::Redo => (!self.can_redo()).then(|| t!("palette.why.nothing_to_redo")),
                 RepoCommand::UpdateSubmodules | RepoCommand::SyncSubmodules => no_submodule(),
                 RepoCommand::PruneWorktrees => {
                     (!self.has_prunable_worktree()).then(|| t!("palette.why.no_missing_worktree"))
@@ -592,6 +597,7 @@ impl RepoView {
             RepoCommand::DiscardAll => self.ask_discard(None, window, cx),
             RepoCommand::Amend => self.amend_last_commit(cx),
             RepoCommand::Undo => self.undo_last(cx),
+            RepoCommand::Redo => self.redo_last(window, cx),
             RepoCommand::Reflog => self.on_show_reflog(&ShowReflog, window, cx),
             RepoCommand::PushTags(remote) => {
                 let remote = remote.clone();

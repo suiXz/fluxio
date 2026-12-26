@@ -8,7 +8,7 @@ use fluxio_git::reset::{Followed, Kept, ResetMode};
 use gpui_kit::{Context, Window};
 use rust_i18n::t;
 
-use super::actions::UndoLast;
+use super::actions::{RedoLast, UndoLast};
 use super::repo_view::RepoView;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +32,11 @@ pub enum UndoKind {
 pub enum LastAction {
     Moved(Box<Undoable>),
     Tag(DeletedTag),
+    /// A checkout: where HEAD was, and where it is once known.
+    Checkout {
+        from: Head,
+        to: Option<Head>,
+    },
     /// Files whose changes were discarded.
     Discard(Vec<Discarded>),
     /// A patch that only changed files.
@@ -60,6 +65,8 @@ pub enum Undone {
     Stash(String),
     Discard,
     Patch,
+    /// The branch or the commit checked out again.
+    Checkout(String),
 }
 
 /// The message of a commit taken back or put again, and what the form does with it.
@@ -207,12 +214,56 @@ fn place(head: &Head) -> Option<(String, Tip)> {
     }
 }
 
+/// What checks a branch out again, or the commit HEAD was on.
+fn check_out(place: &Head) -> GitAction {
+    match place {
+        Head::Branch { name, .. } | Head::Unborn { name } => GitAction::Switch {
+            branch: name.clone(),
+        },
+        Head::Detached { target } => GitAction::Detach {
+            tag: target.short().to_owned(),
+            at: target.clone(),
+        },
+    }
+}
+
+fn place_name(place: &Head) -> String {
+    match place {
+        Head::Branch { name, .. } | Head::Unborn { name } => name.clone(),
+        Head::Detached { target } => target.short().to_owned(),
+    }
+}
+
+/// Whether Redo knows how to do it again; the changes of files stay out of it.
+fn can_come_again(last: &LastAction) -> bool {
+    match last {
+        LastAction::Moved(undoable) => undoable.after.is_some(),
+        LastAction::Checkout { to, .. } => to.is_some(),
+        LastAction::Tag(_) | LastAction::Branch { .. } | LastAction::Stash { .. } => true,
+        LastAction::Discard(_) | LastAction::Patch(_) | LastAction::Submodule(_) => false,
+    }
+}
+
+impl Undoable {
+    fn resets(&self) -> bool {
+        matches!(self.kind, UndoKind::Reset(_))
+    }
+}
+
 impl RepoView {
     /// Remembers where the branch is before an action that can be undone.
     pub(super) fn before_undoable(&mut self, action: &GitAction) {
         // An undo is not undone in turn.
-        if self.undone.is_some() {
+        if self.undone.is_some() || self.puts_place_back() {
             return;
+        }
+        // What was undone with another action, or its other half, leaves the rest as it was.
+        let goes_with_undo = matches!(
+            action,
+            GitAction::MoveBranch { .. } | GitAction::RestoreRemoteBranch { .. }
+        );
+        if !action.is_index_only() && !goes_with_undo {
+            self.redo = None;
         }
         // Only the last action is undone: a tag deleted before anything else is kept.
         match action {
@@ -232,6 +283,13 @@ impl RepoView {
                     Some(LastAction::Moved(_)) => {}
                     _ => self.last_action = None,
                 }
+                return;
+            }
+            GitAction::Switch { .. } | GitAction::Track { .. } | GitAction::Detach { .. } => {
+                let head = self.snapshot().map(|snapshot| snapshot.head.clone());
+                // Nothing leads back to a branch without any commit.
+                let from = head.filter(|head| head.target().is_some());
+                self.last_action = from.map(|from| LastAction::Checkout { from, to: None });
                 return;
             }
             GitAction::RemoveSubmodule { path, .. } => {
@@ -411,6 +469,10 @@ impl RepoView {
             (GitAction::Delete { .. } | GitAction::DeleteRemoteBranch { .. }, last) => {
                 matches!(last, LastAction::Branch { .. })
             }
+            (
+                GitAction::Switch { .. } | GitAction::Track { .. } | GitAction::Detach { .. },
+                last,
+            ) => matches!(last, LastAction::Checkout { .. }),
             (GitAction::StashDrop { .. }, last) => matches!(last, LastAction::Stash { .. }),
             (GitAction::Discard { .. } | GitAction::DiscardLines { .. }, last) => {
                 matches!(last, LastAction::Discard(_))
@@ -440,6 +502,7 @@ impl RepoView {
 
     /// Takes the new place of the branch once the action has ended; forgets it otherwise.
     pub(super) fn settle_undoable(&mut self) {
+        self.settle_checkout();
         let (Some(undoable), Some(snapshot)) = (self.undoable(), self.snapshot()) else {
             return;
         };
@@ -470,6 +533,22 @@ impl RepoView {
                 other.2 = now;
             }
         }
+    }
+
+    fn settle_checkout(&mut self) {
+        let Some(LastAction::Checkout { from, to: None }) = &self.last_action else {
+            return;
+        };
+        let Some(snapshot) = self.snapshot().filter(|_| !self.is_acting()) else {
+            return;
+        };
+        let (from, head) = (from.clone(), snapshot.head.clone());
+        let to = Some(head.clone());
+        self.last_action = (head != from).then_some(LastAction::Checkout { from, to });
+    }
+
+    fn is_head(&self, place: &Head) -> bool {
+        self.snapshot().is_some_and(|s| s.head == *place)
     }
 
     /// Whether the new commit comes right after the one known before: another program may have
@@ -562,6 +641,9 @@ impl RepoView {
     pub(super) fn can_undo(&self) -> bool {
         match &self.last_action {
             Some(LastAction::Moved(_)) => self.undo_action().is_some(),
+            Some(LastAction::Checkout { to, .. }) => {
+                to.as_ref().is_some_and(|to| self.is_head(to)) && self.operation().is_none()
+            }
             last => last.is_some(),
         }
     }
@@ -593,6 +675,10 @@ impl RepoView {
             Some(LastAction::Patch(patch)) => {
                 self.undone = Some(Undone::Patch);
                 GitAction::TakePatchBack { patch }
+            }
+            Some(LastAction::Checkout { from, .. }) => {
+                self.undone = Some(Undone::Checkout(place_name(&from)));
+                check_out(&from)
             }
             Some(LastAction::Submodule(path)) => GitAction::RestoreSubmodule { path },
             Some(LastAction::Branch { here, there }) => {
@@ -641,6 +727,143 @@ impl RepoView {
         self.run_action(action, cx);
     }
 
+    /// Keeps what was just undone, to do it again.
+    pub(super) fn keep_for_redo(&mut self) {
+        self.redo = self.undoing.take().filter(can_come_again);
+    }
+
+    /// Whether Redo has something to do: nothing may have moved since the undo.
+    pub(super) fn can_redo(&self) -> bool {
+        let (Some(last), Some(snapshot)) = (&self.redo, self.snapshot()) else {
+            return false;
+        };
+        let has = |kind, name: &str, at: &CommitId| {
+            let mut refs = snapshot.refs.iter();
+            refs.any(|r| r.kind == kind && r.name == name && r.target == *at)
+        };
+        snapshot.operation.is_none()
+            && match last {
+                LastAction::Moved(undoable) => {
+                    let place = place(&snapshot.head);
+                    place.is_some_and(|(b, tip)| b == undoable.branch && tip == undoable.before)
+                }
+                LastAction::Checkout { from, .. } => self.is_head(from),
+                LastAction::Branch { here, .. } => here
+                    .as_ref()
+                    .is_none_or(|here| has(RefKind::LocalBranch, &here.name, &here.at)),
+                // Git refuses to delete a tag, or a stash, that is not the one shown.
+                LastAction::Tag(_) | LastAction::Stash { .. } => true,
+                LastAction::Discard(_) | LastAction::Patch(_) | LastAction::Submodule(_) => false,
+            }
+    }
+
+    /// Whether the place of the branch is being put back as it was before Undo.
+    fn puts_place_back(&self) -> bool {
+        matches!(&self.redoing, Some(LastAction::Moved(undoable)) if !undoable.resets())
+    }
+
+    /// Does again what was just undone.
+    pub fn redo_last(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_acting() {
+            return;
+        }
+        if !self.can_redo() {
+            let text = t!("redo.nothing_text").into_owned();
+            self.announce(t!("redo.nothing").into_owned(), text, cx);
+            return;
+        }
+        let Some(last) = self.redo.clone() else {
+            return;
+        };
+        let action = match &last {
+            LastAction::Moved(undoable) => {
+                let (branch, from) = (undoable.branch.clone(), undoable.before.clone());
+                let to = undoable.after.clone().flatten();
+                match (undoable.kind, from, to) {
+                    // What it erases is shown again: there may be more of it.
+                    (UndoKind::Reset(mode @ ResetMode::Hard), _, Some(to)) => {
+                        let shown = to.short().to_owned();
+                        return self.ask_reset(to, shown, mode, window, cx);
+                    }
+                    (UndoKind::Reset(mode), Some(from), Some(to)) => GitAction::ResetBranch {
+                        branch,
+                        from,
+                        to,
+                        mode,
+                        replaced: Vec::new(),
+                    },
+                    (UndoKind::Commit | UndoKind::Amend | UndoKind::Uncommit, from, to) => {
+                        let message = undoable.message.clone();
+                        self.message_moves = message.map(|message| match undoable.kind {
+                            UndoKind::Uncommit => MessageMove::ComesBack(message),
+                            _ => MessageMove::Leaves(message),
+                        });
+                        GitAction::MoveHead { branch, from, to }
+                    }
+                    (_, Some(from), Some(to)) => {
+                        let moved = undoable.others.iter().filter_map(|(name, before, after)| {
+                            let after = after.as_ref().filter(|after| *after != before)?;
+                            Some(GitAction::MoveBranch {
+                                branch: name.clone(),
+                                from: before.clone(),
+                                to: after.clone(),
+                            })
+                        });
+                        self.queue.extend(moved);
+                        GitAction::UndoTo { branch, from, to }
+                    }
+                    _ => return,
+                }
+            }
+            LastAction::Checkout { to: Some(to), .. } => check_out(to),
+            LastAction::Tag(tag) => GitAction::DeleteTag {
+                name: tag.name.clone(),
+                object: tag.object.clone(),
+            },
+            LastAction::Stash { stash, .. } => GitAction::StashDrop {
+                stash: stash.clone(),
+            },
+            LastAction::Branch { here, there } => {
+                let there = there.as_ref().map(|there| GitAction::DeleteRemoteBranch {
+                    name: there.name.clone(),
+                    remote: there.remote.clone(),
+                    expected: there.at.clone(),
+                });
+                let here = here.as_ref().map(|here| GitAction::Delete {
+                    branch: here.name.clone(),
+                    at: here.at.clone(),
+                });
+                let mut both = there.into_iter().chain(here);
+                let Some(first) = both.next() else {
+                    return;
+                };
+                self.queue.extend(both);
+                first
+            }
+            _ => return,
+        };
+        self.redoing = Some(last);
+        self.run_action(action, cx);
+    }
+
+    /// The end of a redo that put the branch back where it was: it can be undone again. Any other
+    /// one tells of itself, as the action it is.
+    pub(super) fn redone_message(&mut self) -> Option<(String, String)> {
+        let puts_back = self.puts_place_back();
+        let last = self.redoing.take().filter(|_| puts_back)?;
+        let text = match &last {
+            LastAction::Moved(undoable) => match undoable.after.as_ref()? {
+                Some(tip) => t!("undo.back", name = undoable.branch, sha = tip.short()),
+                None => t!("undo.no_commit", name = undoable.branch),
+            },
+            _ => return None,
+        };
+        let text = text.into_owned();
+        self.redo = None;
+        self.last_action = Some(last);
+        Some((t!("redo.done").into_owned(), text))
+    }
+
     /// Title and text once it is back.
     pub(super) fn undone_message(&mut self) -> Option<(String, String)> {
         let (title, text) = match self.undone.take()? {
@@ -652,6 +875,7 @@ impl RepoView {
                 (t!("tag.done.restore"), text)
             }
             Undone::Branch(name) => (t!("undo.branch"), name.into()),
+            Undone::Checkout(name) => (t!("undo.checkout"), name.into()),
             Undone::Discard => (t!("undo.discard"), t!("undo.discard_text")),
             Undone::Patch => (t!("patch.back.done"), t!("patch.back.files")),
             Undone::Stash(message) => (t!("undo.stash"), message.into()),
@@ -676,6 +900,15 @@ impl RepoView {
             }
         };
         Some((title.into_owned(), text.into_owned()))
+    }
+
+    pub(super) fn on_redo_last(
+        &mut self,
+        _: &RedoLast,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.redo_last(window, cx);
     }
 
     pub(super) fn on_undo_last(&mut self, _: &UndoLast, _: &mut Window, cx: &mut Context<Self>) {

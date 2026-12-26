@@ -3,7 +3,7 @@ mod common;
 use std::collections::HashMap;
 
 use common::{SYSTEMS, as_if_on, open_test_window};
-use fluxio_app::ui::actions::{CloneRepo, TakeLeft, TogglePalette, UndoLast, ZoomIn, bind_keys};
+use fluxio_app::ui::actions::{CloneRepo, ShowHooks, TakeLeft, TogglePalette, ZoomIn, bind_keys};
 use fluxio_app::ui::shortcuts::{written, written_for};
 use fluxio_app::ui::workspace::Workspace;
 use gpui_kit::test::TestWindowExt;
@@ -45,7 +45,7 @@ fn keys_are_written_as_the_system_does(cx: &mut TestAppContext) {
                 .map(|action| written_for(action, cx).unwrap())
                 .to_vec();
             shown.extend(["secondary-enter", "alt-up", "ctrl-tab"].map(|keys| written(keys, cx)));
-            assert_eq!(written_for(&UndoLast, cx), None);
+            assert_eq!(written_for(&ShowHooks, cx), None);
             shown
         })
     });

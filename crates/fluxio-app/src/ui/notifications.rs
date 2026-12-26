@@ -45,6 +45,8 @@ struct Notification {
     body: Body,
     /// Offers to undo what was just done.
     undo: bool,
+    /// Offers to do again what was just undone.
+    redo: bool,
     /// Offers to force push the commits just rewritten.
     force_push: bool,
     /// Offers to bring submodules to the commit the parent expects.
@@ -149,6 +151,7 @@ impl Notifications {
             title,
             body,
             undo: false,
+            redo: false,
             force_push: false,
             submodules: None,
             pop: None,
@@ -249,6 +252,13 @@ impl RepoView {
             item.left = None;
         }
         cx.notify();
+    }
+
+    /// Adds a button that does again what was just undone to the last message.
+    pub(super) fn offer_redo_on_last(&mut self) {
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.redo = true;
+        }
     }
 
     /// Adds a Force push button to the last message.
@@ -910,6 +920,18 @@ fn first_answers(item: &Notification, cx: &mut Context<RepoView>) -> Option<AnyE
             },
         )
     });
+    let redo = item.redo.then(|| {
+        button(
+            ("notification-redo", id),
+            t!("redo.button"),
+            Look::Plain,
+            cx,
+            move |view, window, cx| {
+                view.close_notification(id, cx);
+                view.redo_last(window, cx);
+            },
+        )
+    });
     let delete = item.joined.clone().map(|(branch, at)| {
         button(
             ("notification-delete-branch", id),
@@ -924,8 +946,8 @@ fn first_answers(item: &Notification, cx: &mut Context<RepoView>) -> Option<AnyE
         )
     });
     let row = div().flex().flex_wrap().gap_2().text_xs();
-    (undo.is_some() || delete.is_some())
-        .then(|| row.children(undo).children(delete).into_any_element())
+    let answers: Vec<_> = [undo, redo, delete].into_iter().flatten().collect();
+    (!answers.is_empty()).then(|| row.children(answers).into_any_element())
 }
 
 pub(super) fn plain_text(id: usize, text: SharedString, cx: &Context<RepoView>) -> AnyElement {

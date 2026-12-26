@@ -49,6 +49,7 @@ actions!(
         SaveConflict,
         CommitAndPush,
         UndoLast,
+        RedoLast,
         ShowReflog,
         ShowHooks,
         ShowTemplate,
@@ -120,6 +121,9 @@ pub fn bind_keys(cx: &mut App) {
         shortcut("secondary-n", NewRepo, None, cx),
         shortcut("escape", CloseOverlay, Some(DIALOG), cx),
         shortcut("secondary-p", TogglePalette, None, cx),
+        // A text being edited has its own, closer to it.
+        shortcut("secondary-z", UndoLast, Some(REPO_VIEW), cx),
+        shortcut("secondary-shift-z", RedoLast, Some(REPO_VIEW), cx),
         shortcut("secondary-j", ToggleRefsPanel, Some(REPO_VIEW), cx),
         shortcut("secondary-y", ShowReflog, Some(REPO_VIEW), cx),
         shortcut("secondary-alt-f", FocusRefsFilter, Some(REPO_VIEW), cx),
@@ -225,6 +229,7 @@ pub fn install_menus(cx: &mut App) {
         ]),
         Menu::new(t!("menu.repo.title")).items([
             MenuItem::action(t!("menu.repo.undo"), UndoLast),
+            MenuItem::action(t!("menu.repo.redo"), RedoLast),
             MenuItem::separator(),
             MenuItem::action(t!("reflog.menu"), ShowReflog),
             MenuItem::action(t!("hook.window.menu"), ShowHooks),
