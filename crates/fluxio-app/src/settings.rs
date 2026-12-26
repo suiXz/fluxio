@@ -5,6 +5,7 @@ use fluxio_git::actions::{MergeMode, PullMode};
 use gpui_kit::{App, Global};
 
 use crate::host::{self, System};
+use crate::keeping::Place;
 use crate::model::column_widths::ColumnWidths;
 use crate::model::skin::{GALET, LAGON, RECIF, Skin};
 
@@ -51,6 +52,10 @@ pub struct Settings {
     pub worktrees_stay_closed: bool,
     /// How much of the desktop shows through the frame, in percent; `None` as the theme wants.
     pub transparency: Option<u8>,
+    /// What is kept in the vault of the system, never the secrets themselves.
+    pub kept_logins: Vec<Place>,
+    /// The last choice for what the user types: kept, or not.
+    pub keeps_logins: bool,
     /// Submodules follow the parent after a checkout, a pull, a merge or a rebase.
     pub update_submodules_automatically: bool,
     /// What a newer Fluxio added, kept as it is for the day it is used again.
@@ -99,6 +104,8 @@ impl Default for Settings {
             tag_pushes: BTreeSet::new(),
             worktrees_stay_closed: false,
             transparency: None,
+            kept_logins: Vec::new(),
+            keeps_logins: true,
             update_submodules_automatically: false,
             other: serde_json::Map::new(),
         }

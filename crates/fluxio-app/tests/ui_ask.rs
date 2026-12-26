@@ -3,20 +3,22 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::{git, open_test_window};
 use fluxio_app::git_choice::GitSearch;
+use fluxio_app::settings::{Settings, SettingsDir};
 use fluxio_app::ui::ask_card::Asker;
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_app::ui::workspace::Workspace;
+use fluxio_app::vault::{UsedVault, Vault};
 use fluxio_git::actions::GitAction;
 use fluxio_git::create::CloneRequest;
 use fluxio_git::programs::{GitProgram, GitPrograms};
 use fluxio_testkit::{WebServer, program, slashed};
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, App, AppContext, ElementId, Entity, Task, TestAppContext};
 
 struct Fixture {
     _dir: tempfile::TempDir,
@@ -39,6 +41,7 @@ fn open(cx: &mut TestAppContext) -> Fixture {
     }
     let server = WebServer::start(&root, "me", "token");
     let settings = root.join("settings");
+    cx.update(|cx| cx.set_global(SettingsDir(settings.clone())));
     cx.update(fluxio_app::ui::actions::bind_keys);
     let (handle, workspace) = open_test_window(cx, |window, cx| {
         cx.new(|cx| Workspace::new(settings, window, cx))
@@ -235,10 +238,68 @@ exec git "$@""#
         self.shows(cx, "ask-confirm")
     }
 
+    fn settings(&self) -> Settings {
+        Settings::load(&self.root.join("settings"))
+    }
+
     fn told(&self) -> String {
         let told = std::fs::read_to_string(self.root.join("told"));
         told.unwrap_or_default().trim_end().to_owned()
     }
+}
+
+/// A vault that lives as long as the test.
+#[derive(Clone, Default)]
+struct Drawer(Arc<Mutex<Vec<(String, String)>>>);
+
+impl Drawer {
+    /// What is kept, once this vault is the one in use.
+    fn install(cx: &mut TestAppContext) -> Self {
+        let drawer = Self::default();
+        let used = UsedVault(Arc::new(drawer.clone()));
+        cx.update(|cx| cx.set_global(used));
+        drawer
+    }
+
+    fn secrets(&self) -> Vec<String> {
+        let kept = self.0.lock().unwrap();
+        kept.iter().map(|(_, secret)| secret.clone()).collect()
+    }
+
+    fn change_all(&self, secret: &str) {
+        for (_, kept) in self.0.lock().unwrap().iter_mut() {
+            *kept = secret.to_owned();
+        }
+    }
+}
+
+impl Vault for Drawer {
+    fn is_there(&self, _: &App) -> Task<bool> {
+        Task::ready(true)
+    }
+
+    fn read(&self, name: &str, _: &App) -> Task<Option<String>> {
+        let kept = self.0.lock().unwrap();
+        let found = kept.iter().find(|(known, _)| known == name);
+        Task::ready(found.map(|(_, secret)| secret.clone()))
+    }
+
+    fn write(&self, name: &str, secret: &str, _: &App) -> Task<bool> {
+        let mut kept = self.0.lock().unwrap();
+        kept.retain(|(known, _)| known != name);
+        kept.push((name.to_owned(), secret.to_owned()));
+        Task::ready(true)
+    }
+
+    fn remove(&self, name: &str, _: &App) -> Task<()> {
+        self.0.lock().unwrap().retain(|(known, _)| known != name);
+        Task::ready(())
+    }
+}
+
+/// As when Fluxio is closed, then opened again.
+fn forget_the_session(cx: &mut TestAppContext) {
+    cx.update(fluxio_app::keeping::forget_session);
 }
 
 fn title(id: usize) -> (&'static str, usize) {
@@ -620,4 +681,144 @@ fn a_server_whose_key_has_changed_says_what_to_do(cx: &mut TestAppContext) {
     assert!(f.shows(cx, ("notification-retry", 0usize)));
     f.clone(cx, "git@example.test:a.git".into());
     assert_eq!(f.label(cx, "forget-key"), command);
+}
+
+#[gpui_kit::test]
+fn a_login_that_worked_is_not_asked_again(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.fetch(cx);
+    // Without a vault, nothing is promised.
+    assert!(!f.shows(cx, "ask-keep"));
+    f.answer(cx, "me", "token");
+    let lib = f.root.join("lib");
+    git(&lib, &["tag", "since-then"]);
+    f.fetch(cx);
+    assert!(!f.is_asked(cx));
+    git(&f.root.join("main"), &["rev-parse", "since-then"]);
+    assert!(f.settings().kept_logins.is_empty());
+}
+
+#[gpui_kit::test]
+fn a_login_is_kept_for_another_day_if_the_user_wants(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let drawer = Drawer::install(cx);
+    f.fetch(cx);
+    assert!(f.label(cx, "ask-keep").ends_with('✓'));
+    f.answer(cx, "me", "wrong");
+    // Refused: neither kept, nor tried again.
+    assert!(f.is_asked(cx) && drawer.secrets().is_empty());
+    f.type_here(cx, "token");
+    f.press(cx, "enter");
+    assert_eq!(f.label(cx, title(0)), "Fetch done");
+    assert_eq!(drawer.secrets(), ["token"]);
+    assert_eq!(f.settings().kept_logins.len(), 1);
+    let written = std::fs::read_to_string(f.root.join("settings/settings.json")).unwrap();
+    assert!(written.contains("\"me\"") && !written.contains("token"));
+
+    // Another day, the vault alone knows it.
+    forget_the_session(cx);
+    f.fetch(cx);
+    assert!(!f.is_asked(cx));
+
+    // The server does not want it any more.
+    forget_the_session(cx);
+    drawer.change_all("old");
+    f.fetch(cx);
+    assert!(f.shows(cx, "ask-refused"));
+    assert!(drawer.secrets().is_empty() && f.settings().kept_logins.is_empty());
+}
+
+#[gpui_kit::test]
+fn what_the_user_does_not_want_kept_is_not(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let drawer = Drawer::install(cx);
+    f.fetch(cx);
+    f.click(cx, "ask-keep");
+    assert!(!f.label(cx, "ask-keep").ends_with('✓'));
+    f.answer(cx, "me", "token");
+    assert_eq!(f.label(cx, title(0)), "Fetch done");
+    assert!(drawer.secrets().is_empty() && f.settings().kept_logins.is_empty());
+    // The choice is there the next time.
+    forget_the_session(cx);
+    f.fetch(cx);
+    assert!(f.is_asked(cx) && !f.label(cx, "ask-keep").ends_with('✓'));
+}
+
+#[gpui_kit::test]
+fn what_git_keeps_itself_is_left_to_it(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let drawer = Drawer::install(cx);
+    // One that knows nothing yet.
+    let helper = ["config", "credential.helper", "!true"];
+    git(&f.root.join("main"), &helper);
+    f.fetch(cx);
+    assert!(f.shows(cx, "ask-kept-by-git") && !f.shows(cx, "ask-keep"));
+    f.answer(cx, "me", "token");
+    assert_eq!(f.label(cx, title(0)), "Fetch done");
+    assert!(drawer.secrets().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_passphrase_is_kept_but_never_a_code(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let drawer = Drawer::install(cx);
+    f.ask_text(cx, "Enter passphrase for key '/home/me/.ssh/id_test': ");
+    f.fetch(cx);
+    f.type_here(cx, "open");
+    f.press(cx, "enter");
+    assert_eq!(drawer.secrets(), ["open"]);
+    f.fetch(cx);
+    assert!(!f.is_asked(cx) && f.told() == "<open>");
+
+    f.ask_text(cx, "Verification code: ");
+    for _ in 0..2 {
+        f.fetch(cx);
+        assert!(f.is_asked(cx) && !f.shows(cx, "ask-keep"));
+        f.type_here(cx, "123456");
+        f.press(cx, "enter");
+    }
+    assert_eq!(drawer.secrets(), ["open"]);
+}
+
+#[gpui_kit::test]
+fn another_login_is_asked_in_place_of_the_kept_one(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let drawer = Drawer::install(cx);
+    f.fetch(cx);
+    f.answer(cx, "me", "token");
+    f.server.refuse(Some(403));
+    f.fetch(cx);
+    let failed = (0..3usize).find(|id| f.shows(cx, ("notification-login", *id)));
+    f.server.refuse(None);
+    f.click(cx, ("notification-login", failed.unwrap()));
+    assert!(f.is_asked(cx) && drawer.secrets().is_empty());
+}
+
+#[gpui_kit::test]
+fn the_settings_list_what_is_kept_and_forget_it(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let drawer = Drawer::install(cx);
+    f.fetch(cx);
+    f.answer(cx, "me", "token");
+    let before = cx.windows();
+    cx.update(fluxio_app::ui::settings_window::open_settings);
+    cx.run_until_parked();
+    let settings = cx.windows();
+    let settings = settings.into_iter().find(|w| !before.contains(w)).unwrap();
+    let forget = || ("settings-forget", 0usize);
+    let mut act = |id: ElementId| {
+        cx.update_window(settings, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(id, cx);
+            window.render_frame(cx);
+            window.try_find(forget()).is_some()
+        })
+        .unwrap()
+    };
+    assert!(act(("settings-page", 3usize).into()));
+    assert!(!act(forget().into()));
+    cx.run_until_parked();
+    assert!(drawer.secrets().is_empty() && f.settings().kept_logins.is_empty());
+    f.fetch(cx);
+    assert!(f.is_asked(cx));
 }

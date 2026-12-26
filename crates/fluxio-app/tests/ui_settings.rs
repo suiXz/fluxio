@@ -279,7 +279,7 @@ fn an_app_image_enters_the_menu_of_the_desktop_and_leaves_it(cx: &mut TestAppCon
     let settings = settings_of(cx, main);
     for (name, is_there) in [("Add", true), ("Remove", false), ("Add", true)] {
         assert_eq!(label(cx, settings, "settings-menu").as_deref(), Some(name));
-        click(cx, settings, ("settings-menu", 0usize));
+        click(cx, settings, "settings-menu");
         assert_eq!(menu.is_installed(), is_there);
     }
 }
@@ -295,14 +295,14 @@ fn a_menu_that_cannot_change_says_why(cx: &mut TestAppContext) {
     let settings = settings_of(cx, main);
     let reason = |cx: &mut TestAppContext| label(cx, settings, "settings-menu-failed");
     assert_eq!(reason(cx), None);
-    click(cx, settings, ("settings-menu", 0usize));
+    click(cx, settings, "settings-menu");
     assert!(reason(cx).is_some_and(|reason| !reason.is_empty()));
     // It is about this page only.
     click(cx, settings, ("settings-page", 1usize));
     assert_eq!(reason(cx), None);
     click(cx, settings, ("settings-page", 0usize));
     std::fs::remove_file(&data).unwrap();
-    click(cx, settings, ("settings-menu", 0usize));
+    click(cx, settings, "settings-menu");
     assert_eq!(reason(cx), None);
     assert!(menu.is_installed());
 }

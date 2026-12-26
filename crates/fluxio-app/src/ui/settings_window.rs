@@ -23,6 +23,7 @@ use crate::command_line::{Installed, command_line};
 use crate::git_choice::{change_git, current_git, find_gits, known_gits, pick_git};
 use crate::host::desktop_menu::desktop_menu;
 use crate::i18n::{change_language, current_language};
+use crate::keeping::{Place, forget};
 use crate::model::skin::MAX_TRANSPARENCY;
 use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
 use crate::settings::{Appearance, Language, Settings, change_settings, settings_dir};
@@ -48,17 +49,25 @@ pub enum Page {
     General,
     Appearance,
     Git,
+    Logins,
     Apps,
 }
 
 impl Page {
-    pub const ALL: [Page; 4] = [Page::General, Page::Appearance, Page::Git, Page::Apps];
+    pub const ALL: [Page; 5] = [
+        Page::General,
+        Page::Appearance,
+        Page::Git,
+        Page::Logins,
+        Page::Apps,
+    ];
 
     fn name(self) -> SharedString {
         match self {
             Page::General => t!("settings.general"),
             Page::Appearance => t!("settings.appearance.group"),
             Page::Git => t!("settings.git.group"),
+            Page::Logins => t!("settings.logins.group"),
             Page::Apps => t!("settings.apps.group"),
         }
         .into_owned()
@@ -70,6 +79,7 @@ impl Page {
             Page::General => icons::GENERAL,
             Page::Appearance => icons::APPEARANCE,
             Page::Git => icons::BRANCH,
+            Page::Logins => icons::KEY,
             Page::Apps => icons::APPS,
         }
     }
@@ -292,6 +302,7 @@ impl SettingsView {
                     .collect(),
                 vec![submodules_row(cx), worktree_row(cx)],
             ],
+            Page::Logins => vec![login_rows(cx)],
             Page::Apps => vec![app_rows(cx)],
         };
         let boxes = boxes
@@ -431,6 +442,40 @@ fn git_row(cx: &App) -> AnyElement {
     );
     let place = current.map(|git| git.path.display().to_string().into());
     form::row(t!("settings.git.label"), place, control, cx)
+}
+
+/// What is kept in the vault of the system.
+fn login_rows(cx: &App) -> Vec<AnyElement> {
+    let kept = Settings::load(&settings_dir(cx)).kept_logins;
+    let mut rows: Vec<_> = kept
+        .into_iter()
+        .enumerate()
+        .map(|(i, place)| {
+            let (name, what) = match &place {
+                Place::Login { server, user } => {
+                    let name = server.split_once("://").map_or(&**server, |(_, name)| name);
+                    (name, t!("settings.logins.login", user = user))
+                }
+                Place::Password { account } => (&**account, t!("settings.logins.password")),
+                Place::Key { path } => (&**path, t!("settings.logins.passphrase")),
+            };
+            let (name, what) = (name.to_owned(), note(what));
+            let control = form::button(("settings-forget", i), t!("settings.logins.forget"), {
+                move |_, cx| {
+                    forget(|other| *other == place, cx);
+                    cx.refresh_windows();
+                }
+            });
+            form::row(name, what, control, cx)
+        })
+        .collect();
+    let title = match rows.is_empty() {
+        true => t!("settings.logins.none"),
+        false => t!("settings.logins.others"),
+    };
+    let about = note(t!("settings.logins.note"));
+    rows.push(form::row(title, about, div(), cx));
+    rows
 }
 
 fn submodules_row(cx: &App) -> AnyElement {

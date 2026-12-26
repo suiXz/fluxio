@@ -11,7 +11,7 @@ use fluxio_app::ui::ask_card::Asker;
 use fluxio_app::ui::repo_view::LAUNCHED_AT;
 use fluxio_app::ui::workspace::open_workspace_window;
 use fluxio_app::ui::{actions, theme};
-use fluxio_app::{app_image, host, i18n};
+use fluxio_app::{app_image, host, i18n, vault};
 use gpui_kit::QuitMode;
 
 fn main() -> ExitCode {
@@ -43,6 +43,7 @@ fn main() -> ExitCode {
             if let Ok(program) = std::env::current_exe() {
                 cx.set_global(Asker(program));
             }
+            vault::use_system_vault(cx);
             if let Some(command) = CommandLine::find() {
                 cx.set_global(command);
             }
