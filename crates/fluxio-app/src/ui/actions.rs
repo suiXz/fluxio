@@ -47,6 +47,7 @@ actions!(
         TakeRight,
         TakeBoth,
         SaveConflict,
+        SaveFile,
         CommitAndPush,
         UndoLast,
         RedoLast,
@@ -94,6 +95,9 @@ pub const COMMIT_LIST: &str = "CommitList";
 pub const REPO_VIEW: &str = "RepoView";
 /// Key context of the conflict editor; its keys are free in the text field.
 pub const CONFLICT_EDITOR: &str = "ConflictEditor";
+
+/// Key context of a file being edited.
+pub const FILE_EDITOR: &str = "FileEditor";
 /// Key context of the message of the next commit.
 pub const COMMIT_FORM: &str = "CommitForm";
 /// Key context of the diff and the blame, whose text can be selected.
@@ -150,6 +154,7 @@ pub fn bind_keys(cx: &mut App) {
         shortcut(right, TakeRight, Some(CONFLICT_EDITOR), cx),
         shortcut(both, TakeBoth, Some(CONFLICT_EDITOR), cx),
         shortcut("secondary-s", SaveConflict, Some(CONFLICT_EDITOR), cx),
+        shortcut("secondary-s", SaveFile, Some(FILE_EDITOR), cx),
         shortcut(
             "secondary-shift-enter",
             CommitAndPush,
@@ -178,7 +183,7 @@ pub fn bind_keys(cx: &mut App) {
 
 /// Handlers that hold for the whole application; registered once, at launch.
 pub fn register_app_actions(cx: &mut App) {
-    cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
+    cx.on_action(|_: &Quit, cx: &mut App| cx.defer(super::workspace::quit));
     cx.on_action(|_: &OpenSettings, cx: &mut App| super::settings_window::open_settings(cx));
     cx.on_action(|theme: &ChooseTheme, cx: &mut App| super::theme::change_skin(theme.0, cx));
     cx.on_action(|_: &OpenAbout, cx: &mut App| super::about_window::open_about(cx));

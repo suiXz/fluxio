@@ -178,6 +178,8 @@ impl RepoView {
 pub(super) fn menu_button(view: &RepoView, cx: &Context<RepoView>) -> impl IntoElement {
     let (wrap, whole) = (view.diff_wrap, view.diff_whole_file);
     let (focus, entity) = (view.diff_focus.clone(), cx.entity().downgrade());
+    // Neither git nor another tool can read what is not saved.
+    let is_unsaved = view.open_diff_source().is_none();
     let button = Button::new("diff-display")
         .icon(Icon::new(icons::DISPLAY).text_color(cx.theme().foreground))
         .ghost()
@@ -187,11 +189,13 @@ pub(super) fn menu_button(view: &RepoView, cx: &Context<RepoView>) -> impl IntoE
             menu.action_context(focus.clone())
                 .menu_with_check(t!("diff.wrap"), wrap, Box::new(ToggleDiffWrap))
                 .menu_with_check(t!("diff.whole_file"), whole, Box::new(ToggleWholeFile))
-                .separator()
-                .item(diff_entry(&entity, cx))
-                .item(entry(&entity, |view, window, cx| {
-                    view.export_open_file(window, cx)
-                }))
+                .when(!is_unsaved, |menu| {
+                    menu.separator()
+                        .item(diff_entry(&entity, cx))
+                        .item(entry(&entity, |view, window, cx| {
+                            view.export_open_file(window, cx)
+                        }))
+                })
         });
     div()
         .id("diff-display-menu")

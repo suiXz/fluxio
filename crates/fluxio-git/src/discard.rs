@@ -376,7 +376,7 @@ impl Drop for Scratch {
     }
 }
 
-fn random_name(start: &str) -> Result<String, GitFailure> {
+pub(crate) fn random_name(start: &str) -> Result<String, GitFailure> {
     let mut name = [0; 16];
     getrandom::fill(&mut name).map_err(|err| unusable(std::io::Error::other(err)))?;
     Ok(format!("{start}-{:032x}", u128::from_ne_bytes(name)))

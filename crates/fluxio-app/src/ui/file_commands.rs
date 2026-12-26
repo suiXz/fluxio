@@ -11,6 +11,7 @@ use super::commands::{Command, RepoCommand};
 use super::repo_view::RepoView;
 use crate::model::palette_search::Target;
 use crate::open_with::{AppKind, containing_folder, current_app, working_file};
+use crate::settings::edits_files;
 
 /// Something done with one file, as it is now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,8 @@ pub enum FileAction {
     Diff,
     Discard,
     CopyPath,
+    /// Writes in it here.
+    EditHere,
     /// Opens it in this application, the editor.
     Edit(String),
     /// Opens its folder in this application, the terminal.
@@ -34,6 +37,8 @@ pub enum FileAction {
 pub struct FileApps {
     pub editor: Option<String>,
     pub terminal: Option<String>,
+    /// Fluxio edits them too.
+    pub edits_here: bool,
 }
 
 impl FileApps {
@@ -42,6 +47,7 @@ impl FileApps {
         Self {
             editor: name(AppKind::Editor),
             terminal: name(AppKind::Terminal),
+            edits_here: edits_files(cx),
         }
     }
 }
@@ -81,6 +87,7 @@ impl FileAction {
             FileAction::Diff => t!("palette.file.diff", locale = language),
             FileAction::Discard => t!("discard.file.menu", locale = language),
             FileAction::CopyPath => t!("file_menu.copy_path", locale = language),
+            FileAction::EditHere => t!("edit.edit", locale = language),
             FileAction::Edit(app) => t!("file_menu.open_in", locale = language, name = app),
             FileAction::Terminal(app) => {
                 t!("file_menu.open_folder_in", locale = language, name = app)
@@ -133,6 +140,9 @@ impl RepoView {
             }
         }
         actions.push(FileAction::CopyPath);
+        if apps.edits_here && self.is_editable(path) {
+            actions.push(FileAction::EditHere);
+        }
         actions.extend(self.edit_action(path, apps));
         actions.extend(apps.terminal.clone().map(FileAction::Terminal));
         let actions = actions.into_iter();
@@ -199,6 +209,7 @@ impl RepoView {
             FileAction::CopyPath => {
                 cx.write_to_clipboard(ClipboardItem::new_string(path.to_owned()));
             }
+            FileAction::EditHere => self.edit_file(path, window, cx),
             FileAction::Edit(_) => {
                 let editor = current_app(AppKind::Editor, cx);
                 if let Some((editor, file)) = editor.zip(working_file(self.path(), path)) {
@@ -213,8 +224,22 @@ impl RepoView {
         }
     }
 
+    /// Whether something in the file is not committed yet.
+    pub(super) fn is_changed(&self, path: &str) -> bool {
+        self.file_change(path).is_some()
+    }
+
+    /// What the diff of a file with changes shows: the side already open, if it is.
+    pub(super) fn change_source(&self, path: &str) -> Option<DiffSource> {
+        let open = self.center.diff().filter(|diff| diff.path() == path);
+        let source = open
+            .filter(|diff| diff.is_working())
+            .and_then(|d| d.source());
+        source.or_else(|| Some(DiffSource::Working(self.file_change(path)?.0)))
+    }
+
     /// Shows what is not committed yet in a file, next to the other ones.
-    fn show_change(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_change(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some((area, change)) = self.file_change(path) else {
             return;
         };

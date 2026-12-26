@@ -727,6 +727,7 @@ fn tab_opens_the_actions_of_a_file(cx: &mut TestAppContext) {
         "Uncommitted Changes",
         "Discard…",
         "Copy Path",
+        "Edit",
         "Open in Zed",
     ];
     assert_eq!(f.lines(cx), actions);

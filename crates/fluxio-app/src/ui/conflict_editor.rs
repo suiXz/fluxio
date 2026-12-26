@@ -27,6 +27,7 @@ use super::actions::{
     CONFLICT_EDITOR, NextConflict, PreviousConflict, SaveConflict, TakeBoth, TakeLeft, TakeRight,
 };
 use super::branch_actions::{Look, button};
+use super::file_editor::Then;
 use super::highlight::language_for;
 use super::repo_view::RepoView;
 use super::shortcuts::written_for;
@@ -153,7 +154,9 @@ impl RepoView {
 
     /// Shows a file in conflict in place of the commit list, once the open one may be left.
     pub fn open_conflict(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.may_leave_conflict(cx) {
+        let again = path.clone();
+        let then: Then = Box::new(move |view, window, cx| view.open_conflict(again, window, cx));
+        if !self.may_leave_file(Some(then), cx) {
             return;
         }
         self.code_selection.clear();

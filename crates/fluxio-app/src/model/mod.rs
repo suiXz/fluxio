@@ -10,6 +10,7 @@ pub mod format;
 pub mod geometry;
 pub mod graph_column;
 pub mod hook_templates;
+pub mod indentation;
 pub mod line_map;
 pub mod merge_result;
 pub mod message_form;

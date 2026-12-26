@@ -43,6 +43,7 @@ use super::commit_files::CommitFiles;
 use super::commit_form::{CommitForm, CommitPush};
 use super::connections::ssh_folder;
 use super::diff_view::{self, DiffDocument, SearchedText, Unfolded};
+use super::file_editor::{Then, unsaved_diff};
 use super::file_history::FileHistory;
 use super::file_tree::FileFolders;
 use super::history_search::{self, LastSearch, SearchUi};
@@ -59,8 +60,8 @@ use super::theme::skin;
 use super::undo::{LastAction, MessageMove, Undone};
 use super::working::Working;
 use super::{
-    BASE_REM, blame_view, commit_list, conflict_editor, detail_panel, operation_banner,
-    rebase_plan, refs_panel, search_bar, shell, toolbar, zoomed,
+    BASE_REM, blame_view, commit_list, conflict_editor, detail_panel, file_editor,
+    operation_banner, rebase_plan, refs_panel, search_bar, shell, toolbar, zoomed,
 };
 use crate::git_choice::ready_git;
 use crate::host;
@@ -73,7 +74,9 @@ use crate::model::ref_tree::{
 use crate::model::search::found_first;
 use crate::model::selection::Selection;
 use crate::model::snapshot::RepoSnapshot;
-use crate::settings::{Column, Columns, DiffLayout, Draft, Settings, change_settings};
+use crate::settings::{
+    Column, Columns, DiffLayout, Draft, Settings, change_settings, set_edits_files,
+};
 
 const REFS_PANEL_WIDTH: f32 = 240.0;
 /// Room for both buttons of the unstaged files in every language.
@@ -311,7 +314,8 @@ impl Comparison {
 /// The file diff shown in place of the commit list.
 pub(super) struct OpenDiff {
     pub(super) path: String,
-    source: DiffSource,
+    /// `None` compares the file on the disk with what is typed and not saved.
+    source: Option<DiffSource>,
     pub(super) document: Option<DiffDocument>,
     current_hunk: usize,
     /// The text searched in the history, shown in the lines.
@@ -321,6 +325,29 @@ pub(super) struct OpenDiff {
     any_size: bool,
     /// Why it cannot be shown.
     problem: Option<String>,
+}
+
+impl OpenDiff {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    pub fn source(&self) -> Option<DiffSource> {
+        self.source.clone()
+    }
+
+    pub fn is_working(&self) -> bool {
+        matches!(self.source, Some(DiffSource::Working(_)))
+    }
+
+    pub fn is_unsaved(&self) -> bool {
+        self.source.is_none()
+    }
+
+    /// Whether the text typed in the file at `path` may stay behind this diff.
+    pub fn may_hide(&self, path: &str) -> bool {
+        self.path == path && (self.is_working() || self.is_unsaved())
+    }
 }
 
 fn row_sizes(count: usize, height: f32) -> Rc<Vec<Size<Pixels>>> {
@@ -558,6 +585,7 @@ impl RepoView {
         self.set_diff_wrap(settings.diff_wrap, cx);
         self.set_whole_file(settings.diff_whole_file, cx);
         self.set_file_layout(settings.file_layout, cx);
+        set_edits_files(settings.edits_files, cx);
         if let Some(Prompt::Name(prompt)) = &self.prompt {
             prompt.focus(window, cx);
         } else if let Some(Prompt::Tag(prompt)) = &self.prompt {
@@ -759,9 +787,9 @@ impl RepoView {
     /// The file of the side panel whose diff is shown, and its group when it is not committed.
     pub(super) fn open_file(&self) -> Option<(&str, Option<ChangeArea>)> {
         let open = self.center.diff()?;
-        let area = match open.source {
-            DiffSource::Working(area) => Some(area),
-            _ if self.listed_source().as_ref() == Some(&open.source) => None,
+        let area = match open.source.as_ref()? {
+            DiffSource::Working(area) => Some(*area),
+            source if self.listed_source().as_ref() == Some(source) => None,
             _ => return None,
         };
         Some((&open.path, area))
@@ -775,10 +803,30 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.may_leave_conflict(cx) {
-            return;
+        let is_same = self.edited_path() == Some(&path) && matches!(source, DiffSource::Working(_));
+        if !is_same {
+            let again = (path.clone(), source.clone());
+            let then: Then = Box::new(move |view, window, cx| {
+                view.show_diff(again.0, again.1, window, cx);
+            });
+            if !self.may_leave_file(Some(then), cx) {
+                return;
+            }
         }
-        let searched = self.searched_text(&path, &source);
+        self.replace_diff(path, Some(source), cx);
+        self.diff_focus.focus(window, cx);
+    }
+
+    /// Shows a diff in place of the open file, which has nothing to lose.
+    pub(super) fn replace_diff(
+        &mut self,
+        path: String,
+        source: Option<DiffSource>,
+        cx: &mut Context<Self>,
+    ) {
+        let searched = source
+            .as_ref()
+            .and_then(|source| self.searched_text(&path, source));
         self.center.show_diff(OpenDiff {
             path,
             source,
@@ -793,7 +841,7 @@ impl RepoView {
         self.line_selection.clear();
         self.code_selection.clear();
         self.diff_scroll = VirtualListScrollHandle::new();
-        self.diff_focus.focus(window, cx);
+        self.refocus = true;
         self.load_diff(cx);
         cx.notify();
     }
@@ -807,6 +855,7 @@ impl RepoView {
         let (path, source) = (open.path.clone(), open.source.clone());
         let searched = open.searched.clone();
         let any_size = open.any_size;
+        let open_is_unsaved = open.is_unsaved();
         let known = open.document.as_ref().and_then(|doc| doc.pictures.clone());
         let wanted = (path.clone(), source.clone());
         let dark = cx.theme().is_dark();
@@ -818,14 +867,18 @@ impl RepoView {
         let opened = open.document.as_ref();
         let opened = opened.filter(|shown| !shown.unfolded.gaps.is_empty());
         let opened = opened.map(|shown| (shown.diff.clone(), shown.unfolded.gaps.clone()));
+        let typed = self.unsaved_texts(cx).filter(|_| open_is_unsaved);
         let read = move |reader: &dyn RepositoryReader| {
             let diff = match &source {
-                DiffSource::Commit(id) => reader.file_diff(id, &path),
-                DiffSource::Between(base, target) => reader.compare_file_diff(base, target, &path),
-                DiffSource::Now { from, backwards } => {
+                None => Ok(unsaved_diff(&path, &typed.clone().unwrap_or_default())),
+                Some(DiffSource::Commit(id)) => reader.file_diff(id, &path),
+                Some(DiffSource::Between(base, target)) => {
+                    reader.compare_file_diff(base, target, &path)
+                }
+                Some(DiffSource::Now { from, backwards }) => {
                     reader.compare_with_now_file_diff(from, *backwards, &path)
                 }
-                DiffSource::Working(area) => reader.working_file_diff(*area, &path),
+                Some(DiffSource::Working(area)) => reader.working_file_diff(*area, &path),
             };
             diff.map(|diff| {
                 let mut unfolded = unfolded.clone();
@@ -835,7 +888,10 @@ impl RepoView {
                 let document = DiffDocument::unfolded(diff, dark, unfolded);
                 let document = document.with_finds(searched.as_ref());
                 let document = document.with_submodule_log(reader);
-                document.with_pictures(reader, &source, any_size, known.clone())
+                match &source {
+                    Some(source) => document.with_pictures(reader, source, any_size, known.clone()),
+                    None => document,
+                }
             })
         };
         let task = self.reading(read, cx);
@@ -901,16 +957,16 @@ impl RepoView {
         self.center.diff()?.problem.as_deref()
     }
 
-    /// File and versions of the open diff.
+    /// File and versions of the open diff; none while it shows what is typed and not saved.
     pub(super) fn open_diff_source(&self) -> Option<(&str, &DiffSource)> {
         let open = self.center.diff()?;
-        Some((&open.path, &open.source))
+        Some((&open.path, open.source.as_ref()?))
     }
 
     /// Whether the open diff is the one of an uncommitted file named `path`.
     pub(super) fn shows_working_diff(&self, path: &str) -> bool {
         let open = self.center.diff().filter(|open| open.path == path);
-        open.is_some_and(|open| matches!(open.source, DiffSource::Working(_)))
+        open.is_some_and(OpenDiff::is_working)
     }
 
     /// Follows the files on disk; the diff closes once its file has no change left.
@@ -925,9 +981,10 @@ impl RepoView {
         let open = self.center.diff();
         let on_disk =
             |source: &DiffSource| matches!(source, DiffSource::Working(_) | DiffSource::Now { .. });
-        if open.is_some_and(|open| on_disk(&open.source)) {
+        if open.is_some_and(|open| open.source.as_ref().is_some_and(on_disk)) {
             self.load_diff(cx);
         }
+        self.recheck_edit(cx);
     }
 
     /// First line of the current hunk in the new version, from 0, when the diff of `path` is open.
@@ -1721,6 +1778,7 @@ impl Render for RepoView {
                 let file_open = self.center.has_file();
                 let center = match self.center.shown() {
                     Shown::Plan(_) => rebase_plan::render(self, window, cx),
+                    Shown::Edit => file_editor::render(self, window, cx),
                     Shown::Conflict => conflict_editor::render(self, window, cx),
                     Shown::Blame => blame_view::render(self, window, cx),
                     Shown::Diff => diff_view::render(self, window, cx),

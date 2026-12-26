@@ -261,7 +261,7 @@ fn closing_the_tab_or_the_window_of_a_clone_asks_first(cx: &mut TestAppContext) 
     let may_close = |cx: &mut TestAppContext| {
         cx.update_window(f.handle, |_, window, cx| {
             f.workspace
-                .update(cx, |workspace, cx| workspace.may_close(window, cx))
+                .update(cx, |workspace, cx| workspace.may_close_window(window, cx))
         })
         .unwrap()
     };

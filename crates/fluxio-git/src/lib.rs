@@ -10,6 +10,7 @@ pub mod create;
 pub mod delete_branches;
 mod diff;
 pub mod discard;
+pub mod edit_file;
 pub mod external_tools;
 mod files;
 pub mod finish_flow;

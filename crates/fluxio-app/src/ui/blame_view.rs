@@ -15,6 +15,7 @@ use super::code_selection::{code_menu, code_text, code_view, starts_selection};
 use super::diff_view::{
     HEADER_HEIGHT, LINE_HEIGHT, MAX_HIGHLIGHTED_LINES, button, line_number, scroll_to_row,
 };
+use super::file_editor::Then;
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::incomplete;
 use super::on_demand;
@@ -110,7 +111,11 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.may_leave_conflict(cx) {
+        let again = (commit.clone(), path.clone());
+        let then: Then = Box::new(move |view, window, cx| {
+            view.open_blame_from(again.0, again.1, line, window, cx);
+        });
+        if !self.may_leave_file(Some(then), cx) {
             return;
         }
         self.center.show_blame(OpenBlame {
@@ -141,10 +146,14 @@ impl RepoView {
         let Some(commit) = self.selected_commit_id() else {
             return;
         };
-        if !self.may_leave_conflict(cx) {
+        let path = path.to_owned();
+        let again = path.clone();
+        let then: Then = Box::new(move |view, window, cx| {
+            view.open_file_content(&again, window, cx);
+        });
+        if !self.may_leave_file(Some(then), cx) {
             return;
         }
-        let path = path.to_owned();
         self.center.show_blame(OpenBlame {
             commit: commit.clone(),
             path: path.clone(),
