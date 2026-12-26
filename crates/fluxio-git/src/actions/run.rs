@@ -214,9 +214,10 @@ impl Git {
                 self.delete_branches(branches, cancelled).map(drop)
             }
             GitAction::RestoreBranches { branches } => self.restore_branches(branches, cancelled),
-            GitAction::AddWorktree { path, .. } | GitAction::RemoveWorktree { path, .. } => {
-                self.worktree(action, path, cancelled)
-            }
+            GitAction::AddWorktree { path, .. }
+            | GitAction::RemoveWorktree { path, .. }
+            | GitAction::LockWorktree { path, .. }
+            | GitAction::UnlockWorktree { path } => self.worktree(action, path, cancelled),
             GitAction::AddSubmodule { .. }
             | GitAction::UpdateSubmodules { .. }
             | GitAction::RemoveSubmodule { .. }

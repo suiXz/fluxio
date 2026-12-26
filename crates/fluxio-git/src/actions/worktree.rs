@@ -1,4 +1,4 @@
-//! Adds and removes worktrees.
+//! Adds, locks and removes worktrees.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -26,7 +26,7 @@ pub enum WorktreeTarget {
 }
 
 impl Git {
-    /// Adds or removes the worktree in `path`, once Fluxio has checked what git says badly.
+    /// Adds, locks or removes the worktree in `path`, once Fluxio has checked what git says badly.
     pub(super) fn worktree(
         &self,
         action: &GitAction,
@@ -78,6 +78,11 @@ impl Git {
                 if !force && !locked && path.exists() && self.worktree_changed(path) {
                     return Err(GitProblem::WorktreeDirty.into());
                 }
+            }
+            GitAction::LockWorktree { .. } | GitAction::UnlockWorktree { .. }
+                if !listed.iter().any(|w| same(&w.path)) =>
+            {
+                return Err(GitProblem::NoSuchWorktree(path.to_path_buf()).into());
             }
             _ => {}
         }

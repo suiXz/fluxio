@@ -343,6 +343,9 @@ impl GitAction {
                 force: _,
                 locked: _,
             }
+            // The reason follows its option: it can start with a dash.
+            | GitAction::LockWorktree { path: _, reason: _ }
+            | GitAction::UnlockWorktree { path: _ }
             | GitAction::PruneWorktrees => Facts::default(),
             // The folder of a submodule must be inside the repository: checked when it runs.
             // The ids are not the ones of commits: checked when it runs.

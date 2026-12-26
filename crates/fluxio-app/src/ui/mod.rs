@@ -91,6 +91,7 @@ pub mod welcome;
 pub mod working;
 pub mod workspace;
 pub mod worktree_actions;
+mod worktree_prompts;
 
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::scroll::ScrollableElement;

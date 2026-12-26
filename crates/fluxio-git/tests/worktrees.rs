@@ -322,3 +322,31 @@ fn counts_the_changes_of_another_worktree() {
         .unwrap();
     assert_eq!(changes.staged.len() + changes.unstaged.len(), 2);
 }
+
+#[test]
+fn a_worktree_is_locked_and_unlocked() {
+    let f = fixture();
+    let path = f.beside("demo-disk");
+    f.add(&path, WorktreeTarget::Branch("topic/a".into()));
+    let lock = |reason: &str| GitAction::LockWorktree {
+        path: path.clone(),
+        reason: reason.into(),
+    };
+    let unlock = GitAction::UnlockWorktree { path: path.clone() };
+    let locked = || f.worktrees().iter().find_map(|w| w.lock.clone());
+
+    f.user.run(&lock("--force of habit")).unwrap();
+    assert_eq!(locked().as_deref(), Some("--force of habit"));
+    f.user.run(&unlock).unwrap();
+    assert_eq!(locked(), None);
+    f.user.run(&lock("")).unwrap();
+    assert_eq!(locked().as_deref(), Some(""));
+
+    let gone = GitAction::UnlockWorktree {
+        path: f.beside("nothing"),
+    };
+    assert!(matches!(
+        problem(f.user.run(&gone)),
+        GitProblem::NoSuchWorktree(_)
+    ));
+}

@@ -621,6 +621,8 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::DiscardLines { path, part, .. } => {
             return Some((discarded_part(*part), path.clone()));
         }
+        GitAction::LockWorktree { path, .. } => (t!("worktree.done.lock"), home_path(path)),
+        GitAction::UnlockWorktree { path } => (t!("worktree.done.unlock"), home_path(path)),
         GitAction::PruneWorktrees => (t!("worktree.done.prune"), String::new()),
         GitAction::UpdateSubmodules { .. } => (t!("submodule.done.update"), String::new()),
         GitAction::SendLargeFiles { .. } => (t!("lfs.sent"), String::new()),

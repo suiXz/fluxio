@@ -392,6 +392,14 @@ pub enum GitAction {
         force: bool,
         locked: bool,
     },
+    /// Keeps git from deleting a worktree or forgetting it, for a reason that may be empty.
+    LockWorktree {
+        path: PathBuf,
+        reason: String,
+    },
+    UnlockWorktree {
+        path: PathBuf,
+    },
     /// Forgets the worktrees whose folder does not exist any more.
     PruneWorktrees,
 

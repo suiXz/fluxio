@@ -203,6 +203,8 @@ impl UndoKind {
             | GitAction::AddWorktree { .. }
             | GitAction::RemoveWorktree { .. }
             | GitAction::PruneWorktrees
+            | GitAction::LockWorktree { .. }
+            | GitAction::UnlockWorktree { .. }
             | GitAction::AddSubmodule { .. }
             | GitAction::UpdateSubmodules { .. }
             | GitAction::SyncSubmodules
