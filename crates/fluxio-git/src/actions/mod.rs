@@ -18,7 +18,7 @@ mod worktree;
 
 use std::path::PathBuf;
 
-use fluxio_core::{CommitId, OperationKind, PushTarget, RebasePlan};
+use fluxio_core::{CommitId, OperationKind, PushTarget, RebasePlan, WithoutLines};
 
 pub use checks::is_branch_name;
 pub(crate) use checks::{check_id, check_names};
@@ -30,7 +30,7 @@ pub use run::Git;
 pub use submodule::SubmoduleWork;
 pub use worktree::WorktreeTarget;
 
-use crate::discard::Discarded;
+use crate::discard::{Discarded, DiscardedPart};
 use crate::reset::{Followed, Kept, ResetMode};
 
 /// A version of a file in conflict, as git numbers them.
@@ -194,6 +194,12 @@ pub enum GitAction {
         new: Vec<String>,
         /// Of these, the ones too large to be brought back.
         unkept: Vec<String>,
+    },
+    /// Puts on disk a file without some of its changed lines, as long as nobody wrote it since.
+    DiscardLines {
+        path: String,
+        content: WithoutLines,
+        part: DiscardedPart,
     },
     /// Brings back what was discarded, beside what was changed since.
     BringBack {

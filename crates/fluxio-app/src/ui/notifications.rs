@@ -17,7 +17,7 @@ use rust_i18n::t;
 
 use super::ask_card::{copyable, forget_key};
 use super::branch_actions::{Look, button};
-use super::discarding::discarded_message;
+use super::discarding::{discarded_message, discarded_part};
 use super::repo_view::RepoView;
 use super::settings_window::{open_connections, open_git_settings};
 use super::theme::{code_font, skin};
@@ -502,6 +502,9 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
             new,
             unkept,
         } => return Some(discarded_message(changed, new, unkept)),
+        GitAction::DiscardLines { path, part, .. } => {
+            return Some((discarded_part(*part), path.clone()));
+        }
         GitAction::PruneWorktrees => (t!("worktree.done.prune"), String::new()),
         GitAction::UpdateSubmodules { .. } => (t!("submodule.done.update"), String::new()),
         GitAction::SendLargeFiles { .. } => (t!("lfs.sent"), String::new()),

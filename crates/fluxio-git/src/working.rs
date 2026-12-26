@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use fluxio_core::{
     ChangeArea, ChangeStatus, DiffLine, FileChange, FileDiff, Hunk, LfsSizes, LineEnding, LineKind,
-    ReadError, WorkingChanges,
+    ReadError, WithoutLines, WorkingChanges,
 };
 use gix::bstr::{BStr, BString, ByteSlice};
 use gix::config::Source;
@@ -22,6 +22,7 @@ use crate::diff::{Contents, Side, content, hunks, is_binary, submodule_content};
 use crate::host;
 use crate::lfs;
 use crate::programs::{Lfs, TerminalEnv};
+use crate::without_lines::without_lines as lines_out;
 
 /// A larger file on disk is not read: it is shown like a binary one.
 const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024;
@@ -396,6 +397,60 @@ impl<'r> Disk<'r> {
     }
 }
 
+/// A file whose diff can be taken line by line.
+struct Splittable {
+    found: Found,
+    mode: &'static str,
+    new: String,
+    hunks: Vec<Hunk>,
+}
+
+impl Splittable {
+    fn read(repo: &gix::Repository, area: ChangeArea, path: &str) -> Result<Self, ReadError> {
+        let found = find(repo)?
+            .into_iter()
+            .find(|found| found.area == area && text(&found.path) == path)
+            .ok_or_else(|| ReadError::FileUnchanged(path.to_owned()))?;
+        let whole_only = || ReadError::NotSplittable(path.to_owned());
+        let mode = file_mode(repo, &found).ok_or_else(whole_only)?;
+        if found.status == ChangeStatus::Conflicted {
+            return Err(whole_only());
+        }
+        let (old, new) = raw_contents(repo, &mut Disk::new(repo)?, &found)?;
+        let as_text = |data: Option<Vec<u8>>| {
+            let data = data.filter(|data| !is_binary(data))?;
+            String::from_utf8(data).ok()
+        };
+        let (Some(old), Some(new)) = (as_text(old), as_text(new)) else {
+            return Err(whole_only());
+        };
+        let hunks = hunks(&old, &new);
+        Ok(Self {
+            found,
+            mode,
+            new,
+            hunks,
+        })
+    }
+
+    /// The changed lines among `selected`, and whether they are the whole change. What was on
+    /// screen must still be there: otherwise other lines would be taken.
+    fn select<'l>(
+        &self,
+        selected: &'l [DiffLine],
+        path: &str,
+    ) -> Result<(Vec<&'l DiffLine>, bool), ReadError> {
+        let changed = |line: &&DiffLine| line.kind != LineKind::Context;
+        let lines = || self.hunks.iter().flat_map(|h| &h.lines).filter(changed);
+        let selected: Vec<&DiffLine> = selected.iter().filter(changed).collect();
+        if selected.is_empty() || !selected.iter().all(|line| lines().any(|l| l == *line)) {
+            return Err(ReadError::FileChanged(path.to_owned()));
+        }
+        let whole = lines().all(|line| selected.contains(&line));
+        Ok((selected, whole))
+    }
+}
+
 /// Patch that moves only the `selected` lines of a file out of `area`, to apply to the index: as it
 /// is to stage them, in reverse to unstage them. `None` when they are the whole change.
 pub fn partial_patch(
@@ -406,45 +461,50 @@ pub fn partial_patch(
     selected: &[DiffLine],
 ) -> Result<Option<Vec<u8>>, ReadError> {
     make_safe(&mut repo, terminal)?;
-    let found = find(&repo)?
-        .into_iter()
-        .find(|found| found.area == area && text(&found.path) == path)
-        .ok_or_else(|| ReadError::FileUnchanged(path.to_owned()))?;
+    let file = Splittable::read(&repo, area, path)?;
     let whole_only = || ReadError::NotSplittable(path.to_owned());
-    let mode = file_mode(&repo, &found).ok_or_else(whole_only)?;
     // Unstaging part of a deletion would have to create the file again in the index.
-    let deleted_in_index = area == ChangeArea::Staged && found.status == ChangeStatus::Deleted;
-    if found.status == ChangeStatus::Conflicted || deleted_in_index {
+    if area == ChangeArea::Staged && file.found.status == ChangeStatus::Deleted {
         return Err(whole_only());
     }
-    let (old, new) = raw_contents(&repo, &mut Disk::new(&repo)?, &found)?;
-    let as_text = |data: Option<Vec<u8>>| {
-        let data = data.filter(|data| !is_binary(data))?;
-        String::from_utf8(data).ok()
-    };
-    let (Some(old), Some(new)) = (as_text(old), as_text(new)) else {
-        return Err(whole_only());
-    };
-    let hunks = hunks(&old, &new);
-    let changed = |line: &&DiffLine| line.kind != LineKind::Context;
-    let lines = || hunks.iter().flat_map(|hunk| &hunk.lines).filter(changed);
-    let selected: Vec<&DiffLine> = selected.iter().filter(changed).collect();
-    // What was on screen must still be there: otherwise other lines would be taken.
-    if selected.is_empty() || !selected.iter().all(|line| lines().any(|l| l == *line)) {
-        return Err(ReadError::FileChanged(path.to_owned()));
-    }
-    if lines().all(|line| selected.contains(&line)) {
+    let (selected, whole) = file.select(selected, path)?;
+    if whole {
         return Ok(None);
     }
     let reverse = area == ChangeArea::Staged;
-    let created = !reverse && matches!(found.old, Place::Nowhere);
-    let mut patch = header(found.path.as_ref(), created.then_some(mode));
+    let created = !reverse && matches!(file.found.old, Place::Nowhere);
+    let mut patch = header(file.found.path.as_ref(), created.then_some(file.mode));
     let mut shift = 0;
-    for hunk in &hunks {
+    for hunk in &file.hunks {
         let part = partial_hunk(hunk, &selected, reverse, &mut shift);
         patch.extend(part.ok_or_else(whole_only)?);
     }
     Ok(Some(patch))
+}
+
+/// A file on disk, as it is and without the `selected` lines of its diff that is not staged. `None`
+/// when the file is to be put back whole.
+pub fn without_lines(
+    mut repo: gix::Repository,
+    terminal: Terminal,
+    path: &str,
+    selected: &[DiffLine],
+) -> Result<Option<WithoutLines>, ReadError> {
+    make_safe(&mut repo, terminal)?;
+    let file = Splittable::read(&repo, ChangeArea::Unstaged, path)?;
+    let (selected, whole) = file.select(selected, path)?;
+    // Only git knows how to write again a whole file; a new one becomes empty.
+    if whole && file.found.status != ChangeStatus::Added {
+        return Ok(None);
+    }
+    let whole_only = || ReadError::NotSplittable(path.to_owned());
+    if file.found.status == ChangeStatus::Deleted {
+        return Err(whole_only());
+    }
+    let place = Disk::new(&repo)?.file(file.found.path.as_ref())?;
+    let before = std::fs::read(place).map_err(backend)?;
+    let after = lines_out(&before, &file.new, &file.hunks, &selected).ok_or_else(whole_only)?;
+    Ok(Some(WithoutLines { before, after }))
 }
 
 /// Mode of an ordinary file; none for a link or a submodule.

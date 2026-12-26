@@ -129,6 +129,7 @@ impl UndoKind {
             | GitAction::DeleteRemoteBranch { .. }
             | GitAction::StashDrop { .. }
             | GitAction::Discard { .. }
+            | GitAction::DiscardLines { .. }
             | GitAction::RemoveSubmodule { .. } => None,
             // Undone with the action it goes on with, or already an undo.
             GitAction::Abort(_)
@@ -302,7 +303,7 @@ impl RepoView {
                 });
                 return;
             }
-            GitAction::Discard { .. } => {
+            GitAction::Discard { .. } | GitAction::DiscardLines { .. } => {
                 if !kept.discarded.is_empty() {
                     self.last_action = Some(LastAction::Discard(kept.discarded));
                 }
@@ -392,7 +393,9 @@ impl RepoView {
                 matches!(last, LastAction::Branch { .. })
             }
             (GitAction::StashDrop { .. }, last) => matches!(last, LastAction::Stash { .. }),
-            (GitAction::Discard { .. }, last) => matches!(last, LastAction::Discard(_)),
+            (GitAction::Discard { .. } | GitAction::DiscardLines { .. }, last) => {
+                matches!(last, LastAction::Discard(_))
+            }
             (GitAction::RemoveSubmodule { .. }, last) => matches!(last, LastAction::Submodule(_)),
             (_, LastAction::Moved(undoable)) => match action {
                 GitAction::Continue(

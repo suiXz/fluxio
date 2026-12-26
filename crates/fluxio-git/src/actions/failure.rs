@@ -52,6 +52,8 @@ pub enum GitProblem {
     ChangedSince(Vec<String>),
     /// Files changed on the same lines since they were discarded.
     DiscardedSince(Vec<String>),
+    /// The file was written while the lines to discard were being chosen.
+    WrittenMeanwhile,
     /// New files, not shown before, that a hard reset would replace for good.
     FilesInTheWay(Vec<String>),
     /// Files added without their content: git cannot put them aside.

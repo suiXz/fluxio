@@ -783,3 +783,35 @@ fn a_discard_that_cannot_come_back_is_shown(cx: &mut TestAppContext) {
     assert_eq!(copied.as_deref(), Some("changed"));
     assert_eq!(fixture.label(cx, "discarded-lines"), None);
 }
+
+#[gpui_kit::test]
+fn a_hunk_then_a_line_are_discarded_and_brought_back(cx: &mut TestAppContext) {
+    let fixture = open_two_hunks(cx);
+    let file = fixture.demo.join("README.md");
+    let read = || std::fs::read_to_string(&file).unwrap();
+    let before = read();
+    fixture.click(cx, ("discard-hunk", 0usize));
+    let text = fixture.label(cx, "prompt-text").unwrap();
+    let effect = "README.md: 1 added line goes away, 1 removed line comes back.";
+    assert!(text.starts_with(effect), "{text}");
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(read(), before.replace("FIRST", "first"));
+    let title = fixture.label(cx, ("notification-title", 0usize));
+    assert_eq!(title.as_deref(), Some("Hunk discarded"));
+    fixture.click(cx, ("notification-undo", 0usize));
+    assert_eq!(read(), before);
+    // It is over the bar of the lines.
+    fixture.click(cx, ("notification-close", 1usize));
+    let end = (0..40usize)
+        .find(|row| fixture.label(cx, ("diff-line", *row)).as_deref() == Some("END"))
+        .unwrap();
+    fixture.click(cx, ("diff-line", end));
+    fixture.click(cx, "discard-lines");
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(read(), before.replace("END\n", ""));
+    // A staged file only leaves the index.
+    fixture.click(cx, "stage-all");
+    fixture.click(cx, ("staged-file", 0usize));
+    assert!(fixture.label(cx, ("take-hunk", 0usize)).is_some());
+    assert_eq!(fixture.label(cx, ("discard-hunk", 0usize)), None);
+}

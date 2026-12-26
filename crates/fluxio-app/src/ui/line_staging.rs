@@ -6,7 +6,8 @@ use fluxio_core::{ChangeArea, ChangeStatus, DiffLine, LineKind};
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, ElementId, SharedString, TestSupportExt, div, prelude::*,
+    AnyElement, App, ClickEvent, Context, ElementId, SharedString, TestSupportExt, Window, div,
+    prelude::*,
 };
 use rust_i18n::t;
 
@@ -127,12 +128,16 @@ impl RepoView {
 
     /// Stages the selected lines of the open diff, or unstages them.
     pub fn take_selected_lines(&mut self, cx: &mut Context<Self>) {
+        self.take_lines(self.selected_lines(), cx);
+    }
+
+    pub(super) fn selected_lines(&self) -> Vec<DiffLine> {
         let Some(doc) = self.diff_document() else {
-            return;
+            return Vec::new();
         };
         let lines = self.line_selection.lines.iter();
         let lines = lines.filter_map(|&(h, l)| doc.diff.hunks.get(h)?.lines.get(l).cloned());
-        self.take_lines(lines.collect(), cx);
+        lines.collect()
     }
 
     /// Stages or unstages one line; a selected line takes the whole selection along.
@@ -233,7 +238,8 @@ pub(super) fn hunk_button(
     hunk: usize,
     cx: &Context<RepoView>,
 ) -> Option<AnyElement> {
-    let text = match view.splittable_area()? {
+    let area = view.splittable_area()?;
+    let text = match area {
         ChangeArea::Unstaged => t!("lines.stage_hunk"),
         ChangeArea::Staged => t!("lines.unstage_hunk"),
     };
@@ -244,17 +250,39 @@ pub(super) fn hunk_button(
         cx,
         move |view, _, cx| view.take_hunk(hunk, cx),
     );
+    let discard = (area == ChangeArea::Unstaged).then(|| {
+        let ask = move |view: &mut RepoView, window: &mut Window, cx: &mut Context<RepoView>| {
+            view.ask_discard_hunk(hunk, window, cx)
+        };
+        discard_button(("discard-hunk", hunk).into(), ask, cx)
+    });
     let theme = cx.theme();
     // Stands out on the gray of the header.
-    let frame = div()
-        .rounded(zoomed(skin(cx).button_radius))
-        .bg(theme.background);
+    let frame = || {
+        div()
+            .rounded(zoomed(skin(cx).button_radius))
+            .bg(theme.background)
+    };
     Some(
-        frame
-            .text_color(theme.foreground)
-            .child(button)
+        div()
+            .flex_none()
+            .flex()
+            .gap_1()
+            .children(discard.map(|button| frame().child(button)))
+            .child(frame().text_color(theme.foreground).child(button))
             .into_any_element(),
     )
+}
+
+fn discard_button(
+    id: ElementId,
+    ask: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
+    cx: &Context<RepoView>,
+) -> AnyElement {
+    let text = t!("discard.some.button");
+    let button = small_button(id, text.to_string(), text.into_owned(), cx, ask);
+    let red = div().text_color(cx.theme().danger);
+    red.child(button).into_any_element()
 }
 
 /// Bar under the diff while lines are selected.
@@ -268,6 +296,13 @@ pub(super) fn selection_bar(view: &RepoView, cx: &Context<RepoView>) -> Option<A
         ChangeArea::Unstaged => t!("lines.stage"),
         ChangeArea::Staged => t!("lines.unstage"),
     };
+    let discard = (area == ChangeArea::Unstaged).then(|| {
+        discard_button(
+            "discard-lines".into(),
+            |view, window, cx| view.ask_discard_selected(window, cx),
+            cx,
+        )
+    });
     let form = if count == 1 { "one" } else { "other" };
     let selected = t!(format!("lines.selected.{form}"), count = count).into_owned();
     let button = small_button(
@@ -291,7 +326,7 @@ pub(super) fn selection_bar(view: &RepoView, cx: &Context<RepoView>) -> Option<A
             .border_t_1()
             .border_color(border(cx))
             .child(selected)
-            .child(button)
+            .child(div().flex().gap_1().children(discard).child(button))
             .into_any_element(),
     )
 }

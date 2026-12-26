@@ -3,7 +3,8 @@ use std::sync::atomic::AtomicBool;
 use crate::commit::{Commit, CommitDetails, CommitId};
 use crate::conflict::ConflictFile;
 use crate::diff::{
-    ChangeArea, DiffLine, FileBlame, FileChange, FileDiff, FileRevision, WorkingChanges,
+    ChangeArea, DiffLine, FileBlame, FileChange, FileDiff, FileRevision, WithoutLines,
+    WorkingChanges,
 };
 use crate::operation::Operation;
 use crate::rebase::RebasePlan;
@@ -131,4 +132,11 @@ pub trait RepositoryReader: Send + Sync {
         path: &str,
         selected: &[DiffLine],
     ) -> Result<Option<Vec<u8>>, ReadError>;
+    /// A file on disk without some lines of its diff that is not staged, given as that diff shows
+    /// them. `None` when git has to put the whole file back.
+    fn without_lines(
+        &self,
+        path: &str,
+        selected: &[DiffLine],
+    ) -> Result<Option<WithoutLines>, ReadError>;
 }

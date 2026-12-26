@@ -3,8 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+use fluxio_core::WithoutLines;
 use fluxio_git::actions::{Git, GitAction, GitProblem};
-use fluxio_git::discard::Discarded;
+use fluxio_git::discard::{Discarded, DiscardedPart};
 use fluxio_git::programs::TerminalEnv;
 use fluxio_testkit::git;
 
@@ -224,4 +225,32 @@ fn line_endings_changed_by_git_come_back_as_they_were() {
     let kept = f.discard(&["a.txt"], &[]);
     f.bring_back(kept).unwrap();
     assert_eq!(f.read("a.txt").unwrap(), mixed);
+}
+
+#[test]
+fn discarded_lines_come_back_beside_what_was_written_since() {
+    let f = open();
+    let edited = LINES.replace('2', "two").replace('8', "eight");
+    f.write("a.txt", &edited);
+    let discard = |f: &Fixture| {
+        let action = GitAction::DiscardLines {
+            path: "a.txt".into(),
+            content: WithoutLines {
+                before: edited.clone().into_bytes(),
+                after: LINES.replace('8', "eight").into_bytes(),
+            },
+            part: DiscardedPart::Hunk,
+        };
+        f.git().run_keeping(&action, &AtomicBool::new(false))
+    };
+    let kept = discard(&f).unwrap().discarded;
+    assert_eq!(f.read("a.txt").unwrap(), LINES.replace('8', "eight"));
+    f.write("a.txt", LINES.replace('8', "huit"));
+    f.bring_back(kept).unwrap();
+    let both = LINES.replace('2', "two").replace('8', "huit");
+    assert_eq!(f.read("a.txt").unwrap(), both);
+    // The lines to discard were chosen in another version of the file.
+    let refused = discard(&f).unwrap_err().problem;
+    assert_eq!(refused, Some(GitProblem::WrittenMeanwhile));
+    assert_eq!(f.read("a.txt").unwrap(), both);
 }

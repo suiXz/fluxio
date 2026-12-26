@@ -166,7 +166,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Detach { tag, .. } => t!("branch.failed.switch", name = tag),
         GitAction::Stage { .. } | GitAction::Patch { reverse: false, .. } => t!("stage.failed"),
         GitAction::Unstage { .. } | GitAction::Patch { .. } => t!("unstage.failed"),
-        GitAction::Discard { .. } => t!("discard.failed"),
+        GitAction::Discard { .. } | GitAction::DiscardLines { .. } => t!("discard.failed"),
         GitAction::Commit { .. } => t!("commit.failed"),
         GitAction::Amend { .. } => t!("commit.amend.failed"),
         GitAction::StashPush { .. } => t!("stash.push.failed"),

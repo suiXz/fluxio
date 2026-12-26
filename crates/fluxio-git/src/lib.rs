@@ -40,6 +40,7 @@ mod tracking;
 mod walk;
 mod watched_folders;
 mod watcher;
+mod without_lines;
 mod working;
 mod worktree;
 
@@ -53,7 +54,8 @@ pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 use fluxio_core::{
     ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, FileBlame, FileChange,
     FileDiff, FileRevision, GitRef, Head, Operation, ReadError, RebasePlan, ReflogEntry, Remote,
-    RepositoryReader, Submodule, SubmoduleLog, TagInfo, Tracking, WorkingChanges, Worktree,
+    RepositoryReader, Submodule, SubmoduleLog, TagInfo, Tracking, WithoutLines, WorkingChanges,
+    Worktree,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -252,5 +254,13 @@ impl RepositoryReader for GixRepository {
         selected: &[DiffLine],
     ) -> Result<Option<Vec<u8>>, ReadError> {
         working::partial_patch(self.local(), &|| self.terminal(), area, path, selected)
+    }
+
+    fn without_lines(
+        &self,
+        path: &str,
+        selected: &[DiffLine],
+    ) -> Result<Option<WithoutLines>, ReadError> {
+        working::without_lines(self.local(), &|| self.terminal(), path, selected)
     }
 }
