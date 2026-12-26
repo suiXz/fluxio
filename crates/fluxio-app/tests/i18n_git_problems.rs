@@ -12,6 +12,15 @@ fn problems() -> Vec<GitProblem> {
         server: server(user),
         writes,
     };
+    let left_out = |files: &[&str], missing| GitProblem::LargeFilesLeftOut {
+        files: files.iter().map(|file| file.to_string()).collect(),
+        missing,
+    };
+    let not_sent = |can_add| GitProblem::LargeFilesNotSent {
+        remote: "origin".into(),
+        files: vec![],
+        can_add,
+    };
     vec![
         GitProblem::InvalidName("a..b".into()),
         GitProblem::HeadMoved,
@@ -53,6 +62,12 @@ fn problems() -> Vec<GitProblem> {
         },
         GitProblem::KeyChanged(server(None)),
         GitProblem::WrongPassphrase,
+        left_out(&["a.psd"], true),
+        left_out(&["a.psd", "b.psd"], true),
+        left_out(&["a.psd"], false),
+        left_out(&["a.psd", "b.psd"], false),
+        not_sent(true),
+        not_sent(false),
         GitProblem::CannotRun("git".into(), "not found".into()),
     ]
 }
@@ -99,6 +114,12 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
             "example.test accepted none of your SSH keys, nor a password.",
             "The key of example.test has changed: it is not the one your computer knows. Nothing was sent. The server may have been reinstalled, or somebody pretends to be it. If its administrator confirms the change, run this command, then try again:",
             "This is not the passphrase of the SSH key that signs your commits. Nothing was changed.",
+            "a.psd is not on the LFS server. Ask the person who added it to push again.",
+            "These files are not on the LFS server. Ask the person who added them to push again.",
+            "a.psd could not be downloaded from the LFS server.",
+            "These files could not be downloaded from the LFS server.",
+            "Your pre-push hook does not call Git LFS: these files were not sent. “Add the Line” makes it call Git LFS, and sends them.",
+            "Your pre-push hook does not call Git LFS: these files were not sent. For the next times, add git lfs pre-push to it.",
             "Cannot run git: not found",
         ]
     );

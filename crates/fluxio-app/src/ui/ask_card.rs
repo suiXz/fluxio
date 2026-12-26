@@ -6,8 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fluxio_core::{HIDDEN_SECRET, is_token};
-use fluxio_git::actions::GitFailure;
+use fluxio_git::actions::{GitFailure, GitProblem};
 use fluxio_git::ask::{Answer, Asked, News, Published, Question, Work};
+use fluxio_git::large_files::LargeFile;
 use fluxio_git::programs::TerminalEnv;
 use fluxio_git::server::{Server, keeps_logins};
 use futures::channel::oneshot;
@@ -28,6 +29,7 @@ use super::{form, icons, zoomed};
 use crate::host::System;
 use crate::i18n::edit_menu;
 use crate::keeping::{Place, forget_answers, keep, recall};
+use crate::model::format::size_text;
 use crate::settings::{Settings, change_settings, settings_dir};
 use crate::vault::vault;
 
@@ -50,6 +52,11 @@ pub(super) trait Asks: Sized + 'static {
 
     /// The card has just come, or gone: the window has its keyboard and its tabs to look after.
     fn ask_changed(&mut self, cx: &mut Context<Self>);
+
+    /// Git LFS has come this far with a file.
+    fn large_file(&mut self, file: LargeFile, cx: &mut Context<Self>);
+    /// Git ends without some large files.
+    fn left_out(&mut self, problem: GitProblem);
 
     /// The user does not answer: what asked has to stop.
     fn give_up(&mut self, cx: &mut Context<Self>);
@@ -93,6 +100,12 @@ pub(super) async fn follow<V: Asks, T: Send + 'static, P: Send + 'static>(
             Some(News::Progress(how_far)) => {
                 let _ = view.update(cx, |view, cx| progress(view, how_far, cx));
             }
+            Some(News::LargeFile(file)) => {
+                let _ = view.update(cx, |view, cx| view.large_file(file, cx));
+            }
+            Some(News::LeftOut(problem)) => {
+                let _ = view.update(cx, |view, _| view.left_out(problem));
+            }
             Some(News::Asked(asked)) => ask(asked, view, &reason, &mut typed, cx).await,
             Some(News::Ended(result)) => {
                 if result
@@ -108,6 +121,17 @@ pub(super) async fn follow<V: Asks, T: Send + 'static, P: Send + 'static>(
             None => return Err(GitFailure::default()),
         }
     }
+}
+
+/// `film.mov, 12.0 MiB of 86.0 MiB`, for a file on its way.
+pub(super) fn large_file_text(file: &LargeFile) -> String {
+    let name = file.path.rsplit('/').next().unwrap_or(&file.path);
+    let (done, size) = (size_text(file.done), size_text(file.size));
+    match file.is_sent {
+        true => t!("lfs.sending", name = name, done = done, size = size),
+        false => t!("lfs.receiving", name = name, done = done, size = size),
+    }
+    .into_owned()
 }
 
 /// Shows a card until it is answered, or not waited for any more.

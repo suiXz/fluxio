@@ -22,7 +22,9 @@ use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
 use super::theme::{muted_on, selection, skin};
 use super::{PANEL_PADDING, scrolling, selection_panel, working, zoomed};
-use crate::model::format::{display_summary, full_date, initials, short_tag_message, tagged_by};
+use crate::model::format::{
+    display_summary, full_date, initials, short_tag_message, size_text, tagged_by,
+};
 use crate::model::search::is_found;
 use crate::open_with::{AppKind, containing_folder, current_app, working_file};
 
@@ -499,6 +501,12 @@ pub(super) fn change_row(
                     .child(t!("working.conflict")),
             )
         })
+        .when_some(change.lfs, |row, sizes| {
+            let size = sizes.new.or(sizes.old).map(size_text);
+            let id = ElementId::Name(format!("lfs:{}", change.path).into());
+            row.child(lfs_mark(id, cx))
+                .children(size.map(|size| div().text_xs().text_color(muted).child(size)))
+        })
         .when(!change.is_binary && !conflict, |row| {
             row.child(
                 div()
@@ -546,6 +554,20 @@ pub(super) fn change_row(
             .map(|menu| open_entries(menu, &root, &menu_path, cx))
         })
         .into_any_element()
+}
+
+/// Says that Git LFS keeps a file.
+pub(super) fn lfs_mark(id: ElementId, cx: &App) -> impl IntoElement {
+    div()
+        .id(id)
+        .test_support()
+        .flex_none()
+        .px(zoomed(7.))
+        .rounded_full()
+        .bg(cx.theme().primary.opacity(0.18))
+        .text_xs()
+        .font_weight(FontWeight::SEMIBOLD)
+        .child("LFS")
 }
 
 /// Entries opening the file as it is on disk, for the applications found on this computer.

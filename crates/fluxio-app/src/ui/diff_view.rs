@@ -1,24 +1,28 @@
+use std::borrow::Cow;
 use std::ops::Range;
 use std::rc::Rc;
 
 use fluxio_core::{
-    CommitId, DiffLine, FileDiff, LineEnding, LineKind, RepositoryReader, SubmoduleLog,
+    CommitId, DiffLine, FileDiff, LfsSizes, LineEnding, LineKind, RepositoryReader, SubmoduleLog,
 };
+use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::ContextMenuExt;
-use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, v_virtual_list};
+use gpui_kit::component::{ActiveTheme, Icon, VirtualListScrollHandle, v_virtual_list};
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, ElementId, HighlightStyle, Hsla, SharedString, TestSupportExt,
-    Window, combine_highlights, div, point, prelude::*, px, size,
+    AnyElement, App, ClickEvent, Context, ElementId, FontWeight, HighlightStyle, Hsla,
+    SharedString, TestSupportExt, Window, combine_highlights, div, point, prelude::*, px, size,
 };
 use rust_i18n::t;
 
 use super::code_selection::{code_menu, code_text, code_view, starts_selection};
+use super::detail_panel::lfs_mark;
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::line_staging::{LinePosition, hunk_button, margin_button, selection_bar};
 use super::repo_view::RepoView;
 use super::theme::{code_font, rgb_hex, skin};
 use super::{scrolling, zoomed};
 use crate::model::diff_rows::{changed_words, pair_lines};
+use crate::model::format::size_text;
 use crate::model::search::find_ranges;
 use crate::model::text_selection::Pane;
 use crate::settings::DiffLayout;
@@ -274,6 +278,9 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
     };
     view.code_selection.start_frame();
     let has_history = view.file_origin(path).is_some();
+    let is_lfs = view
+        .diff_document()
+        .is_some_and(|doc| doc.diff.lfs.is_some());
     let header = div()
         .h(zoomed(HEADER_HEIGHT))
         .px(zoomed(12.))
@@ -288,6 +295,9 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .text_ellipsis_start()
                 .child(path.to_owned()),
         )
+        .when(is_lfs, |header| {
+            header.child(lfs_mark("diff-lfs-mark".into(), cx))
+        })
         .when(has_history && view.file_history().is_none(), |header| {
             let path = path.to_owned();
             header.child(button(
@@ -335,6 +345,12 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
             .child(t!("status.loading"))
             .into_any_element(),
         Some(doc) if doc.submodule.is_some() => submodule_summary(path, doc, cx),
+        Some(DiffDocument {
+            diff: FileDiff {
+                lfs: Some(sizes), ..
+            },
+            ..
+        }) => lfs_sizes(*sizes, cx),
         Some(doc) if doc.diff.is_binary => div()
             .id("diff-binary")
             .test_support()
@@ -394,6 +410,37 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .child(header)
         .child(body)
         .children(selection_bar(view, cx))
+        .into_any_element()
+}
+
+/// The size of a file kept by Git LFS, before and after.
+fn lfs_sizes(sizes: LfsSizes, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let shown = |size: Option<u64>| size.map_or("—".to_owned(), size_text);
+    let side = |name: Cow<'static, str>, size: Option<u64>| {
+        div()
+            .text_center()
+            .child(div().text_xs().text_color(muted).child(name))
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(shown(size)),
+            )
+    };
+    div()
+        .id("diff-lfs")
+        .test_support()
+        .aria_label(format!("{} → {}", shown(sizes.old), shown(sizes.new)))
+        .py(zoomed(48.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(zoomed(22.))
+        .font_family(cx.theme().font_family.clone())
+        .child(side(t!("diff.before"), sizes.old))
+        .child(Icon::new(IconName::ArrowRight).text_color(muted))
+        .child(side(t!("diff.after"), sizes.new))
         .into_any_element()
 }
 

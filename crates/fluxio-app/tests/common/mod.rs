@@ -150,6 +150,7 @@ pub fn with_git(cx: &mut App) {
     use fluxio_git::programs::{GitProgram, GitPrograms};
     cx.set_global(fluxio_app::git_choice::GitSearch {
         find: std::sync::Arc::new(|_| GitPrograms {
+            lfs: None,
             programs: vec![GitProgram {
                 path: "git".into(),
                 version: "test".into(),

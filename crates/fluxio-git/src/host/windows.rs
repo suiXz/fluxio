@@ -17,6 +17,8 @@ use crate::watched_folders::is_folder;
 
 /// File name of git.
 pub const GIT: &str = "git.exe";
+/// File name of Git LFS.
+pub const GIT_LFS: &str = "git-lfs.exe";
 
 /// `CREATE_NO_WINDOW`: a console would flash at each git command.
 const NO_WINDOW: u32 = 0x0800_0000;

@@ -95,6 +95,21 @@ fn escape_closes_the_diff(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_file_kept_by_git_lfs_shows_its_sizes(cx: &mut TestAppContext) {
+    let pointer = |size: u64| {
+        let start = "version https://git-lfs.github.com/spec/v1\noid sha256:4d7a";
+        format!("{start}\nsize {size}\n").into_bytes()
+    };
+    let (_dir, handle, _view) = repo_with_change(cx, &pointer(3 << 20), &pointer(5 << 20));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("diff-lfs-mark").visible());
+        assert_eq!(window.find("diff-lfs").label(), Some("3.0 MiB → 5.0 MiB"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn binary_file_shows_a_notice(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, view) = open_demo(cx);
     let row = row_of(cx, &view, "Add logo");
@@ -140,6 +155,7 @@ fn change_hunk() -> fluxio_core::FileDiff {
         path: "app.php".into(),
         old_path: None,
         is_binary: false,
+        lfs: None,
         hunks: vec![Hunk {
             old_start: 1,
             old_lines: 2,

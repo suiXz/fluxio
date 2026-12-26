@@ -10,7 +10,7 @@ use fluxio_app::settings::{Appearance, Language, Settings, SettingsDir, SkinName
 use fluxio_app::ui::settings_window::open_settings;
 use fluxio_app::ui::workspace::open_workspace_window;
 use fluxio_app::ui::{actions, theme};
-use fluxio_git::programs::{GitProgram, GitPrograms};
+use fluxio_git::programs::{GitLfs, GitProgram, GitPrograms};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, OperatingSystem, TestAppContext};
 
@@ -54,6 +54,11 @@ fn launch(
                 let gits = gits.lock().unwrap();
                 let paths = gits.iter().map(PathBuf::from);
                 GitPrograms {
+                    // Only the app comes with one.
+                    lfs: gits.contains(&BUNDLED).then(|| GitLfs {
+                        version: "3.8.1".into(),
+                        is_bundled: true,
+                    }),
                     programs: paths
                         .chain(picked.map(Path::to_path_buf))
                         .filter(|path| !path.starts_with("/gone"))
@@ -546,6 +551,8 @@ fn the_git_of_the_app_is_chosen_in_settings_and_follows_the_app(cx: &mut TestApp
     let settings = fixture.settings_window(cx, 2);
     let version = program(Path::new(BUNDLED)).version;
     let name = format!("{version}, included in Fluxio");
+    let lfs = settings.label(cx, "settings-lfs");
+    assert_eq!(lfs.as_deref(), Some("3.8.1, included in Fluxio"));
     choose_in_menu(cx, settings.0, "settings-git", &name);
     assert_eq!(fixture.settings().git, Some(BUNDLED.into()));
     drop(fixture);

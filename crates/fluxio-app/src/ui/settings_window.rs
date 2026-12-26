@@ -1,6 +1,6 @@
 //! The settings window: one at a time, opened with ⌘,.
 
-use fluxio_git::programs::{GitProgram, is_bundled};
+use fluxio_git::programs::is_bundled;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
@@ -329,6 +329,7 @@ impl SettingsView {
                 [git_row(cx)]
                     .into_iter()
                     .chain(self.identity_row(cx))
+                    .chain([lfs_row(cx)])
                     .collect(),
                 vec![submodules_row(cx), worktree_row(cx)],
             ],
@@ -448,8 +449,8 @@ fn other() -> Entry {
     }
 }
 
-fn bundled_name(git: &GitProgram) -> SharedString {
-    let name = t!("settings.git.bundled", version = git.version);
+fn bundled_name(version: &str) -> SharedString {
+    let name = t!("settings.git.bundled", version = version);
     name.into_owned().into()
 }
 
@@ -458,7 +459,7 @@ fn git_row(cx: &App) -> AnyElement {
     let entries = known.programs().unwrap_or_default().iter().map(|program| {
         let path = program.path.display().to_string();
         let name = match is_bundled(&program.path) {
-            true => bundled_name(program),
+            true => bundled_name(&program.version),
             false => format!("{} — {path}", program.version).into(),
         };
         Entry {
@@ -468,7 +469,7 @@ fn git_row(cx: &App) -> AnyElement {
     });
     let current = current_git(cx);
     let shown: SharedString = match &current {
-        Some(git) if is_bundled(&git.path) => bundled_name(git),
+        Some(git) if is_bundled(&git.path) => bundled_name(&git.version),
         Some(git) => git.version.clone().into(),
         None if known.programs().is_none() => t!("setup.searching").into_owned().into(),
         None => t!("settings.git.none").into_owned().into(),
@@ -487,6 +488,28 @@ fn git_row(cx: &App) -> AnyElement {
         false => git.path.display().to_string().into(),
     });
     form::row(t!("settings.git.label"), place, control, cx)
+}
+
+fn lfs_row(cx: &App) -> AnyElement {
+    let known = known_gits(cx);
+    let shown: SharedString = match known.lfs() {
+        Some(lfs) if lfs.is_bundled => bundled_name(&lfs.version),
+        Some(lfs) => lfs.version.clone().into(),
+        None if known.programs().is_none() => t!("setup.searching").into_owned().into(),
+        None => t!("settings.lfs.none").into_owned().into(),
+    };
+    let note = match known.lfs() {
+        Some(_) => t!("settings.lfs.note"),
+        None => t!("settings.lfs.none_note"),
+    };
+    let shown = div()
+        .id("settings-lfs")
+        .test_support()
+        .aria_label(shown.clone())
+        .text_color(cx.theme().muted_foreground)
+        .child(shown);
+    let note = Some(note.into_owned().into());
+    form::row(t!("settings.lfs.label"), note, shown, cx)
 }
 
 fn submodules_row(cx: &App) -> AnyElement {

@@ -13,6 +13,8 @@ mod host;
 pub mod identity;
 pub mod ignore;
 mod ignored;
+pub mod large_files;
+mod lfs;
 mod operation;
 mod partial_stash;
 mod process;
@@ -36,7 +38,6 @@ mod watcher;
 mod working;
 mod worktree;
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -108,10 +109,9 @@ impl GixRepository {
         host::canonical(&dir).unwrap_or(dir)
     }
 
-    /// Where the terminal looks for programs.
-    fn search_path(&self) -> Option<OsString> {
+    fn terminal(&self) -> TerminalEnv {
         let known = self.terminal.clone();
-        known.unwrap_or_else(programs::terminal_env).path
+        known.unwrap_or_else(programs::terminal_env)
     }
 
     fn local(&self) -> gix::Repository {
@@ -137,7 +137,7 @@ impl RepositoryReader for GixRepository {
     }
 
     fn submodules(&self) -> Result<Vec<Submodule>, ReadError> {
-        submodule::submodules(&self.local(), &|| self.search_path())
+        submodule::submodules(&self.local(), &|| self.terminal())
     }
 
     fn submodule_log(
@@ -229,15 +229,15 @@ impl RepositoryReader for GixRepository {
 
     fn get_ready(&self) {
         // The terminal answers here, if a filter of the user needs its search path.
-        let _ = working::make_safe(&mut self.local(), &|| self.search_path());
+        let _ = working::make_safe(&mut self.local(), &|| self.terminal());
     }
 
     fn working_changes(&self) -> Result<WorkingChanges, ReadError> {
-        working::changes(self.local(), &|| self.search_path())
+        working::changes(self.local(), &|| self.terminal())
     }
 
     fn working_file_diff(&self, area: ChangeArea, path: &str) -> Result<FileDiff, ReadError> {
-        working::file_diff(self.local(), &|| self.search_path(), area, path)
+        working::file_diff(self.local(), &|| self.terminal(), area, path)
     }
 
     fn partial_patch(
@@ -246,6 +246,6 @@ impl RepositoryReader for GixRepository {
         path: &str,
         selected: &[DiffLine],
     ) -> Result<Option<Vec<u8>>, ReadError> {
-        working::partial_patch(self.local(), &|| self.search_path(), area, path, selected)
+        working::partial_patch(self.local(), &|| self.terminal(), area, path, selected)
     }
 }

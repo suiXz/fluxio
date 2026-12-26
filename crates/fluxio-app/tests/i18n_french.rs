@@ -51,6 +51,7 @@ fn french_texts_match_the_current_interface() {
         additions: 1,
         deletions: 0,
         is_binary: false,
+        lfs: None,
     };
     apply_language(Language::Fr);
     assert_eq!(relative_date(at(T), T + 30), "à l'instant");

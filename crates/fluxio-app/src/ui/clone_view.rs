@@ -8,6 +8,7 @@ use fluxio_core::{has_password, without_secrets};
 use fluxio_git::actions::{GitFailure, GitProblem};
 use fluxio_git::ask::Work;
 use fluxio_git::create::{CloneProgress, CloneRequest, CloneStage, Creator};
+use fluxio_git::large_files::LargeFile;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
     Context, Entity, EventEmitter, FocusHandle, Subscription, Task, TestSupportExt, Window, div,
@@ -15,7 +16,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::ask_card::{self, AskCard, Asks, asker, copyable, forget_key, reason};
+use super::ask_card::{self, AskCard, Asks, asker, copyable, forget_key, large_file_text, reason};
 use super::branch_actions::{Look, button};
 use super::notifications::home_path;
 use super::settings_window::open_connections;
@@ -31,8 +32,13 @@ const WIDTH: f32 = 480.0;
 /// What a clone asks of the window around it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CloneEvent {
-    /// The repository is there; `missing` says why its submodules are not.
-    Done { missing: Option<String> },
+    /// The repository is there.
+    Done {
+        /// Why its submodules are not.
+        missing: Option<String>,
+        /// The large files that are not.
+        left_out: Option<GitProblem>,
+    },
     /// Another address or folder is wanted.
     Edit,
     /// The clone was stopped, or its failure was read.
@@ -64,6 +70,9 @@ struct CloneFailure {
 pub struct CloneView {
     request: CloneRequest,
     state: State,
+    /// What Git LFS is receiving.
+    large_file: Option<LargeFile>,
+    left_out: Option<GitProblem>,
     /// The user wants to leave: they must say whether to stop the clone.
     leaving: bool,
     cancelled: Arc<AtomicBool>,
@@ -88,6 +97,8 @@ impl CloneView {
         let mut view = Self {
             request,
             state: State::Stopping,
+            large_file: None,
+            left_out: None,
             leaving: false,
             cancelled: Arc::default(),
             ask: None,
@@ -192,6 +203,7 @@ impl CloneView {
 
     fn follow(&mut self, progress: CloneProgress, cx: &mut Context<Self>) {
         if matches!(self.state, State::Running(_)) {
+            self.large_file = None;
             self.state = State::Running(progress);
             cx.notify();
         }
@@ -199,10 +211,14 @@ impl CloneView {
 
     fn end(&mut self, result: Result<(), GitFailure>, cx: &mut Context<Self>) {
         match result {
-            Ok(()) => cx.emit(CloneEvent::Done { missing: None }),
+            Ok(()) => cx.emit(CloneEvent::Done {
+                missing: None,
+                left_out: self.left_out.take(),
+            }),
             Err(_) if self.cancelled.load(Ordering::Relaxed) => cx.emit(CloneEvent::Close),
             Err(failure) if failure.done => cx.emit(CloneEvent::Done {
                 missing: Some(failure.message),
+                left_out: self.left_out.take(),
             }),
             Err(failure) => {
                 let problem = failure.problem.as_ref();
@@ -235,7 +251,15 @@ impl CloneView {
 
     fn render_running(&self, progress: &CloneProgress, cx: &mut Context<Self>) -> gpui_kit::Div {
         let (track, bar) = (cx.theme().muted, cx.theme().primary);
-        let stage = stage_name(progress);
+        let file = self.large_file.as_ref();
+        let stage = file.map_or_else(|| stage_name(progress), large_file_text);
+        let progress = match file {
+            Some(file) => &CloneProgress {
+                percent: Some((file.done * 100 / file.size.max(1)) as u8),
+                ..Default::default()
+            },
+            None => progress,
+        };
         let percent = progress.percent.map(|n| t!("clone.percent", percent = n));
         let received = progress.received.map(size_text);
         let numbers = [percent.map(|text| text.into_owned()), received];
@@ -463,6 +487,15 @@ impl Asks for CloneView {
     fn ask_changed(&mut self, cx: &mut Context<Self>) {
         cx.emit(CloneEvent::Asks);
         cx.notify();
+    }
+
+    fn large_file(&mut self, file: LargeFile, cx: &mut Context<Self>) {
+        self.large_file = Some(file);
+        cx.notify();
+    }
+
+    fn left_out(&mut self, problem: GitProblem) {
+        self.left_out = Some(problem);
     }
 
     fn give_up(&mut self, cx: &mut Context<Self>) {

@@ -111,6 +111,16 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::WorktreeLocked(_) => t!("worktree.locked"),
         GitProblem::NoSuchWorktree(_) => t!("worktree.not_found"),
         GitProblem::OutsideRepository(_) => t!("submodule.outside"),
+        GitProblem::LargeFilesLeftOut { files, missing } => match (&files[..], missing) {
+            ([file], true) => t!("lfs.missing.one", name = file),
+            (_, true) => t!("lfs.missing.other"),
+            ([file], false) => t!("lfs.not_received.one", name = file),
+            (_, false) => t!("lfs.not_received.other"),
+        },
+        GitProblem::LargeFilesNotSent { can_add, .. } => match can_add {
+            true => t!("lfs.not_sent.can_add"),
+            false => t!("lfs.not_sent.by_hand"),
+        },
         GitProblem::EmptyUrl => t!("submodule.empty_url"),
         GitProblem::SubmoduleDirty(_) => t!("submodule.dirty"),
         GitProblem::AlreadyRepository(_) => t!("create.already_repository"),

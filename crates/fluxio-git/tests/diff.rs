@@ -27,6 +27,7 @@ fn change(path: &str, status: ChangeStatus, additions: u32, deletions: u32) -> F
         additions,
         deletions,
         is_binary: false,
+        lfs: None,
     }
 }
 

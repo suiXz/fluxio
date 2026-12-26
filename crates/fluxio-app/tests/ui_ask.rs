@@ -79,6 +79,7 @@ impl Fixture {
         let version = "test".into();
         let programs = vec![GitProgram { path, version }];
         let find = Arc::new(move |_: Option<&Path>| GitPrograms {
+            lfs: None,
             programs: programs.clone(),
             ..Default::default()
         });

@@ -1,11 +1,12 @@
 use fluxio_core::{
-    ChangeStatus, CommitDetails, CommitId, DiffLine, FileChange, FileDiff, Hunk, LineEnding,
-    LineKind, ReadError,
+    ChangeStatus, CommitDetails, CommitId, DiffLine, FileChange, FileDiff, Hunk, LfsSizes,
+    LineEnding, LineKind, ReadError,
 };
 use gix::diff::blob::{Algorithm, Diff, InternedInput};
 use gix::object::tree::EntryMode;
 
 use crate::convert::{backend, object_id, text};
+use crate::lfs;
 use crate::walk::read_commit;
 
 const CONTEXT_LINES: u32 = 3;
@@ -227,18 +228,33 @@ fn file_change(repo: &gix::Repository, raw: RawChange) -> Result<FileChange, Rea
     Ok(contents.change(raw.path, raw.old_path, raw.status))
 }
 
-/// Both versions of a file, as text; nothing for a binary file.
-pub(crate) struct Contents(Option<(String, String)>);
+/// Both versions of a file.
+pub(crate) enum Contents {
+    Text(String, String),
+    Lfs(LfsSizes),
+    Binary,
+}
 
 impl Contents {
     pub(crate) fn new(old: Vec<u8>, new: Vec<u8>) -> Self {
-        let is_binary = is_binary(&old) || is_binary(&new);
-        Self((!is_binary).then(|| (text(&old), text(&new))))
+        if lfs::pointed_size(&old)
+            .or(lfs::pointed_size(&new))
+            .is_some()
+        {
+            return Self::Lfs(LfsSizes {
+                old: lfs::size(&old),
+                new: lfs::size(&new),
+            });
+        }
+        match is_binary(&old) || is_binary(&new) {
+            true => Self::Binary,
+            false => Self::Text(text(&old), text(&new)),
+        }
     }
 
     /// A file that is not read, shown like a binary one.
     pub(crate) fn unreadable() -> Self {
-        Self(None)
+        Self::Binary
     }
 
     pub(crate) fn change(
@@ -247,27 +263,42 @@ impl Contents {
         old_path: Option<String>,
         status: ChangeStatus,
     ) -> FileChange {
-        let (additions, deletions) = self.0.as_ref().map_or((0, 0), |(old, new)| {
-            let input = InternedInput::new(old.as_str(), new.as_str());
-            let diff = line_diff(&input);
-            (diff.count_additions(), diff.count_removals())
-        });
+        let (additions, deletions) = match self {
+            Self::Text(old, new) => {
+                let input = InternedInput::new(old.as_str(), new.as_str());
+                let diff = line_diff(&input);
+                (diff.count_additions(), diff.count_removals())
+            }
+            _ => (0, 0),
+        };
         FileChange {
             path,
             old_path,
             status,
             additions,
             deletions,
-            is_binary: self.0.is_none(),
+            is_binary: !matches!(self, Self::Text(..)),
+            lfs: self.lfs(),
+        }
+    }
+
+    fn lfs(&self) -> Option<LfsSizes> {
+        match self {
+            Self::Lfs(sizes) => Some(*sizes),
+            _ => None,
         }
     }
 
     pub(crate) fn diff(&self, path: String, old_path: Option<String>) -> FileDiff {
-        let hunks = self.0.as_ref().map(|(old, new)| hunks(old, new));
+        let hunks = match self {
+            Self::Text(old, new) => Some(hunks(old, new)),
+            _ => None,
+        };
         FileDiff {
             path,
             old_path,
             is_binary: hunks.is_none(),
+            lfs: self.lfs(),
             hunks: hunks.unwrap_or_default(),
         }
     }

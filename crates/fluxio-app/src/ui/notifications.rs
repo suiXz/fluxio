@@ -22,6 +22,7 @@ use super::settings_window::open_connections;
 use super::theme::{code_font, skin};
 use super::zoomed;
 use crate::host::{System, home};
+use crate::i18n::explain_git_problem;
 use crate::model::snapshot::RepoSnapshot;
 
 const WIDTH: f32 = 340.0;
@@ -75,6 +76,8 @@ pub(super) struct Failure {
 #[derive(Clone)]
 pub(super) enum Again {
     Retry(GitAction),
+    /// Sends the large files that a push went without.
+    Send(GitAction),
     /// Once git has forgotten its login for the repository at this address.
     OtherLogin(GitAction, String),
     /// Once the user has a key the server knows.
@@ -267,6 +270,39 @@ impl RepoView {
         cx.notify();
     }
 
+    /// Tells of the large files that git went on without.
+    pub(super) fn tell_left_out(
+        &mut self,
+        title: String,
+        problem: GitProblem,
+        cx: &mut Context<Self>,
+    ) {
+        let again = match &problem {
+            GitProblem::LargeFilesNotSent {
+                remote,
+                files,
+                can_add,
+                ..
+            } => Again::Send(GitAction::SendLargeFiles {
+                remote: remote.clone(),
+                ids: files.iter().map(|(id, _)| id.clone()).collect(),
+                in_hook: *can_add,
+            }),
+            _ => Again::Retry(GitAction::PullLargeFiles),
+        };
+        let failure = GitFailure {
+            message: explain_git_problem(&problem),
+            problem: Some(problem),
+            ..Default::default()
+        };
+        let failure = Failure {
+            failure: Some(failure),
+            again: Some(again),
+            ..Default::default()
+        };
+        self.notify_failure(title, failure, cx);
+    }
+
     fn close_notification(&mut self, id: usize, cx: &mut Context<Self>) {
         self.notifications.items.retain(|item| item.id != id);
         cx.notify();
@@ -453,6 +489,8 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::RemoveWorktree { path, .. } => (t!("worktree.done.remove"), home_path(path)),
         GitAction::PruneWorktrees => (t!("worktree.done.prune"), String::new()),
         GitAction::UpdateSubmodules { .. } => (t!("submodule.done.update"), String::new()),
+        GitAction::SendLargeFiles { .. } => (t!("lfs.sent"), String::new()),
+        GitAction::PullLargeFiles => (t!("lfs.done"), String::new()),
         GitAction::SyncSubmodules => (t!("submodule.done.sync"), String::new()),
         GitAction::AddSubmodule { path, .. } => (
             t!("submodule.done.add"),
@@ -758,6 +796,15 @@ fn failure_body(
         {
             shown.push(code(("notification-files", id), first_files(files), cx));
         }
+        if let GitProblem::LargeFilesLeftOut { files, .. } = problem
+            && files.len() > 1
+        {
+            shown.push(code(("notification-files", id), first_files(files), cx));
+        }
+        if let GitProblem::LargeFilesNotSent { files, .. } = problem {
+            let files: Vec<String> = files.iter().map(|(_, path)| path.clone()).collect();
+            shown.push(code(("notification-files", id), first_files(&files), cx));
+        }
         if let GitProblem::KeyChanged(server) = problem {
             shown.extend(forget_key(server).map(|line| copyable("forget-key", line, cx)));
         }
@@ -879,6 +926,10 @@ fn rejected_buttons(
 fn again_button(id: usize, again: Again, cx: &Context<RepoView>) -> AnyElement {
     let (name, label) = match &again {
         Again::Retry(_) => ("notification-retry", t!("clone.retry")),
+        Again::Send(GitAction::SendLargeFiles { in_hook: true, .. }) => {
+            ("notification-lfs-line", t!("lfs.add_line"))
+        }
+        Again::Send(_) => ("notification-lfs-send", t!("lfs.send")),
         Again::OtherLogin(..) => ("notification-login", t!("server.other_login")),
         Again::Keys => ("notification-keys", t!("server.keys")),
     };
@@ -888,7 +939,7 @@ fn again_button(id: usize, again: Again, cx: &Context<RepoView>) -> AnyElement {
         }
         match again.clone() {
             Again::Keys => open_connections(cx),
-            Again::Retry(action) => view.run_action(action, cx),
+            Again::Retry(action) | Again::Send(action) => view.run_action(action, cx),
             Again::OtherLogin(action, refused) => view.run_with_other_login(action, refused, cx),
         }
     })

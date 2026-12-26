@@ -7,7 +7,7 @@ use common::{git, open_test_window};
 use fluxio_app::git_choice::GitSearch;
 use fluxio_app::settings::Settings;
 use fluxio_app::ui::workspace::Workspace;
-use fluxio_git::programs::{GitProgram, GitPrograms};
+use fluxio_git::programs::{GitProgram, GitPrograms, Lfs, TerminalEnv};
 use fluxio_testkit::{program, slashed};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
@@ -31,7 +31,12 @@ fn open(cx: &mut TestAppContext) -> Fixture {
     let refuses = "echo 'Host key verification failed.' >&2; exit 255";
     let ssh = slashed(&program(&root.join("ssh"), refuses));
     let options = format!("-c protocol.file.allow=always -c core.sshCommand='{ssh}'");
-    let script = format!("exec git {options} \"$@\"");
+    let (loses, line) = (slashed(&root.join("loses")), "Error downloading object");
+    let script = format!(
+        "git {options} \"$@\" || exit\n\
+         case $1 in clone) [ -e '{loses}' ] && echo '{line}: b.psd (4d7a214): missing object' >&2;; esac\n\
+         exit 0"
+    );
     let program = program(&root.join("git-for-tests"), &script);
     let settings = root.join("settings");
     Settings::default().save(&settings).unwrap();
@@ -47,10 +52,15 @@ fn open(cx: &mut TestAppContext) -> Fixture {
     cx.update(|cx| {
         cx.set_global(GitSearch {
             find: Arc::new(move |_| GitPrograms {
+                lfs: None,
                 programs: vec![GitProgram {
                     path: program.clone(),
                     version: "test".into(),
                 }],
+                env: TerminalEnv {
+                    lfs: Lfs::Ready,
+                    ..Default::default()
+                },
                 ..Default::default()
             }),
             check: Arc::new(|_| None),
@@ -303,6 +313,22 @@ fn a_missing_submodule_is_told_in_the_new_repository(cx: &mut TestAppContext) {
     assert!(f.shows(cx, "commit-list"));
     let title = f.label(cx, ("notification-title", 0usize));
     assert_eq!(title, "Cloned, but without all its submodules");
+}
+
+#[gpui_kit::test]
+fn a_large_file_that_the_server_lacks_is_told_in_the_new_repository(cx: &mut TestAppContext) {
+    let f = open(cx);
+    std::fs::write(f.root.join("loses"), "").unwrap();
+    f.fill(cx, &f.path("lib"));
+    f.click(cx, "prompt-confirm");
+    let title = f.label(cx, ("notification-title", 0usize));
+    assert_eq!(title, "Cloned, but not whole");
+    let text = f.label(cx, ("notification-text", 0usize));
+    assert!(
+        text.starts_with("b.psd is not on the LFS server."),
+        "{text}"
+    );
+    assert!(f.shows(cx, ("notification-retry", 0usize)));
 }
 
 #[gpui_kit::test]

@@ -17,7 +17,8 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use fluxio_git::actions::{GitAction, MergeMode, PullMode};
+use fluxio_git::actions::{GitAction, GitProblem, MergeMode, PullMode};
+use fluxio_git::large_files::LargeFile;
 use fluxio_git::{RepoChange, RepositoryWatcher};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -134,6 +135,10 @@ pub struct RepoView {
     pub(super) submodules_seen: Option<Arc<Vec<Submodule>>>,
     /// Set once git has been running long enough to be worth saying.
     pub(super) acting_slowly: bool,
+    /// What Git LFS is sending or receiving.
+    pub(super) large_file: Option<LargeFile>,
+    /// The large files that git went on without.
+    pub(super) left_out: Option<GitProblem>,
     pub(super) _slow: Option<Task<()>>,
     pub(super) changing_index: bool,
     /// Set to stop git while it talks to a remote.
@@ -315,6 +320,8 @@ impl RepoView {
             open_added: None,
             submodules_seen: None,
             acting_slowly: false,
+            large_file: None,
+            left_out: None,
             _slow: None,
             changing_index: false,
             network: None,

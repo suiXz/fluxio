@@ -52,6 +52,7 @@ fn open_after(cx: &mut TestAppContext, change: impl FnOnce(&Path)) -> Fixture {
     cx.update(|cx| {
         cx.set_global(GitSearch {
             find: Arc::new(move |_| GitPrograms {
+                lfs: None,
                 programs: vec![GitProgram {
                     path: program.clone(),
                     version: "test".into(),

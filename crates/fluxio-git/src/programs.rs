@@ -8,7 +8,8 @@ use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use crate::host;
+use crate::large_files::LeftOuts;
+use crate::{host, process};
 
 const VERSION_PREFIX: &str = "git version ";
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -16,12 +17,21 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const MARK: &str = "__fluxio__";
 /// The git that comes with the app, from the folder that holds its program and its resources.
 const BUNDLED: &str = "Resources/git/bin/git";
+/// The folder of the Git LFS that comes with it.
+const BUNDLED_LFS: &str = "Resources/git/lfs";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitProgram {
     pub path: PathBuf,
     /// What follows "git version".
     pub version: String,
+}
+
+/// The Git LFS that git runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitLfs {
+    pub version: String,
+    pub is_bundled: bool,
 }
 
 /// What git gets from the user's terminal, and that an application opened from the Dock lacks.
@@ -37,6 +47,21 @@ pub struct TerminalEnv {
     pub english: bool,
     /// Git asks for a login even when its helpers have one.
     pub without_helpers: bool,
+    pub lfs: Lfs,
+    /// Where Git LFS writes how far it is.
+    pub lfs_progress: Option<PathBuf>,
+    /// Git goes on without the large files it cannot get, and names them here.
+    pub left_out: Option<LeftOuts>,
+}
+
+/// Whether git can use Git LFS.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Lfs {
+    #[default]
+    Missing,
+    /// The program is there, but the settings of git do not name it.
+    NotSetUp,
+    Ready,
 }
 
 /// The program that git and SSH start to ask something.
@@ -54,22 +79,30 @@ pub struct GitPrograms {
     /// The git that a command typed in the terminal runs.
     pub terminal: Option<PathBuf>,
     pub env: TerminalEnv,
+    pub lfs: Option<GitLfs>,
 }
 
 /// Looks for git where the terminal does, then in the usual places, then at `picked`; the one that
 /// comes with the app is last.
 pub fn find_all(picked: Option<&Path>) -> GitPrograms {
+    // Kept locked meanwhile: a reading that needs it waits rather than asking too.
+    let mut terminal = lock_terminal();
+    let found = search(picked);
+    *terminal = Some(found.env.clone());
+    found
+}
+
+fn search(picked: Option<&Path>) -> GitPrograms {
     let app = std::env::current_exe().ok();
     let bundled = app.and_then(|app| bundled_git(&app));
-    // Kept locked meanwhile: a reading that needs it waits rather than asking too.
-    let env = lock_terminal().insert(host::terminal_env()).clone();
+    let env = host::terminal_env();
     find_programs(env, picked, &host::git_places(), bundled.as_deref())
 }
 
 /// The last answer of the terminal, asked the first time only: a profile can take seconds.
 pub(crate) fn terminal_env() -> TerminalEnv {
     lock_terminal()
-        .get_or_insert_with(host::terminal_env)
+        .get_or_insert_with(|| search(None).env)
         .clone()
 }
 
@@ -121,13 +154,60 @@ pub fn find_programs(
         // The app may have moved since its git was picked.
         .chain(picked.filter(|git| !is_bundled(git)).map(Path::to_path_buf))
         .chain(bundled.map(Path::to_path_buf));
+    let programs: Vec<_> = in_terminal
+        .into_iter()
+        .chain(others.filter_map(check))
+        .collect();
+    let path = env.path.map(|path| complete(path, &programs, bundled));
+    let mut env = TerminalEnv { path, ..env };
+    let lfs = look_for_lfs(&env);
+    if let (Some(git), Some(_)) = (programs.first(), &lfs) {
+        env.lfs = lfs_settings(&git.path, &env);
+    }
     GitPrograms {
-        programs: in_terminal
-            .into_iter()
-            .chain(others.filter_map(check))
-            .collect(),
+        programs,
         terminal,
         env,
+        lfs,
+    }
+}
+
+/// Adds to a search path what the app comes with, for what is not installed.
+fn complete(path: OsString, programs: &[GitProgram], bundled: Option<&Path>) -> OsString {
+    let Some((git, all)) = bundled.and_then(|git| Some((git.parent()?, git.parent()?.parent()?)))
+    else {
+        return path;
+    };
+    // First: without a git, macOS has a program of that name that only offers to install one.
+    let own = programs.first().filter(|git| is_bundled(&git.path));
+    let folders = own.map(|_| git.to_path_buf()).into_iter();
+    let folders = folders.chain(std::env::split_paths(&path));
+    // Last: the Git LFS of the user is the one that runs.
+    let folders = folders.chain([all.join("lfs")]);
+    std::env::join_paths(folders).unwrap_or(path)
+}
+
+fn look_for_lfs(env: &TerminalEnv) -> Option<GitLfs> {
+    let mut files = std::env::split_paths(env.path.as_deref()?).map(|at| at.join(host::GIT_LFS));
+    let program = files.find(|file| file.is_file())?;
+    let mut command = Command::new(&program);
+    command.arg("version");
+    // `git-lfs/3.8.1 (GitHub; darwin arm64; go 1.27.3)`
+    let line = first_line(command).unwrap_or_default();
+    let version = line.strip_prefix("git-lfs/").unwrap_or_default();
+    Some(GitLfs {
+        version: version.split(' ').next().unwrap_or_default().to_owned(),
+        is_bundled: program.parent().is_some_and(|at| at.ends_with(BUNDLED_LFS)),
+    })
+}
+
+/// Whether the settings of git name Git LFS.
+fn lfs_settings(git: &Path, env: &TerminalEnv) -> Lfs {
+    let mut command = process::git(git, env, Path::new("/"));
+    command.args(["config", "--get", "filter.lfs.process"]);
+    match first_line(command).is_some_and(|line| !line.is_empty()) {
+        true => Lfs::Ready,
+        false => Lfs::NotSetUp,
     }
 }
 

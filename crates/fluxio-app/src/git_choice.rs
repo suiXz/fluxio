@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fluxio_git::programs::{self, GitProgram, GitPrograms, TerminalEnv, is_bundled};
+use fluxio_git::programs::{self, GitLfs, GitProgram, GitPrograms, TerminalEnv, is_bundled};
 use gpui_kit::{App, AppContext, Global, PathPromptOptions, Task};
 use rust_i18n::t;
 
@@ -52,6 +52,10 @@ impl KnownGits {
     pub fn only_bundled(&self) -> bool {
         let programs = self.programs().unwrap_or_default();
         !programs.is_empty() && programs.iter().all(|program| is_bundled(&program.path))
+    }
+
+    pub fn lfs(&self) -> Option<&GitLfs> {
+        self.found.as_ref()?.lfs.as_ref()
     }
 
     pub fn is_terminal(&self, program: &GitProgram) -> bool {

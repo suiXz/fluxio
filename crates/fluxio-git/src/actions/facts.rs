@@ -296,6 +296,13 @@ impl GitAction {
             }
             | GitAction::PruneWorktrees => Facts::default(),
             // The folder of a submodule must be inside the repository: checked when it runs.
+            // The ids are not the ones of commits: checked when it runs.
+            GitAction::SendLargeFiles {
+                remote,
+                ids: _,
+                in_hook: _,
+            } => Facts::named([remote]).sends(),
+            GitAction::PullLargeFiles => Facts::default().network(),
             GitAction::UpdateSubmodules { paths: _ } => Facts::default().network(),
             GitAction::AddSubmodule {
                 url: _,

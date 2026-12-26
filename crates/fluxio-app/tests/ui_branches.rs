@@ -28,6 +28,7 @@ fn open(cx: &mut TestAppContext, with_git: bool) -> Fixture {
     cx.update(|cx| {
         cx.set_global(GitSearch {
             find: Arc::new(move |_| GitPrograms {
+                lfs: None,
                 programs: programs.clone(),
                 ..Default::default()
             }),
