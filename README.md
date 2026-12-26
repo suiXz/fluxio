@@ -121,7 +121,7 @@ The shortcuts are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥ is A
   again at the next launch.
 - File history, following renames, and blame: who last changed each line, and in which commit.
 - Open a changed file in your editor, or its folder in your terminal (right click).
-- A terminal under the graph (⌃`), with your shell, in the folder of the repository: the graph follows
+- Terminals under the graph (⌃`), with your shell, in the folder of the repository: the graph follows
   what you do there, and a command goes on while the panel is closed.
 - Search the history: by message, author or hash as you type, by a text the commits add or remove,
   or by file. Filters on author, dates, folder and current branch add up. Results come while the

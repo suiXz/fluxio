@@ -54,7 +54,7 @@ fn screen(view: &Entity<RepoView>, cx: &App) -> Option<Screen> {
 }
 
 impl Fixture {
-    fn click(&self, cx: &mut TestAppContext, id: &'static str) {
+    fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
         cx.update_window(self.handle, |_, window, cx| {
             window.render_frame(cx);
             window.click(id, cx);
@@ -245,4 +245,87 @@ fn the_height_of_the_panel_is_remembered(cx: &mut TestAppContext) {
     resize(cx, fixture.handle, 1200., 400.);
     assert!(fixture.height(cx) < 300.0);
     assert!(rows(cx).len() < before);
+}
+
+/// The names of the tabs, and which one is shown.
+fn tabs(fixture: &Fixture, cx: &mut TestAppContext) -> Vec<(String, bool)> {
+    cx.update_window(fixture.handle, |_, window, cx| {
+        window.render_frame(cx);
+        let tab = |index: usize| window.try_find(ElementId::from(("terminal-tab", index)));
+        let tabs = (0..).map_while(tab);
+        tabs.map(|tab| {
+            let name = tab.label().unwrap_or_default().to_owned();
+            (name, tab.selected() == Some(true))
+        })
+        .collect()
+    })
+    .unwrap()
+}
+
+fn name() -> &'static str {
+    if cfg!(windows) { "cmd" } else { "sh" }
+}
+
+#[gpui_kit::test]
+fn a_repository_has_several_terminals(cx: &mut TestAppContext) {
+    let fixture = open_terminal(cx);
+    let (first, second, third) = (name(), format!("{} 2", name()), format!("{} 3", name()));
+    assert_eq!(tabs(&fixture, cx), [(first.to_owned(), true)]);
+    // The only one is closed with the panel.
+    assert!(!fixture.there(cx, "terminal-end"));
+    fixture.typed(cx, "one");
+    fixture.wait_row(cx, "$ one");
+
+    fixture.click(cx, "terminal-new");
+    fixture.wait_row(cx, "$");
+    fixture.typed(cx, "two");
+    fixture.wait_row(cx, "$ two");
+    let both = [(first.to_owned(), false), (second.clone(), true)];
+    assert_eq!(tabs(&fixture, cx), both);
+    fixture.click(cx, ("terminal-tab", 0usize));
+    fixture.wait_row(cx, "$ one");
+
+    // A number is free again once its terminal is gone.
+    fixture.click(cx, "terminal-new");
+    fixture.wait_row(cx, "$");
+    fixture.click(cx, ("terminal-tab", 1usize));
+    fixture.click(cx, "terminal-end");
+    let left = [(first.to_owned(), false), (third, true)];
+    assert_eq!(tabs(&fixture, cx), left);
+    fixture.click(cx, "terminal-new");
+    assert_eq!(tabs(&fixture, cx)[2], (second, true));
+}
+
+#[gpui_kit::test]
+fn leaving_one_shell_shows_another(cx: &mut TestAppContext) {
+    let fixture = open_terminal(cx);
+    fixture.typed(cx, "one");
+    fixture.click(cx, "terminal-new");
+    fixture.wait_row(cx, "$");
+    fixture.run(cx, "exit");
+    fixture.wait_row(cx, "$ one");
+    // The keyboard goes with it.
+    fixture.typed(cx, " more");
+    fixture.wait_row(cx, "$ one more");
+}
+
+#[gpui_kit::test]
+fn a_terminal_that_runs_a_command_asks_before_ending(cx: &mut TestAppContext) {
+    let fixture = open_terminal(cx);
+    fixture.click(cx, "terminal-new");
+    fixture.wait_row(cx, "$");
+    fixture.run(cx, SLEEP);
+    fixture.wait(cx, |cx| fixture.view.read(cx).runs_a_command(cx));
+    // It counts too when another one is shown.
+    fixture.click(cx, ("terminal-tab", 0usize));
+    assert!(fixture.view.read_with(cx, RepoView::runs_a_command));
+    fixture.click(cx, ("terminal-tab", 1usize));
+
+    fixture.click(cx, "terminal-end");
+    fixture.click(cx, "prompt-cancel");
+    assert_eq!(tabs(&fixture, cx).len(), 2);
+    fixture.click(cx, "terminal-end");
+    fixture.click(cx, "prompt-confirm");
+    assert_eq!(tabs(&fixture, cx), [(name().to_owned(), true)]);
+    assert!(!fixture.view.read_with(cx, RepoView::runs_a_command));
 }
