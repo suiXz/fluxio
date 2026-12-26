@@ -216,6 +216,24 @@ fn a_stopped_clone_leaves_nothing() {
 }
 
 #[test]
+fn a_clone_stopped_as_git_ends_leaves_nothing_either() {
+    let mut f = fixture("exit 1");
+    // The last words of git come once it has ended, or too late to be heard: it is then tried again.
+    let script = "mkdir -p new/copy/.git\n(sleep 0.03; echo 'Receiving objects: 100%' >&2) &";
+    f.creator.program = program(&f.base.join("quick-git"), script);
+    let request = f.request("ssh://example.test/a.git");
+    let cancelled = AtomicBool::new(false);
+    let stop = |_| cancelled.store(true, Ordering::Relaxed);
+    let mut result = Ok(());
+    while !cancelled.load(Ordering::Relaxed) {
+        let _ = std::fs::remove_dir_all(&request.folder);
+        result = f.creator.clone_repository(&request, &cancelled, stop);
+    }
+    assert_eq!(result, Err(GitFailure::default()));
+    assert!(!request.folder.exists());
+}
+
+#[test]
 fn a_clone_stopped_in_its_submodules_leaves_nothing_either() {
     let f = fixture("exec sleep 60");
     let request = f.request(&f.main_with_submodule("ssh://example.test/lib.git"));
