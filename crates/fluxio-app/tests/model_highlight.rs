@@ -115,6 +115,7 @@ fn very_long_diffs_are_not_highlighted() {
             new_lines: 6_000,
             lines,
         }],
+        gaps: Vec::new(),
     };
     let document = DiffDocument::new(diff, true);
     assert!(document.highlights[0].iter().all(Vec::is_empty));

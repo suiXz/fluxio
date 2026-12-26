@@ -38,7 +38,7 @@ use super::column_resize::Resizing;
 use super::commit_files::CommitFiles;
 use super::commit_form::{CommitForm, CommitPush};
 use super::connections::ssh_folder;
-use super::diff_view::{self, DiffDocument, SearchedText};
+use super::diff_view::{self, DiffDocument, SearchedText, Unfolded};
 use super::file_history::FileHistory;
 use super::file_tree::FileFolders;
 use super::history_search::{self, LastSearch, SearchUi};
@@ -209,6 +209,8 @@ pub struct RepoView {
     /// The commit list, or what takes its place.
     pub(super) center: Center,
     diff_layout: DiffLayout,
+    pub(super) diff_wrap: bool,
+    pub(super) diff_whole_file: bool,
     pub(super) folders: FileFolders,
     pub(super) commit_files: CommitFiles,
     pub(super) diff_scroll: VirtualListScrollHandle,
@@ -243,6 +245,9 @@ pub struct RepoView {
     /// Reads what a branch put back would change.
     pub(super) _reset_load: Option<Task<()>>,
     _diff_load: Option<Task<()>>,
+    /// What the open diff is being prepared for: the lines shown, a dark theme.
+    pub(super) diff_wanted: Option<(Unfolded, bool)>,
+    pub(super) _diff_rebuild: Option<Task<()>>,
     _changes: Option<Task<()>>,
     _watcher: Option<RepositoryWatcher>,
     _subscriptions: Vec<Subscription>,
@@ -271,12 +276,12 @@ pub(super) enum DiffSource {
 
 /// The file diff shown in place of the commit list.
 pub(super) struct OpenDiff {
-    path: String,
+    pub(super) path: String,
     source: DiffSource,
-    document: Option<DiffDocument>,
+    pub(super) document: Option<DiffDocument>,
     current_hunk: usize,
     /// The text searched in the history, shown in the lines.
-    searched: Option<SearchedText>,
+    pub(super) searched: Option<SearchedText>,
     current_find: usize,
 }
 
@@ -327,6 +332,8 @@ impl RepoView {
             resizing: None,
             list_width: None,
             diff_layout: settings.diff_layout,
+            diff_wrap: settings.diff_wrap,
+            diff_whole_file: settings.diff_whole_file,
             folders: FileFolders::new(settings.file_layout),
             commit_files: CommitFiles::new(window, cx),
             state: LoadState::Loading,
@@ -417,6 +424,8 @@ impl RepoView {
             _reflog_commit_load: None,
             _reset_load: None,
             _diff_load: None,
+            diff_wanted: None,
+            _diff_rebuild: None,
             _changes: None,
             _watcher: None,
             _subscriptions: vec![filter_changes, window_shown],
@@ -494,6 +503,8 @@ impl RepoView {
         self.columns = settings.columns;
         self.column_widths = settings.column_widths;
         self.set_diff_layout(settings.diff_layout, cx);
+        self.set_diff_wrap(settings.diff_wrap, cx);
+        self.set_whole_file(settings.diff_whole_file, cx);
         self.set_file_layout(settings.file_layout, cx);
         if let Some(Prompt::Name(prompt)) = &self.prompt {
             prompt.focus(window, cx);
@@ -582,7 +593,7 @@ impl RepoView {
                 .as_ref()
                 .and_then(|doc| doc.hunk_rows(layout).get(open.current_hunk).copied())
         {
-            diff_view::scroll_to_row(&self.diff_scroll, row, self.zoom);
+            self.scroll_diff_to(row, cx);
         }
         cx.notify();
     }
@@ -666,33 +677,6 @@ impl RepoView {
         self.diff_document().map(|doc| doc.dark)
     }
 
-    /// Colors the open diff again after a theme change, keeping its scroll and hunk.
-    fn recolor_diff(&mut self, dark: bool, cx: &mut Context<Self>) {
-        let Some(open) = self.center.diff() else {
-            return;
-        };
-        let Some(doc) = open.document.as_ref().filter(|doc| doc.dark != dark) else {
-            return;
-        };
-        let (path, diff, submodule) = (open.path.clone(), doc.diff.clone(), doc.submodule.clone());
-        let searched = open.searched.clone();
-        let task = cx.background_spawn(async move {
-            let mut document = DiffDocument::new(diff, dark).with_finds(searched.as_ref());
-            document.submodule = submodule;
-            document
-        });
-        self._diff_load = Some(cx.spawn(async move |this, cx| {
-            let document = task.await;
-            let _ = this.update(cx, |view, cx| {
-                let open = view.center.diff_mut();
-                if let Some(open) = open.filter(|open| open.path == path) {
-                    open.document = Some(document);
-                }
-                cx.notify();
-            });
-        }));
-    }
-
     pub fn diff_document(&self) -> Option<&DiffDocument> {
         self.center.diff()?.document.as_ref()
     }
@@ -762,6 +746,14 @@ impl RepoView {
         let reader = self.reader.clone();
         let wanted = (path.clone(), source.clone());
         let dark = cx.theme().is_dark();
+        let mut unfolded = Unfolded {
+            whole: self.diff_whole_file,
+            gaps: BTreeSet::new(),
+        };
+        // The gaps opened stay so as long as the file is the same.
+        let opened = open.document.as_ref();
+        let opened = opened.filter(|shown| !shown.unfolded.gaps.is_empty());
+        let opened = opened.map(|shown| (shown.diff.clone(), shown.unfolded.gaps.clone()));
         let task = cx.background_spawn(async move {
             let diff = match &source {
                 DiffSource::Commit(id) => reader.file_diff(id, &path),
@@ -769,7 +761,11 @@ impl RepoView {
                 DiffSource::Working(area) => reader.working_file_diff(*area, &path),
             };
             diff.map(|diff| {
-                let document = DiffDocument::new(diff, dark).with_finds(searched.as_ref());
+                if let Some((_, gaps)) = opened.filter(|(shown, _)| *shown == diff) {
+                    unfolded.gaps = gaps;
+                }
+                let document = DiffDocument::unfolded(diff, dark, unfolded);
+                let document = document.with_finds(searched.as_ref());
                 document.with_submodule_log(reader.as_ref())
             })
         });
@@ -855,7 +851,7 @@ impl RepoView {
         open.current_hunk = place.hunk;
         if let Some(row) = document.line_row(place.hunk, place.line, layout) {
             let row = row.saturating_sub(LINES_ABOVE_FIND);
-            diff_view::scroll_to_row(&self.diff_scroll, row, self.zoom);
+            self.scroll_diff_to(row, cx);
         }
         cx.notify();
     }
@@ -878,7 +874,8 @@ impl RepoView {
         }
         let last = rows.len() - 1;
         open.current_hunk = open.current_hunk.saturating_add_signed(delta).min(last);
-        diff_view::scroll_to_row(&self.diff_scroll, rows[open.current_hunk], self.zoom);
+        let row = rows[open.current_hunk];
+        self.scroll_diff_to(row, cx);
         cx.notify();
     }
 
@@ -1517,7 +1514,7 @@ impl Render for RepoView {
         self.follow_commit_files(window, cx);
         self.sync_form(window, cx);
         sync_placeholder(&self.refs_filter, "refs.filter_placeholder", window, cx);
-        self.recolor_diff(cx.theme().is_dark(), cx);
+        self.rebuild_diff(cx);
         self.recolor_blame(cx.theme().is_dark(), cx);
         history_search::sync_placeholders(self, window, cx);
         self.follow_bar();

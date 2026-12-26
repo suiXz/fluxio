@@ -142,6 +142,7 @@ fn runtime_keys() -> BTreeMap<&'static str, Vec<String>> {
             forms("hook.window.count").into(),
         ),
         ("filter.hidden.{form}", forms("filter.hidden").into()),
+        ("diff.unfold.{form}", forms("diff.unfold").into()),
         ("lines.selected.{form}", forms("lines.selected").into()),
         ("search.found.{form}", forms("search.found").into()),
         (

@@ -1,9 +1,12 @@
 use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::rc::Rc;
 
 use fluxio_core::{
-    CommitId, DiffLine, FileDiff, LfsSizes, LineEnding, LineKind, RepositoryReader, SubmoduleLog,
+    CommitId, DiffLine, FileDiff, Gap, LfsSizes, LineEnding, LineKind, RepositoryReader,
+    SubmoduleLog,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::ContextMenuExt;
@@ -14,14 +17,16 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::actions::{ToggleDiffWrap, ToggleWholeFile};
 use super::code_selection::{code_menu, code_text, code_view, starts_selection};
 use super::detail_panel::lfs_mark;
+use super::diff_wrap::{self, Wrapped};
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::line_staging::{LinePosition, hunk_button, margin_button, selection_bar};
 use super::repo_view::RepoView;
 use super::switch::switch;
 use super::theme::{code_font, rgb_hex, skin};
-use super::{scrolling, zoomed};
+use super::{diff_display, scrolling, zoomed};
 use crate::model::diff_rows::{changed_words, pair_lines};
 use crate::model::format::size_text;
 use crate::model::search::find_ranges;
@@ -37,7 +42,12 @@ pub(super) const LINE_HEIGHT: f32 = 20.0;
 pub(super) const HEADER_HEIGHT: f32 = 48.0;
 pub(super) const BUTTON_HEIGHT: f32 = 26.0;
 pub(super) const BUTTON_TEXT: f32 = 12.0;
-const NUMBER_WIDTH: f32 = 44.0;
+/// Right of the list that its scrollbar covers, in pixels at any zoom.
+pub(super) const SCROLLBAR: f32 = 16.0;
+pub(super) const NUMBER_WIDTH: f32 = 44.0;
+pub(super) const MARK_WIDTH: f32 = 14.0;
+/// Said after a line that ends as on Windows.
+pub(super) const CRLF: &str = "CRLF";
 const ADDED: u32 = 0x2EA043;
 const REMOVED: u32 = 0xF85149;
 
@@ -46,6 +56,8 @@ const REMOVED: u32 = 0xF85149;
 pub enum DiffItem {
     Header(usize),
     Line(usize, usize),
+    /// The lines hidden after the last hunk.
+    End,
 }
 
 /// One row of the side-by-side list: a hunk header, or an old and a new line of a hunk.
@@ -53,6 +65,7 @@ pub enum DiffItem {
 pub enum SplitItem {
     Header(usize),
     Pair(usize, Option<usize>, Option<usize>),
+    End,
 }
 
 /// A submodule moved from one commit to another, and the commits between them.
@@ -79,11 +92,30 @@ pub struct Find {
     pub range: Range<usize>,
 }
 
+/// The unchanged lines shown between the hunks: all of them, or those of some gaps.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Unfolded {
+    pub whole: bool,
+    pub gaps: BTreeSet<usize>,
+}
+
+impl Unfolded {
+    fn has(&self, gap: usize) -> bool {
+        self.whole || self.gaps.contains(&gap)
+    }
+}
+
 /// A file diff prepared for display: flat rows, highlights and hunk positions.
+///
+/// Lines are found by block, then by place in the block: the hunks first, then the gaps, whose
+/// block is empty while they are folded.
 pub struct DiffDocument {
     /// Set when the file is a submodule: shown as commits, not lines.
     pub submodule: Option<SubmoduleDiff>,
     pub diff: FileDiff,
+    pub unfolded: Unfolded,
+    /// Lines of each gap, none while it is folded.
+    gap_lines: Vec<Vec<DiffLine>>,
     pub items: Vec<DiffItem>,
     pub split_items: Vec<SplitItem>,
     pub highlights: Vec<Vec<LineHighlights>>,
@@ -96,83 +128,129 @@ pub struct DiffDocument {
     pub hunk_rows: Vec<usize>,
     pub split_hunk_rows: Vec<usize>,
     pub truncated: bool,
+    /// Rows of several heights, once the lines are wrapped.
+    pub(super) wrapped: RefCell<Option<Wrapped>>,
     /// Syntax colors were chosen for a dark background.
     pub dark: bool,
 }
 
 impl DiffDocument {
-    /// Built off the UI thread: highlighting a long file takes time.
     pub fn new(diff: FileDiff, dark: bool) -> Self {
-        let language = language_for(&diff.path);
-        let mut items = Vec::new();
-        let mut hunk_rows = Vec::new();
-        let mut truncated = false;
-        'hunks: for (h, hunk) in diff.hunks.iter().enumerate() {
-            hunk_rows.push(items.len());
-            items.push(DiffItem::Header(h));
-            for l in 0..hunk.lines.len() {
-                if items.len() >= MAX_DIFF_LINES {
-                    truncated = true;
-                    break 'hunks;
-                }
-                items.push(DiffItem::Line(h, l));
-            }
+        Self::unfolded(diff, dark, Unfolded::default())
+    }
+
+    /// Built off the UI thread: highlighting a long file takes time.
+    pub fn unfolded(diff: FileDiff, dark: bool, unfolded: Unfolded) -> Self {
+        let gap_lines: Vec<Vec<DiffLine>> = (diff.gaps.iter().enumerate())
+            .map(|(gap, hidden)| match unfolded.has(gap) {
+                true => hidden.lines(),
+                false => Vec::new(),
+            })
+            .collect();
+        let blocks: Vec<&[DiffLine]> = (diff.hunks.iter().map(|hunk| &hunk.lines))
+            .chain(&gap_lines)
+            .map(Vec::as_slice)
+            .collect();
+        let hunk_count = diff.hunks.len();
+        let folded = |gap: usize| {
+            let hidden = diff.gaps.get(gap).is_some_and(|gap| !gap.text.is_empty());
+            hidden && !unfolded.has(gap)
+        };
+
+        let mut items = Rows::default();
+        let mut split_items = Rows::default();
+        let pairs: Vec<_> = blocks.iter().map(|lines| pair_lines(lines)).collect();
+        let lines = |block: usize| {
+            let lines = 0..blocks.get(block).map_or(0, |lines| lines.len());
+            lines.map(move |line| DiffItem::Line(block, line))
+        };
+        let sides = |block: usize| {
+            let pairs = pairs.get(block).into_iter().flatten();
+            pairs.map(move |&(old, new)| SplitItem::Pair(block, old, new))
+        };
+        for hunk in 0..hunk_count {
+            items.extend(lines(hunk_count + hunk));
+            items.start_hunk(DiffItem::Header(hunk));
+            items.extend(lines(hunk));
+            split_items.extend(sides(hunk_count + hunk));
+            split_items.start_hunk(SplitItem::Header(hunk));
+            split_items.extend(sides(hunk));
         }
-        let mut split_items = Vec::new();
-        let mut split_hunk_rows = Vec::new();
-        let pairs: Vec<_> = diff.hunks.iter().map(|h| pair_lines(&h.lines)).collect();
-        'split: for (h, rows) in pairs.iter().enumerate() {
-            split_hunk_rows.push(split_items.len());
-            split_items.push(SplitItem::Header(h));
-            for &(old, new) in rows {
-                if split_items.len() >= MAX_DIFF_LINES {
-                    truncated = true;
-                    break 'split;
-                }
-                split_items.push(SplitItem::Pair(h, old, new));
-            }
-        }
-        let total: usize = diff.hunks.iter().map(|h| h.lines.len()).sum();
+        let end = folded(hunk_count);
+        items.extend(lines(hunk_count * 2));
+        items.extend(end.then_some(DiffItem::End));
+        split_items.extend(sides(hunk_count * 2));
+        split_items.extend(end.then_some(SplitItem::End));
+
+        let total: usize = blocks.iter().map(|lines| lines.len()).sum();
         let small = total <= MAX_HIGHLIGHTED_LINES;
-        let words = diff
-            .hunks
+        let words = blocks
             .iter()
             .zip(&pairs)
-            .map(|(hunk, rows)| {
-                let mut words = vec![Vec::new(); hunk.lines.len()];
+            .map(|(lines, rows)| {
+                let mut words = vec![Vec::new(); lines.len()];
                 for &(old, new) in rows.iter().filter(|_| small) {
                     if let (Some(o), Some(n)) = (old, new)
-                        && hunk.lines[o].kind == LineKind::Removed
+                        && lines[o].kind == LineKind::Removed
                     {
-                        (words[o], words[n]) =
-                            changed_words(&hunk.lines[o].content, &hunk.lines[n].content);
+                        (words[o], words[n]) = changed_words(&lines[o].content, &lines[n].content);
                     }
                 }
                 words
             })
             .collect();
-        let language = language.filter(|_| small);
-        let highlights = diff
-            .hunks
-            .iter()
-            .map(|hunk| match language {
-                Some(language) => highlight_hunk(language, &hunk.lines, dark),
-                None => vec![Vec::new(); hunk.lines.len()],
-            })
+        let mut highlights: Vec<_> = (blocks.iter())
+            .map(|lines| vec![Vec::new(); lines.len()])
             .collect();
+        if let Some(language) = language_for(&diff.path).filter(|_| small) {
+            for run in runs(hunk_count, folded) {
+                let run: Vec<usize> = run.into_iter().filter(|&b| b < blocks.len()).collect();
+                let lines: Vec<&DiffLine> = run.iter().flat_map(|&b| blocks[b]).collect();
+                let mut colored = highlight_run(language, &lines, dark).into_iter();
+                for block in run {
+                    highlights[block] = colored.by_ref().take(blocks[block].len()).collect();
+                }
+            }
+        }
         Self {
             submodule: None,
-            diff,
-            items,
-            split_items,
+            truncated: items.truncated || split_items.truncated,
+            items: items.rows,
+            split_items: split_items.rows,
+            hunk_rows: items.hunks,
+            split_hunk_rows: split_items.hunks,
             highlights,
             words,
             finds: Vec::new(),
             marks: Vec::new(),
-            hunk_rows,
-            split_hunk_rows,
-            truncated,
+            wrapped: RefCell::default(),
+            diff,
+            unfolded,
+            gap_lines,
             dark,
+        }
+    }
+
+    /// Every block of lines: the hunks, then the gaps.
+    fn blocks(&self) -> impl Iterator<Item = &Vec<DiffLine>> {
+        let hunks = self.diff.hunks.iter().map(|hunk| &hunk.lines);
+        hunks.chain(&self.gap_lines)
+    }
+
+    /// A line of a hunk, or of a gap that is shown.
+    pub fn line(&self, (block, line): LinePosition) -> Option<&DiffLine> {
+        let lines = match self.diff.hunks.get(block) {
+            Some(hunk) => &hunk.lines,
+            None => self.gap_lines.get(block - self.diff.hunks.len())?,
+        };
+        lines.get(line)
+    }
+
+    /// Lines that a click on the bar of a hunk shows above it; the last gap is after the hunks.
+    fn hidden_lines(&self, gap: usize) -> usize {
+        match self.unfolded.has(gap) {
+            true => 0,
+            false => self.diff.gaps.get(gap).map_or(0, Gap::line_count),
         }
     }
 
@@ -183,15 +261,15 @@ impl DiffDocument {
         };
         let ranges =
             |line: &DiffLine| find_ranges(&line.content, &searched.text, searched.ignore_case);
-        let hunks = self.diff.hunks.iter();
-        self.marks = hunks
-            .map(|h| h.lines.iter().map(ranges).collect())
+        self.marks = (self.blocks())
+            .map(|lines| lines.iter().map(ranges).collect())
             .collect();
         for item in &self.items {
             let DiffItem::Line(hunk, line) = *item else {
                 continue;
             };
-            if self.diff.hunks[hunk].lines[line].kind != LineKind::Context {
+            let changed = |line: &DiffLine| line.kind != LineKind::Context;
+            if self.line((hunk, line)).is_some_and(changed) {
                 let ranges = self.marks[hunk][line].iter().cloned();
                 self.finds
                     .extend(ranges.map(|range| Find { hunk, line, range }));
@@ -211,7 +289,7 @@ impl DiffDocument {
                 SplitItem::Pair(h, old, new) => {
                     h == hunk && (old == Some(line) || new == Some(line))
                 }
-                SplitItem::Header(_) => false,
+                SplitItem::Header(_) | SplitItem::End => false,
             }),
         }
     }
@@ -248,8 +326,56 @@ impl DiffDocument {
     }
 }
 
+/// Rows of a layout, up to the limit, and where each hunk starts.
+struct Rows<T> {
+    rows: Vec<T>,
+    hunks: Vec<usize>,
+    truncated: bool,
+}
+
+impl<T> Default for Rows<T> {
+    fn default() -> Self {
+        Self {
+            rows: Vec::new(),
+            hunks: Vec::new(),
+            truncated: false,
+        }
+    }
+}
+
+impl<T> Rows<T> {
+    fn extend(&mut self, rows: impl IntoIterator<Item = T>) {
+        let mut rows = rows.into_iter();
+        let room = MAX_DIFF_LINES.saturating_sub(self.rows.len());
+        self.rows.extend(rows.by_ref().take(room));
+        self.truncated |= rows.next().is_some();
+    }
+
+    fn start_hunk(&mut self, header: T) {
+        if self.rows.len() < MAX_DIFF_LINES {
+            self.hunks.push(self.rows.len());
+        }
+        self.extend([header]);
+    }
+}
+
+/// Blocks that follow each other without a folded gap, to color a comment that runs over several.
+fn runs(hunk_count: usize, folded: impl Fn(usize) -> bool) -> Vec<Vec<usize>> {
+    let mut runs = vec![Vec::new()];
+    for gap in 0..=hunk_count {
+        if folded(gap) {
+            runs.push(Vec::new());
+        }
+        let blocks = [Some(hunk_count + gap), (gap < hunk_count).then_some(gap)];
+        if let Some(run) = runs.last_mut() {
+            run.extend(blocks.into_iter().flatten());
+        }
+    }
+    runs
+}
+
 /// Highlights the old side (context and removed lines) and the new side separately.
-fn highlight_hunk(language: &str, lines: &[DiffLine], dark: bool) -> Vec<LineHighlights> {
+fn highlight_run(language: &str, lines: &[&DiffLine], dark: bool) -> Vec<LineHighlights> {
     let mut result = vec![Vec::new(); lines.len()];
     for side in [LineKind::Removed, LineKind::Added] {
         let indices: Vec<usize> = (0..lines.len())
@@ -329,6 +455,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .text_color(muted)
                 .child(text)
         }))
+        .child(diff_display::menu_button(view, cx))
         .child(button("diff-prev-hunk", "↑", cx, |view, _, cx| {
             view.step_hunk(-1, cx)
         }))
@@ -362,11 +489,15 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         Some(doc) => {
             let layout = view.diff_layout();
             let rows = doc.row_count(layout);
-            let sizes = Rc::new(vec![size(px(1.), px(LINE_HEIGHT * view.zoom())); rows]);
+            view.measure_diff(cx);
+            let sizes = match &*doc.wrapped.borrow() {
+                Some(wrapped) => wrapped.sizes(),
+                None => vec![size(px(1.), px(LINE_HEIGHT * view.zoom())); rows],
+            };
             let list = v_virtual_list(
                 cx.entity(),
                 "diff-lines",
-                sizes,
+                Rc::new(sizes),
                 move |view, range, _, cx| {
                     range
                         .map(|i| match layout {
@@ -395,6 +526,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                     )
                 })
                 .child(scrolling("diff-scroll", list, &view.diff_scroll, px(0.)))
+                .children(diff_wrap::follow_width(view, cx))
                 .context_menu(move |menu, _, cx| code_menu(menu, &entity, cx))
                 .into_any_element()
         }
@@ -406,6 +538,8 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .flex()
         .flex_col()
         .track_focus(&view.diff_focus)
+        .on_action(cx.listener(|view, _: &ToggleDiffWrap, _, cx| view.toggle_diff_wrap(cx)))
+        .on_action(cx.listener(|view, _: &ToggleWholeFile, _, cx| view.toggle_whole_file(cx)))
         .font_family(code_font(cx))
         .text_sm()
         .child(header)
@@ -572,33 +706,54 @@ pub(super) fn button(
         .child(text.into())
 }
 
+/// Bar above a hunk: its place, what can be done with it, and the way to see the lines before it.
+/// The one after the last hunk only shows the lines that follow.
+fn bar(view: &RepoView, doc: &DiffDocument, h: usize, cx: &Context<RepoView>) -> AnyElement {
+    let theme = cx.theme();
+    let bar = div()
+        .h(zoomed(LINE_HEIGHT))
+        .w_full()
+        .flex()
+        .items_center()
+        .pl(zoomed(12.))
+        .pr(px(SCROLLBAR))
+        .gap(zoomed(12.))
+        .rounded(zoomed(skin(cx).row_radius))
+        .bg(theme.muted)
+        .text_color(theme.muted_foreground)
+        .children(diff_display::unfold_button(h, doc.hidden_lines(h), cx));
+    let Some(hunk) = doc.diff.hunks.get(h) else {
+        return bar.into_any_element();
+    };
+    let text = format!(
+        "@@ -{},{} +{},{} @@",
+        hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines
+    );
+    bar.id(("diff-hunk", h))
+        .test_support()
+        .aria_label(text.clone())
+        .child(div().flex_1().min_w_0().truncate().child(text))
+        .children(hunk_button(view, h, cx))
+        .into_any_element()
+}
+
 fn render_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> AnyElement {
     let Some(doc) = view.diff_document() else {
         return div().into_any_element();
     };
     let theme = cx.theme();
-    let row = div().h(zoomed(LINE_HEIGHT)).w_full().flex().items_center();
+    let row = div()
+        .h(px(doc.row_height(index, view.zoom())))
+        .line_height(px(LINE_HEIGHT * view.zoom()))
+        .w_full()
+        .flex();
     match doc.items[index] {
-        DiffItem::Header(h) => {
-            let hunk = &doc.diff.hunks[h];
-            let text = format!(
-                "@@ -{},{} +{},{} @@",
-                hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines
-            );
-            row.id(("diff-hunk", h))
-                .test_support()
-                .aria_label(text.clone())
-                .px(zoomed(12.))
-                .justify_between()
-                .rounded(zoomed(skin(cx).row_radius))
-                .bg(theme.muted)
-                .text_color(theme.muted_foreground)
-                .child(text)
-                .children(hunk_button(view, h, cx))
-                .into_any_element()
-        }
+        DiffItem::Header(h) => bar(view, doc, h, cx),
+        DiffItem::End => bar(view, doc, doc.diff.hunks.len(), cx),
         DiffItem::Line(h, l) => {
-            let line = &doc.diff.hunks[h].lines[l];
+            let Some(line) = doc.line((h, l)) else {
+                return row.into_any_element();
+            };
             let number = |n: Option<u32>| line_number(n, theme.muted_foreground);
             let selected = view.is_line_selected((h, l));
             let group = SharedString::from(format!("diff-line-{index}"));
@@ -690,7 +845,9 @@ fn line_body(
     cx: &Context<RepoView>,
 ) -> Vec<AnyElement> {
     let (muted, found) = (cx.theme().muted_foreground, cx.theme().warning);
-    let line = &doc.diff.hunks[h].lines[l];
+    let Some(line) = doc.line((h, l)) else {
+        return Vec::new();
+    };
     let mark = match line.kind {
         LineKind::Added => "+",
         LineKind::Removed => "−",
@@ -729,14 +886,15 @@ fn line_body(
         Pane::New => "-new",
         Pane::Unified | Pane::Blame => "",
     };
+    let folds = (doc.wrapped.borrow().as_ref()).map(|wrapped| wrapped.folds(line, cx));
     let note_id = |name: &str| ElementId::NamedInteger(format!("{name}{side}").into(), row as u64);
     let mut body = vec![
         div()
-            .w(zoomed(14.))
+            .w(zoomed(MARK_WIDTH))
             .flex_none()
             .child(mark)
             .into_any_element(),
-        code_text(view, (pane, row), text, highlights, cx),
+        code_text(view, (pane, row), text, highlights, folds, cx),
     ];
     match line.ending {
         LineEnding::None => body.push(
@@ -756,7 +914,7 @@ fn line_body(
                 .px_1()
                 .text_xs()
                 .text_color(muted)
-                .child("CRLF")
+                .child(CRLF)
                 .into_any_element(),
         ),
         LineEnding::Lf => {}
@@ -769,26 +927,14 @@ fn render_split_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) 
         return div().into_any_element();
     };
     let theme = cx.theme();
-    let row = div().h(zoomed(LINE_HEIGHT)).w_full().flex().items_center();
+    let row = div()
+        .h(px(doc.row_height(index, view.zoom())))
+        .line_height(px(LINE_HEIGHT * view.zoom()))
+        .w_full()
+        .flex();
     match doc.split_items[index] {
-        SplitItem::Header(h) => {
-            let hunk = &doc.diff.hunks[h];
-            let text = format!(
-                "@@ -{},{} +{},{} @@",
-                hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines
-            );
-            row.id(("diff-hunk", h))
-                .test_support()
-                .aria_label(text.clone())
-                .px(zoomed(12.))
-                .justify_between()
-                .rounded(zoomed(skin(cx).row_radius))
-                .bg(theme.muted)
-                .text_color(theme.muted_foreground)
-                .child(text)
-                .children(hunk_button(view, h, cx))
-                .into_any_element()
-        }
+        SplitItem::Header(h) => bar(view, doc, h, cx),
+        SplitItem::End => bar(view, doc, doc.diff.hunks.len(), cx),
         SplitItem::Pair(h, old, new) => {
             let side = |id: &'static str, line: Option<usize>, new_side: bool| {
                 let group = SharedString::from(format!("{id}-{index}"));
@@ -801,12 +947,10 @@ fn render_split_item(view: &RepoView, index: usize, cx: &mut Context<RepoView>) 
                     .flex_1()
                     .min_w_0()
                     .flex()
-                    .items_center()
                     .overflow_hidden();
-                match line {
+                match line.and_then(|l| Some((l, doc.line((h, l))?))) {
                     None => cell.bg(theme.muted.opacity(0.5)),
-                    Some(l) => {
-                        let line = &doc.diff.hunks[h].lines[l];
+                    Some((l, line)) => {
                         let number = if new_side {
                             line.new_line
                         } else {

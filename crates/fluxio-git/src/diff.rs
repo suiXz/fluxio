@@ -1,6 +1,6 @@
 use fluxio_core::{
-    ChangeStatus, CommitDetails, CommitId, DiffLine, FileChange, FileDiff, Hunk, LfsSizes,
-    LineEnding, LineKind, ReadError, SigningKind,
+    ChangeStatus, CommitDetails, CommitId, DiffLine, FileChange, FileDiff, Gap, Hunk, LfsSizes,
+    LineKind, ReadError, SigningKind,
 };
 use gix::diff::blob::{Algorithm, Diff, InternedInput};
 use gix::object::tree::EntryMode;
@@ -337,12 +337,17 @@ impl Contents {
             Self::Text(old, new) => Some(hunks(old, new)),
             _ => None,
         };
+        let gaps = match (self, &hunks) {
+            (Self::Text(_, new), Some(hunks)) => gaps(new, hunks),
+            _ => Vec::new(),
+        };
         FileDiff {
             path,
             old_path,
             is_binary: hunks.is_none(),
             lfs: self.lfs(),
             hunks: hunks.unwrap_or_default(),
+            gaps,
         }
     }
 }
@@ -371,23 +376,6 @@ pub(crate) fn line_diff<T: AsRef<[u8]> + Eq + std::hash::Hash>(input: &InternedI
     let mut diff = Diff::compute(Algorithm::Histogram, input);
     diff.postprocess_lines(input);
     diff
-}
-
-fn diff_line(kind: LineKind, old: Option<u32>, new: Option<u32>, raw: &str) -> DiffLine {
-    let (content, ending) = if let Some(content) = raw.strip_suffix("\r\n") {
-        (content, LineEnding::CrLf)
-    } else if let Some(content) = raw.strip_suffix('\n') {
-        (content, LineEnding::Lf)
-    } else {
-        (raw, LineEnding::None)
-    };
-    DiffLine {
-        kind,
-        old_line: old,
-        new_line: new,
-        content: content.to_owned(),
-        ending,
-    }
 }
 
 /// Unified hunks with `CONTEXT_LINES` of context, merging changes whose contexts touch.
@@ -423,7 +411,7 @@ pub(crate) fn hunks(old: &str, new: &str) -> Vec<Hunk> {
             let (mut o, mut n) = (old_from, new_from);
             let context_until = |o: &mut u32, n: &mut u32, end: u32, lines: &mut Vec<DiffLine>| {
                 while *o < end {
-                    lines.push(diff_line(
+                    lines.push(DiffLine::new(
                         LineKind::Context,
                         Some(*o + 1),
                         Some(*n + 1),
@@ -436,10 +424,15 @@ pub(crate) fn hunks(old: &str, new: &str) -> Vec<Hunk> {
             for hunk in &group {
                 context_until(&mut o, &mut n, hunk.before.start, &mut lines);
                 for i in hunk.before.clone() {
-                    lines.push(diff_line(LineKind::Removed, Some(i + 1), None, before(i)));
+                    lines.push(DiffLine::new(
+                        LineKind::Removed,
+                        Some(i + 1),
+                        None,
+                        before(i),
+                    ));
                 }
                 for j in hunk.after.clone() {
-                    lines.push(diff_line(LineKind::Added, None, Some(j + 1), after(j)));
+                    lines.push(DiffLine::new(LineKind::Added, None, Some(j + 1), after(j)));
                 }
                 o = hunk.before.end;
                 n = hunk.after.end;
@@ -464,4 +457,35 @@ pub(crate) fn hunks(old: &str, new: &str) -> Vec<Hunk> {
             }
         })
         .collect()
+}
+
+/// The unchanged lines before each hunk, then after the last one, read in the new version.
+fn gaps(new: &str, hunks: &[Hunk]) -> Vec<Gap> {
+    let mut lines = new.split_inclusive('\n');
+    let (mut old_start, mut new_start) = (1, 1);
+    let mut gaps = Vec::new();
+    for hunk in hunks {
+        // An empty side is placed after a line, not on one.
+        let first = match hunk.new_lines {
+            0 => hunk.new_start + 1,
+            _ => hunk.new_start,
+        };
+        let hidden = first - new_start;
+        gaps.push(Gap {
+            old_start,
+            new_start,
+            text: lines.by_ref().take(hidden as usize).collect(),
+        });
+        old_start += hidden + hunk.old_lines;
+        new_start += hidden + hunk.new_lines;
+        lines.by_ref().take(hunk.new_lines as usize).for_each(drop);
+    }
+    if !hunks.is_empty() {
+        gaps.push(Gap {
+            old_start,
+            new_start,
+            text: lines.collect(),
+        });
+    }
+    gaps
 }
