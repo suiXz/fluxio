@@ -111,10 +111,14 @@ impl Creator {
             Stop::Ask,
             heard,
         );
-        let Err(mut failure) = result else {
-            return Ok(());
+        // A stop can come just after the end of git.
+        let stopped = cancelled.load(Ordering::Relaxed);
+        let mut failure = match result {
+            Ok(_) if !stopped => return Ok(()),
+            Ok(_) => GitFailure::default(),
+            Err(failure) => failure,
         };
-        if cancelled.load(Ordering::Relaxed) {
+        if stopped {
             // Git keeps the main repository when it is stopped in the submodules.
             clear(folder, existed);
             return Err(failure);
