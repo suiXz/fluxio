@@ -1,7 +1,8 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use fluxio_core::{ChangeArea, ChangeStatus, FileChange, TagInfo};
+use fluxio_core::{ChangeArea, ChangeStatus, FileChange, SigningKind, TagInfo};
+use fluxio_git::signature::{Checked, Verdict};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, v_virtual_list};
@@ -20,6 +21,7 @@ use super::file_versions::FileVersions;
 use super::icons;
 use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
+use super::signing_form::short_id;
 use super::theme::{muted_on, selection, skin};
 use super::{PANEL_PADDING, scrolling, selection_panel, working, zoomed};
 use crate::model::format::{
@@ -170,6 +172,12 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 )
             },
         )
+        .children(
+            view.detail()
+                .filter(|details| details.commit.id == commit.id)
+                .and_then(|details| details.signed)
+                .map(|kind| signature_line(kind, view.signature(&commit.id), cx)),
+        )
         .child(
             div()
                 .id("detail-parents")
@@ -224,6 +232,84 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
     panel
         .child(file_list(view, details.changes.len(), cx))
         .into_any_element()
+}
+
+/// What the signature of the commit is worth, with its key.
+fn signature_line(kind: SigningKind, checked: Option<&Checked>, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let key = || match (checked, kind) {
+        (Some(checked), SigningKind::Ssh) if !checked.key.is_empty() => {
+            t!("detail.signature.ssh_key", key = checked.key).into_owned()
+        }
+        (Some(checked), SigningKind::Gpg) if !checked.key.is_empty() => {
+            t!("detail.signature.gpg_key", key = short_id(&checked.key)).into_owned()
+        }
+        _ => String::new(),
+    };
+    let (icon, color, text, note) = match checked.map(|checked| (checked.verdict, checked)) {
+        None => (
+            icons::SIGNED,
+            muted,
+            t!("detail.signature.signed").into_owned(),
+            t!("detail.signature.checking").into_owned(),
+        ),
+        Some((Verdict::Good, checked)) => {
+            let by = signer_name(&checked.by);
+            let text = t!("detail.signature.by", name = by).into_owned();
+            (icons::SIGNED, theme.success, text, key())
+        }
+        Some((Verdict::Unknown, _)) => {
+            let text = t!("detail.signature.unknown").into_owned();
+            (icons::SIGNED, muted, text, key())
+        }
+        Some((Verdict::Expired, _)) => (
+            icons::BAD_SIGNATURE,
+            theme.warning,
+            t!("detail.signature.expired").into_owned(),
+            t!("detail.signature.expired_note").into_owned(),
+        ),
+        Some((Verdict::Revoked, _)) => (
+            icons::BAD_SIGNATURE,
+            theme.danger,
+            t!("detail.signature.bad").into_owned(),
+            t!("detail.signature.revoked_note").into_owned(),
+        ),
+        Some((Verdict::False, _)) => (
+            icons::BAD_SIGNATURE,
+            theme.danger,
+            t!("detail.signature.bad").into_owned(),
+            t!("detail.signature.bad_note").into_owned(),
+        ),
+    };
+    div()
+        .id("detail-signature")
+        .test_support()
+        .aria_label(format!("{text}\n{note}"))
+        .flex_none()
+        .flex()
+        .gap_2()
+        .child(
+            div()
+                .flex_none()
+                .pt(zoomed(2.))
+                .child(Icon::new(icon).small().text_color(color)),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .child(text)
+                .child(div().text_xs().text_color(muted).child(note)),
+        )
+        .into_any_element()
+}
+
+/// The email address of who signed, when there is one.
+fn signer_name(by: &str) -> &str {
+    let email = by
+        .rsplit_once('<')
+        .and_then(|(_, rest)| rest.strip_suffix('>'));
+    email.unwrap_or(by)
 }
 
 /// A tag on the commit: its name, and for an annotated one who made it and its message.

@@ -386,7 +386,7 @@ fn private_part(file: PathBuf) -> PathBuf {
 }
 
 /// The end of a fingerprint, as GPG shows it.
-fn short_id(fingerprint: &str) -> String {
+pub(super) fn short_id(fingerprint: &str) -> String {
     let start = fingerprint.len().saturating_sub(16);
     let id: Vec<char> = fingerprint.chars().skip(start).collect();
     let parts = id.chunks(4).map(|part| part.iter().collect::<String>());

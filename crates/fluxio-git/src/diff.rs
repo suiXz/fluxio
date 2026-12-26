@@ -1,6 +1,6 @@
 use fluxio_core::{
     ChangeStatus, CommitDetails, CommitId, DiffLine, FileChange, FileDiff, Hunk, LfsSizes,
-    LineEnding, LineKind, ReadError,
+    LineEnding, LineKind, ReadError, SigningKind,
 };
 use gix::diff::blob::{Algorithm, Diff, InternedInput};
 use gix::object::tree::EntryMode;
@@ -40,9 +40,14 @@ pub(crate) struct RawChange {
 pub fn commit_details(repo: &gix::Repository, id: &CommitId) -> Result<CommitDetails, ReadError> {
     let oid = find_commit_id(repo, id)?;
     let commit = read_commit(repo, oid)?;
-    let message = {
+    let (message, signed) = {
         let object = repo.find_commit(oid).map_err(backend)?;
-        text(object.message_raw_sloppy())
+        let read = object.decode().map_err(backend)?;
+        let signature = read.extra_headers().pgp_signature();
+        (
+            text(object.message_raw_sloppy()),
+            signature.map(signed_with),
+        )
     };
     let changes = raw_changes(repo, oid)?
         .into_iter()
@@ -52,7 +57,20 @@ pub fn commit_details(repo: &gix::Repository, id: &CommitId) -> Result<CommitDet
         commit,
         message,
         changes,
+        signed,
     })
+}
+
+/// What made a signature, from its first line.
+fn signed_with(signature: &gix::bstr::BStr) -> SigningKind {
+    let starts = |start: &str| signature.trim_ascii_start().starts_with(start.as_bytes());
+    if starts("-----BEGIN SSH SIGNATURE") {
+        SigningKind::Ssh
+    } else if starts("-----BEGIN PGP ") {
+        SigningKind::Gpg
+    } else {
+        SigningKind::Other
+    }
 }
 
 pub fn file_diff(repo: &gix::Repository, id: &CommitId, path: &str) -> Result<FileDiff, ReadError> {

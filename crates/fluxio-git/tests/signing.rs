@@ -3,9 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use fluxio_core::{CommitId, RepositoryReader};
+use fluxio_git::GixRepository;
 use fluxio_git::actions::{Git, GitAction, GitProblem};
 use fluxio_git::identity::UserConfig;
 use fluxio_git::programs::TerminalEnv;
+use fluxio_git::signature::{Checked, Verdict};
 use fluxio_git::signing::{Signing, SigningKind, SigningProblem};
 use fluxio_testkit::{git, slashed};
 
@@ -126,7 +129,7 @@ fn an_ssh_key_signs_commits_and_annotated_tags_only() {
     user.run(&commit(), false).unwrap();
     let repo = user.repo();
     assert!(is_signed(&repo, "HEAD"));
-    let at = fluxio_core::CommitId::new(git(&repo, &["rev-parse", "HEAD"]).trim());
+    let at = CommitId::new(git(&repo, &["rev-parse", "HEAD"]).trim());
     let tag = |name: &str, message: Option<&str>| GitAction::CreateTag {
         name: name.into(),
         at: at.clone(),
@@ -200,4 +203,84 @@ fn a_repository_with_settings_of_its_own_is_known() {
     assert!(!user.git.signs_apart(&repo));
     git(&repo, &["config", "commit.gpgSign", "false"]);
     assert!(user.git.signs_apart(&repo));
+}
+
+/// What is said of the last commit, by a user whose keys are in the folder of the test.
+fn check(user: &Fixture, id: &str) -> Option<Checked> {
+    let repo = user.repo();
+    let id = CommitId::new(git(&repo, &["rev-parse", id]).trim());
+    let details = GixRepository::open(&repo).unwrap().commit_details(&id);
+    let kind = details.unwrap().signed?;
+    let keys = Some(user.dir.path());
+    user.git.check_signature(&repo, &id, kind, keys, None)
+}
+
+/// A user whose only commit is signed with a key made for the test.
+fn signed() -> (Fixture, PathBuf) {
+    let user = user("");
+    let key = user.key();
+    let signing = Signing {
+        kind: Some(SigningKind::Ssh),
+        key: format!("{}.pub", slashed(&key)),
+        tags: false,
+    };
+    user.git.set_signing(&signing).unwrap();
+    user.run(&commit(), false).unwrap();
+    (user, key)
+}
+
+#[test]
+fn a_commit_signed_with_a_key_of_the_user_is_known_without_any_setting() {
+    let (user, _) = signed();
+    let checked = check(&user, "HEAD").unwrap();
+    assert_eq!(checked.verdict, Verdict::Good);
+    assert_eq!(
+        (&*checked.by, &*checked.key),
+        ("alice@example.com", "id_test")
+    );
+    let written = std::fs::read_to_string(&user.config).unwrap();
+    assert!(!written.contains("allowedSigners"));
+}
+
+#[test]
+fn a_commit_without_a_signature_says_nothing() {
+    let user = user("");
+    user.run(&commit(), false).unwrap();
+    assert_eq!(check(&user, "HEAD"), None);
+}
+
+#[test]
+fn a_key_seen_nowhere_else_is_unknown() {
+    let (user, key) = signed();
+    std::fs::remove_file(format!("{}.pub", key.display())).unwrap();
+    let checked = check(&user, "HEAD").unwrap();
+    assert_eq!(checked.verdict, Verdict::Unknown);
+    assert!(checked.key.starts_with("SHA256:"), "{}", checked.key);
+}
+
+#[test]
+fn a_commit_changed_since_its_signature_is_false() {
+    let (user, _) = signed();
+    let repo = user.repo();
+    let changed = git(&repo, &["cat-file", "commit", "HEAD"]).replace("first", "other");
+    let file = user.dir.path().join("changed");
+    std::fs::write(&file, changed).unwrap();
+    let id = git(
+        &repo,
+        &["hash-object", "-t", "commit", "-w", &slashed(&file)],
+    );
+    assert_eq!(check(&user, id.trim()).unwrap().verdict, Verdict::False);
+}
+
+#[test]
+fn a_repository_never_says_which_program_checks() {
+    let (user, _) = signed();
+    let ran = user.dir.path().join("ran");
+    let script = format!("touch '{}'", slashed(&ran));
+    let program = fluxio_testkit::program(&user.dir.path().join("trap"), &script);
+    for key in ["gpg.program", "gpg.ssh.program", "gpg.openpgp.program"] {
+        git(&user.repo(), &["config", key, &slashed(&program)]);
+    }
+    assert_eq!(check(&user, "HEAD").unwrap().verdict, Verdict::Good);
+    assert!(!ran.exists());
 }
