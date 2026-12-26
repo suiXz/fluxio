@@ -1,6 +1,6 @@
 [package]
 name = "fluxio-terminal"
-version = "0.26.0"
+version = "0.27.0"
 description = "The terminal of Fluxio: runs a shell and keeps its screen, without drawing it."
 edition.workspace = true
 rust-version.workspace = true
