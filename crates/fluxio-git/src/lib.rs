@@ -7,6 +7,7 @@ mod commit_files;
 mod conflict;
 mod convert;
 pub mod create;
+pub mod delete_branches;
 mod diff;
 pub mod discard;
 pub mod external_tools;

@@ -89,6 +89,12 @@ impl RepoView {
         })
     }
 
+    /// The remote branch of the same name that goes with this one, when its remote may lose it.
+    pub(super) fn remote_of_same_name(&self, here: &GitRef) -> Option<&GitRef> {
+        let (_, there) = self.pair(|r| r.full_name == here.full_name)?;
+        (!self.is_default_on_remote(there)).then_some(there)
+    }
+
     /// Deletes both, the remote one first: if it cannot be, the other one stays.
     fn both(&self, git_ref: &GitRef) -> Option<Both<'_>> {
         let (here, there) = self.pair(|r| r.full_name == git_ref.full_name)?;

@@ -34,6 +34,7 @@ use super::after_checkout::AfterCheckout;
 use super::ask_card::AskCard;
 use super::branch_actions::{self, Prompt};
 use super::branch_drop::DropMenu;
+use super::branch_picks::BranchPicks;
 use super::center::{Center, Shown};
 use super::code_selection::CodeSelection;
 use super::column_resize::Resizing;
@@ -132,6 +133,7 @@ pub struct RepoView {
     pub(super) fill_form: Option<Draft>,
     /// The selection goes to HEAD when it next moves, unless the user selects something before.
     pub(super) follow_head: bool,
+    pub(super) branch_picks: BranchPicks,
     /// Full name of the branch being dragged; may be left from a drag that ended nowhere.
     pub(super) dragged: Option<String>,
     pub(super) drop_menu: Option<DropMenu>,
@@ -374,6 +376,7 @@ impl RepoView {
             form,
             fill_form: None,
             follow_head: false,
+            branch_picks: BranchPicks::default(),
             dragged: None,
             drop_menu: None,
             after_checkout: None,
@@ -1253,6 +1256,7 @@ impl RepoView {
                     self.announce_news(news, cx);
                 }
                 self.push_commit(cx);
+                self.keep_picked_branches();
                 self.read_template(cx);
                 self.go_on_after_checkout(cx);
                 self.check_submodules(cx);

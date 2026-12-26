@@ -295,6 +295,9 @@ impl RepoView {
         if matches!(action, GitAction::TakeVersion { .. }) {
             return self.taken_message();
         }
+        if matches!(action, GitAction::DeleteBranches { .. }) {
+            return self.branches_deleted();
+        }
         let (title, text) = done_message(action)?;
         if let (GitAction::Delete { .. }, Some(remote)) = (action, self.deleted_on()) {
             let title = t!("branch.remote.done_both", remote = remote).into_owned();
@@ -623,7 +626,9 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::SendLargeFiles { .. } => (t!("lfs.sent"), String::new()),
         GitAction::PullLargeFiles => (t!("lfs.done"), String::new()),
         // The diff that asked for it shows it.
-        GitAction::DownloadLargeFile { .. } => return None,
+        GitAction::DeleteBranches { .. }
+        | GitAction::RestoreBranches { .. }
+        | GitAction::DownloadLargeFile { .. } => return None,
         GitAction::SyncSubmodules => (t!("submodule.done.sync"), String::new()),
         GitAction::AddSubmodule { path, .. } => (
             t!("submodule.done.add"),

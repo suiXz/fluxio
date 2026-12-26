@@ -2,6 +2,7 @@
 
 use fluxio_core::{CommitId, Head, OperationKind, RefKind};
 use fluxio_git::actions::GitAction;
+use fluxio_git::delete_branches::{BranchAt, NotDeleted, Place};
 use fluxio_git::discard::Discarded;
 use fluxio_git::patch_apply::PatchText;
 use fluxio_git::reset::{Followed, Kept, ResetMode};
@@ -48,6 +49,11 @@ pub enum LastAction {
         here: Option<DeletedBranch>,
         there: Option<DeletedThere>,
     },
+    /// Branches deleted together, and those that could not be.
+    Branches {
+        gone: Vec<BranchAt>,
+        not_deleted: Vec<NotDeleted>,
+    },
     /// A stash dropped, and its name.
     Stash {
         stash: CommitId,
@@ -62,6 +68,7 @@ pub enum Undone {
     Moved(UndoKind, String, Option<CommitId>),
     Tag(DeletedTag),
     Branch(String),
+    Branches,
     Stash(String),
     Discard,
     Patch,
@@ -158,6 +165,8 @@ impl UndoKind {
             | GitAction::MoveBranch { .. }
             | GitAction::RestoreBranch { .. }
             | GitAction::RestoreRemoteBranch { .. }
+            | GitAction::DeleteBranches { .. }
+            | GitAction::RestoreBranches { .. }
             | GitAction::RestoreStash { .. }
             | GitAction::RenameStash { .. }
             | GitAction::RestoreTag { .. }
@@ -239,7 +248,10 @@ fn can_come_again(last: &LastAction) -> bool {
     match last {
         LastAction::Moved(undoable) => undoable.after.is_some(),
         LastAction::Checkout { to, .. } => to.is_some(),
-        LastAction::Tag(_) | LastAction::Branch { .. } | LastAction::Stash { .. } => true,
+        LastAction::Tag(_)
+        | LastAction::Branch { .. }
+        | LastAction::Branches { .. }
+        | LastAction::Stash { .. } => true,
         LastAction::Discard(_) | LastAction::Patch(_) | LastAction::Submodule(_) => false,
     }
 }
@@ -376,6 +388,13 @@ impl RepoView {
                 });
                 return;
             }
+            GitAction::DeleteBranches { .. } => {
+                self.last_action = Some(LastAction::Branches {
+                    gone: kept.gone,
+                    not_deleted: kept.not_deleted,
+                });
+                return;
+            }
             GitAction::Discard { .. } | GitAction::DiscardLines { .. } => {
                 if !kept.discarded.is_empty() {
                     self.last_action = Some(LastAction::Discard(kept.discarded));
@@ -457,6 +476,14 @@ impl RepoView {
         }
     }
 
+    /// The branches just deleted together, and those that could not be.
+    pub(super) fn deleted_together(&self) -> Option<(&[BranchAt], &[NotDeleted])> {
+        match &self.last_action {
+            Some(LastAction::Branches { gone, not_deleted }) => Some((gone, not_deleted)),
+            _ => None,
+        }
+    }
+
     /// Whether a success of `action` can be undone, to offer it in its message.
     pub(super) fn ends_undoable(&self, action: &GitAction) -> bool {
         let Some(last) = &self.last_action else {
@@ -473,6 +500,9 @@ impl RepoView {
                 GitAction::Switch { .. } | GitAction::Track { .. } | GitAction::Detach { .. },
                 last,
             ) => matches!(last, LastAction::Checkout { .. }),
+            (GitAction::DeleteBranches { .. }, last) => {
+                matches!(last, LastAction::Branches { .. })
+            }
             (GitAction::StashDrop { .. }, last) => matches!(last, LastAction::Stash { .. }),
             (GitAction::Discard { .. } | GitAction::DiscardLines { .. }, last) => {
                 matches!(last, LastAction::Discard(_))
@@ -612,7 +642,7 @@ impl RepoView {
                 from: after.clone(),
                 to: before.clone(),
                 mode,
-                kept: undoable.kept.clone(),
+                kept: Box::new(undoable.kept.clone()),
             });
         }
         if !pushed {
@@ -703,6 +733,10 @@ impl RepoView {
                     },
                 }
             }
+            Some(LastAction::Branches { gone, .. }) => {
+                self.undone = Some(Undone::Branches);
+                GitAction::RestoreBranches { branches: gone }
+            }
             Some(LastAction::Stash { stash, message }) => {
                 self.undone = Some(Undone::Stash(message.clone()));
                 GitAction::RestoreStash { stash, message }
@@ -751,6 +785,10 @@ impl RepoView {
                 LastAction::Branch { here, .. } => here
                     .as_ref()
                     .is_none_or(|here| has(RefKind::LocalBranch, &here.name, &here.at)),
+                LastAction::Branches { gone, .. } => gone.iter().all(|branch| match branch.place {
+                    Place::Here { .. } => has(RefKind::LocalBranch, &branch.name, &branch.at),
+                    Place::There { .. } => true,
+                }),
                 // Git refuses to delete a tag, or a stash, that is not the one shown.
                 LastAction::Tag(_) | LastAction::Stash { .. } => true,
                 LastAction::Discard(_) | LastAction::Patch(_) | LastAction::Submodule(_) => false,
@@ -823,6 +861,9 @@ impl RepoView {
             LastAction::Stash { stash, .. } => GitAction::StashDrop {
                 stash: stash.clone(),
             },
+            LastAction::Branches { gone, .. } => GitAction::DeleteBranches {
+                branches: gone.clone(),
+            },
             LastAction::Branch { here, there } => {
                 let there = there.as_ref().map(|there| GitAction::DeleteRemoteBranch {
                     name: there.name.clone(),
@@ -875,6 +916,7 @@ impl RepoView {
                 (t!("tag.done.restore"), text)
             }
             Undone::Branch(name) => (t!("undo.branch"), name.into()),
+            Undone::Branches => (t!("branches.back"), t!("branches.back_text")),
             Undone::Checkout(name) => (t!("undo.checkout"), name.into()),
             Undone::Discard => (t!("undo.discard"), t!("undo.discard_text")),
             Undone::Patch => (t!("patch.back.done"), t!("patch.back.files")),

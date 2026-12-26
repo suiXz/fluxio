@@ -3,6 +3,7 @@
 use fluxio_core::{CommitId, DiffSource, OperationKind};
 
 use super::{GitAction, MergeMode, PullMode, WorktreeTarget};
+use crate::delete_branches::Place;
 use crate::patch::PatchOf;
 
 /// What Fluxio has to know about an action, besides how to run it.
@@ -126,6 +127,21 @@ impl GitAction {
             GitAction::Delete { branch, at } => Facts::named([branch])
                 .ids([at])
                 .seen(Seen::Branch(branch, at)),
+            GitAction::DeleteBranches { branches } | GitAction::RestoreBranches { branches } => {
+                let remotes = branches.iter().filter_map(|branch| match &branch.place {
+                    Place::There { remote } => Some(remote),
+                    // Only written in the settings, as values.
+                    Place::Here { upstream: _ } => None,
+                });
+                let names = branches.iter().map(|branch| &branch.name);
+                let sends = remotes.clone().next().is_some();
+                let facts = Facts::named(names.chain(remotes));
+                let facts = facts.ids(branches.iter().map(|branch| &branch.at));
+                match sends {
+                    true => facts.sends(),
+                    false => facts,
+                }
+            }
             GitAction::SetUpstream { branch, upstream } => {
                 Facts::named([branch].into_iter().chain(upstream))
             }

@@ -164,7 +164,7 @@ fn reset(fixture: &Fixture, to: &str, mode: ResetMode) -> GitAction {
         from: fixture.id("HEAD"),
         to: before,
         mode,
-        kept,
+        kept: Box::new(kept),
     }
 }
 

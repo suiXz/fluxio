@@ -269,6 +269,8 @@ impl GitAction {
             | GitAction::RenameStash { .. }
             | GitAction::TakeFromStash { .. }
             | GitAction::SaveCopy { .. }
+            | GitAction::DeleteBranches { .. }
+            | GitAction::RestoreBranches { .. }
             | GitAction::ExportPatch { .. }
             | GitAction::ApplyPatch { .. }
             | GitAction::TakePatchBack { .. }
