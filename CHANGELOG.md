@@ -3,6 +3,31 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
 while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
 
+## [0.27.0] - 2026-12-26
+
+### Added
+
+- Linux has a download: one file, an AppImage, for a PC with an Intel or AMD processor. *Settings ›
+  General* adds Fluxio to the menu of the applications, and the `fluxio` command to the terminal.
+- Windows has a download too: an installer that needs no administrator password, with the Start menu and
+  the `fluxio` command. It is not signed yet, so Windows warns when it is opened.
+- *Open in* and *Settings* find the editors and the terminals of Linux and Windows, and Fluxio has its
+  icon there.
+- When a server asks for a login, Fluxio asks you, for a clone, a fetch, a pull or a push: user name and
+  token, passphrase of an SSH key, or password. Before, the action failed when git had no answer ready.
+- The first connection to an SSH server shows its fingerprint, and says whether it is the one that the
+  best known sites publish.
+- What you type can be kept in the keychain of the Mac, in Windows or in the keyring of Linux. *Settings*
+  lists what is kept, and forgets it.
+
+### Changed
+
+- When a server refuses, the message says why: login, rights, repository not found, SSH key, or no answer.
+
+### Fixed
+
+- Fluxio opens on a Linux that has none of the usual fonts.
+
 ## [0.26.0] - 2026-12-25
 
 ### Added
@@ -535,6 +560,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[0.27.0]: https://github.com/suiXz/fluxio/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/suiXz/fluxio/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/suiXz/fluxio/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/suiXz/fluxio/compare/v0.23.0...v0.24.0

@@ -2,7 +2,7 @@
 
 # Fluxio
 
-**A fast, visual Git GUI — free, native on macOS, written in Rust.**
+**A fast, visual Git GUI — free, native on macOS, Linux and Windows, written in Rust.**
 
 Today Fluxio shows a repository (graph, uncommitted changes, diffs, file history, blame), commits,
 stashes, acts on branches, pulls, pushes, cherry-picks, reverts, merges, rebases interactively and
@@ -38,11 +38,15 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 
 ## Features
 
+The shortcuts are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥ is Alt.
+
 - Command palette (⌘P): one field for every action, the branches and tags, and the files. Enter shows
   a branch or the history of a file, ⌘Enter checks it out or opens it in your editor, Tab lists what
   else can be done with it.
 - Clone a repository in its own tab, with its progress and a clean stop; start an empty one, or make
   one of a plain folder.
+- Sign in when a server asks: a card takes the user name and the token, the passphrase of an SSH key, or
+  shows the fingerprint of a new server. The keychain of the system can keep them, and Settings forgets them.
 - Commit graph with colored lanes, merges, octopus merges and orphan branches.
 - Branch and tag column, each label linked to its commit; the current branch stands out, and icons tell
   the branches on this computer from those on a remote.
@@ -134,9 +138,8 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
 
 ## Status
 
-Early days: **v0.26**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
-macOS. The code also builds and passes its tests on Linux and Windows, but the app is not polished there
-yet and has no download.
+Early days: **v0.27**. Changes are listed in [CHANGELOG.md](CHANGELOG.md). Fluxio is used daily on
+macOS. On Linux and Windows it is new: the same tests run there, but it has been used less.
 
 ## Roadmap
 
@@ -170,6 +173,45 @@ settings stay.
 
 **Used `make install` before?** That app is in `~/Applications`: delete it, then install the command
 again from the menu, or you will have two copies of Fluxio that share their settings.
+
+## Install on Linux
+
+For a PC with an Intel or AMD processor and a system from 2022 or later (Ubuntu 22.04, Debian 12,
+Fedora…) with a Vulkan driver, which desktops usually have. Fluxio uses the `git` of your system.
+
+1. Download `Fluxio-x.y.z-x86_64.AppImage` from the
+   [latest release](https://github.com/suiXz/fluxio/releases/latest). It is the whole app in one file:
+   keep it where you want.
+2. Make it executable: `chmod +x Fluxio-*.AppImage`, or in the properties of the file.
+3. Open it. If your system says that FUSE is missing, install the `fuse3` package.
+
+*Settings › General* adds Fluxio to the menu of your applications, and the `fluxio` command to your
+terminal.
+
+To check the download first, run `sha256sum --check Fluxio-*.sha256` next to it, with the `.sha256` file
+of the release.
+
+Fluxio never looks for new versions by itself. To update, download the new file and open it: the menu
+and the command follow. Your settings stay.
+
+## Install on Windows
+
+For Windows 10 or 11 with an Intel or AMD processor, and
+[Git for Windows](https://git-scm.com/downloads/win).
+
+1. Download `Fluxio-x.y.z-x64-setup.exe` from the
+   [latest release](https://github.com/suiXz/fluxio/releases/latest).
+2. Open it. Windows says that it does not know the app, because Fluxio is not signed yet. If you trust
+   it, choose *More info*, then *Run anyway*. On a Windows 11 where *Smart App Control* is on, Windows
+   blocks every app like this one, without a choice.
+3. Choose *Install*. No administrator password is needed. The installer also adds the `fluxio` command to
+   the terminals you open next.
+
+To check the download first, compare the result of `certutil -hashfile Fluxio-x.y.z-x64-setup.exe SHA256`
+with the `.sha256` file next to it in the release.
+
+Fluxio never looks for new versions by itself. To update, open the new installer. To remove it, use
+*Settings › Apps* in Windows; your Fluxio settings stay.
 
 ## Install from source
 
