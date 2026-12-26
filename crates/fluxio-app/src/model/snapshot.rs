@@ -48,6 +48,8 @@ pub struct RepoSnapshot {
     pub submodules: Arc<Vec<Submodule>>,
     /// The remotes of the settings, by name.
     pub remotes: Arc<Vec<Remote>>,
+    /// The start of the history was never received.
+    pub is_shallow: bool,
     index: HashMap<CommitId, usize>,
     stash_rows: HashSet<usize>,
     /// Lanes carrying a stash link in each row, below the stash itself.
@@ -95,6 +97,7 @@ impl RepoSnapshot {
         let tracking = reader.tracking().unwrap_or_default();
         let branches = Arc::new(branch_states(tracking, &refs, &head, &commits));
         let mut snapshot = Self::build(head, refs, commits, branches, Shown::default());
+        snapshot.is_shallow = reader.is_shallow();
         snapshot.operation = reader.operation().unwrap_or_default();
         // A tag that cannot be read still shows as a ref, only without its message.
         snapshot.tags = Arc::new(reader.tags().unwrap_or_default());
@@ -140,6 +143,7 @@ impl RepoSnapshot {
             self.branches.clone(),
             shown,
         );
+        snapshot.is_shallow = self.is_shallow;
         snapshot.operation = self.operation.clone();
         snapshot.tags = self.tags.clone();
         snapshot.worktrees = self.worktrees.clone();
@@ -364,6 +368,7 @@ impl RepoSnapshot {
             worktrees: Arc::default(),
             submodules: Arc::default(),
             remotes: Arc::default(),
+            is_shallow: false,
             index,
             stash_rows,
             stash_links,

@@ -340,3 +340,51 @@ fn a_clone_without_git_says_so(cx: &mut TestAppContext) {
     let none = "No git was found. Choose one in Settings.";
     assert_eq!(f.label(cx, "clone-explained"), none);
 }
+
+#[gpui_kit::test]
+fn a_clone_of_the_last_commits_says_where_it_stops_and_gets_the_rest(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let lib = f.root.join("lib");
+    for i in 2..=70 {
+        git(
+            &lib,
+            &["commit", "-q", "--allow-empty", "-m", &format!("c{i}")],
+        );
+    }
+    f.fill(cx, &f.path("lib"));
+    assert!(!f.shows(cx, "clone-count"));
+    f.click(cx, "clone-last");
+    f.type_in(cx, "clone-count", "0");
+    assert!(f.shows(cx, "clone-count-error"));
+    f.press_button(cx, "prompt-confirm");
+    assert!(f.shows(cx, "clone-count"), "the form stays");
+    f.type_in(cx, "clone-count", "3");
+    f.press_button(cx, "prompt-confirm");
+    let told = f.label(cx, "clone-scope");
+    assert_eq!(told, "The last commits of each branch: 3");
+    cx.run_until_parked();
+    let view = cx.update(|cx| f.workspace.read(cx).active_repo().cloned());
+    let view = view.unwrap();
+    let count =
+        |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).snapshot().unwrap().commits.len());
+    assert_eq!(count(cx), 3);
+    let end = f.label(cx, "incomplete-history");
+    assert_eq!(end, "The history received stops here.");
+    // Files to commit change nothing to it.
+    std::fs::write(f.root.join("new/lib/file"), "").unwrap();
+    view.update(cx, |view, cx| view.reload(cx));
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.reload(cx));
+    cx.run_until_parked();
+    assert!(cx.update(|cx| view.read(cx).snapshot().unwrap().has_working()));
+    assert!(f.shows(cx, "incomplete-history"));
+    f.key(cx, "secondary-f");
+    assert!(f.shows(cx, "search-incomplete"));
+    f.click(cx, "incomplete-more");
+    assert_eq!(count(cx), 53);
+    view.update(cx, |view, cx| view.deepen(true, cx));
+    cx.run_until_parked();
+    assert_eq!(count(cx), 70);
+    assert!(!cx.update(|cx| view.read(cx).is_shallow()));
+    assert!(!f.shows(cx, "incomplete-history"));
+}

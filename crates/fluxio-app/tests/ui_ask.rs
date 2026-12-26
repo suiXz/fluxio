@@ -169,6 +169,7 @@ exec git "$@""#
             address,
             folder: self.root.join("copy"),
             submodules: false,
+            scope: Default::default(),
             profile: None,
         };
         self.with_window(cx, |workspace, window, cx| {

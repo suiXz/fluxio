@@ -670,6 +670,7 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         ),
         GitAction::ResolveSubmodule { path, .. } => (t!("submodule.done.resolve"), path.clone()),
         GitAction::RestoreSubmodule { path } => (t!("submodule.done.restore"), path.clone()),
+        GitAction::Deepen { whole: true, .. } => (t!("incomplete.done"), String::new()),
         GitAction::AddRemote { name, .. } => (t!("remote.done.add"), name.clone()),
         GitAction::RenameRemote { from, to } => {
             (t!("remote.done.rename"), format!("{from} → {to}"))
@@ -690,7 +691,8 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
             (t!("reflog.back.done"), format!("{branch} → {}", to.short()))
         }
         // Announced once the repository is read again, or by the caller.
-        GitAction::Fetch { .. }
+        GitAction::Deepen { whole: false, .. }
+        | GitAction::Fetch { .. }
         | GitAction::Pull { .. }
         | GitAction::Push { .. }
         | GitAction::ForcePush { .. }

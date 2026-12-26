@@ -248,6 +248,7 @@ impl Git {
             | GitAction::SetRemoteAddress { .. }
             | GitAction::RemoveRemote { .. }
             | GitAction::Fetch { .. }
+            | GitAction::Deepen { .. }
             | GitAction::Stage { .. }
             | GitAction::Unstage { .. }
             | GitAction::Patch { .. }

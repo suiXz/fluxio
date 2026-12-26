@@ -3,7 +3,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use fluxio_core::folder_of_address;
-use fluxio_git::create::CloneRequest;
+use fluxio_git::create::{CloneRequest, CloneScope};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -14,6 +14,7 @@ use rust_i18n::t;
 
 use super::actions::{CloseOverlay, DIALOG};
 use super::branch_actions::{Look, button, buttons, dialog, title};
+use super::clone_scope::ScopeChoice;
 use super::form::{Entry, select};
 use super::notifications::home_path;
 use super::profile::label;
@@ -34,13 +35,14 @@ pub struct CloneForm {
     parent: Entity<InputState>,
     name: Entity<InputState>,
     submodules: bool,
+    scope: ScopeChoice,
     /// Where the profiles are, and their folders.
     settings: Settings,
     /// The profile the user chose, rather than the one of the folder.
     picked: Option<ProfileId>,
     /// The name last proposed; once the name differs, it is the user's.
     proposed: String,
-    _events: [Subscription; 3],
+    _events: [Subscription; 4],
 }
 
 impl EventEmitter<CloneFormEvent> for CloneForm {}
@@ -53,12 +55,23 @@ impl CloneForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::with_scope(CloneScope::default(), parent, settings, window, cx)
+    }
+
+    fn with_scope(
+        scope: CloneScope,
+        parent: &Path,
+        settings: Settings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let field = |value: String, window: &mut Window, cx: &mut Context<Self>| {
             cx.new(|cx| InputState::new(window, cx).default_value(value))
         };
         let address = field(String::new(), window, cx);
         let parent = field(home_path(parent), window, cx);
         let name = field(String::new(), window, cx);
+        let scope = ScopeChoice::new(scope, window, cx);
         let typed = |follows: bool| {
             move |form: &mut Self,
                   _: &Entity<InputState>,
@@ -75,6 +88,7 @@ impl CloneForm {
             cx.subscribe_in(&address, window, typed(true)),
             cx.subscribe_in(&parent, window, typed(false)),
             cx.subscribe_in(&name, window, typed(false)),
+            cx.subscribe_in(&scope.count, window, typed(false)),
         ];
         address.update(cx, |input, cx| input.focus(window, cx));
         Self {
@@ -82,6 +96,7 @@ impl CloneForm {
             parent,
             name,
             submodules: true,
+            scope,
             settings,
             picked: None,
             proposed: String::new(),
@@ -97,7 +112,7 @@ impl CloneForm {
         cx: &mut Context<Self>,
     ) -> Self {
         let parent = request.folder.parent().unwrap_or(Path::new("/"));
-        let mut form = Self::new(parent, settings, window, cx);
+        let mut form = Self::with_scope(request.scope, parent, settings, window, cx);
         let name = request.folder.file_name().unwrap_or_default();
         let name = name.to_string_lossy().into_owned();
         form.proposed = folder_of_address(&request.address);
@@ -119,6 +134,10 @@ impl CloneForm {
             self.proposed = proposed;
         }
         cx.notify();
+    }
+
+    pub(super) fn scope_mut(&mut self) -> &mut ScopeChoice {
+        &mut self.scope
     }
 
     fn text(field: &Entity<InputState>, cx: &App) -> String {
@@ -218,6 +237,7 @@ impl CloneForm {
             address,
             folder: self.folder(cx)?,
             submodules: self.submodules,
+            scope: self.scope.scope(cx)?,
             profile: self.profile(cx).0.config(),
         })
     }
@@ -311,6 +331,7 @@ impl Render for CloneForm {
                     .text_color(color)
                     .child(text)
             }))
+            .child(self.scope.render(cx))
             .child(
                 div()
                     .id("clone-submodules")

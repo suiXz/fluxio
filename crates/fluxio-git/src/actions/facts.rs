@@ -168,6 +168,7 @@ impl GitAction {
             }
             | GitAction::RemoveRemote { name } => Facts::named([name]),
             GitAction::Fetch { remote } => Facts::named(remote).network(),
+            GitAction::Deepen { remote, whole: _ } => Facts::named([remote]).network(),
             GitAction::Pull {
                 branch,
                 remote,

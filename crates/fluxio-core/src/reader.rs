@@ -91,6 +91,10 @@ pub trait RepositoryReader: Send + Sync {
     fn operation(&self) -> Result<Option<Operation>, ReadError>;
     /// Unordered; each commit once.
     fn commits(&self) -> Result<Vec<Commit>, ReadError>;
+    /// Whether the start of the history was never received.
+    fn is_shallow(&self) -> bool {
+        false
+    }
     /// The commits of `ids` whose whole message contains `lowercase`, whatever its case; ends early
     /// once `cancelled` is set.
     fn find_in_messages(

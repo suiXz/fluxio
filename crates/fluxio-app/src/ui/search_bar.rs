@@ -8,6 +8,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::history_search::{SearchProgress, SearchUi, typed_day};
+use super::incomplete;
 use super::repo_view::RepoView;
 use super::theme::skin;
 use super::zoomed;
@@ -53,6 +54,7 @@ pub fn render(
             bar.child(filters(search, window, cx))
         })
         .children(notes(search, cx))
+        .children(incomplete::warning("search-incomplete", view, cx))
         .children(progress_line(search, cx));
     Some(bar.into_any_element())
 }
