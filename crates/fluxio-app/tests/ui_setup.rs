@@ -520,3 +520,40 @@ fn git_is_changed_in_settings(cx: &mut TestAppContext) {
     );
     assert_eq!(fixture.settings().git, Some(APPLE.into()));
 }
+
+const BUNDLED: &str = "/Applications/Fluxio.app/Contents/Resources/git/bin/git";
+
+#[gpui_kit::test]
+fn without_git_the_one_of_the_app_is_used(cx: &mut TestAppContext) {
+    let fixture = launch(cx, &[BUNDLED], |_, _| {});
+    fixture.go_to_git(cx);
+    assert_eq!(fixture.label(cx, "setup-no-git"), None);
+    let text = fixture.label(cx, "setup-text").unwrap();
+    assert!(text.contains("nothing to install"), "{text}");
+    fixture.skip(cx);
+    // A git installed later takes over: nothing was chosen.
+    assert_eq!(fixture.settings().git, None);
+    cx.update(|cx| assert_eq!(current_git(cx).unwrap().path, Path::new(BUNDLED)));
+    fixture.installed.lock().unwrap().insert(0, BREW);
+    cx.update(fluxio_app::git_choice::search_again);
+    cx.run_until_parked();
+    cx.update(|cx| assert_eq!(current_git(cx).unwrap().path, Path::new(BREW)));
+}
+
+#[gpui_kit::test]
+fn the_git_of_the_app_is_chosen_in_settings_and_follows_the_app(cx: &mut TestAppContext) {
+    let fixture = launch(cx, &[BREW, BUNDLED], |settings, _| settings.welcomed = true);
+    let settings = fixture.settings_window(cx, 2);
+    let version = program(Path::new(BUNDLED)).version;
+    let name = format!("{version}, included in Fluxio");
+    choose_in_menu(cx, settings.0, "settings-git", &name);
+    assert_eq!(fixture.settings().git, Some(BUNDLED.into()));
+    drop(fixture);
+
+    let _moved = launch(cx, &[BREW, BUNDLED], |settings, _| {
+        settings.git = Some("/gone/Fluxio.app/Contents/Resources/git/bin/git".into());
+    });
+    cx.update(fluxio_app::git_choice::search_again);
+    cx.run_until_parked();
+    cx.update(|cx| assert_eq!(current_git(cx).unwrap().path, Path::new(BUNDLED)));
+}

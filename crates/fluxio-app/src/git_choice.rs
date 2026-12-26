@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fluxio_git::programs::{self, GitProgram, GitPrograms, TerminalEnv};
+use fluxio_git::programs::{self, GitProgram, GitPrograms, TerminalEnv, is_bundled};
 use gpui_kit::{App, AppContext, Global, PathPromptOptions, Task};
 use rust_i18n::t;
 
@@ -46,6 +46,12 @@ impl KnownGits {
     /// `None` while the first search is running.
     pub fn programs(&self) -> Option<&[GitProgram]> {
         self.found.as_ref().map(|found| found.programs.as_slice())
+    }
+
+    /// Whether no git is installed: Fluxio uses the one it comes with.
+    pub fn only_bundled(&self) -> bool {
+        let programs = self.programs().unwrap_or_default();
+        !programs.is_empty() && programs.iter().all(|program| is_bundled(&program.path))
     }
 
     pub fn is_terminal(&self, program: &GitProgram) -> bool {
@@ -102,7 +108,11 @@ pub fn current_git(cx: &App) -> Option<GitProgram> {
     let chosen = Settings::load(&settings_dir(cx)).git;
     let known = known_gits(cx);
     let programs = known.programs()?;
-    let current = programs.iter().find(|p| Some(&p.path) == chosen.as_ref());
+    let bundled = chosen.as_deref().is_some_and(is_bundled);
+    let current = programs
+        .iter()
+        // The app may have moved since its git was chosen.
+        .find(|p| Some(&p.path) == chosen.as_ref() || bundled && is_bundled(&p.path));
     current.or(programs.first()).cloned()
 }
 

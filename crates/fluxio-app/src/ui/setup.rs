@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use fluxio_git::programs::is_bundled;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
@@ -142,7 +143,8 @@ impl Workspace {
     }
 
     fn finish_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(git) = current_git(cx) {
+        // The git of the app gives way to one installed later, unless it was chosen.
+        if let Some(git) = current_git(cx).filter(|git| !is_bundled(&git.path)) {
             change_git(&git.path, cx);
         }
         self.change_settings(|settings| settings.welcomed = true, cx);
@@ -354,7 +356,10 @@ impl Render for SetupView {
         let look = skin(cx);
         let (muted, border) = (cx.theme().muted_foreground, cx.theme().border);
         let background = cx.theme().background;
-        let [title, text] = self.step.texts();
+        let [title, mut text] = self.step.texts();
+        if self.step == Step::Git && known_gits(cx).only_bundled() {
+            text = t!("setup.only_bundled").into_owned().into();
+        }
         div()
             .id("setup")
             .test_support()
@@ -403,7 +408,15 @@ impl Render for SetupView {
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .child(title),
                                     )
-                                    .child(div().pt_1().text_color(muted).child(text)),
+                                    .child(
+                                        div()
+                                            .id("setup-text")
+                                            .test_support()
+                                            .aria_label(text.clone())
+                                            .pt_1()
+                                            .text_color(muted)
+                                            .child(text),
+                                    ),
                             )
                             .child(self.content(cx)),
                     ),
@@ -552,18 +565,20 @@ fn git_choices(cx: &App) -> AnyElement {
         let path = program.path.clone();
         let name = format!("Git {}", program.version);
         let selected = current.as_ref() == Some(&path);
+        let place = match is_bundled(&path) {
+            true => t!("setup.bundled").into_owned(),
+            false => path.display().to_string(),
+        };
         frame(("setup-git", i), name.clone().into(), selected, cx)
             .flex()
             .items_center()
             .gap_2()
             .child(
-                div().flex_1().min_w_0().child(name).child(
-                    div()
-                        .truncate()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(path.display().to_string()),
-                ),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(name)
+                    .child(div().truncate().text_xs().text_color(muted).child(place)),
             )
             .when(known.is_terminal(program), |row| {
                 row.child(

@@ -78,6 +78,9 @@ jobs:
       - name: Check the disk image
         run: scripts/check-dmg.sh target/dist/*.dmg
 
+      - name: Source code of the git in the app, for its license
+        run: scripts/git-sources.sh target/dist
+
       - uses: actions/upload-artifact@v7
         with:
           name: mac
@@ -175,4 +178,5 @@ jobs:
             exit 1
           fi
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Fluxio $VERSION" \
-            --notes-file dist/notes.md dist/*.dmg dist/*.AppImage dist/*.exe dist/*.sha256
+            --notes-file dist/notes.md dist/*.dmg dist/*.AppImage dist/*.exe dist/*.sha256 \
+            dist/*-source.tar.gz

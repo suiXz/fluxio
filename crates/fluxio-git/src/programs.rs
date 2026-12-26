@@ -14,6 +14,8 @@ const VERSION_PREFIX: &str = "git version ";
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 /// Surrounds each value, to find it among what a profile prints.
 const MARK: &str = "__fluxio__";
+/// The git that comes with the app, from the folder that holds its program and its resources.
+const BUNDLED: &str = "Resources/git/bin/git";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitProgram {
@@ -54,11 +56,14 @@ pub struct GitPrograms {
     pub env: TerminalEnv,
 }
 
-/// Looks for git where the terminal does, then in the usual places, then at `picked`.
+/// Looks for git where the terminal does, then in the usual places, then at `picked`; the one that
+/// comes with the app is last.
 pub fn find_all(picked: Option<&Path>) -> GitPrograms {
+    let app = std::env::current_exe().ok();
+    let bundled = app.and_then(|app| bundled_git(&app));
     // Kept locked meanwhile: a reading that needs it waits rather than asking too.
     let env = lock_terminal().insert(host::terminal_env()).clone();
-    find_programs(env, picked, &host::git_places())
+    find_programs(env, picked, &host::git_places(), bundled.as_deref())
 }
 
 /// The last answer of the terminal, asked the first time only: a profile can take seconds.
@@ -73,7 +78,32 @@ fn lock_terminal() -> MutexGuard<'static, Option<TerminalEnv>> {
     TERMINAL.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub fn find_programs(env: TerminalEnv, picked: Option<&Path>, standard: &[PathBuf]) -> GitPrograms {
+/// The git that comes with the app started from `program`.
+pub fn bundled_git(program: &Path) -> Option<PathBuf> {
+    let git = program.parent()?.parent()?.join(BUNDLED);
+    git.is_file().then_some(git)
+}
+
+/// Whether this git came with the app, wherever the app is or was.
+pub fn is_bundled(git: &Path) -> bool {
+    git.ends_with(BUNDLED)
+}
+
+/// What a git that was not installed must be told: where the rest of it is.
+pub(crate) fn bundled_env(git: &Path) -> Option<[(&'static str, PathBuf); 2]> {
+    let folder = is_bundled(git).then(|| git.parent()?.parent())??;
+    Some([
+        ("GIT_EXEC_PATH", folder.join("libexec/git-core")),
+        ("GIT_TEMPLATE_DIR", folder.join("share/git-core/templates")),
+    ])
+}
+
+pub fn find_programs(
+    env: TerminalEnv,
+    picked: Option<&Path>,
+    standard: &[PathBuf],
+    bundled: Option<&Path>,
+) -> GitPrograms {
     let mut seen = HashSet::new();
     let mut check = |path: PathBuf| {
         let file = host::canonical(&path).ok()?;
@@ -88,7 +118,9 @@ pub fn find_programs(env: TerminalEnv, picked: Option<&Path>, standard: &[PathBu
     let others = standard
         .iter()
         .cloned()
-        .chain(picked.map(Path::to_path_buf));
+        // The app may have moved since its git was picked.
+        .chain(picked.filter(|git| !is_bundled(git)).map(Path::to_path_buf))
+        .chain(bundled.map(Path::to_path_buf));
     GitPrograms {
         programs: in_terminal
             .into_iter()

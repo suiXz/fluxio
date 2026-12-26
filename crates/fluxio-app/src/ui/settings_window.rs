@@ -1,5 +1,6 @@
 //! The settings window: one at a time, opened with ⌘,.
 
+use fluxio_git::programs::{GitProgram, is_bundled};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
@@ -447,17 +448,27 @@ fn other() -> Entry {
     }
 }
 
+fn bundled_name(git: &GitProgram) -> SharedString {
+    let name = t!("settings.git.bundled", version = git.version);
+    name.into_owned().into()
+}
+
 fn git_row(cx: &App) -> AnyElement {
     let known = known_gits(cx);
     let entries = known.programs().unwrap_or_default().iter().map(|program| {
         let path = program.path.display().to_string();
+        let name = match is_bundled(&program.path) {
+            true => bundled_name(program),
+            false => format!("{} — {path}", program.version).into(),
+        };
         Entry {
-            name: format!("{} — {path}", program.version).into(),
+            name,
             key: path.into(),
         }
     });
     let current = current_git(cx);
     let shown: SharedString = match &current {
+        Some(git) if is_bundled(&git.path) => bundled_name(git),
         Some(git) => git.version.clone().into(),
         None if known.programs().is_none() => t!("setup.searching").into_owned().into(),
         None => t!("settings.git.none").into_owned().into(),
@@ -471,7 +482,10 @@ fn git_row(cx: &App) -> AnyElement {
             path => change_git(path.as_ref(), cx),
         },
     );
-    let place = current.map(|git| git.path.display().to_string().into());
+    let place = current.map(|git| match is_bundled(&git.path) {
+        true => t!("settings.git.bundled_note").into_owned().into(),
+        false => git.path.display().to_string().into(),
+    });
     form::row(t!("settings.git.label"), place, control, cx)
 }
 
