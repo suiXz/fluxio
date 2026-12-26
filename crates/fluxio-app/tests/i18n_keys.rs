@@ -114,6 +114,11 @@ fn runtime_keys() -> BTreeMap<&'static str, Vec<String>> {
                 .flat_map(|status| forms(&format!("detail.{status}")))
                 .collect(),
         ),
+        ("discard.done.{form}", forms("discard.done").into()),
+        (
+            "discard.too_large.{form}",
+            forms("discard.too_large").into(),
+        ),
         ("filter.hidden.{form}", forms("filter.hidden").into()),
         ("lines.selected.{form}", forms("lines.selected").into()),
         ("search.found.{form}", forms("search.found").into()),

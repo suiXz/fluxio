@@ -50,6 +50,8 @@ pub enum GitProblem {
     IndexChanged,
     /// Files changed again since they were erased: bringing them back would lose that.
     ChangedSince(Vec<String>),
+    /// Files changed on the same lines since they were discarded.
+    DiscardedSince(Vec<String>),
     /// New files, not shown before, that a hard reset would replace for good.
     FilesInTheWay(Vec<String>),
     /// Files added without their content: git cannot put them aside.

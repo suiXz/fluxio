@@ -174,18 +174,6 @@ impl GitAction {
                 "--pathspec-from-file=-",
                 "--pathspec-file-nul",
             ],
-            GitAction::Restore { .. } => vec![
-                "--literal-pathspecs",
-                "restore",
-                "--worktree",
-                "--pathspec-from-file=-",
-                "--pathspec-file-nul",
-            ],
-            GitAction::Clean { paths } => {
-                let mut args = vec!["--literal-pathspecs", "clean", "--force", "--quiet", "--"];
-                args.extend(paths.iter().map(String::as_str));
-                args
-            }
             GitAction::Patch { reverse, .. } => {
                 // Exactly these lines, whatever the user's settings on spaces.
                 let mut args = vec!["-c", "apply.ignoreWhitespace=no", "apply", "--cached"];
@@ -265,6 +253,8 @@ impl GitAction {
             }
             // Followed by the remote and the ids, a part at a time.
             GitAction::SendLargeFiles { .. } => vec!["lfs", "push", "--object-id"],
+            // Several commands: see `discard.rs`.
+            GitAction::Discard { .. } | GitAction::BringBack { .. } => Vec::new(),
             GitAction::PullLargeFiles => vec!["lfs", "pull"],
             GitAction::SyncSubmodules => vec!["submodule", "sync", "--recursive"],
             GitAction::AddSubmodule { url, path, branch } => {
@@ -291,7 +281,6 @@ impl GitAction {
         match self {
             GitAction::Stage { paths }
             | GitAction::Unstage { paths }
-            | GitAction::Restore { paths }
             | GitAction::TakeVersion { paths, .. } => Some(paths.join("\0").into_bytes()),
             GitAction::Commit { message } | GitAction::Amend { message, .. } => {
                 Some(message.clone().into_bytes())

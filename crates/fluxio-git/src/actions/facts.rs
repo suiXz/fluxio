@@ -244,8 +244,12 @@ impl GitAction {
                 patch: _,
                 reverse: _,
             } => Facts::default().index_only(),
-            GitAction::Restore { paths: _ }
-            | GitAction::Clean { paths: _ }
+            GitAction::Discard {
+                changed: _,
+                new: _,
+                unkept: _,
+            }
+            | GitAction::BringBack { files: _ }
             | GitAction::ResolveWhole { path: _, keep: _ } => Facts::default(),
             GitAction::Commit { message: _ }
             | GitAction::StashPush {

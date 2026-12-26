@@ -23,6 +23,7 @@ pub mod connections;
 mod delete_branch;
 pub mod detail_panel;
 pub mod diff_view;
+mod discarding;
 pub mod file_commands;
 pub mod file_history;
 mod file_picks;

@@ -138,6 +138,15 @@ pub fn is_executable(_: &Metadata) -> bool {
     false
 }
 
+/// There was a link already: the user has the right to make some.
+pub fn make_link(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::windows::fs::symlink_file(target, link)
+}
+
+pub fn set_executable(_: &Path, _: bool) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// Makes a folder; the one of the user is closed to the others already.
 pub fn make_private_folder(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(path)

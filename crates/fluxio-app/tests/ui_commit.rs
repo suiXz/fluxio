@@ -740,3 +740,46 @@ fn an_amend_already_pushed_or_a_lost_branch_is_not_pushed(cx: &mut TestAppContex
     cx.run_until_parked();
     assert_eq!(reason(cx).as_deref(), Some("HEAD is not on a branch"));
 }
+
+#[gpui_kit::test]
+fn a_discard_is_undone_from_its_message(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    let before = fixture.status();
+    fixture.click(cx, "discard-all");
+    let text = fixture.label(cx, "prompt-text").unwrap();
+    assert!(
+        text.ends_with("You can still undo it afterwards."),
+        "{text}"
+    );
+    fixture.click(cx, "prompt-confirm");
+    assert!(fixture.status().is_empty());
+    let title = |cx: &mut TestAppContext| fixture.label(cx, ("notification-title", 0usize));
+    assert_eq!(title(cx).as_deref(), Some("2 files discarded"));
+    fixture.click(cx, ("notification-undo", 0usize));
+    assert_eq!(fixture.status(), before);
+}
+
+#[gpui_kit::test]
+fn a_discard_that_cannot_come_back_is_shown(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    fixture.choose(cx, ("unstaged-file", 0usize), "Discard…");
+    fixture.click(cx, "prompt-confirm");
+    let file = fixture.demo.join("README.md");
+    std::fs::write(&file, "since\n").unwrap();
+    fixture.click(cx, ("notification-undo", 0usize));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "since\n");
+    let failed = (0..3usize).find(|id| {
+        let button = ("notification-discarded", *id);
+        fixture.label(cx, button).is_some()
+    });
+    let id = failed.expect("a button to see what was discarded");
+    let title = fixture.label(cx, ("notification-title", id));
+    assert_eq!(title.as_deref(), Some("Nothing was brought back"));
+    fixture.click(cx, ("notification-discarded", id));
+    let shown = fixture.label(cx, "discarded-lines").unwrap();
+    assert!(shown.contains("+changed"), "{shown}");
+    fixture.click(cx, "discarded-copy");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("changed"));
+    assert_eq!(fixture.label(cx, "discarded-lines"), None);
+}

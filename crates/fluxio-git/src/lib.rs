@@ -7,6 +7,7 @@ mod conflict;
 mod convert;
 pub mod create;
 mod diff;
+pub mod discard;
 mod files;
 mod history;
 mod host;

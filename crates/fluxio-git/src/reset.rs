@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicBool;
 use fluxio_core::CommitId;
 
 use crate::actions::{Git, GitAction, GitFailure, GitProblem, check_id, check_names};
+use crate::discard::Discarded;
 
 /// Names are arguments: a command line only holds so many.
 const NAMES_AT_ONCE: usize = 500;
@@ -57,6 +58,8 @@ pub struct Kept {
     pub message: Option<String>,
     /// The stash just made of a few files.
     pub stashed: Option<CommitId>,
+    /// The files whose changes were discarded.
+    pub discarded: Vec<Discarded>,
     /// The files taken from a commit were already so in the last one.
     pub same: bool,
 }
@@ -103,7 +106,16 @@ impl Git {
             GitAction::StashDrop { stash } => kept.message = self.stash_message(stash),
             _ => {}
         }
-        self.run_until(action, cancelled)?;
+        kept.discarded = self.keep_discarded(action, cancelled)?;
+        let done = self.run_until(action, cancelled);
+        if !kept.discarded.is_empty() {
+            self.settle_discarded(&mut kept.discarded, cancelled)?;
+            if done.is_err() {
+                // All of them or none.
+                let _ = self.bring_back(&kept.discarded, &AtomicBool::new(false));
+            }
+        }
+        done?;
         if resets {
             kept.index_after = self.index_tree();
         }

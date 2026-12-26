@@ -129,6 +129,24 @@ pub fn is_executable(metadata: &Metadata) -> bool {
     metadata.permissions().mode() & 0o100 != 0
 }
 
+pub fn make_link(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+pub fn set_executable(file: &Path, on: bool) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut rights = std::fs::metadata(file)?.permissions();
+    let mode = rights.mode();
+    // Whoever reads it runs it, as git does.
+    let mode = if on {
+        mode | (mode & 0o444) >> 2
+    } else {
+        mode & !0o111
+    };
+    rights.set_mode(mode);
+    std::fs::set_permissions(file, rights)
+}
+
 /// Makes a folder that only the user can open, as SSH wants the one of its keys.
 pub fn make_private_folder(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;

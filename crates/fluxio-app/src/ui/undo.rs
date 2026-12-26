@@ -2,6 +2,7 @@
 
 use fluxio_core::{CommitId, Head, OperationKind, RefKind};
 use fluxio_git::actions::GitAction;
+use fluxio_git::discard::Discarded;
 use fluxio_git::reset::{Followed, Kept, ResetMode};
 use gpui_kit::{Context, Window};
 use rust_i18n::t;
@@ -28,6 +29,8 @@ pub enum UndoKind {
 pub enum LastAction {
     Moved(Box<Undoable>),
     Tag(DeletedTag),
+    /// Files whose changes were discarded.
+    Discard(Vec<Discarded>),
     /// A submodule removed, until it is committed.
     Submodule(String),
     /// A branch deleted here, on a remote, or both.
@@ -50,6 +53,7 @@ pub enum Undone {
     Tag(DeletedTag),
     Branch(String),
     Stash(String),
+    Discard,
 }
 
 /// The message of a commit taken back or put again, and what the form does with it.
@@ -124,6 +128,7 @@ impl UndoKind {
             | GitAction::DeleteRemoteTag { .. }
             | GitAction::DeleteRemoteBranch { .. }
             | GitAction::StashDrop { .. }
+            | GitAction::Discard { .. }
             | GitAction::RemoveSubmodule { .. } => None,
             // Undone with the action it goes on with, or already an undo.
             GitAction::Abort(_)
@@ -132,6 +137,7 @@ impl UndoKind {
             | GitAction::KeepEmpty
             | GitAction::UndoTo { .. }
             | GitAction::UndoReset { .. }
+            | GitAction::BringBack { .. }
             | GitAction::MoveBranch { .. }
             | GitAction::RestoreBranch { .. }
             | GitAction::RestoreRemoteBranch { .. }
@@ -156,8 +162,6 @@ impl UndoKind {
             | GitAction::Stage { .. }
             | GitAction::Unstage { .. }
             | GitAction::Patch { .. }
-            | GitAction::Restore { .. }
-            | GitAction::Clean { .. }
             | GitAction::ResolveWhole { .. }
             | GitAction::TakeVersion { .. }
             | GitAction::StashPush { .. }
@@ -298,6 +302,12 @@ impl RepoView {
                 });
                 return;
             }
+            GitAction::Discard { .. } => {
+                if !kept.discarded.is_empty() {
+                    self.last_action = Some(LastAction::Discard(kept.discarded));
+                }
+                return;
+            }
             GitAction::StashDrop { stash } => {
                 self.last_action = Some(LastAction::Stash {
                     stash: stash.clone(),
@@ -382,6 +392,7 @@ impl RepoView {
                 matches!(last, LastAction::Branch { .. })
             }
             (GitAction::StashDrop { .. }, last) => matches!(last, LastAction::Stash { .. }),
+            (GitAction::Discard { .. }, last) => matches!(last, LastAction::Discard(_)),
             (GitAction::RemoveSubmodule { .. }, last) => matches!(last, LastAction::Submodule(_)),
             (_, LastAction::Moved(undoable)) => match action {
                 GitAction::Continue(
@@ -545,6 +556,10 @@ impl RepoView {
                 self.undone = Some(Undone::Tag(tag));
                 action
             }
+            Some(LastAction::Discard(files)) => {
+                self.undone = Some(Undone::Discard);
+                GitAction::BringBack { files }
+            }
             Some(LastAction::Submodule(path)) => GitAction::RestoreSubmodule { path },
             Some(LastAction::Branch { here, there }) => {
                 let there = there.map(|there| GitAction::RestoreRemoteBranch {
@@ -603,6 +618,7 @@ impl RepoView {
                 (t!("tag.done.restore"), text)
             }
             Undone::Branch(name) => (t!("undo.branch"), name.into()),
+            Undone::Discard => (t!("undo.discard"), t!("undo.discard_text")),
             Undone::Stash(message) => (t!("undo.stash"), message.into()),
             Undone::Moved(kind, branch, tip) => {
                 let title = match kind {
