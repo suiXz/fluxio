@@ -408,9 +408,9 @@ fn a_stash_is_renamed_and_shown_under_its_name(cx: &mut TestAppContext) {
     assert_eq!(names(cx), ["stash@{0}", "three", "two"]);
     fixture.click(cx, "ref:stash@{2}");
     let files = fixture.label(cx, "detail-summary");
-    assert_eq!(files.as_deref(), Some("1 modified, 1 added"));
+    assert_eq!(files.as_deref(), Some("1 added, 1 modified"));
     fixture.click(cx, "rename-stash");
-    fixture.click(cx, "prompt-confirm");
+    fixture.press(cx, "enter");
     assert!(fixture.label(cx, "prompt-title").is_some(), "same name");
     fixture.press(cx, "end");
     cx.update_window(fixture.handle, |_, window, cx| window.input(" bis", cx))
@@ -422,6 +422,8 @@ fn a_stash_is_renamed_and_shown_under_its_name(cx: &mut TestAppContext) {
     // It is still the selected one.
     let message = fixture.label(cx, "detail-message");
     assert_eq!(message.as_deref(), Some("two bis"));
+    // Its panel has the same words as the menu.
+    fixture.click(cx, "ref:main");
     fixture.choose(cx, "ref:stash@{0}", "Rename…");
     cx.update_window(fixture.handle, |_, window, cx| window.input("last", cx))
         .unwrap();

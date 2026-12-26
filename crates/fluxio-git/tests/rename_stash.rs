@@ -126,6 +126,8 @@ fn a_merge_of_three_branches_is_not_read_as_a_stash() {
         git(dir.path(), &["commit", "-q", "-m", branch]);
     }
     git(dir.path(), &["switch", "-q", "main"]);
+    // Otherwise main would only move forward, and the merge would have two parents.
+    git(dir.path(), &["commit", "-q", "--allow-empty", "-m", "main"]);
     git(dir.path(), &["merge", "-q", "--no-edit", "b", "c"]);
     let id = CommitId::new(git(dir.path(), &["rev-parse", "HEAD"]).trim());
     let reader = GixRepository::open(dir.path()).unwrap();
