@@ -6,6 +6,7 @@ use fluxio_core::{
     ChangeArea, ChangeStatus, CommitId, FileChange, Head, ReadError, WorkingChanges,
 };
 use fluxio_git::actions::GitAction;
+use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
     AnyElement, Context, ElementId, FontWeight, ScrollStrategy, SharedString, TestSupportExt,
@@ -20,6 +21,7 @@ use super::file_picks;
 use super::file_tree::{FilePlace, folder_row, layout_switch};
 use super::file_versions::Taking;
 use super::graph_cell::{CellContent, NodeStyle};
+use super::patch_export::entry;
 use super::repo_view::RepoView;
 use super::theme::{muted_on, skin};
 use super::{scrolling, zoomed};
@@ -271,7 +273,7 @@ pub(super) fn render_row(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElem
         dotted: snapshot.working_dotted(),
         dimmed: false,
     };
-    let muted = muted_on(view.on_working(), cx);
+    let (muted, entity) = (muted_on(view.on_working(), cx), cx.entity().downgrade());
     row_frame(
         view,
         graph_row,
@@ -288,6 +290,11 @@ pub(super) fn render_row(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElem
         view.select_working(cx);
     }))
     .child(div().flex_none().text_xs().text_color(muted).child(count))
+    .context_menu(move |menu, _, _| {
+        menu.item(entry(&entity, |view, window, cx| {
+            view.export_uncommitted(window, cx)
+        }))
+    })
     .into_any_element()
 }
 

@@ -73,7 +73,7 @@ impl Git {
         // Without any index, git starts from nothing.
         let (index, other) = (self.git_file("index")?, self.other_index()?);
         if index.exists() {
-            std::fs::copy(&index, &other.0).map_err(|err| {
+            copy_index(&index, &other.0).map_err(|err| {
                 GitProblem::CannotRun(index.display().to_string(), err.to_string())
             })?;
         }
@@ -151,4 +151,13 @@ impl Git {
         command.env("GIT_INDEX_FILE", index);
         command
     }
+}
+
+/// Copies an index with its time: git reads again the files changed as late as it, whose size may
+/// not tell that they did.
+pub(crate) fn copy_index(from: &Path, to: &Path) -> std::io::Result<()> {
+    let time = from.metadata()?.modified()?;
+    std::fs::copy(from, to)?;
+    let copy = std::fs::OpenOptions::new().write(true).open(to)?;
+    copy.set_modified(time)
 }

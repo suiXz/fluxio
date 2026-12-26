@@ -19,6 +19,7 @@ use rust_i18n::t;
 use super::commands::{RepoCommand, item_of};
 use super::icons;
 use super::notifications::home_path;
+use super::patch_export::stash_export;
 use super::ref_commands::ref_menu;
 use super::remote_actions::change_entries;
 use super::repo_view::RepoView;
@@ -806,6 +807,7 @@ pub(super) fn stash_entries(
     .item(item("stash.rename.menu", |view, stash, window, cx| {
         view.ask_rename_stash(stash, window, cx)
     }))
+    .item(stash_export(stash, view))
     .item(item("stash.drop.menu", |view, stash, window, cx| {
         view.ask_drop(stash, window, cx)
     }))

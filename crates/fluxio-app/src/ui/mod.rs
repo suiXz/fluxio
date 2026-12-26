@@ -51,6 +51,7 @@ pub mod logo;
 pub mod notifications;
 mod open_branch;
 pub mod operation_banner;
+mod patch_export;
 pub mod picking;
 pub mod push_actions;
 pub mod rebase_plan;

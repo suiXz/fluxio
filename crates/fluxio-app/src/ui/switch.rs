@@ -8,8 +8,8 @@ use super::repo_view::RepoView;
 use super::theme::skin;
 use super::zoomed;
 
-pub(super) fn switch<T: Copy + PartialEq + 'static, const N: usize>(
-    options: [(&'static str, T, SharedString); N],
+pub(super) fn switch<T: Copy + PartialEq + 'static>(
+    options: impl IntoIterator<Item = (&'static str, T, SharedString)>,
     current: T,
     choose: fn(&mut RepoView, T, &mut Context<RepoView>),
     cx: &mut Context<RepoView>,
@@ -46,5 +46,5 @@ pub(super) fn switch<T: Copy + PartialEq + 'static, const N: usize>(
         .rounded(zoomed(skin(cx).button_radius))
         .bg(idle)
         .text_size(zoomed(BUTTON_TEXT))
-        .children(options.map(option))
+        .children(options.into_iter().map(option))
 }

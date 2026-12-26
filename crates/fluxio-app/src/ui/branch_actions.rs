@@ -15,8 +15,8 @@ use fluxio_git::reset::Kept;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, ElementId, Entity, SharedString, Subscription,
-    TestSupportExt, Window, div, prelude::*,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, ElementId, Entity, SharedString,
+    Subscription, TestSupportExt, Window, div, prelude::*,
 };
 use rust_i18n::t;
 
@@ -28,6 +28,7 @@ use super::hook_cards::{self, HookOutput, late_title, refusal_title, stopped_mes
 use super::lfs_prompts::{PatternsPrompt, TrackPrompt, patterns_card, track_card};
 use super::notifications::{Again, Failure};
 use super::open_branch::{Twins, twins_buttons, twins_text};
+use super::patch_export::{ExportPrompt, export_card};
 use super::push_actions::{DestinationPrompt, PushToPrompt, destination_card, push_to_card};
 use super::remote_actions::{RemotePrompt, remote_card};
 use super::repo_view::{RepoEvent, RepoView};
@@ -73,6 +74,7 @@ pub enum Prompt {
     Discarded(DiscardedPrompt),
     HookOutput(HookOutput),
     Template(TemplatePrompt),
+    Export(ExportPrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -209,6 +211,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::StashPush { .. } => t!("stash.push.failed"),
         GitAction::TakeVersion { .. } => t!("version.failed"),
         GitAction::SaveCopy { .. } => t!("version.save.failed"),
+        GitAction::ExportPatch { .. } => t!("patch.export.failed"),
         GitAction::TakeFromStash { .. } => t!("stash.take.failed"),
         GitAction::StashApply { .. } => t!("stash.apply.failed"),
         GitAction::StashPop { .. } => t!("stash.pop.failed"),
@@ -512,7 +515,9 @@ impl RepoView {
             // Answered by a click on one of them.
             Prompt::Destination(_) => None,
             // They change a file of the repository, without git.
-            Prompt::Track(_) | Prompt::Patterns(_) | Prompt::Template(_) => None,
+            Prompt::Track(_) | Prompt::Patterns(_) | Prompt::Template(_) | Prompt::Export(_) => {
+                None
+            }
             // Only shown.
             Prompt::Discarded(_) | Prompt::HookOutput(_) => None,
             Prompt::PushTo(prompt) => self.prompted_push(prompt, cx),
@@ -562,7 +567,7 @@ impl RepoView {
     }
 
     pub fn confirm_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirm_tracking(window, cx) || self.confirm_template(cx) {
+        if self.confirm_tracking(window, cx) || self.confirm_template(cx) || self.save_patch(cx) {
             return;
         }
         if let Some(action) = self.prompted_action(cx) {
@@ -821,6 +826,11 @@ impl RepoView {
                         {
                             let new = kept.renamed.clone();
                             view.renamed_stash = new.map(|new| (stash.clone(), new));
+                        }
+                        if let Outcome::Done(kept) = &outcome
+                            && let Some(patch) = &kept.patch
+                        {
+                            cx.write_to_clipboard(ClipboardItem::new_string(patch.clone()));
                         }
                         view.note_taken(&asked);
                         if let Outcome::Done(kept) = outcome {
@@ -1155,6 +1165,7 @@ pub(super) fn render_prompt(
             | Prompt::Reset(_)
             | Prompt::Destination(_)
             | Prompt::Track(_)
+            | Prompt::Export(_)
             | Prompt::Discarded(_)
             | Prompt::HookOutput(_)
     ) && !view.is_asking()
@@ -1222,6 +1233,7 @@ pub(super) fn render_prompt(
             discarding::discarded_card(prompt, card, cx).into_any_element()
         }
         Prompt::Template(prompt) => template_card(prompt, view.path(), card, cx).into_any_element(),
+        Prompt::Export(prompt) => export_card(view, prompt, card, cx).into_any_element(),
         Prompt::HookOutput(output) => hook_cards::output_card(output, card, cx),
         Prompt::Patterns(prompt) => patterns_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card

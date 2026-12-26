@@ -62,6 +62,8 @@ pub struct Kept {
     pub renamed: Option<CommitId>,
     /// The files whose changes were discarded.
     pub discarded: Vec<Discarded>,
+    /// The patch to put in the clipboard.
+    pub patch: Option<String>,
     /// The files taken from a commit were already so in the last one.
     pub same: bool,
 }
@@ -89,6 +91,10 @@ impl Git {
     ) -> Result<Kept, GitFailure> {
         check_names(action)?;
         let mut kept = Kept::default();
+        if let GitAction::ExportPatch { what, to } = action {
+            kept.patch = self.told(action, |git| git.export_patch(what, to, cancelled))?;
+            return Ok(kept);
+        }
         let resets = matches!(action, GitAction::ResetBranch { .. });
         if resets {
             kept.index = self.index_tree();

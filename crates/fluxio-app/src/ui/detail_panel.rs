@@ -21,6 +21,7 @@ use super::file_picks;
 use super::file_tree::{FilePlace, folder_row, indent, layout_switch};
 use super::file_versions::FileVersions;
 use super::icons;
+use super::patch_export::entry;
 use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
 use super::signing_form::short_id;
@@ -599,6 +600,7 @@ pub(super) fn change_row(
         false => change.path.clone(),
     };
     let (has_history, area, versions) = (row.has_history, row.area, row.versions);
+    let is_listed = area.is_none() && view.listed_source().is_some();
     // A narrow panel cuts the folder before the name.
     let (folder, name) = change
         .path
@@ -703,6 +705,12 @@ pub(super) fn change_row(
                 Some(versions) => versions.menu(menu, &entity).separator(),
                 None => menu,
             };
+            let exported = menu_path.clone();
+            let menu = menu.when(is_listed, |menu| {
+                menu.item(entry(&entity, move |view, window, cx| {
+                    view.export_listed(&exported, window, cx)
+                }))
+            });
             menu.item(
                 PopupMenuItem::new(t!("file_menu.history"))
                     .disabled(!has_history)

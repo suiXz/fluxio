@@ -10,6 +10,7 @@ use rust_i18n::t;
 
 use super::actions::{ToggleDiffWrap, ToggleWholeFile};
 use super::diff_view::{BUTTON_HEIGHT, BUTTON_TEXT, DiffDocument, DiffItem, SplitItem, Unfolded};
+use super::patch_export::entry;
 use super::repo_view::RepoView;
 use super::theme::skin;
 use super::{icons, zoomed};
@@ -175,7 +176,7 @@ impl RepoView {
 /// Button of the header that opens the "Display" menu.
 pub(super) fn menu_button(view: &RepoView, cx: &Context<RepoView>) -> impl IntoElement {
     let (wrap, whole) = (view.diff_wrap, view.diff_whole_file);
-    let focus = view.diff_focus.clone();
+    let (focus, entity) = (view.diff_focus.clone(), cx.entity().downgrade());
     let button = Button::new("diff-display")
         .icon(Icon::new(icons::DISPLAY).text_color(cx.theme().foreground))
         .ghost()
@@ -185,6 +186,10 @@ pub(super) fn menu_button(view: &RepoView, cx: &Context<RepoView>) -> impl IntoE
             menu.action_context(focus.clone())
                 .menu_with_check(t!("diff.wrap"), wrap, Box::new(ToggleDiffWrap))
                 .menu_with_check(t!("diff.whole_file"), whole, Box::new(ToggleWholeFile))
+                .separator()
+                .item(entry(&entity, |view, window, cx| {
+                    view.export_open_file(window, cx)
+                }))
         });
     div()
         .id("diff-display-menu")
