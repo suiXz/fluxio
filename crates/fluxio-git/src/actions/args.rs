@@ -263,13 +263,15 @@ impl GitAction {
             // Followed by the remote and the ids, a part at a time.
             GitAction::SendLargeFiles { .. } => vec!["lfs", "push", "--object-id"],
             // Several commands: see `discard.rs`, `rename_stash.rs`, `take_from_stash.rs`,
-            // `save_copy.rs`, `patch.rs`.
+            // `save_copy.rs`, `patch.rs`, `patch_apply.rs`.
             GitAction::Discard { .. }
             | GitAction::DiscardLines { .. }
             | GitAction::RenameStash { .. }
             | GitAction::TakeFromStash { .. }
             | GitAction::SaveCopy { .. }
             | GitAction::ExportPatch { .. }
+            | GitAction::ApplyPatch { .. }
+            | GitAction::TakePatchBack { .. }
             | GitAction::BringBack { .. } => Vec::new(),
             GitAction::PullLargeFiles => vec!["lfs", "pull"],
             GitAction::DownloadLargeFile { .. } => vec!["lfs", "smudge", "--"],
@@ -383,5 +385,6 @@ fn command_of(kind: OperationKind) -> &'static str {
         OperationKind::Rebase => "rebase",
         OperationKind::CherryPick => "cherry-pick",
         OperationKind::Revert => "revert",
+        OperationKind::Patch => "am",
     }
 }

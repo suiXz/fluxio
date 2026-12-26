@@ -71,7 +71,7 @@ impl Git {
     }
 
     /// Whether a hook made git give up.
-    pub(super) fn was_refused(&self) -> bool {
+    pub(crate) fn was_refused(&self) -> bool {
         let refusal = self.env.hooks.as_ref().and_then(HookWatch::refusal);
         refusal.is_some_and(|hook| !hook.is_after())
     }
@@ -137,6 +137,10 @@ impl Git {
             GitAction::DiscardLines { path, content, .. } => self.discard_lines(path, content),
             GitAction::RenameStash { stash, name } => self.rename_stash(stash, name),
             GitAction::ExportPatch { what, to } => self.export_patch(what, to, cancelled).map(drop),
+            GitAction::ApplyPatch { patch, commits } => {
+                self.apply_patch(action, patch, *commits > 0, cancelled)
+            }
+            GitAction::TakePatchBack { patch } => self.take_patch_back(patch, cancelled),
             GitAction::SaveCopy { commit, path, to } => self.save_copy(commit, path, to),
             GitAction::TakeFromStash { stash, paths } => {
                 self.take_from_stash(action, stash, paths, cancelled)

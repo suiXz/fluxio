@@ -28,6 +28,7 @@ use super::hook_cards::{self, HookOutput, late_title, refusal_title, stopped_mes
 use super::lfs_prompts::{PatternsPrompt, TrackPrompt, patterns_card, track_card};
 use super::notifications::{Again, Failure};
 use super::open_branch::{Twins, twins_buttons, twins_text};
+use super::patch_apply::{ApplyPrompt, apply_card};
 use super::patch_export::{ExportPrompt, export_card};
 use super::push_actions::{DestinationPrompt, PushToPrompt, destination_card, push_to_card};
 use super::remote_actions::{RemotePrompt, remote_card};
@@ -75,6 +76,7 @@ pub enum Prompt {
     HookOutput(HookOutput),
     Template(TemplatePrompt),
     Export(ExportPrompt),
+    Apply(ApplyPrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -211,6 +213,8 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::StashPush { .. } => t!("stash.push.failed"),
         GitAction::TakeVersion { .. } => t!("version.failed"),
         GitAction::SaveCopy { .. } => t!("version.save.failed"),
+        GitAction::ApplyPatch { .. } => t!("patch.apply.failed"),
+        GitAction::TakePatchBack { .. } => t!("patch.back.failed"),
         GitAction::ExportPatch { .. } => t!("patch.export.failed"),
         GitAction::TakeFromStash { .. } => t!("stash.take.failed"),
         GitAction::StashApply { .. } => t!("stash.apply.failed"),
@@ -515,9 +519,11 @@ impl RepoView {
             // Answered by a click on one of them.
             Prompt::Destination(_) => None,
             // They change a file of the repository, without git.
-            Prompt::Track(_) | Prompt::Patterns(_) | Prompt::Template(_) | Prompt::Export(_) => {
-                None
-            }
+            Prompt::Track(_)
+            | Prompt::Patterns(_)
+            | Prompt::Template(_)
+            | Prompt::Export(_)
+            | Prompt::Apply(_) => None,
             // Only shown.
             Prompt::Discarded(_) | Prompt::HookOutput(_) => None,
             Prompt::PushTo(prompt) => self.prompted_push(prompt, cx),
@@ -567,7 +573,11 @@ impl RepoView {
     }
 
     pub fn confirm_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirm_tracking(window, cx) || self.confirm_template(cx) || self.save_patch(cx) {
+        if self.confirm_tracking(window, cx)
+            || self.confirm_template(cx)
+            || self.save_patch(cx)
+            || self.confirm_patch(cx)
+        {
             return;
         }
         if let Some(action) = self.prompted_action(cx) {
@@ -734,10 +744,12 @@ impl RepoView {
         let title = failure_title(&action);
         let done_title = match action.checks_out() {
             Some(branch) => t!("branch.failed.hook", name = branch),
+            None if matches!(action, GitAction::ApplyPatch { .. }) => t!("patch.conflict.title"),
             None => t!("stash.conflict.title"),
         }
         .into_owned();
         let files_text = match action.may_conflict() {
+            true if matches!(action, GitAction::ApplyPatch { .. }) => t!("patch.conflict.text"),
             true => t!("stash.conflict.text"),
             false => t!("branch.failed.files"),
         }
@@ -1166,6 +1178,7 @@ pub(super) fn render_prompt(
             | Prompt::Destination(_)
             | Prompt::Track(_)
             | Prompt::Export(_)
+            | Prompt::Apply(_)
             | Prompt::Discarded(_)
             | Prompt::HookOutput(_)
     ) && !view.is_asking()
@@ -1234,6 +1247,7 @@ pub(super) fn render_prompt(
         }
         Prompt::Template(prompt) => template_card(prompt, view.path(), card, cx).into_any_element(),
         Prompt::Export(prompt) => export_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Apply(prompt) => apply_card(view, prompt, card, cx),
         Prompt::HookOutput(output) => hook_cards::output_card(output, card, cx),
         Prompt::Patterns(prompt) => patterns_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card

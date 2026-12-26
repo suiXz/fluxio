@@ -17,6 +17,7 @@ pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
         Some(
             InProgress::Rebase | InProgress::RebaseInteractive | InProgress::ApplyMailboxRebase,
         ) => OperationKind::Rebase,
+        Some(InProgress::ApplyMailbox) => OperationKind::Patch,
         Some(InProgress::CherryPick | InProgress::CherryPickSequence) => OperationKind::CherryPick,
         Some(InProgress::Revert | InProgress::RevertSequence) => OperationKind::Revert,
         // Between two commits of a series, only its list of commits is left.
@@ -28,7 +29,7 @@ pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
     };
     let git_dir = repo.git_dir();
     let step = match kind {
-        OperationKind::Rebase => rebase_step(git_dir),
+        OperationKind::Rebase | OperationKind::Patch => rebase_step(git_dir),
         _ => None,
     };
     let commit = match kind {

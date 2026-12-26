@@ -518,45 +518,62 @@ pub(super) fn export_card(
 }
 
 fn render_row(i: usize, row: &Row, cx: &App) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    let line = |label: String| {
-        div()
-            .id(("export-row", i))
-            .test_support()
-            .aria_label(label)
-            .flex()
-            .items_center()
-            .gap_2()
-            .py_1()
-            .when(i > 0, |line| {
-                line.border_t_1().border_color(cx.theme().border)
-            })
-    };
-    let end = |text: String| -> Div { div().flex_none().text_xs().text_color(muted).child(text) };
-    let text = |text: String| div().flex_1().min_w_0().truncate().child(text);
     match row {
-        Row::Commit { title, sha } => line(format!("{title}, {sha}"))
-            .child(text(title.clone()))
-            .child(end(sha.clone())),
-        Row::File(change) => {
-            let counts = format!("+{} −{}", change.additions, change.deletions);
-            let mark = status_mark(change.status);
-            line(format!("{mark} {}", change.path))
-                .child(
-                    div()
-                        .flex_none()
-                        .w(zoomed(12.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(status_color(change.status, cx))
-                        .child(mark),
-                )
-                .child(text(change.path.clone()))
-                .when(!change.is_binary && change.lfs.is_none(), |line| {
-                    line.child(end(counts))
-                })
-        }
+        Row::Commit { title, sha } => line(i, format!("{title}, {sha}"), cx)
+            .child(shortened(title))
+            .child(end(sha.clone(), cx))
+            .into_any_element(),
+        Row::File(change) => file_line(i, change, cx),
     }
-    .into_any_element()
+}
+
+/// A file of a patch, and how it changes.
+pub(super) fn file_line(i: usize, change: &FileChange, cx: &App) -> AnyElement {
+    let counts = format!("+{} −{}", change.additions, change.deletions);
+    let mark = status_mark(change.status);
+    line(i, format!("{mark} {}", change.path), cx)
+        .child(
+            div()
+                .flex_none()
+                .w(zoomed(12.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(status_color(change.status, cx))
+                .child(mark),
+        )
+        .child(shortened(&change.path))
+        .when(!change.is_binary && change.lfs.is_none(), |line| {
+            line.child(end(counts, cx))
+        })
+        .into_any_element()
+}
+
+/// A row of a list in a window about patches.
+pub(super) fn line(
+    i: usize,
+    label: String,
+    cx: &App,
+) -> impl ParentElement + IntoElement + FluentBuilder + use<> {
+    div()
+        .id(("export-row", i))
+        .test_support()
+        .aria_label(label)
+        .flex()
+        .items_center()
+        .gap_2()
+        .py_1()
+        .when(i > 0, |line| {
+            line.border_t_1().border_color(cx.theme().border)
+        })
+}
+
+pub(super) fn shortened(text: &str) -> Div {
+    let text = text.to_owned();
+    div().flex_1().min_w_0().truncate().child(text)
+}
+
+pub(super) fn end(text: String, cx: &App) -> Div {
+    let muted = cx.theme().muted_foreground;
+    div().flex_none().text_xs().text_color(muted).child(text)
 }
 
 #[cfg(test)]

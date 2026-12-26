@@ -66,12 +66,23 @@ const MAIL: [&str; 11] = [
 ];
 
 /// A folder of this computer that goes away with this.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(PathBuf);
 
 impl Scratch {
-    fn new() -> Result<Self, GitFailure> {
+    pub(crate) fn new() -> Result<Self, GitFailure> {
         let folder = private_folder().map(Self);
         folder.ok_or_else(|| unusable(std::io::ErrorKind::PermissionDenied.into()))
+    }
+
+    pub(crate) fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    /// A folder inside it, made when it is not there.
+    pub(crate) fn folder(&self, name: &str) -> Result<PathBuf, GitFailure> {
+        let folder = self.path(name);
+        std::fs::create_dir_all(&folder).map_err(unusable)?;
+        Ok(folder)
     }
 }
 

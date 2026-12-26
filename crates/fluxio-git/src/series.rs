@@ -165,6 +165,7 @@ impl Git {
         let folder = PathBuf::from(self.read(&["rev-parse", "--absolute-git-dir"])?);
         [
             ("rebase-merge", OperationKind::Rebase),
+            ("rebase-apply/applying", OperationKind::Patch),
             ("rebase-apply", OperationKind::Rebase),
             ("CHERRY_PICK_HEAD", OperationKind::CherryPick),
             ("REVERT_HEAD", OperationKind::Revert),

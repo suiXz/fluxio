@@ -25,6 +25,7 @@ mod now;
 mod operation;
 mod partial_stash;
 pub mod patch;
+pub mod patch_apply;
 mod process;
 pub mod programs;
 mod rebase;

@@ -7,12 +7,12 @@ use gpui_kit::{Action, App, Context, WeakEntity, Window};
 use rust_i18n::t;
 
 use super::actions::{
-    ChooseTheme, CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout, OpenRepo,
+    ChooseTheme, CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout, OpenPatch, OpenRepo,
     OpenSettings, Quit, ShowHooks, ShowReflog, ShowTemplate, ToggleAuthorColumn, ToggleDateColumn,
     ToggleRefsPanel, ToggleShaColumn, UndoLast, ZoomIn, ZoomOut, ZoomReset,
 };
 use super::file_commands::FileAction;
-use super::operation_banner::{can_continue, can_skip};
+use super::operation_banner::can_skip;
 use super::picking::{Pick, PickEntry};
 use super::ref_commands::{BranchChoice, RefAction};
 use super::repo_view::RepoView;
@@ -77,6 +77,8 @@ pub enum RepoCommand {
     /// Shows the hooks of the repository.
     Hooks,
     MessageTemplate,
+    /// Asks for the file of a patch.
+    ApplyPatch,
     RefsPanel,
     Column(Column),
     ShowAllRefs,
@@ -200,6 +202,7 @@ impl RepoCommand {
             RepoCommand::Reflog => Box::new(ShowReflog),
             RepoCommand::Hooks => Box::new(ShowHooks),
             RepoCommand::MessageTemplate => Box::new(ShowTemplate),
+            RepoCommand::ApplyPatch => Box::new(OpenPatch),
             RepoCommand::RefsPanel => Box::new(ToggleRefsPanel),
             RepoCommand::Column(Column::Author) => Box::new(ToggleAuthorColumn),
             RepoCommand::Column(Column::Date) => Box::new(ToggleDateColumn),
@@ -226,6 +229,7 @@ impl RepoCommand {
                 | RepoCommand::Reflog
                 | RepoCommand::Hooks
                 | RepoCommand::MessageTemplate
+                | RepoCommand::ApplyPatch
                 | RepoCommand::AddRemote
                 | RepoCommand::AddSubmodule
                 | RepoCommand::RefsPanel
@@ -284,7 +288,7 @@ impl RepoView {
         }
         if empty {
             ids.push(RepoCommand::KeepEmpty);
-        } else if can_continue(&operation) {
+        } else if self.can_continue(&operation, conflicts) {
             ids.push(RepoCommand::Continue);
         }
         if can_skip(&operation, conflicts) {
@@ -336,6 +340,7 @@ impl RepoView {
             RepoCommand::LargeFiles,
             RepoCommand::Hooks,
             RepoCommand::MessageTemplate,
+            RepoCommand::ApplyPatch,
             RepoCommand::RefsPanel,
             RepoCommand::Column(Column::Author),
             RepoCommand::Column(Column::Date),
@@ -466,6 +471,7 @@ impl RepoView {
             RepoCommand::LargeFiles => t!("lfs.patterns.menu", locale = language),
             RepoCommand::Hooks => t!("hook.window.menu", locale = language),
             RepoCommand::MessageTemplate => t!("template.menu", locale = language),
+            RepoCommand::ApplyPatch => t!("patch.apply.menu", locale = language),
             RepoCommand::RefsPanel => t!("palette.refs_panel", locale = language),
             RepoCommand::Column(Column::Author) => t!("menu.view.author_column", locale = language),
             RepoCommand::Column(Column::Date) => t!("menu.view.date_column", locale = language),
@@ -599,6 +605,7 @@ impl RepoView {
             RepoCommand::LargeFiles => self.ask_patterns(window, cx),
             RepoCommand::Hooks => self.show_hooks(None, window, cx),
             RepoCommand::MessageTemplate => self.ask_template(window, cx),
+            RepoCommand::ApplyPatch => self.ask_patch(window, cx),
             RepoCommand::RefsPanel => self.toggle_refs_panel(cx),
             RepoCommand::Column(column) => self.toggle_column(*column, cx),
             RepoCommand::ShowAllRefs => self.show_all_refs(cx),
