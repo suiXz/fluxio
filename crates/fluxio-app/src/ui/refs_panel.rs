@@ -420,6 +420,11 @@ fn render_row(
                     .text_color(quiet)
                     .child(counts)
             }))
+            .children(
+                // Named without its prefix: it is in the section of GitFlow.
+                (*depth == 1 && git_ref.kind == RefKind::LocalBranch && *name != git_ref.name)
+                    .then(|| gitflow_rows::finish_button(git_ref, cx)),
+            )
             .context_menu(move |menu, window, cx| {
                 let menu = roomy(menu, window);
                 if is_picked && several(&entity, cx) {

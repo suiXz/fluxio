@@ -4,6 +4,7 @@ use fluxio_core::{CommitId, Head, OperationKind, RefKind};
 use fluxio_git::actions::GitAction;
 use fluxio_git::delete_branches::{BranchAt, NotDeleted, Place};
 use fluxio_git::discard::Discarded;
+use fluxio_git::finish_flow::FinishedFlow;
 use fluxio_git::patch_apply::PatchText;
 use fluxio_git::reset::{Followed, Kept, ResetMode};
 use gpui_kit::{Context, Window};
@@ -38,6 +39,8 @@ pub enum LastAction {
         from: Head,
         to: Option<Head>,
     },
+    /// A branch of GitFlow finished: its merges, its tag and its deletion.
+    Flow(Box<FinishedFlow>),
     /// Files whose changes were discarded.
     Discard(Vec<Discarded>),
     /// A patch that only changed files.
@@ -74,6 +77,7 @@ pub enum Undone {
     Patch,
     /// The branch or the commit checked out again.
     Checkout(String),
+    Flow,
 }
 
 /// The message of a commit taken back or put again, and what the form does with it.
@@ -152,6 +156,7 @@ impl UndoKind {
             | GitAction::Discard { .. }
             | GitAction::DiscardLines { .. }
             | GitAction::RemoveSubmodule { .. }
+            | GitAction::FinishFlow(_)
             | GitAction::ApplyPatch { commits: 0, .. } => None,
             // Undone with the action it goes on with, or already an undo.
             GitAction::Abort(_)
@@ -159,6 +164,7 @@ impl UndoKind {
             | GitAction::SkipCommit(_)
             | GitAction::KeepEmpty
             | GitAction::UndoTo { .. }
+            | GitAction::UndoFlow(_)
             | GitAction::UndoReset { .. }
             | GitAction::BringBack { .. }
             | GitAction::TakePatchBack { .. }
@@ -248,7 +254,8 @@ fn place_name(place: &Head) -> String {
     }
 }
 
-/// Whether Redo knows how to do it again; the changes of files stay out of it.
+/// Whether Redo knows how to do it again; the changes of files stay out of it, and so does the end of
+/// a branch of GitFlow, whose window tells the steps.
 fn can_come_again(last: &LastAction) -> bool {
     match last {
         LastAction::Moved(undoable) => undoable.after.is_some(),
@@ -257,7 +264,10 @@ fn can_come_again(last: &LastAction) -> bool {
         | LastAction::Branch { .. }
         | LastAction::Branches { .. }
         | LastAction::Stash { .. } => true,
-        LastAction::Discard(_) | LastAction::Patch(_) | LastAction::Submodule(_) => false,
+        LastAction::Discard(_)
+        | LastAction::Patch(_)
+        | LastAction::Submodule(_)
+        | LastAction::Flow(_) => false,
     }
 }
 
@@ -316,7 +326,12 @@ impl RepoView {
             // Its other half is undone with it.
             GitAction::Delete { branch, .. } if self.deletes_both(branch) => return,
             // A branch that moved is checked against its commit: anything may come after it.
-            _ if !action.is_index_only() && self.undoable().is_none() => self.last_action = None,
+            _ if !action.is_index_only()
+                && self.undoable().is_none()
+                && self.finished_flow().is_none() =>
+            {
+                self.last_action = None
+            }
             _ => {}
         }
         match action {
@@ -324,7 +339,9 @@ impl RepoView {
             GitAction::SkipCommit(OperationKind::Patch) if self.undoes(UndoKind::Patch) => {}
             // The rest of the series is still undone with the commits before it.
             GitAction::SkipCommit(_) if self.in_series() => {}
-            GitAction::Abort(_) | GitAction::SkipCommit(_) => self.last_action = None,
+            GitAction::Abort(_) | GitAction::SkipCommit(_) | GitAction::FinishFlow(_) => {
+                self.last_action = None
+            }
             GitAction::Continue(_) | GitAction::KeepEmpty => {}
             _ => {
                 if let Some(kind) = UndoKind::of(action) {
@@ -377,6 +394,10 @@ impl RepoView {
 
     /// Takes what git gave for the undo of the action that has just ended.
     pub(super) fn keep_for_undo(&mut self, action: &GitAction, kept: Kept) {
+        if let Some(finished) = kept.flow {
+            self.last_action = Some(LastAction::Flow(finished));
+            return;
+        }
         match action {
             GitAction::Delete { branch, at } => {
                 let there = match self.last_action.take() {
@@ -489,6 +510,28 @@ impl RepoView {
         }
     }
 
+    /// The branch of GitFlow finished last, while nothing else can be undone.
+    pub(super) fn finished_flow(&self) -> Option<&FinishedFlow> {
+        match &self.last_action {
+            Some(LastAction::Flow(finished)) => Some(finished),
+            _ => None,
+        }
+    }
+
+    /// Whether the branches are still where the end of a branch left them, and only here.
+    fn can_undo_flow(&self, finished: &FinishedFlow) -> bool {
+        let Some(snapshot) = self.snapshot().filter(|s| s.operation.is_none()) else {
+            return false;
+        };
+        let mut moved = finished.moved.iter();
+        finished.sent.is_none()
+            && moved.all(|moved| {
+                let here = self.local_branch(&moved.branch);
+                let is_there = here.is_some_and(|branch| branch.target == moved.after);
+                is_there && (moved.before == moved.after || !snapshot.is_pushed(&moved.after))
+            })
+    }
+
     /// Whether a success of `action` can be undone, to offer it in its message.
     pub(super) fn ends_undoable(&self, action: &GitAction) -> bool {
         let Some(last) = &self.last_action else {
@@ -515,6 +558,7 @@ impl RepoView {
             (GitAction::ApplyPatch { commits: 0, .. }, last) => {
                 matches!(last, LastAction::Patch(_))
             }
+            (action, LastAction::Flow(finished)) => action.ends_flow() && finished.sent.is_none(),
             (GitAction::RemoveSubmodule { .. }, last) => matches!(last, LastAction::Submodule(_)),
             (_, LastAction::Moved(undoable)) => match action {
                 GitAction::Continue(
@@ -679,6 +723,7 @@ impl RepoView {
             Some(LastAction::Checkout { to, .. }) => {
                 to.as_ref().is_some_and(|to| self.is_head(to)) && self.operation().is_none()
             }
+            Some(LastAction::Flow(finished)) => self.can_undo_flow(finished),
             last => last.is_some(),
         }
     }
@@ -702,6 +747,10 @@ impl RepoView {
                 };
                 self.undone = Some(Undone::Tag(tag));
                 action
+            }
+            Some(LastAction::Flow(finished)) => {
+                self.undone = Some(Undone::Flow);
+                GitAction::UndoFlow(finished)
             }
             Some(LastAction::Discard(files)) => {
                 self.undone = Some(Undone::Discard);
@@ -796,7 +845,10 @@ impl RepoView {
                 }),
                 // Git refuses to delete a tag, or a stash, that is not the one shown.
                 LastAction::Tag(_) | LastAction::Stash { .. } => true,
-                LastAction::Discard(_) | LastAction::Patch(_) | LastAction::Submodule(_) => false,
+                LastAction::Discard(_)
+                | LastAction::Patch(_)
+                | LastAction::Submodule(_)
+                | LastAction::Flow(_) => false,
             }
     }
 
@@ -923,6 +975,7 @@ impl RepoView {
             Undone::Branch(name) => (t!("undo.branch"), name.into()),
             Undone::Branches => (t!("branches.back"), t!("branches.back_text")),
             Undone::Checkout(name) => (t!("undo.checkout"), name.into()),
+            Undone::Flow => (t!("flow.done.undo"), t!("flow.done.undo_text")),
             Undone::Discard => (t!("undo.discard"), t!("undo.discard_text")),
             Undone::Patch => (t!("patch.back.done"), t!("patch.back.files")),
             Undone::Stash(message) => (t!("undo.stash"), message.into()),

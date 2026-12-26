@@ -106,6 +106,10 @@ impl Git {
             failure.done &= self.abort_squash(&never).is_err();
             return;
         }
+        if kind == OperationKind::Flow {
+            failure.done &= self.finish_flow(&abort, &never).is_err();
+            return;
+        }
         let aborted = self.launch(self.command().args(abort.args()), None, &never);
         failure.done &= aborted.is_err();
     }
@@ -160,6 +164,13 @@ impl Git {
                 self.take_from_stash(action, stash, paths, cancelled)
             }
             GitAction::PrepareFlow { flow } => self.prepare_flow(flow, cancelled),
+            GitAction::FinishFlow(_)
+            | GitAction::UndoFlow(_)
+            | GitAction::Continue(OperationKind::Flow)
+            | GitAction::SkipCommit(OperationKind::Flow)
+            | GitAction::Abort(OperationKind::Flow) => {
+                self.finish_flow(action, cancelled).map(drop)
+            }
             GitAction::BringBack { files } => self.bring_back(files, cancelled),
             GitAction::StashPush { message, paths } if !paths.is_empty() => {
                 self.stash_files(message, paths, cancelled)
@@ -293,7 +304,11 @@ impl Git {
     }
 
     /// Runs an action that is one command, and what some leave to do after it.
-    fn one_command(&self, action: &GitAction, cancelled: &AtomicBool) -> Result<(), GitFailure> {
+    pub(crate) fn one_command(
+        &self,
+        action: &GitAction,
+        cancelled: &AtomicBool,
+    ) -> Result<(), GitFailure> {
         let mut command = self.command();
         match action {
             // `merge --continue` takes no option; it is this command.
@@ -405,7 +420,7 @@ impl Git {
     }
 
     /// Whether files git follows are changed, staged or not.
-    pub(super) fn has_changes(&self) -> bool {
+    pub(crate) fn has_changes(&self) -> bool {
         let args = [
             "status",
             "--porcelain",
@@ -415,7 +430,7 @@ impl Git {
         self.read(&args).is_some_and(|said| !said.is_empty())
     }
 
-    pub(super) fn is_on(&self, branch: &str) -> bool {
+    pub(crate) fn is_on(&self, branch: &str) -> bool {
         self.read(&["symbolic-ref", "HEAD"]) == Some(format!("refs/heads/{branch}"))
     }
 

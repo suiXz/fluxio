@@ -578,6 +578,8 @@ impl RepoView {
             prompt.focus(window, cx);
         } else if let Some(Prompt::StartFlow(prompt)) = &self.prompt {
             prompt.focus(window, cx);
+        } else if let Some(Prompt::Finish(prompt)) = &self.prompt {
+            prompt.focus(window, cx);
         } else if let Some(hooks) = &self.hooks {
             hooks.focus(window, cx);
         } else {

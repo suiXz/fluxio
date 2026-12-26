@@ -437,6 +437,7 @@ fn a_conflicting_merge_leaves_the_files_to_resolve() {
         commit: None,
         series: None,
         stopped: None,
+        flow: None,
     };
     assert_eq!(fixture.operation(), Some(merging));
 }
@@ -455,6 +456,7 @@ fn a_conflicting_rebase_says_how_far_it_is() {
         commit: None,
         series: None,
         stopped: None,
+        flow: None,
     };
     assert_eq!(fixture.operation(), Some(rebasing));
 }

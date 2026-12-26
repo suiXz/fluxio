@@ -136,7 +136,7 @@ pub(super) fn short_ref(full_name: &str) -> &str {
 }
 
 /// Whether a push was refused for the commits it would lose; these words are never translated.
-pub(super) fn is_rejected(message: &str) -> bool {
+pub(crate) fn is_rejected(message: &str) -> bool {
     let refused = |line: &str| line.starts_with("!\t") && line.contains("\t[rejected]");
     message.lines().any(refused)
 }

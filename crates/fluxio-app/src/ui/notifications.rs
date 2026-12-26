@@ -326,6 +326,9 @@ impl RepoView {
         if matches!(action, GitAction::DeleteBranches { .. }) {
             return self.branches_deleted();
         }
+        if let Some(finished) = self.finished_flow().filter(|_| action.ends_flow()) {
+            return Some(self.finished_message(finished));
+        }
         if let GitAction::Create {
             branch,
             at,
@@ -575,6 +578,7 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::Create { branch, .. } => (t!("branch.done.create"), branch.clone()),
         GitAction::Rename { from, to } => (t!("branch.done.rename"), format!("{from} → {to}")),
         GitAction::Delete { branch, .. } => (t!("branch.done.delete"), branch.clone()),
+        GitAction::FinishFlow(_) => (finished(OperationKind::Flow), String::new()),
         GitAction::PrepareFlow { .. } => (
             t!("flow.done.prepare"),
             t!("flow.done.prepare_text").into_owned(),
@@ -716,6 +720,7 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         | GitAction::DeleteRemoteBranch { .. }
         | GitAction::TakeVersion { .. }
         | GitAction::UndoTo { .. }
+        | GitAction::UndoFlow(_)
         | GitAction::UndoReset { .. }
         | GitAction::BringBack { .. }
         | GitAction::TakePatchBack { .. }
@@ -739,6 +744,7 @@ fn aborted(kind: OperationKind) -> std::borrow::Cow<'static, str> {
         OperationKind::CherryPick => t!("operation.cherry_pick.aborted"),
         OperationKind::Revert => t!("operation.revert.aborted"),
         OperationKind::Patch => t!("patch.back.done"),
+        OperationKind::Flow => t!("flow.done.undo"),
     }
 }
 
@@ -750,6 +756,8 @@ fn finished(kind: OperationKind) -> std::borrow::Cow<'static, str> {
         OperationKind::CherryPick => t!("operation.cherry_pick.done"),
         OperationKind::Revert => t!("operation.revert.done"),
         OperationKind::Patch => t!("patch.apply.done"),
+        // With the name of the branch: `finished_message` knows it.
+        OperationKind::Flow => t!("flow.done.finish"),
     }
 }
 

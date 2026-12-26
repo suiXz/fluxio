@@ -8,9 +8,30 @@ use gix::state::InProgress;
 use gix::status::tree_index::TrackRenames;
 
 use crate::actions::squashed_branch;
+use crate::finish_flow::progress;
 use crate::series::Sequence;
 
 pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
+    let started = started_by_git(repo);
+    let kind = started.as_ref().map(|operation| operation.kind);
+    let is_ours = matches!(
+        kind,
+        None | Some(OperationKind::Merge | OperationKind::Squash)
+    );
+    let Some(flow) = progress(repo.git_dir()).filter(|_| is_ours) else {
+        return started;
+    };
+    Some(Operation {
+        kind: OperationKind::Flow,
+        step: Some(flow.step),
+        commit: None,
+        series: None,
+        stopped: kind.is_none().then_some(Stop::Between),
+        flow: Some(flow),
+    })
+}
+
+fn started_by_git(repo: &gix::Repository) -> Option<Operation> {
     let sequence = Sequence::read(repo);
     let kind = match repo.state() {
         Some(InProgress::Merge) => OperationKind::Merge,
@@ -50,6 +71,7 @@ pub(crate) fn operation(repo: &gix::Repository) -> Option<Operation> {
         commit,
         series: sequence.map(|sequence| sequence.series(repo)),
         stopped,
+        flow: None,
     })
 }
 

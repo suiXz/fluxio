@@ -75,3 +75,27 @@ impl GitFlow {
         parts.max_by_key(|(kind, _)| self.prefix(*kind).len())
     }
 }
+
+/// One of the things done to finish a branch, in their order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FlowStep {
+    /// The branch, or what the first merge made, joined to this branch.
+    Merge(String),
+    Tag,
+    /// The finished branch deleted here.
+    Delete,
+    Push,
+}
+
+/// How far the end of a branch is, when it waits for the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlowProgress {
+    pub kind: FlowKind,
+    /// The name of the branch without its prefix.
+    pub name: String,
+    /// The step it is on, counted from 1, and how many there are.
+    pub step: (usize, usize),
+    pub at: FlowStep,
+    /// The branch its commits are in already, on the way to the next one.
+    pub joined: Option<String>,
+}

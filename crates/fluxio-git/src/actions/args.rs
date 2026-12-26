@@ -276,7 +276,7 @@ impl GitAction {
             // Followed by the remote and the ids, a part at a time.
             GitAction::SendLargeFiles { .. } => vec!["lfs", "push", "--object-id"],
             // Several commands: see `discard.rs`, `rename_stash.rs`, `take_from_stash.rs`,
-            // `save_copy.rs`, `patch.rs`, `patch_apply.rs`, `gitflow.rs`.
+            // `save_copy.rs`, `patch.rs`, `patch_apply.rs`, `gitflow.rs`, `finish_flow.rs`.
             GitAction::Discard { .. }
             | GitAction::DiscardLines { .. }
             | GitAction::RenameStash { .. }
@@ -288,7 +288,9 @@ impl GitAction {
             | GitAction::ApplyPatch { .. }
             | GitAction::TakePatchBack { .. }
             | GitAction::BringBack { .. }
-            | GitAction::PrepareFlow { .. } => Vec::new(),
+            | GitAction::PrepareFlow { .. }
+            | GitAction::FinishFlow(_)
+            | GitAction::UndoFlow(_) => Vec::new(),
             GitAction::PullLargeFiles => vec!["lfs", "pull"],
             GitAction::DownloadLargeFile { .. } => vec!["lfs", "smudge", "--"],
             GitAction::SyncSubmodules => vec!["submodule", "sync", "--recursive"],
@@ -398,7 +400,7 @@ fn parent_number(mainline: Option<u8>) -> Option<&'static str> {
 /// The git command that runs an operation.
 fn command_of(kind: OperationKind) -> &'static str {
     match kind {
-        OperationKind::Merge | OperationKind::Squash => "merge",
+        OperationKind::Merge | OperationKind::Squash | OperationKind::Flow => "merge",
         OperationKind::Rebase => "rebase",
         OperationKind::CherryPick => "cherry-pick",
         OperationKind::Revert => "revert",

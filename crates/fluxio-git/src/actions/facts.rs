@@ -4,6 +4,7 @@ use fluxio_core::{CommitId, DiffSource, OperationKind};
 
 use super::{GitAction, MergeMode, PullMode, WorktreeTarget};
 use crate::delete_branches::Place;
+use crate::finish_flow::{FinishFlow, FinishedFlow};
 use crate::patch::PatchOf;
 
 /// What Fluxio has to know about an action, besides how to run it.
@@ -187,6 +188,10 @@ impl GitAction {
                 }
             }
             GitAction::Abort(_) => Facts::default(),
+            // Its last step may be a push.
+            GitAction::Continue(OperationKind::Flow) => {
+                Facts::default().sends().conflicts(Conflicts::Operation)
+            }
             GitAction::Continue(_) | GitAction::SkipCommit(_) | GitAction::KeepEmpty => {
                 Facts::default().conflicts(Conflicts::Operation)
             }
@@ -259,6 +264,49 @@ impl GitAction {
                 .sends(),
             // The prefixes are no names: checked when it runs.
             GitAction::PrepareFlow { flow } => Facts::named([&flow.main, &flow.develop]),
+            GitAction::FinishFlow(finish) => {
+                let FinishFlow {
+                    kind: _,
+                    // Only shown: the branch is named in full.
+                    name: _,
+                    branch,
+                    at,
+                    into,
+                    tag,
+                    squash: _,
+                    keep: _,
+                    push,
+                } = finish.as_ref();
+                // What was seen is checked when it starts, not when it goes on.
+                let names = into.iter().map(|(name, _)| name);
+                let names = names.chain(tag.iter().map(|(name, _)| name)).chain(push);
+                let facts = Facts::named(names.chain([branch]))
+                    .ids(into.iter().map(|(_, id)| id))
+                    .ids([at])
+                    .conflicts(Conflicts::Operation);
+                match push {
+                    Some(_) => facts.sends(),
+                    None => facts,
+                }
+            }
+            GitAction::UndoFlow(finished) => {
+                let FinishedFlow {
+                    // Only shown.
+                    kind: _,
+                    name: _,
+                    sent: _,
+                    from,
+                    moved,
+                    tag,
+                    deleted,
+                } = finished.as_ref();
+                let names = moved.iter().map(|moved| &moved.branch).chain([from]);
+                let names = names.chain(tag.iter().map(|(name, _)| name));
+                let ids = moved.iter().flat_map(|moved| [&moved.before, &moved.after]);
+                Facts::named(names.chain(deleted.iter().map(|gone| &gone.branch)))
+                    .ids(ids.chain(tag.iter().map(|(_, id)| id)))
+                    .ids(deleted.iter().map(|gone| &gone.at))
+            }
             // Files are given on the input of git, or after `--`.
             GitAction::Stage { paths: _ }
             | GitAction::Unstage { paths: _ }
@@ -427,6 +475,13 @@ impl GitAction {
                 mode: MergeMode::Squash,
                 ..
             } => None,
+            // It waits at the step refused.
+            GitAction::FinishFlow(_) | GitAction::Continue(OperationKind::Flow)
+                if is_about_commit || matches!(hook, "pre-merge-commit" | "pre-push") =>
+            {
+                Some(GitAction::Continue(OperationKind::Flow))
+            }
+            GitAction::FinishFlow(_) | GitAction::Continue(OperationKind::Flow) => None,
             // Git waits before the commit of the merge.
             GitAction::Merge { .. }
             | GitAction::Pull { .. }
@@ -452,6 +507,7 @@ impl GitAction {
             GitAction::Commit { .. }
                 | GitAction::Amend { .. }
                 | GitAction::CreateTag { .. }
+                | GitAction::FinishFlow(_)
                 | GitAction::Continue(_)
         )
     }

@@ -56,7 +56,7 @@ impl Git {
     }
 
     /// Whether `to` is `from`, or comes after it.
-    pub(super) fn leads(&self, from: &str, to: &str) -> bool {
+    pub(crate) fn leads(&self, from: &str, to: &str) -> bool {
         self.read(&["merge-base", "--is-ancestor", from, to])
             .is_some()
     }

@@ -1,10 +1,12 @@
 //! The section of GitFlow in the left panel.
 
-use fluxio_core::FlowKind;
+use fluxio_core::{FlowKind, GitRef};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, Sizable};
-use gpui_kit::{AnyElement, App, Context, FontWeight, TestSupportExt, WeakEntity, div, prelude::*};
+use gpui_kit::{
+    AnyElement, App, Context, ElementId, FontWeight, TestSupportExt, WeakEntity, div, prelude::*,
+};
 use rust_i18n::t;
 
 use super::commands::{RepoCommand, item_of};
@@ -49,6 +51,24 @@ pub(super) fn header(collapsed: bool, cx: &mut Context<RepoView>) -> AnyElement 
         .child(title)
         .child(div().id("flow-start").test_support().child(start))
         .into_any_element()
+}
+
+/// The button that finishes the branch of a row.
+pub(super) fn finish_button(git_ref: &GitRef, cx: &mut Context<RepoView>) -> AnyElement {
+    let branch = git_ref.name.clone();
+    let id = ElementId::Name(format!("finish:{branch}").into());
+    let finish = Button::new("finish")
+        .label(t!("flow.finish.button"))
+        .ghost()
+        .xsmall()
+        .on_click(cx.listener(move |view, _, window, cx| {
+            // The row under it would show the branch.
+            cx.stop_propagation();
+            view.ask_finish_flow(&branch, window, cx);
+        }));
+    let label = t!("flow.finish.button").into_owned();
+    let button = div().id(id).test_support().aria_label(label);
+    button.flex_none().child(finish).into_any_element()
 }
 
 /// What can be started and from where, then the settings.

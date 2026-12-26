@@ -27,6 +27,7 @@ pub use failure::{GitFailure, GitProblem};
 pub use merge::MergeMode;
 pub use pull::PullMode;
 pub use push::PushReport;
+pub(crate) use push::is_rejected;
 pub use run::Git;
 pub(crate) use squash::joined as squashed_branch;
 pub use submodule::SubmoduleWork;
@@ -34,6 +35,7 @@ pub use worktree::WorktreeTarget;
 
 use crate::delete_branches::BranchAt;
 use crate::discard::{Discarded, DiscardedPart};
+use crate::finish_flow::{FinishFlow, FinishedFlow};
 use crate::patch::{PatchOf, PatchTo};
 use crate::patch_apply::PatchText;
 use crate::reset::{Followed, Kept, ResetMode};
@@ -210,6 +212,12 @@ pub enum GitAction {
     PrepareFlow {
         flow: GitFlow,
     },
+    /// Merges a branch where it belongs, tags it and deletes it: all of it or nothing, unless a
+    /// conflict stops it halfway. `run_keeping` gives what undoes it.
+    FinishFlow(Box<FinishFlow>),
+    /// Puts everything back as it was before a branch was finished; refused once one of the
+    /// branches has moved.
+    UndoFlow(Box<FinishedFlow>),
 
     // Files and commits.
     /// Puts files in the index as they are on disk, deleted ones included.

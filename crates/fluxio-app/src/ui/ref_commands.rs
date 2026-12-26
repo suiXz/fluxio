@@ -8,6 +8,7 @@ use rust_i18n::t;
 
 use super::commands::{Command, CommandId, RepoCommand, command_item, names};
 use super::file_commands::FileAction;
+use super::finish_prompt::finish_command;
 use super::picking::{Pick, PickEntry, pick_menu};
 use super::repo_view::RepoView;
 use super::toolbar::counts_of;
@@ -44,6 +45,8 @@ pub enum RefAction {
     CompareWithNow,
     Reflog,
     CopyName,
+    /// Finishes a branch of GitFlow.
+    Finish,
 }
 
 /// An action that asks for a branch first.
@@ -132,6 +135,8 @@ impl RefAction {
             RefAction::CompareWithNow => t!("compare.with_now", locale = language),
             RefAction::Reflog => t!("reflog.menu_branch", locale = language, name = name),
             RefAction::CopyName => t!("tag.copy_name", locale = language),
+            // With the kind of branch: `ref_command` knows it.
+            RefAction::Finish => t!("flow.finish.button", locale = language),
         }
         .into_owned()
     }
@@ -158,6 +163,12 @@ impl RepoView {
                 t!("worktree.go_to", locale = language, name = folder).into_owned()
             };
             (command.label, command.other_name) = names(name);
+        }
+        if let Some((kind, name)) = self.flow_part(git_ref)
+            && action == RefAction::Finish
+        {
+            (command.label, command.other_name) =
+                names(|language: &str| finish_command(kind, &name, language));
         }
         if action == RefAction::PushBranch {
             let state = self.snapshot().and_then(|s| s.branch_state(&git_ref.name));
@@ -222,6 +233,9 @@ impl RepoView {
             actions.push(RefAction::NewWorktree);
         }
         let mut groups = vec![self.all_of(git_ref, actions)];
+        if self.flow_part(git_ref).is_some() {
+            groups.push(self.all_of(git_ref, [RefAction::Finish]));
+        }
         if git_ref.kind == RefKind::LocalBranch {
             groups.push(self.all_of(
                 git_ref,
@@ -282,6 +296,7 @@ impl RepoView {
             RefAction::Reveal => self.plan_reason(),
             RefAction::Checkout if git_ref.kind != RefKind::Tag => current(),
             RefAction::Rename => elsewhere(),
+            RefAction::Finish => self.finish_reason(),
             RefAction::PushBranch | RefAction::PushTo => {
                 let none = self.remotes().is_empty();
                 none.then(|| t!("palette.why.no_remote").into_owned())
@@ -321,6 +336,7 @@ impl RepoView {
                 }
             }
             RefAction::Rename => self.ask_rename(name, window, cx),
+            RefAction::Finish => self.ask_finish_flow(name, window, cx),
             RefAction::Delete if is_tag => self.ask_delete_tag(name, window, cx),
             RefAction::Delete => self.ask_delete(name, window, cx),
             RefAction::DeleteOnRemote => self.ask_delete_on_remote(git_ref, window, cx),
