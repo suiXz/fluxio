@@ -609,6 +609,20 @@ impl RepoView {
         }
     }
 
+    /// Without a name, Enter moves the local branch forward when that is all it needs.
+    fn advance_unnamed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(Prompt::Name(prompt)) = &self.prompt else {
+            return false;
+        };
+        let twins = prompt.twins().filter(|twins| twins.is_behind()).cloned();
+        let is_empty = prompt.input.read(cx).value().trim().is_empty();
+        let Some(twins) = twins.filter(|_| is_empty) else {
+            return false;
+        };
+        self.advance_twin(&twins, window, cx);
+        true
+    }
+
     pub fn confirm_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.prompt, Some(Prompt::Unsaved(_))) {
             return self.answer_unsaved(true, window, cx);
@@ -616,7 +630,8 @@ impl RepoView {
         if matches!(self.prompt, Some(Prompt::Running(_))) {
             return self.stop_command(window, cx);
         }
-        if self.confirm_tracking(window, cx)
+        if self.advance_unnamed(window, cx)
+            || self.confirm_tracking(window, cx)
             || self.confirm_template(cx)
             || self.save_patch(cx)
             || self.confirm_patch(cx)
@@ -1626,7 +1641,7 @@ fn name_card(
                 |view, _, cx| view.close_prompt(cx),
             )]
             .into_iter()
-            .chain(twins.map_or(Vec::new(), |twins| twins_buttons(view, twins, cx)))
+            .chain(twins.map_or(Vec::new(), |twins| twins_buttons(view, twins, ready, cx)))
             .chain([button(
                 "prompt-confirm",
                 confirm,

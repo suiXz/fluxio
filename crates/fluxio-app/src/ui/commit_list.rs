@@ -884,6 +884,8 @@ fn refs_cell(
                 })
                 .on_click(move |event: &ClickEvent, window, cx| {
                     if event.click_count() == 2 {
+                        // The row would take the keyboard from the question.
+                        cx.stop_propagation();
                         let _ = view.update(cx, |view, cx| view.open_label(&first, window, cx));
                     }
                 })

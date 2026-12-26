@@ -438,11 +438,22 @@ fn a_local_branch_that_differs_is_still_checked_out_as_it_is(cx: &mut TestAppCon
     assert_eq!(tip(&fixture, "HEAD"), local);
 }
 
+/// Gives feature/export a commit that its remote branch lacks.
+fn part_export(fixture: &Fixture, cx: &mut TestAppContext) {
+    let tree = tip(fixture, "feature/export^{tree}");
+    let made = ["commit-tree", &tree, "-p", "feature/export", "-m", "Mine"];
+    let made = git(&fixture.demo, &made);
+    git(&fixture.demo, &["branch", "-f", "feature/export", &made]);
+    fixture.reload(cx);
+}
+
 #[gpui_kit::test]
 fn another_branch_is_checked_out_before_its_reset(cx: &mut TestAppContext) {
     let fixture = open(cx, true);
+    part_export(&fixture, cx);
     let main = tip(&fixture, "main");
     open_remote_export(&fixture, cx);
+    assert_eq!(fixture.label(cx, "twin-advance"), None);
     fixture.click(cx, "twin-reset");
     assert_eq!(current(&fixture.demo), "feature/export");
     let title = fixture.label(cx, "prompt-title").unwrap();
@@ -454,19 +465,61 @@ fn another_branch_is_checked_out_before_its_reset(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_refused_checkout_resets_nothing(cx: &mut TestAppContext) {
+fn a_late_branch_is_checked_out_and_moved_forward(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    open_remote_export(&fixture, cx);
+    let text = fixture.label(cx, "prompt-text").unwrap();
+    assert!(text.contains("has 1 commit that your"), "{text}");
+    assert_eq!(fixture.label(cx, "twin-reset"), None);
+    fixture.click(cx, "twin-advance");
+    assert_eq!(current(&fixture.demo), "feature/export");
+    let there = tip(&fixture, "origin/feature/export");
+    assert_eq!(tip(&fixture, "HEAD"), there);
+}
+
+#[gpui_kit::test]
+fn enter_moves_the_current_branch_forward_and_keeps_the_changes(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let there = tip(&fixture, "origin/main");
+    git(&fixture.demo, &["stash", "-q", "--include-untracked"]);
+    git(&fixture.demo, &["reset", "-q", "--hard", "origin/main~1"]);
+    std::fs::write(fixture.demo.join("mine.txt"), "mine\n").unwrap();
+    git(&fixture.demo, &["add", "mine.txt"]);
+    fixture.reload(cx);
+    let row = fixture.row_of(cx, "Merge topics a, b and c");
+    fixture.double_click(cx, ("ref-label", row));
+    assert_eq!(fixture.label(cx, "twin-checkout"), None);
+    fixture.press(cx, "enter");
+    assert_eq!(tip(&fixture, "main"), there);
+    let staged = git(&fixture.demo, &["diff", "--cached", "--name-only"]);
+    assert_eq!(staged, "mine.txt");
+}
+
+#[gpui_kit::test]
+fn a_name_still_creates_a_branch_on_a_late_one(cx: &mut TestAppContext) {
+    let fixture = open(cx, true);
+    let local = tip(&fixture, "feature/export");
+    open_remote_export(&fixture, cx);
+    fixture.type_name(cx, "from-remote");
+    fixture.press(cx, "enter");
+    assert_eq!(current(&fixture.demo), "from-remote");
+    assert_eq!(tip(&fixture, "feature/export"), local);
+}
+
+#[gpui_kit::test]
+fn a_refused_checkout_moves_nothing(cx: &mut TestAppContext) {
     let fixture = open(cx, true);
     let local = tip(&fixture, "feature/export");
     std::fs::write(fixture.demo.join("NOTES.md"), "mine\n").unwrap();
     open_remote_export(&fixture, cx);
-    fixture.click(cx, "twin-reset");
+    fixture.click(cx, "twin-advance");
     assert_eq!(current(&fixture.demo), "main");
     assert_eq!(fixture.label(cx, "prompt"), None);
     assert_eq!(tip(&fixture, "feature/export"), local);
 }
 
 #[gpui_kit::test]
-fn nothing_is_put_back_during_a_merge(cx: &mut TestAppContext) {
+fn nothing_moves_during_a_merge(cx: &mut TestAppContext) {
     let fixture = open(cx, true);
     git(
         &fixture.demo,
@@ -474,7 +527,7 @@ fn nothing_is_put_back_during_a_merge(cx: &mut TestAppContext) {
     );
     fixture.reload(cx);
     open_remote_export(&fixture, cx);
-    fixture.click(cx, "twin-reset");
+    fixture.click(cx, "twin-advance");
     let title = fixture.label(cx, "prompt-title");
     assert_eq!(title.as_deref(), Some("feature/export already exists here"));
 }

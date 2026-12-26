@@ -299,6 +299,16 @@ fn a_merge_that_can_move_forward_does() {
 }
 
 #[test]
+fn moving_forward_needs_no_message() {
+    let fixture = fixture();
+    git(&fixture.demo, &["switch", "-q", "-c", "behind", "main~1"]);
+    let action = merge(&fixture, "main", MergeMode::FastForwardOnly, "");
+    fixture.user.run(&action).unwrap();
+    assert_eq!(fixture.id("behind"), fixture.id("main"));
+    assert_eq!(git(&fixture.demo, &["diff", "--cached", "--name-only"]), "");
+}
+
+#[test]
 fn a_merge_commit_is_made_when_asked_or_needed() {
     for mode in [MergeMode::Auto, MergeMode::NoFastForward] {
         let fixture = fixture();
