@@ -30,6 +30,8 @@ pub fn start(place: Place, cx: &mut App) {
     let updates = crate::updates::start(place, cx);
     let mut told = None;
     cx.observe(&updates, move |updates, cx| {
+        // The pill of each window, and the settings.
+        cx.refresh_windows();
         let ready = updates.read(cx).ready();
         if ready != told {
             told = ready;
@@ -135,6 +137,11 @@ impl UpdateCard {
         self.updates
             .update(cx, |updates, cx| updates.stop_search(cx));
         cx.emit(Closed);
+    }
+
+    fn skip(&mut self, cx: &mut Context<Self>) {
+        self.updates.update(cx, |updates, cx| updates.skip(cx));
+        self.close(cx);
     }
 
     /// Restarts at once, unless git works somewhere.
@@ -291,7 +298,17 @@ impl UpdateCard {
             title: title.into(),
             text: text.into(),
             body: (!notes.is_empty()).then(|| news(&notes, version, cx)),
-            buttons: vec![Self::close_button(t!("update.later"), cx), act],
+            buttons: vec![
+                Self::button(
+                    "update-skip",
+                    t!("update.skip"),
+                    Look::Plain,
+                    cx,
+                    Self::skip,
+                ),
+                Self::close_button(t!("update.later"), cx),
+                act,
+            ],
         }
     }
 

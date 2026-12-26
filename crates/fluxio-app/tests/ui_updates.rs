@@ -1,9 +1,10 @@
 mod common;
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use common::{make_demo, menu_items, open_test_window, with_git};
-use fluxio_app::settings::{Settings, SettingsDir};
+use fluxio_app::settings::{Settings, SettingsDir, UpdateMode};
 use fluxio_app::ui::actions::{
     CheckForUpdates, OpenSettings, bind_keys, install_menus, register_app_actions,
 };
@@ -117,6 +118,16 @@ impl Fixture {
         .unwrap()
     }
 
+    fn settings(&self) -> Settings {
+        Settings::load(&self.dir.path().join("settings"))
+    }
+
+    fn change_settings(&self, change: impl FnOnce(&mut Settings)) {
+        let mut settings = self.settings();
+        change(&mut settings);
+        settings.save(&self.dir.path().join("settings")).unwrap();
+    }
+
     fn installed(&self) -> Vec<String> {
         let files = std::fs::read_dir(self.dir.path()).unwrap().flatten();
         let names = files.map(|file| file.file_name().to_string_lossy().into_owned());
@@ -124,6 +135,19 @@ impl Fixture {
         names.sort();
         names
     }
+}
+
+/// Lets this time pass, as when Fluxio stays open.
+fn wait(cx: &mut TestAppContext, seconds: u64) {
+    cx.executor().advance_clock(Duration::from_secs(seconds));
+    cx.run_until_parked();
+}
+
+/// What Fluxio does every hour; an hour of a blinking caret would be long to draw.
+fn look_again(cx: &mut TestAppContext) {
+    let updates = cx.update(|cx| updates(cx).unwrap());
+    updates.update(cx, |updates, cx| updates.look_daily(cx));
+    cx.run_until_parked();
 }
 
 fn step(cx: &mut TestAppContext) -> Step {
@@ -303,8 +327,122 @@ fn a_restart_waits_for_git(cx: &mut TestAppContext) {
     let reopens = |cx: &mut TestAppContext| cx.update(|cx| updates(cx).unwrap().read(cx).reopens());
     assert!(!reopens(cx));
     f.click(cx, "update-wait");
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(1));
+    cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     assert!(reopens(cx));
+}
+
+#[gpui_kit::test]
+fn fluxio_looks_once_a_day_and_only_tells(cx: &mut TestAppContext) {
+    let f = open(cx, true);
+    assert_eq!(f.settings().updates, UpdateMode::Tell);
+    wait(cx, 30);
+    assert_eq!(f.server.asked(), [NEWS]);
+    assert_eq!(f.title(cx), None, "no card opens by itself");
+    assert_eq!(f.label(cx, "update-pill").unwrap(), "Fluxio 1.1.0");
+    look_again(cx);
+    assert_eq!(f.server.asked(), [NEWS]);
+
+    f.change_settings(|settings| *settings.update_checked.as_mut().unwrap() -= 24 * 60 * 60);
+    look_again(cx);
+    assert_eq!(f.server.asked(), [NEWS, NEWS]);
+    f.click(cx, "update-pill");
+    assert_eq!(f.title(cx).unwrap(), "Fluxio 1.1.0 is available");
+    assert_eq!(f.server.asked().len(), 2, "it is known already");
+}
+
+#[gpui_kit::test]
+fn an_automatic_update_waits_for_the_end_of_fluxio(cx: &mut TestAppContext) {
+    let f = open(cx, true);
+    f.change_settings(|settings| settings.updates = UpdateMode::Automatic);
+    wait(cx, 30);
+    assert_eq!(f.label(cx, "update-pill").unwrap(), "Restart for 1.1.0");
+    assert!(f.installed().contains(&"Fluxio-1.0.0.AppImage".into()));
+    cx.quit();
+    assert_eq!(f.installed(), ["Fluxio-1.1.0.AppImage"]);
+}
+
+#[gpui_kit::test]
+fn on_demand_never_connects_by_itself(cx: &mut TestAppContext) {
+    let f = open(cx, true);
+    f.change_settings(|settings| settings.updates = UpdateMode::Manual);
+    wait(cx, 30);
+    look_again(cx);
+    assert_eq!(f.server.asked(), Vec::<String>::new());
+    f.check(cx);
+    assert_eq!(f.title(cx).unwrap(), "Fluxio 1.1.0 is available");
+}
+
+#[gpui_kit::test]
+fn without_a_network_nothing_is_said_and_fluxio_looks_again(cx: &mut TestAppContext) {
+    let f = open(cx, true);
+    f.server.remove(NEWS);
+    wait(cx, 30);
+    assert_eq!(step(cx), Step::Idle);
+    assert_eq!(f.settings().update_checked, None);
+    f.publish(Version(1, 1, 0));
+    look_again(cx);
+    assert!(matches!(step(cx), Step::Found(..)));
+}
+
+#[gpui_kit::test]
+fn a_skipped_version_comes_back_only_when_asked_for(cx: &mut TestAppContext) {
+    let f = open(cx, true);
+    f.check(cx);
+    f.click(cx, "update-skip");
+    assert_eq!(f.title(cx), None);
+    assert_eq!(f.label(cx, "update-pill"), None);
+    f.change_settings(|settings| settings.update_checked = None);
+    look_again(cx);
+    assert_eq!(f.server.asked().len(), 2);
+    assert_eq!(f.label(cx, "update-pill"), None);
+    f.check(cx);
+    assert_eq!(f.title(cx).unwrap(), "Fluxio 1.1.0 is available");
+
+    f.publish(Version(1, 2, 0));
+    f.click(cx, "update-close");
+    f.change_settings(|settings| settings.update_checked = None);
+    look_again(cx);
+    assert_eq!(f.label(cx, "update-pill").unwrap(), "Fluxio 1.2.0");
+}
+
+#[gpui_kit::test]
+fn the_new_version_says_once_that_it_is_there(cx: &mut TestAppContext) {
+    let f = open(cx, true);
+    let message = "update-installed";
+    assert_eq!(f.label(cx, message), None, "nothing ran before");
+    assert_eq!(f.settings().last_version.unwrap(), "1.0.0");
+    let place = |now| Place {
+        source: None,
+        installation: None,
+        system: SYSTEM.into(),
+        downloads: f.dir.path().join("downloads"),
+        now,
+    };
+    cx.update(|cx| update_card::start(place(Version(1, 1, 0)), cx));
+    assert_eq!(f.label(cx, message).unwrap(), "Fluxio 1.1.0 is installed");
+    f.click(cx, "update-installed-news");
+    let page = "https://github.com/suiXz/fluxio/releases/tag/v1.1.0";
+    assert_eq!(cx.opened_url().unwrap(), page);
+    assert_eq!(f.label(cx, message), None);
+    cx.update(|cx| update_card::start(place(Version(1, 1, 0)), cx));
+    assert_eq!(f.label(cx, message), None);
+}
+
+#[gpui_kit::test]
+fn the_settings_choose_who_looks(cx: &mut TestAppContext) {
+    let mut f = open(cx, true);
+    f.check(cx);
+    f.click(cx, "update-close");
+    cx.update(|cx| cx.dispatch_action(&OpenSettings));
+    cx.run_until_parked();
+    let main = f.window;
+    let windows = cx.update(|cx| cx.windows());
+    f.window = windows.into_iter().find(|w| *w != main).unwrap();
+    f.in_window(cx, |window, cx| {
+        window.click(("settings-updates", 0usize), cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(f.settings().updates, UpdateMode::Automatic);
+    assert!(matches!(step(cx), Step::Ready(..)), "what was found comes");
 }

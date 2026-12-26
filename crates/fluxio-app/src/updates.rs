@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
+use fluxio_core::Timestamp;
 use fluxio_update::download::{clean, download};
 use fluxio_update::release::this_system;
 use fluxio_update::signature::PublicKey;
@@ -11,11 +13,24 @@ use fluxio_update::{Installation, Obstacle, Ready, Release, Source, UpdateError,
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use gpui_kit::{App, Context, Entity, Global, Task, prelude::*};
+use rust_i18n::t;
+
+use crate::model::format::{now_seconds, relative_date};
+use crate::settings::{Settings, UpdateMode, change_settings, settings_dir};
 
 /// Where the versions are published.
 pub const ADDRESS: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 /// What recognizes the updates of Fluxio; empty until its owner has made the key that signs them.
 const KEY: &str = include_str!("../update-key.txt");
+
+/// Time between two searches that Fluxio does by itself, in seconds.
+const DAY: i64 = 24 * 60 * 60;
+/// Fluxio opens first.
+const FIRST_LOOK: Duration = Duration::from_secs(20);
+/// How often Fluxio looks whether a day has passed, or tries again without a network.
+const LOOK_EVERY: Duration = Duration::from_secs(60 * 60);
+/// Time the message about the new version stays.
+const TOLD_FOR: Duration = Duration::from_secs(30);
 
 /// What depends on the computer, on the build, and on the test.
 #[derive(Clone, Debug)]
@@ -117,6 +132,29 @@ pub struct Updates {
     search: Option<Task<()>>,
     /// Kept after a stop: the next download waits for the end of this one.
     download: Option<Task<()>>,
+    /// This version runs for the first time, after another one.
+    installed: Option<Version>,
+    _daily: Task<()>,
+}
+
+/// When a version was last looked for, in words; `None` when it never was.
+pub fn last_check_text(cx: &App) -> Option<String> {
+    let checked = Settings::load(&settings_dir(cx)).update_checked?;
+    let time = Timestamp {
+        seconds: checked,
+        offset_minutes: 0,
+    };
+    let ago = relative_date(time, now_seconds());
+    Some(t!("update.last_check", ago = ago).into_owned())
+}
+
+/// Remembers the version that runs, and says whether it has just taken the place of an older one.
+fn first_run(now: Version, cx: &mut App) -> bool {
+    let mut last = None;
+    let change = |settings: &mut Settings| last = settings.last_version.replace(now.to_string());
+    change_settings(&settings_dir(cx), change, cx);
+    let last = last.and_then(|last| last.parse::<Version>().ok());
+    last.is_some_and(|last| last < now)
 }
 
 struct Current(Entity<Updates>);
@@ -150,7 +188,27 @@ impl Updates {
                 installation.tidy();
             }
         });
+        let installed = first_run(place.now, cx).then_some(place.now);
+        if installed.is_some() {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(TOLD_FOR).await;
+                let _ = this.update(cx, |updates: &mut Self, cx| updates.forget_installed(cx));
+            })
+            .detach();
+        }
+        let daily = cx.spawn(async move |this, cx| {
+            let mut pause = FIRST_LOOK;
+            loop {
+                cx.background_executor().timer(pause).await;
+                pause = LOOK_EVERY;
+                if this.update(cx, Self::look_daily).is_err() {
+                    return;
+                }
+            }
+        });
         Self {
+            installed,
+            _daily: daily,
             place,
             step: Step::Idle,
             reopens: false,
@@ -190,9 +248,89 @@ impl Updates {
             return self.go(Step::Failed(Failure::NoKey, None), cx);
         };
         self.go(Step::Searching, cx);
+        let found = self.find(source, cx);
+        self.search = Some(cx.spawn(async move |this, cx| {
+            let found = found.await;
+            let _ = this.update(cx, |updates, cx| {
+                if found.is_ok() {
+                    remember_search(cx);
+                }
+                let step = found.unwrap_or_else(|error| Step::Failed(error.into(), None));
+                updates.go(step, cx);
+            });
+        }));
+    }
+
+    /// Looks for a version when a day has passed, if the user wants it. Only a version is told: a
+    /// failure is tried again later.
+    pub fn look_daily(&mut self, cx: &mut Context<Self>) {
+        let settings = Settings::load(&settings_dir(cx));
+        // A clock set back does not stop the searches.
+        let is_recent = |checked: i64| (0..DAY).contains(&(now_seconds() - checked));
+        let is_busy = matches!(
+            self.step,
+            Step::Searching | Step::Downloading(..) | Step::Ready(..)
+        );
+        if is_busy
+            || settings.updates == UpdateMode::Manual
+            || settings.update_checked.is_some_and(is_recent)
+        {
+            return;
+        }
+        let Some(source) = self.place.source.clone() else {
+            return;
+        };
+        let found = self.find(source, cx);
+        self.search = Some(cx.spawn(async move |this, cx| {
+            if let Ok(found) = found.await {
+                let _ = this.update(cx, |updates, cx| updates.found_alone(found, cx));
+            }
+        }));
+    }
+
+    /// Nobody asked for this version: it is told, or received when the user wants all of them.
+    fn found_alone(&mut self, found: Step, cx: &mut Context<Self>) {
+        remember_search(cx);
+        let settings = Settings::load(&settings_dir(cx));
+        let is_skipped = |release: &Release| {
+            settings.update_skipped.as_deref() == Some(&release.version.to_string())
+        };
+        match &found {
+            Step::Found(release, _) if !is_skipped(release) => {
+                self.go(found, cx);
+                if settings.updates == UpdateMode::Automatic {
+                    self.download(cx);
+                }
+            }
+            _ => self.go(Step::Idle, cx),
+        }
+    }
+
+    /// Never tells about the version that was found again, unless the user asks.
+    pub fn skip(&mut self, cx: &mut Context<Self>) {
+        if let Step::Found(release, _) = &self.step {
+            let version = release.version.to_string();
+            let skip = |settings: &mut Settings| settings.update_skipped = Some(version);
+            change_settings(&settings_dir(cx), skip, cx);
+            self.go(Step::Idle, cx);
+        }
+    }
+
+    /// The version that has just been installed, for as long as it is worth saying.
+    pub fn installed(&self) -> Option<Version> {
+        self.installed
+    }
+
+    pub fn forget_installed(&mut self, cx: &mut Context<Self>) {
+        self.installed = None;
+        cx.notify();
+    }
+
+    /// Asks the server for the last version, and looks how it could be installed.
+    fn find(&self, source: Source, cx: &mut Context<Self>) -> Task<Result<Step, UpdateError>> {
         let (installation, system) = (self.place.installation.clone(), self.place.system.clone());
         let now = self.place.now;
-        let found = cx.background_spawn(async move {
+        cx.background_spawn(async move {
             let release = source.latest()?;
             if release.version <= now {
                 return Ok(Step::UpToDate);
@@ -205,13 +343,8 @@ impl Updates {
                 },
                 None => Way::Sources,
             };
-            Ok::<_, UpdateError>(Step::Found(release, way))
-        });
-        self.search = Some(cx.spawn(async move |this, cx| {
-            let found = found.await;
-            let step = found.unwrap_or_else(|error| Step::Failed(error.into(), None));
-            let _ = this.update(cx, |updates, cx| updates.go(step, cx));
-        }));
+            Ok(Step::Found(release, way))
+        })
     }
 
     /// Forgets the search in progress.
@@ -324,6 +457,15 @@ impl Updates {
             let _ = ready.install(self.reopens);
         }
     }
+}
+
+fn remember_search(cx: &mut App) {
+    let now = Some(now_seconds());
+    change_settings(
+        &settings_dir(cx),
+        |settings| settings.update_checked = now,
+        cx,
+    );
 }
 
 /// What part of the file has come, out of a hundred.
