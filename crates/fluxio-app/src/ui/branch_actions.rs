@@ -34,6 +34,7 @@ use super::reset_prompt::{ResetPrompt, reset_card};
 use super::squash_prompt::{Gathered, SquashMessage};
 use super::submodule_actions::{SubmodulePrompt, submodule_card};
 use super::tag_actions::{TagPrompt, is_reported, tag_card, tag_push_message};
+use super::template_prompt::{TemplatePrompt, template_card};
 use super::theme::{code_font, skin};
 use super::undo::MessageMove;
 use super::upstream_prompt::{UpstreamPrompt, upstream_card};
@@ -70,6 +71,7 @@ pub enum Prompt {
     Patterns(PatternsPrompt),
     Discarded(DiscardedPrompt),
     HookOutput(HookOutput),
+    Template(TemplatePrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -490,7 +492,7 @@ impl RepoView {
             // Answered by a click on one of them.
             Prompt::Destination(_) => None,
             // They change a file of the repository, without git.
-            Prompt::Track(_) | Prompt::Patterns(_) => None,
+            Prompt::Track(_) | Prompt::Patterns(_) | Prompt::Template(_) => None,
             // Only shown.
             Prompt::Discarded(_) | Prompt::HookOutput(_) => None,
             Prompt::PushTo(prompt) => self.prompted_push(prompt, cx),
@@ -540,7 +542,7 @@ impl RepoView {
     }
 
     pub fn confirm_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirm_tracking(window, cx) {
+        if self.confirm_tracking(window, cx) || self.confirm_template(cx) {
             return;
         }
         if let Some(action) = self.prompted_action(cx) {
@@ -1167,6 +1169,7 @@ pub(super) fn render_prompt(
                             | Prompt::Remote(_)
                             | Prompt::PushTo(_)
                             | Prompt::Upstream(_)
+                            | Prompt::Template(_)
                     )
                 );
                 let typed = typed
@@ -1191,6 +1194,7 @@ pub(super) fn render_prompt(
         Prompt::Discarded(prompt) => {
             discarding::discarded_card(prompt, card, cx).into_any_element()
         }
+        Prompt::Template(prompt) => template_card(prompt, view.path(), card, cx).into_any_element(),
         Prompt::HookOutput(output) => hook_cards::output_card(output, card, cx),
         Prompt::Patterns(prompt) => patterns_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card

@@ -49,6 +49,7 @@ actions!(
         UndoLast,
         ShowReflog,
         ShowHooks,
+        ShowTemplate,
         TogglePalette,
         ToggleMenu
     ]
@@ -222,6 +223,7 @@ pub fn install_menus(cx: &mut App) {
             MenuItem::separator(),
             MenuItem::action(t!("reflog.menu"), ShowReflog),
             MenuItem::action(t!("hook.window.menu"), ShowHooks),
+            MenuItem::action(t!("template.menu"), ShowTemplate),
         ]),
     ]);
 }
