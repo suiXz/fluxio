@@ -50,6 +50,8 @@ pub struct TerminalEnv {
     pub without_helpers: bool,
     /// Commits and tags are not signed, whatever the settings of git say.
     pub unsigned: bool,
+    /// The hooks that may refuse an action are passed over.
+    pub without_hooks: bool,
     pub lfs: Lfs,
     /// Where Git LFS writes how far it is.
     pub lfs_progress: Option<PathBuf>,

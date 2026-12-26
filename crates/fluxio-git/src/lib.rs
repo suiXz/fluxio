@@ -12,6 +12,7 @@ pub mod discard;
 mod files;
 mod history;
 pub mod hook_run;
+pub mod hooks;
 mod host;
 pub mod identity;
 pub mod ignore;
@@ -245,6 +246,10 @@ impl RepositoryReader for GixRepository {
 
     fn file_content(&self, id: &CommitId, path: &str) -> Result<FileContent, ReadError> {
         commit_files::content(&self.local(), id, path)
+    }
+
+    fn active_hooks(&self) -> Vec<String> {
+        hooks::active(&self.local())
     }
 
     fn rebase_plan(&self, base: &CommitId) -> Result<RebasePlan, ReadError> {

@@ -5,7 +5,7 @@ mod common;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use common::{git, make_demo, open_repo, resize, with_git};
+use common::{choose_in_menu, git, make_demo, open_repo, resize, with_git};
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_git::GixRepository;
 use gpui_kit::test::TestWindowExt;
@@ -149,4 +149,35 @@ fn a_slow_hook_is_shown_and_can_be_stopped(cx: &mut TestAppContext) {
     assert_eq!(fixture.label(cx, "hook-running"), None);
     assert_eq!(fixture.title(cx).as_deref(), Some("Commit stopped"));
     assert_ne!(fixture.head(), "Work");
+}
+
+#[gpui_kit::test]
+fn a_refused_commit_can_be_made_all_the_same(cx: &mut TestAppContext) {
+    let fixture = open(cx, "pre-commit", "echo no; exit 1");
+    fixture.commit(cx);
+    cx.run_until_parked();
+    assert_ne!(fixture.head(), "Work");
+    let id = ("notification-without-hooks", 0usize);
+    assert_eq!(fixture.label(cx, id).as_deref(), Some("Commit Anyway"));
+    fixture.click(cx, id);
+    assert_eq!(fixture.head(), "Work");
+    assert_eq!(fixture.label(cx, ("notification-title", 0usize)), None);
+}
+
+#[gpui_kit::test]
+fn the_menu_commits_without_hooks_when_there_are_some(cx: &mut TestAppContext) {
+    let fixture = open(cx, "pre-commit", "exit 1");
+    fixture.click(cx, "commit-title");
+    cx.update_window(fixture.handle, |_, window, cx| window.input("Typed", cx))
+        .unwrap();
+    cx.run_until_parked();
+    choose_in_menu(cx, fixture.handle, "commit-menu", "Commit without Hooks");
+    assert_eq!(fixture.head(), "Typed");
+}
+
+#[gpui_kit::test]
+fn the_push_menu_passes_over_a_hook_only_when_there_is_one(cx: &mut TestAppContext) {
+    let fixture = open(cx, "pre-push", "exit 1");
+    choose_in_menu(cx, fixture.handle, "push-menu", "Push without Hooks");
+    assert_eq!(fixture.title(cx).as_deref(), Some("Push done"));
 }

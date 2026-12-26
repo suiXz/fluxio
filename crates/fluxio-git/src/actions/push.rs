@@ -40,7 +40,10 @@ impl Git {
             return Ok(PushReport::default());
         };
         let mut command = self.command();
-        command.args(action.args()).args(action.last_args());
+        command
+            .args(action.args())
+            .args(self.hook_flag(action))
+            .args(action.last_args());
         let refused = match self.launch_output(&mut command, None, cancelled, true) {
             Ok(said) => return Ok(push_report(&said[1])),
             Err(failure) => failure,
@@ -73,7 +76,10 @@ impl Git {
         cancelled: &AtomicBool,
     ) -> Result<PushReport, GitFailure> {
         let mut command = self.command();
-        command.args(action.args()).args(action.last_args());
+        command
+            .args(action.args())
+            .args(self.hook_flag(action))
+            .args(action.last_args());
         match self.launch_output(&mut command, None, cancelled, true) {
             Ok(said) => {
                 let mut report = push_report(&said[1]);

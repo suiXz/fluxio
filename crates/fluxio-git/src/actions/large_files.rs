@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicBool;
 use super::{Git, GitAction, GitFailure, GitProblem};
 use crate::host;
 use crate::large_files::says_missing;
+use crate::programs::Lfs;
 
 /// What the hook of the user gets at its start: Git LFS reads the refs that git sends, then the
 /// rest of the hook does.
@@ -56,6 +57,23 @@ impl Git {
             files,
             can_add: self.can_change(&hook),
         })
+    }
+
+    /// Sends what the hook of a push, passed over, would have sent: git says nothing of it.
+    pub(super) fn send_like_hook(
+        &self,
+        branch: &str,
+        remote: &str,
+        cancelled: &AtomicBool,
+    ) -> Result<(), GitFailure> {
+        let hook = self
+            .push_hook()
+            .and_then(|hook| std::fs::read_to_string(hook).ok());
+        if self.env.lfs == Lfs::Missing || !hook.is_some_and(|hook| calls_lfs(&hook)) {
+            return Ok(());
+        }
+        let args = ["lfs", "push", remote, branch];
+        self.launch(self.command().args(args), None, cancelled)
     }
 
     /// Keeps what the push left here, unless its hook called Git LFS in a way of its own.

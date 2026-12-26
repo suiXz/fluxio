@@ -93,6 +93,8 @@ pub(super) enum Again {
     OtherLogin(GitAction, String),
     /// Without the signature that could not be made.
     Unsigned(GitAction),
+    /// Without the hook that refused.
+    WithoutHooks(GitAction),
     /// Once the user has a key the server knows.
     Keys,
 }
@@ -832,7 +834,8 @@ fn failure_body(
         return vec![plain_text(id, text.into(), cx), button_row(settings)];
     };
     if let Some(problem @ GitProblem::Hook(hook)) = &failure.problem {
-        return hook_cards::failure_body(id, hook, problem, cx);
+        let again = body.again.clone().map(|again| again_button(id, again, cx));
+        return hook_cards::failure_body(id, hook, problem, again, cx);
     }
     let (mut shown, mut buttons) = (vec![], vec![]);
     if let Some(problem) = &failure.problem {
@@ -999,6 +1002,17 @@ fn again_button(id: usize, again: Again, cx: &Context<RepoView>) -> AnyElement {
         Again::Unsigned(GitAction::Commit { .. } | GitAction::Amend { .. }) => {
             ("notification-unsigned", t!("signing.commit_without"))
         }
+        Again::WithoutHooks(action) => (
+            "notification-without-hooks",
+            match action {
+                GitAction::Commit { .. } | GitAction::Amend { .. } => t!("hook.anyway.commit"),
+                GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => {
+                    t!("hook.anyway.rebase")
+                }
+                GitAction::Continue(_) => t!("hook.anyway.merge"),
+                _ => t!("hook.anyway.push"),
+            },
+        ),
         Again::Unsigned(_) => ("notification-unsigned", t!("signing.go_on_without")),
         Again::Keys => ("notification-keys", t!("server.keys")),
     };
@@ -1010,6 +1024,7 @@ fn again_button(id: usize, again: Again, cx: &Context<RepoView>) -> AnyElement {
             Again::Keys => open_connections(cx),
             Again::Retry(action) | Again::Send(action) => view.run_action(action, cx),
             Again::Unsigned(action) => view.run_unsigned(action, cx),
+            Again::WithoutHooks(action) => view.run_without_hooks(action, cx),
             Again::OtherLogin(action, refused) => view.run_with_other_login(action, refused, cx),
         }
     })

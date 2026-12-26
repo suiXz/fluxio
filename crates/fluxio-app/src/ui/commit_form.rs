@@ -193,6 +193,19 @@ impl RepoView {
         }
     }
 
+    /// Commits once without the hooks that may refuse it.
+    pub fn commit_without_hooks(&mut self, cx: &mut Context<Self>) {
+        if let Some(action) = self.commit_action(cx) {
+            self.run_without_hooks(action, cx);
+        }
+    }
+
+    /// Whether git runs one of these hooks here.
+    pub(super) fn has_hook(&self, names: &[&str]) -> bool {
+        let active = self.reader.active_hooks();
+        active.iter().any(|name| names.contains(&name.as_str()))
+    }
+
     /// Why a commit cannot be pushed at once.
     pub fn commit_push_reason(&self) -> Option<String> {
         let is_detached = self
@@ -518,4 +531,13 @@ fn commit_menu(menu: PopupMenu, view: &WeakEntity<RepoView>, cx: &App) -> PopupM
             ready && is_free,
             RepoView::commit_and_push,
         ))
+        .when(repo.has_hook(&["pre-commit", "commit-msg"]), |menu| {
+            let label = match repo.is_amending() {
+                true => t!("hook.without.amend"),
+                false => t!("hook.without.commit"),
+            };
+            let act = RepoView::commit_without_hooks;
+            menu.separator()
+                .item(item(label.into_owned(), String::new(), ready, act))
+        })
 }

@@ -117,6 +117,10 @@ pub trait RepositoryReader: Send + Sync {
     /// Who last changed each line of a file, as of commit `id`; a file that `id` deletes is read
     /// as it was just before.
     fn blame(&self, id: &CommitId, path: &str) -> Result<FileBlame, ReadError>;
+    /// Names of the hooks that git runs here, but the ones that only call Git LFS.
+    fn active_hooks(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// What a folder of a commit holds, its folders first; the root when `folder` is empty.
     fn commit_folder(&self, _id: &CommitId, _folder: &str) -> Result<Vec<TreeEntry>, ReadError> {
         Ok(Vec::new())

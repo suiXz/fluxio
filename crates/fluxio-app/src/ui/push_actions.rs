@@ -28,6 +28,7 @@ pub struct DestinationPrompt {
     followed: PushTarget,
     /// Commits the followed branch does not have.
     count: usize,
+    without_hooks: bool,
 }
 
 /// Asks for a remote, and the name of the branch there.
@@ -71,14 +72,34 @@ fn name_of(target: &PushTarget) -> String {
 impl RepoView {
     /// Sends the current branch, as the Push button does.
     pub fn push(&mut self, cx: &mut Context<Self>) {
+        self.push_current(false, cx);
+    }
+
+    /// Pushes the current branch once without the hook that may refuse it.
+    pub fn push_without_hooks(&mut self, cx: &mut Context<Self>) {
+        self.push_current(true, cx);
+    }
+
+    fn push_current(&mut self, without_hooks: bool, cx: &mut Context<Self>) {
         if let Some(state) = self.head_state() {
             let branch = state.tracking.branch.clone();
-            self.push_branch(&branch, cx);
+            self.push_by(&branch, without_hooks, cx);
+        }
+    }
+
+    fn start_push(&mut self, push: GitAction, without_hooks: bool, cx: &mut Context<Self>) {
+        match without_hooks {
+            true => self.run_without_hooks(push, cx),
+            false => self.run_action(push, cx),
         }
     }
 
     /// Sends a branch, checked out or not; asks first when it follows one of another name.
     pub fn push_branch(&mut self, branch: &str, cx: &mut Context<Self>) {
+        self.push_by(branch, false, cx);
+    }
+
+    fn push_by(&mut self, branch: &str, without_hooks: bool, cx: &mut Context<Self>) {
         let Some(state) = self.snapshot().and_then(|s| s.branch_state(branch)) else {
             return;
         };
@@ -107,12 +128,13 @@ impl RepoView {
                 },
                 own: target,
                 count: state.ahead,
+                without_hooks,
             }));
             cx.notify();
             return;
         }
         let branch = branch.to_owned();
-        self.run_action(GitAction::Push { branch, target }, cx);
+        self.start_push(GitAction::Push { branch, target }, without_hooks, cx);
     }
 
     fn say_no_remote(&mut self, cx: &mut Context<Self>) {
@@ -155,8 +177,8 @@ impl RepoView {
         self.keep_destination(&prompt.branch, &target, cx);
         self.close_prompt(cx);
         self.focus_center(window, cx);
-        let branch = prompt.branch;
-        self.run_action(GitAction::Push { branch, target }, cx);
+        let (branch, without_hooks) = (prompt.branch, prompt.without_hooks);
+        self.start_push(GitAction::Push { branch, target }, without_hooks, cx);
     }
 
     pub(super) fn keep_destination(&self, branch: &str, target: &PushTarget, cx: &mut App) {
