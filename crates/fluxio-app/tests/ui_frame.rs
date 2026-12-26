@@ -167,9 +167,9 @@ fn an_entry_of_a_menu_is_chosen_with_the_mouse(cx: &mut TestAppContext) {
 fn an_entry_of_a_menu_acts_on_the_repository_with_the_keyboard(cx: &mut TestAppContext) {
     for os in WITHOUT_BAR {
         let fixture = launch_on_demo(cx, os);
-        // File, View, Repository: the entry without anything to undo is passed over.
+        // File, View, Repository: under the entries that undo and redo.
         fixture.press(cx, &["f10", "down", "down", "down", "right"]);
-        fixture.press(cx, &["down", "enter"]);
+        fixture.press(cx, &["down", "down", "enter"]);
         assert!(fixture.shows(cx, "reflog-close"), "{os:?}");
     }
 }

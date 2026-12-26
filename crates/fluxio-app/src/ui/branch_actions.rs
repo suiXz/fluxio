@@ -871,8 +871,14 @@ impl RepoView {
                         if let Some(note) = after_commit {
                             view.close_commit_note(note, cx);
                         }
-                        if let Some((title, text)) = view.undone_message() {
+                        if let Some((title, text)) = view.redone_message() {
+                            view.announce_undoable(title, text, cx);
+                        } else if let Some((title, text)) = view.undone_message() {
+                            view.keep_for_redo();
                             view.announce(title, text, cx);
+                            if view.redo.is_some() {
+                                view.offer_redo_on_last();
+                            }
                         } else if let Some((title, text)) =
                             sent.or_else(|| view.done_message(&asked))
                         {
@@ -956,6 +962,7 @@ impl RepoView {
                             // What was to be undone still can be, once the way is clear.
                             view.last_action = view.undoing.take();
                         }
+                        view.redo = view.redoing.take().or(view.redo.take());
                         view.message_moves = None;
                         view.keep_restorable(&asked);
                         let done = failure.as_ref().is_some_and(|failure| failure.done);

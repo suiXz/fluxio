@@ -6,6 +6,7 @@ use common::{git, open_demo, with_git};
 use fluxio_app::settings::Draft;
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_core::CommitId;
+use fluxio_git::actions::GitAction;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
 
@@ -728,4 +729,196 @@ fn a_dropped_stash_is_brought_back(cx: &mut TestAppContext) {
         fixture.said(cx).as_deref(),
         Some("Stash put back, first in the list")
     );
+}
+
+impl Fixture {
+    fn redo(&self, cx: &mut TestAppContext) {
+        self.ask(cx, |view, window, cx| view.redo_last(window, cx));
+        cx.run_until_parked();
+        self.reload(cx);
+    }
+
+    fn head(&self) -> String {
+        git(&self.demo, &["rev-parse", "--abbrev-ref", "HEAD"])
+    }
+
+    fn run(&self, cx: &mut TestAppContext, action: GitAction) {
+        self.update(cx, |view, cx| view.run_action(action, cx));
+        self.reload(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn a_commit_undone_is_put_again_with_its_message_gone(cx: &mut TestAppContext) {
+    let fixture = open(cx, staged_change);
+    let before = fixture.at("HEAD");
+    fixture.redo(cx);
+    assert_eq!(fixture.said(cx).as_deref(), Some("Nothing to redo"));
+    fixture.commit(cx, "Change the README");
+    let after = fixture.at("HEAD");
+    fixture.undo(cx);
+    assert_eq!(fixture.at("HEAD"), before);
+    // What is staged meanwhile stays so.
+    std::fs::write(fixture.demo.join("later.txt"), "later\n").unwrap();
+    git(&fixture.demo, &["add", "later.txt"]);
+    fixture.reload(cx);
+    let last = (0..20usize)
+        .rev()
+        .find(|id| fixture.label(cx, ("notification-title", *id)).is_some())
+        .unwrap();
+    fixture.click(cx, ("notification-redo", last));
+    assert_eq!(fixture.at("HEAD"), after);
+    assert_eq!(fixture.status(), ["A  later.txt"]);
+    assert_eq!(fixture.draft(cx), Draft::default());
+    assert_eq!(fixture.said(cx).as_deref(), Some("Done again"));
+    // One step back and forth, as many times as wanted.
+    fixture.undo(cx);
+    assert_eq!(fixture.at("HEAD"), before);
+    fixture.redo(cx);
+    assert_eq!(fixture.at("HEAD"), after);
+}
+
+#[gpui_kit::test]
+fn a_repository_that_moved_since_has_nothing_to_redo(cx: &mut TestAppContext) {
+    let fixture = open(cx, staged_change);
+    fixture.commit(cx, "Change the README");
+    fixture.undo(cx);
+    let args = ["commit", "-q", "-m", "Made elsewhere"];
+    git(&fixture.demo, &args);
+    let elsewhere = fixture.at("HEAD");
+    fixture.reload(cx);
+    fixture.redo(cx);
+    assert_eq!(fixture.said(cx).as_deref(), Some("Nothing to redo"));
+    assert_eq!(fixture.at("HEAD"), elsewhere);
+}
+
+#[gpui_kit::test]
+fn a_checkout_is_undone_and_done_again(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        clean(demo);
+        git(demo, &["branch", "side", "HEAD~1"]);
+    });
+    let status = fixture.status();
+    let branch = "side".to_owned();
+    fixture.run(cx, GitAction::Switch { branch });
+    assert_eq!(fixture.head(), "side");
+    fixture.click(cx, ("notification-undo", 0usize));
+    assert_eq!(fixture.head(), "main");
+    assert_eq!(fixture.said(cx).as_deref(), Some("Checkout undone"));
+    fixture.redo(cx);
+    assert_eq!(fixture.head(), "side");
+    // From the commit of a tag, back to the branch.
+    let at = CommitId::new(fixture.at("main~2"));
+    let tag = "v0".to_owned();
+    fixture.run(
+        cx,
+        GitAction::Detach {
+            tag,
+            at: at.clone(),
+        },
+    );
+    assert_eq!(fixture.head(), "HEAD");
+    fixture.undo(cx);
+    assert_eq!(fixture.head(), "side");
+    fixture.redo(cx);
+    assert_eq!(
+        (fixture.head(), fixture.at("HEAD")),
+        ("HEAD".into(), at.to_string())
+    );
+    assert_eq!(fixture.status(), status, "the changed files came along");
+}
+
+#[gpui_kit::test]
+fn changed_files_in_the_way_keep_a_checkout_as_it_is(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        clean(demo);
+        git(demo, &["stash", "-q"]);
+        git(demo, &["switch", "-q", "-c", "side"]);
+        std::fs::write(demo.join("README.md"), "side\n").unwrap();
+        git(demo, &["commit", "-q", "-a", "-m", "Side"]);
+        git(demo, &["switch", "-q", "main"]);
+    });
+    let branch = "side".to_owned();
+    fixture.run(cx, GitAction::Switch { branch });
+    std::fs::write(fixture.demo.join("README.md"), "typing\n").unwrap();
+    fixture.reload(cx);
+    fixture.undo(cx);
+    assert_eq!(fixture.head(), "side");
+    assert_eq!(read(&fixture, "README.md"), "typing\n");
+    git(&fixture.demo, &["checkout", "-q", "README.md"]);
+    fixture.reload(cx);
+    fixture.undo(cx);
+    assert_eq!(fixture.head(), "main");
+}
+
+#[gpui_kit::test]
+fn a_reset_and_what_was_deleted_are_done_again(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        clean(demo);
+        git(demo, &["branch", "side"]);
+        git(demo, &["tag", "v9"]);
+    });
+    let (from, to) = (fixture.at("HEAD"), fixture.at("HEAD~1"));
+    let reset = GitAction::ResetBranch {
+        branch: "main".to_owned(),
+        from: CommitId::new(&from),
+        to: CommitId::new(&to),
+        mode: fluxio_git::reset::ResetMode::Soft,
+        replaced: Vec::new(),
+    };
+    let branch = GitAction::Delete {
+        branch: "side".to_owned(),
+        at: CommitId::new(&from),
+    };
+    let tag = GitAction::DeleteTag {
+        name: "v9".to_owned(),
+        object: CommitId::new(&from),
+    };
+    let stash = GitAction::StashDrop {
+        stash: CommitId::new(fixture.at("refs/stash")),
+    };
+    let state = || {
+        let refs = git(&fixture.demo, &["for-each-ref"]);
+        (
+            refs,
+            git(&fixture.demo, &["stash", "list"]),
+            fixture.status(),
+        )
+    };
+    for action in [reset, branch, tag, stash] {
+        let before = state();
+        fixture.run(cx, action.clone());
+        let after = state();
+        assert_ne!(before, after, "{action:?}");
+        for _ in 0..2 {
+            fixture.undo(cx);
+            assert_eq!(state(), before, "{action:?}");
+            fixture.redo(cx);
+            assert_eq!(state(), after, "{action:?}");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_keys_undo_and_do_again_outside_of_the_texts(cx: &mut TestAppContext) {
+    let fixture = open(cx, staged_change);
+    cx.update(fluxio_app::ui::actions::bind_keys);
+    let before = fixture.at("HEAD");
+    fixture.commit(cx, "Change the README");
+    let after = fixture.at("HEAD");
+    fixture.click(cx, ("commit-row", 0usize));
+    fixture.press(cx, "secondary-z");
+    fixture.reload(cx);
+    assert_eq!(fixture.at("HEAD"), before);
+    fixture.press(cx, "secondary-shift-z");
+    fixture.reload(cx);
+    assert_eq!(fixture.at("HEAD"), after);
+    // In a text, the key is for the text.
+    std::fs::write(fixture.demo.join("later.txt"), "later\n").unwrap();
+    fixture.reload(cx);
+    fixture.update(cx, |view, cx| view.select_working(cx));
+    fixture.type_title(cx, "Words");
+    fixture.press(cx, "secondary-z");
+    fixture.reload(cx);
+    assert_eq!(fixture.at("HEAD"), after);
 }
