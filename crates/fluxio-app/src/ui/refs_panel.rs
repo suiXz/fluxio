@@ -807,9 +807,34 @@ fn worktree_row(worktree: &Worktree, current: bool, cx: &mut Context<RepoView>) 
                     cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
                 }),
             );
+        let menu = lock_entry(menu, &removed, &entity);
         remove_entries(menu, &removed, current, &entity)
     })
     .into_any_element()
+}
+
+/// Keeping git from deleting a linked worktree, or letting it again; it says why it is locked.
+fn lock_entry(menu: PopupMenu, worktree: &Worktree, view: &WeakEntity<RepoView>) -> PopupMenu {
+    // Git never deletes the main one.
+    if worktree.main {
+        return menu;
+    }
+    let (view, locked) = (view.clone(), worktree.clone());
+    let item = match &worktree.lock {
+        None => PopupMenuItem::new(t!("worktree.lock.menu")).on_click(move |_, window, cx| {
+            let _ = view.update(cx, |view, cx| view.ask_lock_worktree(&locked, window, cx));
+        }),
+        Some(reason) => {
+            let label = match reason.is_empty() {
+                true => t!("worktree.unlock").into_owned(),
+                false => format!("{} — {reason}", t!("worktree.unlock")),
+            };
+            PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                let _ = view.update(cx, |view, cx| view.unlock_worktree(&locked, cx));
+            })
+        }
+    };
+    menu.separator().item(item)
 }
 
 /// Deleting a linked worktree, or forgetting it once its folder is gone.

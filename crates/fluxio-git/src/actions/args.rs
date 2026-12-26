@@ -254,6 +254,9 @@ impl GitAction {
                 args.extend(locked.then_some("--force"));
                 args
             }
+            GitAction::LockWorktree { reason, .. } if reason.is_empty() => vec!["worktree", "lock"],
+            GitAction::LockWorktree { reason, .. } => vec!["worktree", "lock", "--reason", reason],
+            GitAction::UnlockWorktree { .. } => vec!["worktree", "unlock"],
             GitAction::PruneWorktrees => vec!["worktree", "prune"],
             GitAction::UpdateSubmodules { paths } => {
                 let mut args = vec!["submodule", "update", "--init", "--recursive", "--"];

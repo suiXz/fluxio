@@ -44,6 +44,7 @@ use super::undo::MessageMove;
 use super::upstream_prompt::{UpstreamPrompt, upstream_card};
 use super::working::files_label;
 use super::worktree_actions::{WorktreePrompt, worktree_card};
+use super::worktree_prompts::{self, LockPrompt, RemoveWorktreePrompt};
 use super::zoomed;
 use crate::git_choice::ready_git;
 use crate::i18n::{edit_menu, explain_git_problem};
@@ -79,6 +80,8 @@ pub enum Prompt {
     Export(ExportPrompt),
     Apply(ApplyPrompt),
     DeleteBranches(DeletePrompt),
+    LockWorktree(LockPrompt),
+    RemoveWorktree(RemoveWorktreePrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -246,6 +249,8 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::AddWorktree { .. } => t!("worktree.failed.add"),
         GitAction::RemoveWorktree { .. } => t!("worktree.failed.remove"),
         GitAction::PruneWorktrees => t!("worktree.failed.prune"),
+        GitAction::LockWorktree { .. } => t!("worktree.failed.lock"),
+        GitAction::UnlockWorktree { .. } => t!("worktree.failed.unlock"),
         GitAction::UpdateSubmodules { .. } => t!("submodule.failed.update"),
         GitAction::SendLargeFiles { .. } => t!("lfs.send_failed"),
         GitAction::PullLargeFiles | GitAction::DownloadLargeFile { .. } => t!("lfs.failed"),
@@ -522,6 +527,8 @@ impl RepoView {
             Prompt::Confirm(confirm) => confirm.actions.first().cloned(),
             Prompt::Reset(prompt) => Some(prompt.action()),
             Prompt::DeleteBranches(prompt) => prompt.action(),
+            Prompt::LockWorktree(prompt) => Some(prompt.action(cx)),
+            Prompt::RemoveWorktree(prompt) => prompt.actions().into_iter().next(),
             // Answered by a click on one of them.
             Prompt::Destination(_) => None,
             // They change a file of the repository, without git.
@@ -597,6 +604,9 @@ impl RepoView {
             }
             if let Some(Prompt::Confirm(confirm)) = &mut self.prompt {
                 self.queue = confirm.actions.drain(..).skip(1).collect();
+            }
+            if let Some(Prompt::RemoveWorktree(prompt)) = &self.prompt {
+                self.queue = prompt.actions().into_iter().skip(1).collect();
             }
             if let Some(Prompt::Tag(prompt)) = &self.prompt {
                 let actions = self.prompted_tag(prompt, cx).unwrap_or_default();
@@ -1230,6 +1240,7 @@ pub(super) fn render_prompt(
                         Prompt::Name(_)
                             | Prompt::Tag(_)
                             | Prompt::Worktree(_)
+                            | Prompt::LockWorktree(_)
                             | Prompt::Submodule(_)
                             | Prompt::Remote(_)
                             | Prompt::PushTo(_)
@@ -1264,6 +1275,12 @@ pub(super) fn render_prompt(
         Prompt::Apply(prompt) => apply_card(view, prompt, card, cx),
         Prompt::DeleteBranches(prompt) => {
             branch_picks::card(view, prompt, card, cx).into_any_element()
+        }
+        Prompt::LockWorktree(prompt) => {
+            worktree_prompts::lock_card(prompt, card, cx).into_any_element()
+        }
+        Prompt::RemoveWorktree(prompt) => {
+            worktree_prompts::remove_card(view, prompt, card, cx).into_any_element()
         }
         Prompt::HookOutput(output) => hook_cards::output_card(output, card, cx),
         Prompt::Patterns(prompt) => patterns_card(view, prompt, card, cx).into_any_element(),

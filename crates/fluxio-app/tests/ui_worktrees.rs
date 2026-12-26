@@ -654,3 +654,54 @@ fn the_tab_of_a_deleted_worktree_closes(cx: &mut TestAppContext) {
     assert_eq!(f.tabs(cx), ["app"]);
     assert_eq!(f.shown_tab(cx), Some(0));
 }
+
+#[gpui_kit::test]
+fn a_worktree_is_locked_with_a_reason_then_unlocked(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    f.choose(cx, linked_row(&f), "Lock…");
+    f.type_in(cx, "lock-reason", "on a disk");
+    f.on_window(cx, |window, cx| window.press("enter", cx));
+    assert!(f.worktree_list().contains("locked on a disk"));
+    assert!(!f.offers(cx, linked_row(&f), "Lock…"));
+
+    f.choose(cx, linked_row(&f), "Unlock — on a disk");
+    assert!(!f.worktree_list().contains("locked"));
+}
+
+#[gpui_kit::test]
+fn a_worktree_is_locked_without_a_reason(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    f.choose(cx, linked_row(&f), "Lock…");
+    f.click(cx, "prompt-confirm");
+    assert!(f.worktree_list().contains("locked"));
+    f.choose(cx, linked_row(&f), "Unlock");
+    assert!(!f.worktree_list().contains("locked"));
+}
+
+#[gpui_kit::test]
+fn the_main_worktree_is_never_locked(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    let main = ElementId::Name(format!("worktree:{}", f.main.display()).into());
+    assert!(!f.offers(cx, main, "Lock…"));
+}
+
+#[gpui_kit::test]
+fn a_worktree_takes_its_branch_along_and_undo_brings_the_branch_back(cx: &mut TestAppContext) {
+    let f = alone(cx);
+    let tip = git(&f.main, &["rev-parse", "fix/login"]);
+    f.choose(cx, linked_row(&f), "Delete Worktree…");
+    assert_eq!(f.label(cx, "worktree-branch-note"), None);
+    f.click(cx, ("worktree-branch", 0usize));
+    assert_eq!(
+        f.label(cx, "worktree-branch-note").as_deref(),
+        Some("1 commit is only on this branch. Undo brings back the branch, not the folder.")
+    );
+    f.click(cx, "prompt-confirm");
+    assert!(!f.linked.exists());
+    assert!(git(&f.main, &["branch", "--list", "fix/login"]).is_empty());
+
+    cx.update(|cx| f.view.update(cx, |view, cx| view.undo_last(cx)));
+    cx.run_until_parked();
+    assert_eq!(git(&f.main, &["rev-parse", "fix/login"]), tip);
+    assert!(!f.linked.exists());
+}
