@@ -2,6 +2,7 @@
 
 use fluxio_core::{ChangeArea, ChangeStatus, Operation, OperationKind, Stop};
 use fluxio_git::actions::GitAction;
+use fluxio_git::external_tools::ToolKind;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{AnyElement, Context, SharedString, TestSupportExt, div, prelude::*};
 use rust_i18n::t;
@@ -11,6 +12,7 @@ use super::repo_view::RepoView;
 use super::theme::skin;
 use super::zoomed;
 use crate::open_with::{AppKind, current_app, working_file};
+use crate::tool_choice::{current_tool, tool_name};
 
 impl RepoView {
     pub(super) fn operation(&self) -> Option<Operation> {
@@ -220,12 +222,32 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
     let usable = !view.is_acting();
     let look = |usable: bool, look: Look| if usable { look } else { Look::Off };
     let editor = current_app(AppKind::Editor, cx).filter(|_| conflicts > 0);
-    let open = editor.map(|editor| {
-        let text = t!("operation.open", name = editor.name);
-        button("operation-open", text, Look::Plain, cx, |view, _, cx| {
-            view.open_conflicts(cx)
-        })
-    });
+    let tool = current_tool(ToolKind::Merge, cx).filter(|_| conflicts > 0);
+    let open = match (tool, editor) {
+        (Some(tool), _) => {
+            let text = t!("operation.open", name = tool_name(&tool));
+            let mut files = view.conflicts().into_iter();
+            let look = look(files.any(|path| !view.is_open_outside(&path)), Look::Plain);
+            Some(button(
+                "operation-merge-tool",
+                text,
+                look,
+                cx,
+                |view, _, cx| view.open_first_outside(cx),
+            ))
+        }
+        (None, Some(editor)) => {
+            let text = t!("operation.open", name = editor.name);
+            Some(button(
+                "operation-open",
+                text,
+                Look::Plain,
+                cx,
+                |view, _, cx| view.open_conflicts(cx),
+            ))
+        }
+        (None, None) => None,
+    };
     let resolve = (conflicts > 0).then(|| {
         let text = t!("conflict.resolve");
         button(

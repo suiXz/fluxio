@@ -10,6 +10,7 @@ use fluxio_core::{
     ReadError,
 };
 use fluxio_git::actions::{GitAction, GitStage};
+use fluxio_git::external_tools::has_conflict_marks;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{
     Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEditsEvent,
@@ -202,11 +203,9 @@ impl RepoView {
                     return;
                 };
                 // Without markers, the file was already worked on elsewhere.
-                let markers = |text: &[u8]| {
-                    text.split(|b| *b == b'\n')
-                        .any(|l| l.starts_with(b"<<<<<<<"))
-                };
-                open.outside = disk.as_deref().is_some_and(|text| !markers(text));
+                open.outside = disk
+                    .as_deref()
+                    .is_some_and(|text| !has_conflict_marks(text));
                 open.disk = disk;
                 match file {
                     Err(ReadError::NotInConflict(_)) => view.close_conflict(cx),

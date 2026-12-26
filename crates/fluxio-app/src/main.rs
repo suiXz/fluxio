@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use fluxio_app::command_line::{Arguments, CommandLine};
+use fluxio_app::git_choice::find_gits;
 use fluxio_app::open_with::OpenWith;
 use fluxio_app::settings::{Settings, SettingsDir, config_dir};
 use fluxio_app::ui::ask_card::Asker;
@@ -39,6 +40,8 @@ fn main() -> ExitCode {
             actions::bind_keys(cx);
             actions::register_app_actions(cx);
             cx.set_global(OpenWith::here());
+            // The settings of git name the tools that a conflict offers at once.
+            find_gits(cx);
             // Read once: an update can replace the program while it runs.
             if let Ok(program) = std::env::current_exe() {
                 cx.set_global(Asker(program));

@@ -215,6 +215,8 @@ pub struct RepoView {
     diff_layout: DiffLayout,
     pub(super) images: ImageView,
     pub(super) diff_wrap: bool,
+    /// The files in conflict that are open in another application.
+    pub(super) merging_outside: BTreeSet<String>,
     pub(super) diff_whole_file: bool,
     pub(super) folders: FileFolders,
     pub(super) commit_files: CommitFiles,
@@ -349,6 +351,7 @@ impl RepoView {
             diff_layout: settings.diff_layout,
             images: ImageView::new(cx),
             diff_wrap: settings.diff_wrap,
+            merging_outside: BTreeSet::new(),
             diff_whole_file: settings.diff_whole_file,
             folders: FileFolders::new(settings.file_layout),
             commit_files: CommitFiles::new(window, cx),

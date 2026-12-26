@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use fluxio_git::external_tools::ToolKind;
 use fluxio_git::programs::is_bundled;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
@@ -31,12 +32,15 @@ use crate::i18n::{change_language, current_language};
 use crate::model::skin::MAX_TRANSPARENCY;
 use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
 use crate::settings::{Appearance, Language, Settings, change_settings, settings_dir};
+use crate::tool_choice::{change_tool, current_tool, read_tools, tool_choices, tool_name};
 
 const SIDEBAR: f32 = 204.0;
 const SLIDER: f32 = 200.0;
 
 /// Brings the settings window forward on the screen in use, opening it first if needed.
 pub fn open_settings(cx: &mut App) {
+    // They may have changed since.
+    read_tools(cx);
     app_window::show(
         || t!("settings.title").into(),
         size(px(880.), px(560.)),
@@ -55,6 +59,12 @@ pub fn open_connections(cx: &mut App) {
 /// Opens the settings on the page of git, where commits are signed.
 pub fn open_git_settings(cx: &mut App) {
     cx.set_global(LastPage(Page::Git));
+    open_settings(cx);
+}
+
+/// Opens the settings where the applications are chosen.
+pub fn open_app_settings(cx: &mut App) {
+    cx.set_global(LastPage(Page::Apps));
     open_settings(cx);
 }
 
@@ -352,13 +362,21 @@ impl SettingsView {
             Page::Logins => {
                 return self.connections.update(cx, |page, cx| page.content(cx));
             }
-            Page::Apps => vec![app_rows(cx)],
+            Page::Apps => vec![app_rows(cx), tool_rows(cx)],
         };
         let boxes = boxes
             .into_iter()
             .filter(|rows| !rows.is_empty())
             .map(|rows| form::rows(rows, cx).into_any_element());
-        themes.into_iter().chain(boxes).collect()
+        let below = (self.page == Page::Apps).then(|| {
+            div()
+                .px(zoomed(16.))
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(t!("settings.tools.note"))
+                .into_any_element()
+        });
+        themes.into_iter().chain(boxes).chain(below).collect()
     }
 }
 
@@ -577,6 +595,43 @@ fn app_rows(cx: &App) -> Vec<AnyElement> {
     vec![
         app_row(AppKind::Editor, "settings-editor", editor, cx),
         app_row(AppKind::Terminal, "settings-terminal", terminal, cx),
+    ]
+}
+
+fn tool_row(
+    kind: ToolKind,
+    id: &'static str,
+    title: SharedString,
+    about: std::borrow::Cow<'static, str>,
+    cx: &App,
+) -> AnyElement {
+    let none = SharedString::from(t!("settings.tools.none").into_owned());
+    let current = current_tool(kind, cx).map(|tool| tool_name(&tool).into());
+    let tools = tool_choices(kind, cx).into_iter().map(|tool| Entry {
+        name: tool_name(&tool).into(),
+        key: tool.key.into(),
+    });
+    let nothing = Entry {
+        key: SharedString::default(),
+        name: none.clone(),
+    };
+    let entries = tools.chain([nothing]).collect();
+    let control = form::select(id, current.unwrap_or(none), entries, move |key, cx| {
+        change_tool(kind, key, cx)
+    });
+    form::row(title, note(about), control, cx)
+}
+
+fn tool_rows(cx: &App) -> Vec<AnyElement> {
+    let diff = t!("settings.tools.diff").into_owned().into();
+    let merge = t!("settings.tools.merge").into_owned().into();
+    let (diffs, merges) = (
+        t!("settings.tools.diff_note"),
+        t!("settings.tools.merge_note"),
+    );
+    vec![
+        tool_row(ToolKind::Diff, "settings-diff-tool", diff, diffs, cx),
+        tool_row(ToolKind::Merge, "settings-merge-tool", merge, merges, cx),
     ]
 }
 

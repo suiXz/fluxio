@@ -2,6 +2,7 @@
 
 pub mod apps;
 pub mod desktop_menu;
+pub mod tools;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
