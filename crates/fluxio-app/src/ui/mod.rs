@@ -39,6 +39,7 @@ pub mod logo;
 pub mod notifications;
 pub mod operation_banner;
 pub mod picking;
+pub mod push_actions;
 pub mod rebase_plan;
 pub mod ref_commands;
 pub mod reflog_actions;

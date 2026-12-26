@@ -102,6 +102,7 @@ fn a_branch_is_pushed_where_it_comes_from() {
     assert_eq!(upstream.name, "origin/main");
     assert_eq!(upstream.full_name, "refs/remotes/origin/main");
     assert_eq!(upstream.remote, "origin");
+    assert_eq!(upstream.branch, "main");
     assert_eq!(main.push, target("origin", "main", false));
 
     let new = fixture.tracking("gh-pages");

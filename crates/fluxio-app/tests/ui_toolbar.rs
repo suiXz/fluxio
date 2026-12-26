@@ -69,6 +69,15 @@ impl Fixture {
         cx.run_until_parked();
     }
 
+    fn press(&self, cx: &mut TestAppContext, keys: &str) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(keys, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
     fn click(&self, cx: &mut TestAppContext, id: impl Into<ElementId>) {
         let id = id.into();
         cx.update_window(self.handle, |_, window, cx| {
@@ -199,10 +208,52 @@ fn a_branch_started_from_main_is_not_pushed_to_main(cx: &mut TestAppContext) {
     let before = fixture.on_origin("main");
     fixture.click(cx, "push");
     let title = fixture.label(cx, "prompt-title");
-    assert_eq!(title.as_deref(), Some("Push new to origin/new?"));
-    fixture.click(cx, "prompt-confirm");
+    assert_eq!(title.as_deref(), Some("Where should new go?"));
+    let own = fixture.label(cx, "push-own").unwrap();
+    assert!(own.starts_with("To origin/new\nIts own branch, created on origin."));
+    let followed = fixture.label(cx, "push-followed").unwrap();
+    assert_eq!(
+        followed,
+        "To origin/main\n1 commit goes straight into main."
+    );
+    // Neither is taken in passing.
+    fixture.press(cx, "enter");
+    assert!(fixture.label(cx, "push-own").is_some());
+    fixture.click(cx, "push-own");
     assert_eq!(fixture.on_origin("new"), "New");
     assert_eq!(fixture.on_origin("main"), before);
+    // It follows its own branch from then on.
+    git(
+        &fixture.demo,
+        &["commit", "-q", "--allow-empty", "-m", "Next"],
+    );
+    fixture.reload(cx);
+    fixture.click(cx, "push");
+    assert_eq!(fixture.on_origin("new"), "Next");
+}
+
+#[gpui_kit::test]
+fn a_branch_pushed_to_the_one_it_follows_is_not_asked_about_again(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        let new = ["switch", "-q", "-c", "new", "--track", "origin/main"];
+        git(demo, &new);
+        git(demo, &["commit", "-q", "--allow-empty", "-m", "New"]);
+    });
+    fixture.click(cx, "push");
+    fixture.click(cx, "push-followed");
+    assert_eq!(fixture.on_origin("main"), "New");
+    git(
+        &fixture.demo,
+        &["commit", "-q", "--allow-empty", "-m", "Next"],
+    );
+    fixture.reload(cx);
+    fixture.click(cx, "push");
+    assert_eq!(fixture.label(cx, "prompt-title"), None);
+    assert_eq!(fixture.on_origin("main"), "Next");
+    // A force push goes there too.
+    choose_in_menu(cx, fixture.handle, "push-menu", "Force push…");
+    let title = fixture.label(cx, "prompt-title");
+    assert_eq!(title.as_deref(), Some("Force push new to origin/main?"));
 }
 
 #[gpui_kit::test]

@@ -551,7 +551,7 @@ impl RepoView {
             }
             RepoCommand::Pull => self.pull(cx),
             RepoCommand::PullBy(mode) => self.pull_by(*mode, cx),
-            RepoCommand::Push => self.push(window, cx),
+            RepoCommand::Push => self.push(cx),
             RepoCommand::ForcePush => self.ask_force_push(window, cx),
             RepoCommand::NewBranch => self.ask_branch_here(window, cx),
             RepoCommand::NewTag => {
