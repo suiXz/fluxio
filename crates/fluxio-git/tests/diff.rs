@@ -2,8 +2,8 @@ mod common;
 
 use common::{by_summary, git, shared_demo};
 use fluxio_core::{
-    ChangeStatus, CommitDetails, CommitId, DiffLine, FileChange, Hunk, LineEnding, LineKind,
-    ReadError, RepositoryReader,
+    ChangeStatus, CommitDetails, CommitId, DiffLine, FileChange, FileDiff, Hunk, LineEnding,
+    LineKind, ReadError, RepositoryReader,
 };
 use fluxio_git::GixRepository;
 
@@ -41,8 +41,8 @@ fn line(kind: LineKind, old: Option<u32>, new: Option<u32>, content: &str) -> Di
     }
 }
 
-/// Lines of the diff of `file.txt` between two commits holding `before` then `after`.
-fn diff_lines(before: &[u8], after: &[u8]) -> Vec<DiffLine> {
+/// Diff of `file.txt` between two commits holding `before` then `after`.
+fn file_diff(before: &[u8], after: &[u8]) -> FileDiff {
     let dir = tempfile::tempdir().unwrap();
     git(dir.path(), &["init", "-q", "-b", "main"]);
     for (content, message) in [(before, "before"), (after, "after")] {
@@ -52,8 +52,12 @@ fn diff_lines(before: &[u8], after: &[u8]) -> Vec<DiffLine> {
     }
     let repo = GixRepository::open(dir.path()).unwrap();
     let id = by_summary(&repo.commits().unwrap(), "after").id.clone();
-    let diff = repo.file_diff(&id, "file.txt").unwrap();
-    diff.hunks.into_iter().flat_map(|h| h.lines).collect()
+    repo.file_diff(&id, "file.txt").unwrap()
+}
+
+fn diff_lines(before: &[u8], after: &[u8]) -> Vec<DiffLine> {
+    let hunks = file_diff(before, after).hunks.into_iter();
+    hunks.flat_map(|hunk| hunk.lines).collect()
 }
 
 #[test]
@@ -173,4 +177,55 @@ fn crlf_to_lf_is_reported() {
             (LineKind::Added, "x", LineEnding::Lf),
         ]
     );
+}
+
+#[test]
+fn a_diff_carries_the_lines_hidden_around_its_hunks() {
+    let numbered = |changed: &[usize]| -> String {
+        let line = |i: usize| match changed.contains(&i) {
+            true => format!("changed {i}\nadded {i}\n"),
+            false => format!("line {i}\n"),
+        };
+        (1..=40).map(line).collect()
+    };
+    let diff = file_diff(numbered(&[]).as_bytes(), numbered(&[10, 30]).as_bytes());
+    let hidden: Vec<_> = (diff.gaps.iter())
+        .map(|gap| (gap.old_start, gap.new_start, gap.line_count()))
+        .collect();
+    assert_eq!(hidden, vec![(1, 1, 6), (14, 15, 13), (34, 36, 7)]);
+    let lines = diff.gaps[1].lines();
+    assert_eq!(
+        lines[0],
+        line(LineKind::Context, Some(14), Some(15), "line 14")
+    );
+    assert_eq!(
+        lines[12],
+        line(LineKind::Context, Some(26), Some(27), "line 26")
+    );
+}
+
+#[test]
+fn every_line_of_a_file_is_in_a_hunk_or_in_a_gap() {
+    let cases: [(&str, &str); 4] = [
+        ("a\nb\nc\nd\ne\nf\ng\nh\n", "a\nb\nc\nd\ne\nf\ng\nH"),
+        (
+            "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\n",
+            "b\r\nc\r\nd\r\ne\r\nf\r\n",
+        ),
+        ("", "a\nb"),
+        ("a\nb\n", ""),
+    ];
+    for (before, after) in cases {
+        let diff = file_diff(before.as_bytes(), after.as_bytes());
+        assert_eq!(diff.gaps.len(), diff.hunks.len() + 1);
+        for (old, text) in [(true, before), (false, after)] {
+            let of_hunks = diff.hunks.iter().map(|hunk| hunk.lines.clone());
+            let of_gaps = diff.gaps.iter().map(|gap| gap.lines());
+            let mut lines: Vec<_> = of_hunks.chain(of_gaps).flatten().collect();
+            lines.retain(|line| if old { line.old_line } else { line.new_line }.is_some());
+            lines.sort_by_key(|line| if old { line.old_line } else { line.new_line });
+            let found: Vec<_> = lines.into_iter().map(|line| line.content).collect();
+            assert_eq!(found, text.lines().collect::<Vec<_>>());
+        }
+    }
 }

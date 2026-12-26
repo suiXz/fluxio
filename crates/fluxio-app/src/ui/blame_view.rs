@@ -413,6 +413,7 @@ fn blame_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> AnyEl
                     (Pane::Blame, index),
                     text,
                     doc.highlights[index].clone(),
+                    None,
                     cx,
                 )),
         )
