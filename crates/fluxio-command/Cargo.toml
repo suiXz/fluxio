@@ -1,0 +1,16 @@
+[package]
+name = "fluxio-command"
+version = "0.26.0"
+description = "The fluxio command of Windows: opens a repository in Fluxio from a terminal."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dev-dependencies]
+fluxio-testkit.workspace = true
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

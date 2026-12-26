@@ -1,4 +1,4 @@
-.PHONY: check coverage linux demo perf graph app install licenses dmg appimage
+.PHONY: check coverage linux demo perf graph app install licenses dmg appimage setup
 
 check:
 	cargo fmt --all --check
@@ -65,3 +65,9 @@ appimage: licenses
 	docker build --platform linux/amd64 -t fluxio-appimage packaging/linux
 	docker run --rm --platform linux/amd64 -v "$(CURDIR)":/src -v fluxio-cargo:/cargo/registry \
 		-v fluxio-appimage:/target fluxio-appimage
+
+# In the shell of git, with the MSVC toolchain.
+setup: TARGET := x86_64-pc-windows-msvc
+setup: licenses
+	cargo build --release -p fluxio-app -p fluxio-command
+	bash scripts/make-setup.sh target/release target/dist target/licenses.txt
