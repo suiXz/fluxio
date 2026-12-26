@@ -51,6 +51,14 @@ pub fn file_history(
     Ok(Walk::run(&tracker, &[from, (head, name)])?.revisions)
 }
 
+/// Every version of a file in the history of a commit.
+pub fn versions(tracker: &Tracker, from: ObjectId, path: &str) -> Result<Vec<ObjectId>, ReadError> {
+    let walk = Walk::run(tracker, &[(from, Rc::from(path))])?;
+    let entries = walk.steps.into_iter().filter_map(|step| step.entry);
+    let files = entries.filter(|(mode, _)| !mode.is_commit());
+    Ok(files.map(|(_, id)| id).collect())
+}
+
 /// Walks back from some commits, newest first, through the parents that explain the file's content.
 struct Walk<'t> {
     tracker: &'t Tracker,

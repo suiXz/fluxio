@@ -176,3 +176,14 @@ pub fn resize(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, heig
     let now = cx.update_window(handle, |_, window, _| window.viewport_size());
     assert_eq!(now.unwrap(), size);
 }
+
+/// Turns the repository into a clone of itself whose old files are still in the folder given back.
+pub fn leave_old_files(root: &Path) -> PathBuf {
+    let server = root.with_file_name("server");
+    std::fs::rename(root, &server).unwrap();
+    git(&server, &["config", "uploadpack.allowFilter", "true"]);
+    let (from, to) = (server.to_str().unwrap(), root.to_str().unwrap());
+    let args = ["clone", "-q", "--no-local", "--filter=blob:none", from, to];
+    git(&server, &args);
+    server
+}

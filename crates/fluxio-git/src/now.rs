@@ -123,9 +123,15 @@ fn settle(
         }
         (false, false) if found.old_path.is_some() => ChangeStatus::Renamed,
         (false, false) => {
-            let (old, new) = working::raw_contents(repo, disk, found)?;
-            if old.is_some() && old == new {
-                return Ok(false);
+            match working::raw_contents(repo, disk, found) {
+                // Known once it is opened: a list never waits for the server.
+                Err(ReadError::NotReceived { .. }) => {}
+                contents => {
+                    let (old, new) = contents?;
+                    if old.is_some() && old == new {
+                        return Ok(false);
+                    }
+                }
             }
             ChangeStatus::Modified
         }

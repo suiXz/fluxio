@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use fluxio_core::{BlamedLine, CommitId, FileBlame, FileContent};
+use fluxio_core::{BlamedLine, CommitId, FileBlame, FileContent, ReadError, RepositoryReader};
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, v_virtual_list};
@@ -17,6 +17,7 @@ use super::diff_view::{
 };
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::incomplete;
+use super::on_demand;
 use super::repo_view::RepoView;
 use super::theme::code_font;
 use super::{scrolling, zoomed};
@@ -119,14 +120,14 @@ impl RepoView {
             plain: false,
             document: None,
         });
-        let reader = self.reader.clone();
         let dark = cx.theme().is_dark();
-        let read = move || match reader.blame(&commit, &path) {
+        let read = move |reader: &dyn RepositoryReader| reader.blame(&commit, &path);
+        let show = move |blame: Result<FileBlame, ReadError>| match blame {
             Ok(blame) if blame.is_binary => Err(t!("blame.binary").into_owned()),
             Ok(blame) => Ok(BlameDocument::new(blame, dark)),
             Err(err) => Err(t!("blame.error", error = explain_read_error(&err)).into_owned()),
         };
-        self.load_blame(read, window, cx);
+        self.load_blame(read, show, window, cx);
     }
 
     /// The path of the file shown as it was in a commit.
@@ -153,16 +154,17 @@ impl RepoView {
         });
         // Closing the file goes back to the graph.
         self.center.forget_diff();
-        let reader = self.reader.clone();
         let dark = cx.theme().is_dark();
-        let read = move || match reader.file_content(&commit, &path) {
+        let shown = path.clone();
+        let read = move |reader: &dyn RepositoryReader| reader.file_content(&commit, &path);
+        let show = move |content: Result<FileContent, ReadError>| match content {
             Ok(FileContent::Text(lines)) => {
                 let line = |content| BlamedLine {
                     content,
                     origin: None,
                 };
                 let file = FileBlame {
-                    path,
+                    path: shown,
                     is_binary: false,
                     lines: lines.into_iter().map(line).collect(),
                     origins: Vec::new(),
@@ -177,22 +179,24 @@ impl RepoView {
                 Err(t!("file_content.error", error = explain_read_error(&err)).into_owned())
             }
         };
-        self.load_blame(read, window, cx);
+        self.load_blame(read, show, window, cx);
     }
 
     /// Reads what was just opened, in the background.
-    fn load_blame(
+    fn load_blame<T: Send + 'static>(
         &mut self,
-        read: impl FnOnce() -> Result<BlameDocument, String> + Send + 'static,
+        read: impl Fn(&dyn RepositoryReader) -> Result<T, ReadError> + Send + Sync + 'static,
+        show: impl FnOnce(Result<T, ReadError>) -> Result<BlameDocument, String> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.code_selection.clear();
         self.blame_scroll = VirtualListScrollHandle::new();
         self.diff_focus.focus(window, cx);
-        let task = cx.background_spawn(async move { read() });
+        let task = self.reading(read, cx);
         self._blame_load = Some(cx.spawn(async move |this, cx| {
-            let document = task.await;
+            let answer = task.await;
+            let document = cx.background_spawn(async move { show(answer) }).await;
             let _ = this.update(cx, |view, cx| {
                 if let Some(open) = view.center.blame_mut() {
                     open.document = Some(document);
@@ -299,7 +303,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
             .into_any_element()
     };
     let body = match &open.document {
-        None => message(t!("status.loading").into_owned()),
+        None => on_demand::waiting(view, None, |_, _| {}, cx),
         Some(Err(err)) => message(err.clone()),
         Some(Ok(doc)) => {
             let sizes = Rc::new(vec![

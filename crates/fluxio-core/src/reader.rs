@@ -37,6 +37,13 @@ pub enum ReadError {
     MergeInRange(CommitId),
     #[error("commit {0} is not under HEAD")]
     NotAncestor(CommitId),
+    /// Files that the clone left on the server have to come first; `files` are their ids.
+    #[error("{} files are still on the server: {why}", .files.len())]
+    NotReceived {
+        files: Vec<String>,
+        /// Why they did not come, once this was tried.
+        why: String,
+    },
     #[error("git backend error: {0}")]
     Backend(#[source] Box<dyn std::error::Error + Send + Sync>),
 }

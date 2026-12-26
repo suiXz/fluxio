@@ -23,6 +23,8 @@ pub struct FileChange {
     pub is_binary: bool,
     /// Sizes of a file kept by Git LFS, which is binary for Fluxio.
     pub lfs: Option<LfsSizes>,
+    /// Its content is still on the server: its lines are not counted.
+    pub is_missing: bool,
 }
 
 /// Bytes of a file before and after a change, when Git LFS keeps it: git only has a reference to it.

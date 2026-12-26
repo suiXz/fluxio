@@ -23,6 +23,7 @@ use super::detail_panel::lfs_mark;
 use super::diff_wrap::{self, Wrapped};
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::line_staging::{LinePosition, hunk_button, margin_button, selection_bar};
+use super::on_demand;
 use super::repo_view::RepoView;
 use super::switch::switch;
 use super::theme::{code_font, rgb_hex, skin};
@@ -495,11 +496,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         }));
 
     let body = match view.diff_document() {
-        None => div()
-            .p_4()
-            .text_color(muted)
-            .child(t!("status.loading"))
-            .into_any_element(),
+        None => on_demand::waiting(view, view.diff_problem(), RepoView::load_diff, cx),
         Some(doc) if doc.submodule.is_some() => submodule_summary(path, doc, cx),
         Some(DiffDocument {
             pictures: Some(pictures),

@@ -6,8 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use common::git;
 use fluxio_core::{CommitId, RepositoryReader};
 use fluxio_git::GixRepository;
+use fluxio_git::on_demand::is_partial_clone;
 use fluxio_git::programs::TerminalEnv;
-use fluxio_git::search::{Found, HistorySearch, SearchNews, is_partial_clone};
+use fluxio_git::search::{Found, HistorySearch, SearchNews};
 
 fn commit(root: &Path, file: &str, text: &str, message: &str) -> CommitId {
     let path = root.join(file);

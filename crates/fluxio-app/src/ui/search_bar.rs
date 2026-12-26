@@ -335,11 +335,25 @@ fn notes(search: &SearchUi, cx: &mut Context<RepoView>) -> Vec<AnyElement> {
             t!("search.failed", error = message).into_owned(),
             None,
         ),
-        SearchProgress::PartialClone => say(
-            "search-status",
-            t!("search.partial_clone").into_owned(),
-            None,
-        ),
+        SearchProgress::PartialClone => {
+            let text = t!("search.receive").into();
+            let receive = note_button("search-receive", text, cx)
+                .on_click(cx.listener(|view, _, _, cx| view.search_with_old_files(cx)));
+            say(
+                "search-status",
+                t!("search.partial_clone").into_owned(),
+                Some(receive.into_any_element()),
+            );
+        }
+        SearchProgress::Receiving => {
+            let stop = note_button("search-stop", t!("search.stop").into(), cx)
+                .on_click(cx.listener(|view, _, _, cx| view.stop_search(cx)));
+            say(
+                "search-status",
+                t!("on_demand.receiving").into_owned(),
+                Some(stop.into_any_element()),
+            );
+        }
         SearchProgress::Done => {
             if search.misses_case() {
                 let ignore = note_button("search-case-off", t!("search.ignore_it").into(), cx)

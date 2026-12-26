@@ -40,6 +40,8 @@ pub struct CloneRequest {
 pub enum CloneScope {
     #[default]
     Everything,
+    /// Every commit, but the files of the old ones only come when they are needed.
+    FilesOnDemand,
     /// As many commits of every branch, from its last one.
     LastCommits(NonZeroU32),
 }
@@ -64,6 +66,8 @@ pub struct CloneProgress {
     pub received: Option<u64>,
     /// Whether git has gone on to the submodules.
     pub in_submodules: bool,
+    /// Whether the server sends every file, as it cannot leave the old ones out.
+    pub sends_all: bool,
 }
 
 /// What is in the folder of a repository to create.
@@ -114,11 +118,17 @@ impl Creator {
         if request.without_folders {
             command.arg("--sparse");
         }
-        if let CloneScope::LastCommits(count) = request.scope {
-            // With a single branch, the others would never come. Git copies the whole of a folder
-            // of this computer, unless it is read like a server.
-            command.args(["--no-single-branch", "--no-local", "--depth"]);
-            command.arg(count.to_string());
+        // Git copies the whole of a folder of this computer, unless it is read like a server.
+        match request.scope {
+            CloneScope::Everything => {}
+            CloneScope::FilesOnDemand => {
+                command.args(["--no-local", "--filter=blob:none"]);
+            }
+            CloneScope::LastCommits(count) => {
+                // With a single branch, the others would never come.
+                command.args(["--no-local", "--no-single-branch", "--depth"]);
+                command.arg(count.to_string());
+            }
         }
         if let Some(profile) = &request.profile {
             let user = UserConfig {
@@ -315,14 +325,18 @@ impl ProgressReader {
             self.clones += 1;
             self.last = CloneProgress {
                 in_submodules: self.clones > 1,
+                sends_all: self.last.sends_all,
                 ..Default::default()
             };
+        } else if line.contains("filtering not recognized by server") {
+            self.last.sends_all = true;
         } else if let Some(stage) = stage(line) {
             self.last = CloneProgress {
                 stage,
                 percent: percent(line),
                 received: received(line).or(self.last.received),
                 in_submodules: self.last.in_submodules,
+                sends_all: self.last.sends_all,
             };
         }
     }

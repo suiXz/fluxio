@@ -1,6 +1,5 @@
 //! Finds the commits that change a text or a file, as git reads them one after the other.
 
-use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::{MAIN_SEPARATOR, Path};
 use std::process::Stdio;
@@ -13,6 +12,7 @@ use fluxio_core::{CommitId, ReadError};
 
 use crate::actions::{GitFailure, GitProblem};
 use crate::convert::object_id;
+use crate::on_demand;
 use crate::process::git;
 use crate::programs::TerminalEnv;
 
@@ -72,9 +72,14 @@ impl HistorySearch {
         for name in PATH_RULES {
             command.env_remove(name);
         }
+        // Searching never uses the network, even where files are missing: git would bring them one
+        // commit after the other.
+        if on_demand::is_partial_clone(folder) {
+            // The first one is for the versions of git that do not know the second.
+            command.env("GIT_ALLOW_PROTOCOL", "none");
+            command.env("GIT_NO_LAZY_FETCH", "1").env("LANGUAGE", "en");
+        }
         command
-            // Searching never uses the network, even where files are missing.
-            .env("GIT_NO_LAZY_FETCH", "1")
             .env("GIT_FLUSH", "1")
             .args(self.arguments())
             .stdin(Stdio::piped())
@@ -151,6 +156,7 @@ impl HistorySearch {
             }
         }
         let message = errors.and_then(|errors| errors.join().ok());
+        let message = message.unwrap_or_default();
         match child.wait() {
             Ok(status) if status.success() => {
                 if told != commits.len() {
@@ -159,7 +165,8 @@ impl HistorySearch {
                 Ok(())
             }
             _ => Err(GitFailure {
-                message: message.unwrap_or_default(),
+                problem: on_demand::lacked_files(&message).then_some(GitProblem::FilesNotReceived),
+                message,
                 ..Default::default()
             }),
         }
@@ -291,20 +298,4 @@ pub(crate) fn find_in_messages(
         }
     }
     Ok(found)
-}
-
-/// Whether the repository was cloned without all its files, which git gets when they are asked for.
-pub fn is_partial_clone(common_dir: &Path) -> bool {
-    let Ok(repo) = gix::open(common_dir) else {
-        return false;
-    };
-    let settings = repo.config_snapshot();
-    let names: HashSet<_> = repo.remote_names().into_iter().collect();
-    names.iter().any(|name| {
-        let key = format!("remote.{name}.promisor");
-        settings.boolean(key.as_str()) == Some(true)
-            || settings
-                .string(format!("remote.{name}.partialclonefilter").as_str())
-                .is_some()
-    })
 }

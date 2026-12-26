@@ -18,9 +18,12 @@ use gix::status::{Item, Submodule, UntrackedFiles, tree_index::TrackRenames};
 use gix::submodule::config::Ignore;
 
 use crate::convert::{backend, text};
-use crate::diff::{Contents, Side, content, hunks, is_binary, submodule_content};
+use crate::diff::{
+    Contents, Renames, Side, content, hunks, is_binary, not_received, submodule_content,
+};
 use crate::host;
 use crate::lfs;
+use crate::on_demand;
 use crate::programs::{Lfs, TerminalEnv};
 use crate::versions::Stored;
 use crate::without_lines::without_lines as lines_out;
@@ -93,9 +96,13 @@ pub(crate) fn file_change(
     disk: &mut Disk<'_>,
     found: Found,
 ) -> Result<FileChange, ReadError> {
-    let contents = contents(repo, disk, &found)?;
-    let old_path = found.old_path.map(|p| text(&p));
-    Ok(contents.change(text(&found.path), old_path, found.status))
+    let contents = contents(repo, disk, &found);
+    let (path, old_path) = (text(&found.path), found.old_path.map(|p| text(&p)));
+    match contents {
+        // A list never waits for the server.
+        Err(ReadError::NotReceived { .. }) => Ok(not_received(path, old_path, found.status)),
+        contents => Ok(contents?.change(path, old_path, found.status)),
+    }
 }
 
 /// Gives what the terminal sets; it may take seconds, so it is asked only when needed.
@@ -157,6 +164,8 @@ pub fn make_safe(repo: &mut gix::Repository, terminal: Terminal) -> Result<(), R
 }
 
 /// Every uncommitted change, sorted by path.
+///
+/// Where the files to compare are still on the server, only the exact renames are told.
 fn find(repo: &gix::Repository) -> Result<Vec<Found>, ReadError> {
     find_from(repo, None)
 }
@@ -165,6 +174,17 @@ fn find(repo: &gix::Repository) -> Result<Vec<Found>, ReadError> {
 pub(crate) fn find_from(
     repo: &gix::Repository,
     tree: Option<gix::ObjectId>,
+) -> Result<Vec<Found>, ReadError> {
+    match find_with(repo, tree, Renames::Similar) {
+        Err(_) if on_demand::promisor(repo).is_some() => find_with(repo, tree, Renames::Exact),
+        found => found,
+    }
+}
+
+fn find_with(
+    repo: &gix::Repository,
+    tree: Option<gix::ObjectId>,
+    renames: Renames,
 ) -> Result<Vec<Found>, ReadError> {
     if repo.workdir().is_none() {
         return Ok(Vec::new());
@@ -182,7 +202,7 @@ pub(crate) fn find_from(
     }
     let items = status
         .untracked_files(UntrackedFiles::Files)
-        .tree_index_track_renames(TrackRenames::Given(gix::diff::Rewrites::default()))
+        .tree_index_track_renames(TrackRenames::Given(renames.rewrites()))
         // What is not committed inside a submodule belongs to the submodule.
         .index_worktree_submodules(Submodule::Given {
             ignore: Ignore::Dirty,

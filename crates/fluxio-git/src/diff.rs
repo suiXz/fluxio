@@ -7,6 +7,7 @@ use gix::object::tree::EntryMode;
 
 use crate::convert::{backend, object_id, text};
 use crate::lfs;
+use crate::on_demand;
 use crate::versions::Stored;
 use crate::walk::read_commit;
 
@@ -34,8 +35,8 @@ pub(crate) struct RawChange {
     pub(crate) path: String,
     pub(crate) old_path: Option<String>,
     status: ChangeStatus,
-    old: Option<Side>,
-    new: Option<Side>,
+    pub(crate) old: Option<Side>,
+    pub(crate) new: Option<Side>,
 }
 
 impl RawChange {
@@ -160,6 +161,10 @@ pub(crate) fn commit_tree<'r>(
 }
 
 fn raw_diff(repo: &gix::Repository, raw: RawChange) -> Result<FileDiff, ReadError> {
+    // Asked for together, so that they come together.
+    let sides = [raw.old, raw.new].into_iter().flatten();
+    let files = sides.filter(|side| !side.is_submodule);
+    on_demand::need(repo, files.map(|side| side.id))?;
     let contents = Contents::new(content(repo, raw.old)?, content(repo, raw.new)?);
     Ok(contents.diff(raw.path, raw.old_path))
 }
@@ -219,14 +224,51 @@ fn new_files_of_stash<'r>(
         .flatten()
 }
 
+/// Which renames are told from a deletion and an addition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Renames {
+    /// Those of files that changed a little too: their content is read.
+    Similar,
+    /// Those of files that did not change.
+    Exact,
+}
+
+impl Renames {
+    pub(crate) fn rewrites(self) -> gix::diff::Rewrites {
+        let usual = gix::diff::Rewrites::default();
+        match self {
+            Self::Similar => usual,
+            Self::Exact => gix::diff::Rewrites {
+                percentage: None,
+                ..usual
+            },
+        }
+    }
+}
+
 /// Changed files from `old` (none: an empty tree) to `new`, with renames, sorted by path.
+///
+/// Where the files to compare are still on the server, only the exact renames are told.
 pub(crate) fn tree_changes(
     repo: &gix::Repository,
     old: Option<&gix::Tree<'_>>,
     new: &gix::Tree<'_>,
 ) -> Result<Vec<RawChange>, ReadError> {
-    let mut options =
-        gix::diff::Options::default().with_rewrites(Some(gix::diff::Rewrites::default()));
+    match changes_with(repo, old, new, Renames::Similar) {
+        Err(_) if on_demand::promisor(repo).is_some() => {
+            changes_with(repo, old, new, Renames::Exact)
+        }
+        changes => changes,
+    }
+}
+
+pub(crate) fn changes_with(
+    repo: &gix::Repository,
+    old: Option<&gix::Tree<'_>>,
+    new: &gix::Tree<'_>,
+    renames: Renames,
+) -> Result<Vec<RawChange>, ReadError> {
+    let mut options = gix::diff::Options::default().with_rewrites(Some(renames.rewrites()));
     options.track_path();
     let changes = repo
         .diff_tree_to_tree(old, Some(new), options)
@@ -301,8 +343,34 @@ pub(crate) fn tree_changes(
 }
 
 fn file_change(repo: &gix::Repository, raw: RawChange) -> Result<FileChange, ReadError> {
-    let contents = Contents::new(content(repo, raw.old)?, content(repo, raw.new)?);
-    Ok(contents.change(raw.path, raw.old_path, raw.status))
+    let sides = [raw.old, raw.new].map(|side| content(repo, side));
+    let [old, new] = match sides {
+        [Ok(old), Ok(new)] => [old, new],
+        // A list never waits for the server.
+        [Err(ReadError::NotReceived { .. }), _] | [_, Err(ReadError::NotReceived { .. })] => {
+            return Ok(not_received(raw.path, raw.old_path, raw.status));
+        }
+        [Err(err), _] | [_, Err(err)] => return Err(err),
+    };
+    Ok(Contents::new(old, new).change(raw.path, raw.old_path, raw.status))
+}
+
+/// A change known by name only: what it changed is still on the server.
+pub(crate) fn not_received(
+    path: String,
+    old_path: Option<String>,
+    status: ChangeStatus,
+) -> FileChange {
+    FileChange {
+        path,
+        old_path,
+        status,
+        additions: 0,
+        deletions: 0,
+        is_binary: false,
+        lfs: None,
+        is_missing: true,
+    }
 }
 
 /// Both versions of a file.
@@ -356,6 +424,7 @@ impl Contents {
             deletions,
             is_binary: !matches!(self, Self::Text(..)),
             lfs: self.lfs(),
+            is_missing: false,
         }
     }
 
@@ -394,7 +463,7 @@ pub(crate) fn content(repo: &gix::Repository, side: Option<Side>) -> Result<Vec<
             id,
             is_submodule: true,
         }) => Ok(submodule_content(id)),
-        Some(Side { id, .. }) => Ok(repo.find_blob(id).map_err(backend)?.take_data()),
+        Some(Side { id, .. }) => on_demand::blob(repo, id),
     }
 }
 

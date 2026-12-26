@@ -16,6 +16,7 @@ fn files(names: &[&str]) -> Vec<FileChange> {
             deletions: 0,
             is_binary: false,
             lfs: None,
+            is_missing: false,
         }
     };
     names.iter().map(file).collect()

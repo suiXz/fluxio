@@ -10,6 +10,7 @@ use super::push::is_rejected;
 use super::{GitAction, GitFailure, GitProblem, MergeMode, check_names};
 use crate::ask;
 use crate::hook_run::{HookTrouble, HookWatch};
+use crate::on_demand;
 use crate::process::{self, Stop};
 use crate::programs::TerminalEnv;
 use crate::server;
@@ -40,7 +41,9 @@ impl Git {
         run: impl FnOnce(&Git) -> Result<T, GitFailure>,
     ) -> Result<T, GitFailure> {
         let mut git = self.clone();
-        git.env.english = action.uses_network();
+        // Any action may need files that the clone left on the server.
+        let on_demand = on_demand::is_partial_clone(&self.root);
+        git.env.english = action.uses_network() || on_demand;
         let hooks = self.env.hooks.as_ref();
         let may_begin = hooks.is_some() && action.leaves_operation() && self.under_way().is_none();
         run(&git).map_err(|mut failure| {
@@ -59,6 +62,17 @@ impl Git {
             failure.message = without_secrets(&failure.message).into_owned();
             if action.uses_network() && failure.problem.is_none() {
                 failure.problem = server::explain(&failure.message, action.sends());
+            }
+            if on_demand
+                && matches!(failure.problem, None | Some(GitProblem::Unreachable(_)))
+                && on_demand::lacked_files(&failure.message)
+            {
+                let server = server::explain(&failure.message, false);
+                let unreachable = matches!(server, None | Some(GitProblem::Unreachable(_)));
+                failure.problem = match unreachable {
+                    true => Some(GitProblem::FilesNotReceived),
+                    false => server,
+                };
             }
             if failure.problem.is_none() && ask::is_wrong_passphrase(&failure.message) {
                 failure.problem = Some(GitProblem::WrongPassphrase);

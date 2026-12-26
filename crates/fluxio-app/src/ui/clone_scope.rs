@@ -26,6 +26,7 @@ pub struct ScopeChoice {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ScopeKind {
     Everything,
+    FilesOnDemand,
     LastCommits,
 }
 
@@ -33,6 +34,7 @@ impl ScopeChoice {
     pub(super) fn new(scope: CloneScope, window: &mut Window, cx: &mut App) -> Self {
         let (kind, count) = match scope {
             CloneScope::Everything => (ScopeKind::Everything, LAST),
+            CloneScope::FilesOnDemand => (ScopeKind::FilesOnDemand, LAST),
             CloneScope::LastCommits(count) => (ScopeKind::LastCommits, count),
         };
         let count = count.to_string();
@@ -44,6 +46,7 @@ impl ScopeChoice {
     pub(super) fn scope(&self, cx: &App) -> Option<CloneScope> {
         match self.kind {
             ScopeKind::Everything => Some(CloneScope::Everything),
+            ScopeKind::FilesOnDemand => Some(CloneScope::FilesOnDemand),
             ScopeKind::LastCommits => {
                 let count = self.count.read(cx).value().trim().parse();
                 count.ok().map(CloneScope::LastCommits)
@@ -59,6 +62,12 @@ impl ScopeChoice {
                 "clone-everything",
                 t!("clone.scope.everything"),
                 t!("clone.scope.everything_note"),
+            ),
+            (
+                ScopeKind::FilesOnDemand,
+                "clone-on-demand",
+                t!("clone.scope.on_demand"),
+                t!("clone.scope.on_demand_note"),
             ),
             (
                 ScopeKind::LastCommits,
@@ -142,6 +151,7 @@ impl ScopeChoice {
 pub(super) fn told(request: &CloneRequest) -> Option<String> {
     let scope = match request.scope {
         CloneScope::Everything => None,
+        CloneScope::FilesOnDemand => Some(t!("clone.scope.on_demand_told")),
         CloneScope::LastCommits(count) => Some(t!("clone.scope.last_told", count = count)),
     };
     let folders = request.without_folders.then(|| t!("clone.folders_told"));

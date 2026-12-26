@@ -1,16 +1,15 @@
 //! The search of the history: what the bar asks, the work in the background, what it finds.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use fluxio_core::{CommitId, DiffSource, RepositoryReader, Timestamp};
-use fluxio_git::GixRepository;
-use fluxio_git::actions::GitFailure;
+use fluxio_git::actions::{GitFailure, GitProblem};
 use fluxio_git::programs::{GitProgram, TerminalEnv};
-use fluxio_git::search::{Found, SearchNews, is_partial_clone};
+use fluxio_git::search::{Found, SearchNews};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -58,8 +57,10 @@ pub enum SearchProgress {
     Running(f32, Option<Timestamp>),
     Stopped(Option<Timestamp>),
     Failed(String),
-    /// The files are not all here, and searching never downloads them.
+    /// Old files are still on the server: the user says whether they may come.
     PartialClone,
+    /// They are coming; the search starts again after them.
+    Receiving,
 }
 
 /// The open search bar: its fields and what it found.
@@ -551,6 +552,32 @@ impl RepoView {
         cx.notify();
     }
 
+    /// Brings the old files that the search lacks, then searches again.
+    pub fn search_with_old_files(&mut self, cx: &mut Context<Self>) {
+        if self.search_progress() != Some(&SearchProgress::PartialClone) {
+            return;
+        }
+        let received = self.receive_all(cx);
+        let task = cx.spawn(async move |this, cx| {
+            let received = received.await;
+            let _ = this.update(cx, |view, cx| {
+                match (received, &mut view.search) {
+                    (Ok(()), _) => view.run_search(cx),
+                    (Err(why), Some(search)) => search.progress = SearchProgress::Failed(why),
+                    (Err(_), None) => {}
+                }
+                cx.notify();
+            });
+        });
+        if let Some(search) = &mut self.search {
+            search.progress = SearchProgress::Receiving;
+            let cancelled = Arc::default();
+            let _task = task;
+            search.jobs = vec![Job { cancelled, _task }];
+        }
+        cx.notify();
+    }
+
     /// Stops the search; what it found stays.
     pub fn stop_search(&mut self, cx: &mut Context<Self>) {
         let Some(search) = &mut self.search else {
@@ -692,9 +719,6 @@ impl Work {
         let (Some(changes), Some((program, env))) = (&self.plan.changes, &self.git) else {
             return self.say(JobNews::Failed(t!("branch.failed.no_git").into_owned()));
         };
-        if changes.text.is_some() && lacks_files(&self.root) {
-            return self.say(JobNews::PartialClone);
-        }
         let mut ids = self.plan.to_read.clone();
         if self.plan.message.is_some() {
             let written = &self.plan.written;
@@ -720,6 +744,9 @@ impl Work {
         let ended = changes.run(&program.path, env, &self.root, &ids, &self.cancelled, heard);
         outbox.send();
         match ended {
+            Err(failure) if failure.problem == Some(GitProblem::FilesNotReceived) => {
+                self.say(JobNews::PartialClone);
+            }
             Err(failure) if failure != GitFailure::default() => {
                 let message = failure
                     .message
@@ -732,10 +759,6 @@ impl Work {
             _ => {}
         }
     }
-}
-
-fn lacks_files(root: &Path) -> bool {
-    GixRepository::open(root).is_ok_and(|repo| is_partial_clone(&repo.common_dir()))
 }
 
 /// Keeps what is found until it is time to draw the graph again.

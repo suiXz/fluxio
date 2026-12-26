@@ -8,6 +8,7 @@ use gix::objs::tree::EntryMode;
 use crate::convert::{backend, text};
 use crate::diff::{commit_tree, is_binary};
 use crate::lfs;
+use crate::on_demand;
 
 fn kind_of(mode: EntryMode) -> EntryKind {
     if mode.is_tree() {
@@ -108,10 +109,7 @@ pub fn content(
         .map_err(backend)?;
     let entry = entry.filter(|entry| kind_of(entry.mode()) == EntryKind::File);
     let entry = entry.ok_or_else(|| not_there(id, path))?;
-    let data = repo
-        .find_blob(entry.object_id())
-        .map_err(backend)?
-        .take_data();
+    let data = on_demand::blob(repo, entry.object_id())?;
     if let Some(size) = lfs::pointed_size(&data) {
         return Ok(FileContent::Large(size));
     }

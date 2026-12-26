@@ -8,6 +8,7 @@ use crate::convert::backend;
 use crate::diff::{self, Side};
 use crate::lfs;
 use crate::now;
+use crate::on_demand;
 use crate::working::{self, Terminal};
 
 /// Files larger than this are not read.
@@ -45,6 +46,12 @@ pub fn read(
             working::sides(&repo, *area, path)?
         }
     };
+    let files = [&old, &new].into_iter().flatten();
+    let files = files.filter_map(|stored| match stored {
+        Stored::Git(id) => Some(*id),
+        Stored::Disk(_) => None,
+    });
+    on_demand::need(&repo, files)?;
     let whole = |stored: Option<Stored>| stored.map(|stored| whole(&repo, stored)).transpose();
     Ok(FileVersions {
         old: whole(old)?.flatten(),

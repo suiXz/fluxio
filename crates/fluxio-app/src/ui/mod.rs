@@ -57,6 +57,7 @@ pub mod line_staging;
 pub mod logo;
 pub mod notifications;
 mod open_branch;
+mod on_demand;
 pub mod operation_banner;
 mod outside;
 mod patch_apply;

@@ -5,11 +5,15 @@ use gix::ObjectId;
 use gix::object::tree::EntryMode;
 
 use crate::convert::{backend, object_id};
-use crate::diff::{RawChange, tree_changes};
+use crate::diff::{RawChange, Renames, changes_with};
+use crate::on_demand;
 use crate::refs::stashes;
 
 /// Keeps the trees read for a commit at hand for its parent, which shares most of them.
 const OBJECT_CACHE_BYTES: usize = 32 * 1024 * 1024;
+
+/// Files that following a rename may bring from the server: past them, only the exact ones are told.
+const MOST_RECEIVED: usize = 200;
 
 /// A file in one commit: mode and blob, or `None` when it does not exist there.
 pub type Entry = Option<(EntryMode, ObjectId)>;
@@ -76,9 +80,30 @@ impl Tracker {
     ) -> Result<Option<(String, String)>, ReadError> {
         let old = self.repo.find_tree(old).map_err(backend)?;
         let new = self.repo.find_tree(new).map_err(backend)?;
-        Ok(tree_changes(&self.repo, Some(&old), &new)?
-            .into_iter()
-            .filter_map(|RawChange { path, old_path, .. }| Some((old_path?, path)))
-            .find(|(old, new)| wanted(old, new)))
+        let found = |changes: Vec<RawChange>| {
+            let names = changes
+                .into_iter()
+                .filter_map(|RawChange { path, old_path, .. }| Some((old_path?, path)));
+            names.into_iter().find(|(old, new)| wanted(old, new))
+        };
+        let changes = |renames| changes_with(&self.repo, Some(&old), &new, renames);
+        let similar = changes(Renames::Similar);
+        if similar.is_ok() || on_demand::promisor(&self.repo).is_none() {
+            return similar.map(found);
+        }
+        let exact = changes(Renames::Exact)?;
+        // Only what appears or goes away can be a rename.
+        let alone = |change: &RawChange| match (change.old, change.new) {
+            (Some(side), None) | (None, Some(side)) => (!side.is_submodule).then_some(side.id),
+            _ => None,
+        };
+        let candidates: Vec<ObjectId> = exact.iter().filter_map(alone).collect();
+        let rename = found(exact);
+        if rename.is_none()
+            && on_demand::missing(&self.repo, candidates.iter().copied()).len() <= MOST_RECEIVED
+        {
+            on_demand::need(&self.repo, candidates)?;
+        }
+        Ok(rename)
     }
 }

@@ -58,6 +58,7 @@ pub fn explain_read_error(error: &ReadError) -> String {
         ReadError::NotInConflict(path) => t!("conflict.resolved_elsewhere", path = path),
         ReadError::MergeInRange(id) => t!("error.merge_in_range", sha = id.short()),
         ReadError::NotAncestor(id) => t!("error.not_ancestor", sha = id.short()),
+        ReadError::NotReceived { why, .. } => t!("error.not_received", why = why),
         ReadError::Backend(cause) => t!("error.read", error = cause),
     }
     .into_owned()
@@ -104,6 +105,7 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::OtherBranch => t!("pull.other_branch"),
         GitProblem::Diverged => t!("pull.diverged"),
         GitProblem::UpstreamGone => t!("pull.upstream_gone"),
+        GitProblem::FilesNotReceived => t!("on_demand.action_failed"),
         GitProblem::LocalChanges => t!("pull.local_changes"),
         GitProblem::PushRejected => t!("push.rejected"),
         GitProblem::RemoteMoved => t!("push.force.moved"),
