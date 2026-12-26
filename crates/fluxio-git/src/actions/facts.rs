@@ -276,6 +276,13 @@ impl GitAction {
                 },
                 PatchOf::Uncommitted { .. } => Vec::new(),
             }),
+            GitAction::ApplyPatch { patch: _, commits } => {
+                Facts::default().conflicts(match commits {
+                    0 => Conflicts::Files,
+                    _ => Conflicts::Operation,
+                })
+            }
+            GitAction::TakePatchBack { patch: _ } => Facts::default(),
             GitAction::SaveCopy {
                 commit,
                 path: _,

@@ -9,6 +9,8 @@ pub enum OperationKind {
     Rebase,
     CherryPick,
     Revert,
+    /// The commits of a patch, made one after the other.
+    Patch,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

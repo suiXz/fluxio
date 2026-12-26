@@ -80,6 +80,16 @@ pub enum GitProblem {
     PatchInConflict,
     /// A patch has bytes that are not text: the clipboard would change them.
     PatchNotText,
+    /// Not a patch, or one without any change.
+    PatchUnreadable,
+    /// Files that a patch changes have changes that no commit has.
+    PatchOverChanges(Vec<String>),
+    /// The files here are too different from the ones of the patch.
+    PatchDoesNotFit,
+    /// Several commits of a patch are in conflict on the same file: they are resolved in turn.
+    PatchOneByOne,
+    /// Files that a patch changed are not as it left them any more.
+    PatchChangedSince,
     /// The branch to pull is not the current one any more.
     OtherBranch,
     /// Both the branch and the one it follows have commits of their own.

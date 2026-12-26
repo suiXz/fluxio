@@ -528,6 +528,18 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::StashPush { message, .. } => (t!("stash.push.done"), first_line(message)),
         GitAction::StashApply { .. } => (t!("stash.apply.done"), String::new()),
         GitAction::StashPop { .. } => (t!("stash.pop.done"), String::new()),
+        GitAction::ApplyPatch { commits: 0, .. } => (
+            t!("patch.apply.done"),
+            t!("patch.apply.done_files").into_owned(),
+        ),
+        GitAction::ApplyPatch { commits, .. } => (
+            t!("patch.apply.done"),
+            match commits {
+                1 => t!("patch.apply.done_commits.one"),
+                _ => t!("patch.apply.done_commits.other", count = commits),
+            }
+            .into_owned(),
+        ),
         GitAction::ExportPatch { to, .. } => match to {
             PatchTo::File(file) => (t!("patch.export.saved"), home_path(file)),
             PatchTo::Folder(folder) => (t!("patch.export.saved_all"), home_path(folder)),
@@ -626,6 +638,7 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         | GitAction::UndoTo { .. }
         | GitAction::UndoReset { .. }
         | GitAction::BringBack { .. }
+        | GitAction::TakePatchBack { .. }
         | GitAction::RestoreBranch { .. }
         | GitAction::RestoreStash { .. }
         | GitAction::MoveBranch { .. }
@@ -645,6 +658,7 @@ fn aborted(kind: OperationKind) -> std::borrow::Cow<'static, str> {
         OperationKind::Rebase => t!("operation.rebase.aborted"),
         OperationKind::CherryPick => t!("operation.cherry_pick.aborted"),
         OperationKind::Revert => t!("operation.revert.aborted"),
+        OperationKind::Patch => t!("patch.back.done"),
     }
 }
 
@@ -655,6 +669,7 @@ fn finished(kind: OperationKind) -> std::borrow::Cow<'static, str> {
         OperationKind::Rebase => t!("operation.rebase.done"),
         OperationKind::CherryPick => t!("operation.cherry_pick.done"),
         OperationKind::Revert => t!("operation.revert.done"),
+        OperationKind::Patch => t!("patch.apply.done"),
     }
 }
 

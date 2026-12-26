@@ -129,6 +129,14 @@ fn labels(repo: &gix::Repository, rebasing: bool) -> Result<(SideLabel, SideLabe
             summary: String::new(),
         },
     };
+    if git_dir.join("rebase-apply/applying").exists() {
+        let title = read(&git_dir.join("rebase-apply/final-commit"));
+        let right = SideLabel {
+            summary: title.unwrap_or_default(),
+            ..SideLabel::default()
+        };
+        return Ok((left, right));
+    }
     // Empty when git stopped on something else, such as a stash.
     let incoming = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]
         .into_iter()

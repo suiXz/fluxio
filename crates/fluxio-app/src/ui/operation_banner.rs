@@ -76,6 +76,10 @@ pub(super) fn operation_title(operation: &Operation) -> String {
             t!("operation.rebase.step", step = step, total = total)
         }
         (OperationKind::Rebase, None) => t!("operation.rebase.title"),
+        (OperationKind::Patch, Some((step, total))) => {
+            t!("operation.patch.step", step = step, total = total)
+        }
+        (OperationKind::Patch, None) => t!("operation.patch.title"),
         (OperationKind::CherryPick, _) => t!("operation.cherry_pick.title", sha = sha),
         (OperationKind::Revert, _) => t!("operation.revert.title", sha = sha),
     }
@@ -87,22 +91,32 @@ pub(super) fn can_skip(operation: &Operation, conflicts: usize) -> bool {
     match (&operation.stopped, operation.kind) {
         (Some(Stop::Edit(_)), _) if conflicts == 0 => false,
         (Some(Stop::Between | Stop::Blocked(_)), _) => false,
-        (_, OperationKind::Rebase | OperationKind::CherryPick) => true,
+        (_, OperationKind::Rebase | OperationKind::CherryPick | OperationKind::Patch) => true,
         (_, OperationKind::Revert) => operation.series.is_some(),
         (_, OperationKind::Merge | OperationKind::Squash) => false,
     }
 }
 
-/// Whether git can go on: not when a commit of the series would be left out.
-pub(super) fn can_continue(operation: &Operation) -> bool {
-    !matches!(operation.stopped, Some(Stop::Blocked(_)))
+impl RepoView {
+    /// Whether git can go on: not when a commit of the series would be left out.
+    pub(super) fn can_continue(&self, operation: &Operation, conflicts: usize) -> bool {
+        !matches!(operation.stopped, Some(Stop::Blocked(_)))
+            && !self.is_empty_patch(operation, conflicts)
+    }
+
+    /// A commit of a patch with nothing to commit: git refuses to go on.
+    fn is_empty_patch(&self, operation: &Operation, conflicts: usize) -> bool {
+        let staged = self.working.files(ChangeArea::Staged).is_empty();
+        operation.kind == OperationKind::Patch && conflicts == 0 && staged
+    }
 }
 
 /// Where the operation is, then what is left to do.
-fn summary(operation: &Operation, conflicts: usize, empty: bool) -> String {
+fn summary(view: &RepoView, operation: &Operation, conflicts: usize, empty: bool) -> String {
     let what = operation_title(operation);
     let state = match conflicts {
         _ if empty => t!("operation.empty"),
+        _ if view.is_empty_patch(operation, conflicts) => t!("operation.patch.nothing"),
         0 => t!("operation.resolved"),
         1 => t!("operation.conflicts.one", count = conflicts),
         _ => t!("operation.conflicts.other", count = conflicts),
@@ -179,8 +193,9 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
         return None;
     }
     let conflicts = view.conflicts().len();
-    // The changes gathered wait for their commit, which git is making.
-    if operation.kind == OperationKind::Squash && conflicts == 0 && view.is_acting() {
+    // The changes wait for their commit, which git is making.
+    let gathers = matches!(operation.kind, OperationKind::Squash | OperationKind::Patch);
+    if gathers && conflicts == 0 && view.is_acting() {
         return None;
     }
     let empty = view.is_empty_pick(&operation, conflicts);
@@ -188,7 +203,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
     let stop = stop.or_else(|| series_stop(view, &operation));
     let text = SharedString::from(match &stop {
         Some((text, _)) => text.clone(),
-        None => summary(&operation, conflicts, empty),
+        None => summary(view, &operation, conflicts, empty),
     });
     let note = stop.map(|(_, note)| note);
     let note = note.or_else(|| series_note(&operation)).map(|note| {
@@ -256,7 +271,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
         cx,
         |view, _, cx| view.continue_operation(cx),
     );
-    let go_on = (!empty && can_continue(&operation)).then_some(go_on);
+    let go_on = (!empty && view.can_continue(&operation, conflicts)).then_some(go_on);
     Some(
         div()
             .id("operation")

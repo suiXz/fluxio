@@ -3,6 +3,7 @@
 use fluxio_core::{CommitId, Head, OperationKind, RefKind};
 use fluxio_git::actions::GitAction;
 use fluxio_git::discard::Discarded;
+use fluxio_git::patch_apply::PatchText;
 use fluxio_git::reset::{Followed, Kept, ResetMode};
 use gpui_kit::{Context, Window};
 use rust_i18n::t;
@@ -16,6 +17,8 @@ pub enum UndoKind {
     Revert,
     Merge,
     Rebase,
+    /// The commits of a patch.
+    Patch,
     /// The current branch put on another commit.
     Reset(ResetMode),
     Commit,
@@ -31,6 +34,8 @@ pub enum LastAction {
     Tag(DeletedTag),
     /// Files whose changes were discarded.
     Discard(Vec<Discarded>),
+    /// A patch that only changed files.
+    Patch(PatchText),
     /// A submodule removed, until it is committed.
     Submodule(String),
     /// A branch deleted here, on a remote, or both.
@@ -54,6 +59,7 @@ pub enum Undone {
     Branch(String),
     Stash(String),
     Discard,
+    Patch,
 }
 
 /// The message of a commit taken back or put again, and what the form does with it.
@@ -118,6 +124,7 @@ impl UndoKind {
             GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => {
                 Some(UndoKind::Rebase)
             }
+            GitAction::ApplyPatch { commits: 1.., .. } => Some(UndoKind::Patch),
             GitAction::ResetBranch { mode, .. } => Some(UndoKind::Reset(*mode)),
             GitAction::Commit { .. } => Some(UndoKind::Commit),
             GitAction::Amend { .. } => Some(UndoKind::Amend),
@@ -130,7 +137,8 @@ impl UndoKind {
             | GitAction::StashDrop { .. }
             | GitAction::Discard { .. }
             | GitAction::DiscardLines { .. }
-            | GitAction::RemoveSubmodule { .. } => None,
+            | GitAction::RemoveSubmodule { .. }
+            | GitAction::ApplyPatch { commits: 0, .. } => None,
             // Undone with the action it goes on with, or already an undo.
             GitAction::Abort(_)
             | GitAction::Continue(_)
@@ -139,6 +147,7 @@ impl UndoKind {
             | GitAction::UndoTo { .. }
             | GitAction::UndoReset { .. }
             | GitAction::BringBack { .. }
+            | GitAction::TakePatchBack { .. }
             | GitAction::MoveBranch { .. }
             | GitAction::RestoreBranch { .. }
             | GitAction::RestoreRemoteBranch { .. }
@@ -237,6 +246,7 @@ impl RepoView {
         }
         match action {
             GitAction::SkipCommit(OperationKind::Rebase) if self.undoes(UndoKind::Rebase) => {}
+            GitAction::SkipCommit(OperationKind::Patch) if self.undoes(UndoKind::Patch) => {}
             // The rest of the series is still undone with the commits before it.
             GitAction::SkipCommit(_) if self.in_series() => {}
             GitAction::Abort(_) | GitAction::SkipCommit(_) => self.last_action = None,
@@ -312,6 +322,10 @@ impl RepoView {
                 if !kept.discarded.is_empty() {
                     self.last_action = Some(LastAction::Discard(kept.discarded));
                 }
+                return;
+            }
+            GitAction::ApplyPatch { patch, commits: 0 } => {
+                self.last_action = Some(LastAction::Patch(patch.clone()));
                 return;
             }
             GitAction::StashDrop { stash } => {
@@ -401,6 +415,9 @@ impl RepoView {
             (GitAction::Discard { .. } | GitAction::DiscardLines { .. }, last) => {
                 matches!(last, LastAction::Discard(_))
             }
+            (GitAction::ApplyPatch { commits: 0, .. }, last) => {
+                matches!(last, LastAction::Patch(_))
+            }
             (GitAction::RemoveSubmodule { .. }, last) => matches!(last, LastAction::Submodule(_)),
             (_, LastAction::Moved(undoable)) => match action {
                 GitAction::Continue(
@@ -413,6 +430,8 @@ impl RepoView {
                 | GitAction::KeepEmpty => true,
                 GitAction::Continue(OperationKind::Rebase)
                 | GitAction::SkipCommit(OperationKind::Rebase) => undoable.kind == UndoKind::Rebase,
+                GitAction::Continue(OperationKind::Patch)
+                | GitAction::SkipCommit(OperationKind::Patch) => undoable.kind == UndoKind::Patch,
                 _ => UndoKind::of(action).is_some(),
             },
             _ => false,
@@ -525,7 +544,7 @@ impl RepoView {
             });
         }
         // Shared already: a new commit undoes it, if the action made a single one.
-        if undoable.kind == UndoKind::Rebase {
+        if matches!(undoable.kind, UndoKind::Rebase | UndoKind::Patch) {
             return None;
         }
         let commit = snapshot.commits.iter().find(|c| &c.id == after)?;
@@ -570,6 +589,10 @@ impl RepoView {
             Some(LastAction::Discard(files)) => {
                 self.undone = Some(Undone::Discard);
                 GitAction::BringBack { files }
+            }
+            Some(LastAction::Patch(patch)) => {
+                self.undone = Some(Undone::Patch);
+                GitAction::TakePatchBack { patch }
             }
             Some(LastAction::Submodule(path)) => GitAction::RestoreSubmodule { path },
             Some(LastAction::Branch { here, there }) => {
@@ -630,6 +653,7 @@ impl RepoView {
             }
             Undone::Branch(name) => (t!("undo.branch"), name.into()),
             Undone::Discard => (t!("undo.discard"), t!("undo.discard_text")),
+            Undone::Patch => (t!("patch.back.done"), t!("patch.back.files")),
             Undone::Stash(message) => (t!("undo.stash"), message.into()),
             Undone::Moved(kind, branch, tip) => {
                 let title = match kind {
@@ -637,6 +661,7 @@ impl RepoView {
                     UndoKind::Revert => t!("undo.revert"),
                     UndoKind::Merge => t!("undo.merge"),
                     UndoKind::Rebase => t!("undo.rebase"),
+                    UndoKind::Patch => t!("patch.back.done"),
                     UndoKind::Reset(ResetMode::Hard) => t!("undo.reset_hard"),
                     UndoKind::Reset(_) => t!("undo.reset"),
                     UndoKind::Commit => t!("undo.commit"),

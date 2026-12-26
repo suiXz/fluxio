@@ -34,6 +34,7 @@ pub use worktree::WorktreeTarget;
 
 use crate::discard::{Discarded, DiscardedPart};
 use crate::patch::{PatchOf, PatchTo};
+use crate::patch_apply::PatchText;
 use crate::reset::{Followed, Kept, ResetMode};
 
 /// A version of a file in conflict, as git numbers them.
@@ -253,6 +254,16 @@ pub enum GitAction {
     TakeFromStash {
         stash: CommitId,
         paths: Vec<String>,
+    },
+    /// Applies a patch.
+    ApplyPatch {
+        patch: PatchText,
+        /// How many it makes; none to only change the files.
+        commits: usize,
+    },
+    /// Takes the changes of a patch out of the files.
+    TakePatchBack {
+        patch: PatchText,
     },
     /// Writes changes in a patch.
     ExportPatch {

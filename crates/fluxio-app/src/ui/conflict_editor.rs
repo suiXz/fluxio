@@ -764,6 +764,9 @@ impl RepoView {
             let sha = operation.commit.as_ref().map_or("", |id| id.short());
             file.right.name = t!("conflict.revert_of", sha = sha).into_owned();
         }
+        if operation.is_some_and(|o| o.kind == OperationKind::Patch) {
+            file.right.name = t!("conflict.patch").into_owned();
+        }
         file
     }
 }
