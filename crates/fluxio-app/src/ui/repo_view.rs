@@ -42,6 +42,7 @@ use super::diff_view::{self, DiffDocument, SearchedText};
 use super::file_history::FileHistory;
 use super::file_tree::FileFolders;
 use super::history_search::{self, LastSearch, SearchUi};
+use super::hooks_window::{HookRuns, OpenHooks};
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
 use super::reflog_panel::ReflogPanel;
@@ -155,6 +156,9 @@ pub struct RepoView {
     pub(super) hook: Option<RunningHook>,
     /// The hook that failed once the work was done.
     pub(super) late_hook: Option<Box<FailedHook>>,
+    pub(super) hook_runs: HookRuns,
+    /// The window of the hooks, while it is open.
+    pub(super) hooks: Option<OpenHooks>,
     pub(super) _slow: Option<Task<()>>,
     pub(super) changing_index: bool,
     /// Set to stop git while it talks to a remote.
@@ -304,6 +308,7 @@ impl RepoView {
         let window_shown = cx.observe_window_activation(window, |view, window, cx| {
             if window.is_window_active() {
                 view.files_changed(cx);
+                view.read_hooks(cx);
             }
         });
         let settings = Settings::load(settings_dir);
@@ -349,6 +354,8 @@ impl RepoView {
             left_out: None,
             hook: None,
             late_hook: None,
+            hook_runs: HookRuns::new(),
+            hooks: None,
             _slow: None,
             changing_index: false,
             network: None,
@@ -499,6 +506,8 @@ impl RepoView {
             prompt.focus(window, cx);
         } else if let Some(Prompt::Upstream(prompt)) = &self.prompt {
             prompt.focus(window, cx);
+        } else if let Some(hooks) = &self.hooks {
+            hooks.focus(window, cx);
         } else {
             self.focus_center(window, cx);
         }
@@ -1709,6 +1718,7 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_fold_folder))
                     .on_action(cx.listener(Self::on_unfold_folder))
                     .on_action(cx.listener(Self::on_show_reflog))
+                    .on_action(cx.listener(Self::on_show_hooks))
                     .on_action(cx.listener(Self::on_search))
                     .on_action(cx.listener(Self::on_focus_refs_filter))
                     .on_action(cx.listener(Self::on_toggle_author))
@@ -1719,6 +1729,7 @@ impl Render for RepoView {
             .relative()
             .child(body)
             .children(notifications)
+            .children(self.hooks.as_ref().map(OpenHooks::window))
             .children(branch_actions::render_prompt(self, window, cx))
             .children(self.ask.clone())
     }

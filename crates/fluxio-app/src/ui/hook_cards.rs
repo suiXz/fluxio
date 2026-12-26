@@ -187,21 +187,16 @@ pub(super) fn failure_body(
         }
         HookTrouble::Refused if !hook.is_after() => {}
         HookTrouble::Stopped | HookTrouble::NeedsTerminal => {}
-        _ if hook.file.is_file() && current_app(AppKind::Editor, cx).is_some() => {
-            let file = hook.file.clone();
+        _ => {
+            let name = hook.name.clone();
             row.push(button(
                 ("notification-hook-file", id),
                 t!("hook.see_script"),
                 Look::Plain,
                 cx,
-                move |_, _, cx| {
-                    if let Some(editor) = current_app(AppKind::Editor, cx) {
-                        editor.open(&file, cx);
-                    }
-                },
+                move |view, window, cx| view.show_hooks(Some(name.clone()), window, cx),
             ));
         }
-        _ => {}
     }
     row.extend(again);
     if !row.is_empty() {

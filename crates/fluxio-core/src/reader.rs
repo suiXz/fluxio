@@ -6,6 +6,7 @@ use crate::diff::{
     ChangeArea, DiffLine, FileBlame, FileChange, FileDiff, FileRevision, WithoutLines,
     WorkingChanges,
 };
+use crate::hooks::HookSet;
 use crate::operation::Operation;
 use crate::rebase::RebasePlan;
 use crate::reflog::ReflogEntry;
@@ -117,6 +118,10 @@ pub trait RepositoryReader: Send + Sync {
     /// Who last changed each line of a file, as of commit `id`; a file that `id` deletes is read
     /// as it was just before.
     fn blame(&self, id: &CommitId, path: &str) -> Result<FileBlame, ReadError>;
+    /// The hooks of this repository, on or off.
+    fn hooks(&self) -> HookSet {
+        HookSet::default()
+    }
     /// Names of the hooks that git runs here, but the ones that only call Git LFS.
     fn active_hooks(&self) -> Vec<String> {
         Vec::new()

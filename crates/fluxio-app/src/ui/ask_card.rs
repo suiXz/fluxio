@@ -8,7 +8,7 @@ use std::time::Duration;
 use fluxio_core::{HIDDEN_SECRET, is_token};
 use fluxio_git::actions::{GitFailure, GitProblem};
 use fluxio_git::ask::{Answer, Asked, News, Published, Question, Work};
-use fluxio_git::hook_run::{FailedHook, RunningHook};
+use fluxio_git::hook_run::{FailedHook, HookRun, RunningHook};
 use fluxio_git::large_files::LargeFile;
 use fluxio_git::programs::TerminalEnv;
 use fluxio_git::server::{Server, keeps_logins};
@@ -63,6 +63,9 @@ pub(super) trait Asks: Sized + 'static {
     /// A hook failed once the work was done.
     fn hook_failed(&mut self, _: Box<FailedHook>) {}
 
+    /// How the hooks ended.
+    fn hooks_ran(&mut self, _: Vec<HookRun>, _: &mut Context<Self>) {}
+
     /// The user does not answer: what asked has to stop.
     fn give_up(&mut self, cx: &mut Context<Self>);
 }
@@ -116,6 +119,9 @@ pub(super) async fn follow<V: Asks, T: Send + 'static, P: Send + 'static>(
             }
             Some(News::HookFailed(hook)) => {
                 let _ = view.update(cx, |view, _| view.hook_failed(hook));
+            }
+            Some(News::HooksRan(runs)) => {
+                let _ = view.update(cx, |view, cx| view.hooks_ran(runs, cx));
             }
             Some(News::Asked(asked)) => ask(asked, view, &reason, &mut typed, cx).await,
             Some(News::Ended(result)) => {

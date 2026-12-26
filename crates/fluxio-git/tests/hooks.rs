@@ -12,7 +12,7 @@ use fluxio_core::{CommitId, PushTarget, RepositoryReader};
 use fluxio_git::GixRepository;
 use fluxio_git::actions::{Git, GitAction, GitFailure, GitProblem, MergeMode};
 use fluxio_git::ask::{News, Work};
-use fluxio_git::hook_run::{FailedHook, HookTrouble, RunningHook};
+use fluxio_git::hook_run::{FailedHook, HookRun, HookTrouble, RunningHook};
 use fluxio_git::programs::TerminalEnv;
 
 /// Writes a file next to the repository once a stopped hook should be long gone.
@@ -122,6 +122,7 @@ impl Fixture {
                     slow(&hook);
                     heard.slow.push(hook.name);
                 }
+                News::HooksRan(runs) => heard.runs = runs,
                 News::HookFailed(hook) => heard.late = Some(*hook),
                 News::Ended(result) => heard.result = Some(result),
                 _ => {}
@@ -133,6 +134,7 @@ impl Fixture {
 
 #[derive(Default)]
 struct Heard {
+    runs: Vec<HookRun>,
     slow: Vec<String>,
     late: Option<FailedHook>,
     result: Option<Result<(), GitFailure>>,
@@ -209,6 +211,19 @@ fn a_hook_that_does_well_is_not_told() {
     fixture.write("README.md", "x\n");
     let heard = fixture.run(commit());
     assert!(heard.is_done() && heard.late.is_none() && heard.slow.is_empty());
+}
+
+#[test]
+fn every_hook_that_ran_is_told_with_its_end() {
+    let fixture = Fixture::new();
+    fixture.hook("pre-commit", "sleep 0.3");
+    fixture.hook("commit-msg", "exit 1");
+    fixture.write("README.md", "x\n");
+    let runs = fixture.run(commit()).runs;
+    let ends: Vec<_> = runs.iter().map(|run| (&*run.name, run.why)).collect();
+    let refused = Some(HookTrouble::Refused);
+    assert_eq!(ends, [("pre-commit", None), ("commit-msg", refused)]);
+    assert!(runs[0].lasted.as_millis() >= 300, "{:?}", runs[0].lasted);
 }
 
 #[test]

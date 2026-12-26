@@ -8,7 +8,7 @@ use super::line::{Asked, Line};
 use super::memory::Answer;
 use super::question::Question;
 use crate::actions::{GitFailure, GitProblem};
-use crate::hook_run::{FailedHook, HookWatch, RunningHook};
+use crate::hook_run::{FailedHook, HookRun, HookWatch, RunningHook};
 use crate::large_files::{Follower, LargeFile, LeftOuts};
 use crate::programs::{AskProgram, Lfs, TerminalEnv};
 use crate::server;
@@ -26,6 +26,8 @@ pub enum News<T, P = ()> {
     Hook(Option<RunningHook>),
     /// A hook failed once the work was done.
     HookFailed(Box<FailedHook>),
+    /// The hooks that ran, in order.
+    HooksRan(Vec<HookRun>),
     /// It waits for the user.
     Asked(Asked),
     Ended(Result<T, GitFailure>),
@@ -96,6 +98,10 @@ impl<T: Send + 'static, P: Send + 'static> Work<T, P> {
             drop(follower);
             if let Some(problem) = left_out.and_then(|left_out| left_out.take()) {
                 let _ = sender.send(News::LeftOut(problem));
+            }
+            let runs = hooks.runs();
+            if !runs.is_empty() {
+                let _ = sender.send(News::HooksRan(runs));
             }
             if result.is_ok()
                 && let Some(hook) = hooks.late_failure()

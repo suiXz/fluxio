@@ -1,4 +1,4 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fluxio_core::{Remote, Signature, TagInfo, Timestamp, without_secrets};
 use rust_i18n::t;
@@ -158,6 +158,21 @@ pub fn short_tag_message(message: &str) -> String {
         true => lines[..TAG_MESSAGE_LINES].join("\n") + "…",
         false => message.to_owned(),
     }
+}
+
+/// How long something took, such as "2.4 s" or "3 min 5 s".
+pub fn lasted(time: Duration) -> String {
+    let seconds = time.as_secs();
+    match seconds {
+        0..10 => {
+            let value = format!("{:.1}", time.as_secs_f64());
+            let value = value.replace('.', &t!("size.decimal_mark"));
+            t!("time.seconds", count = value)
+        }
+        10..60 => t!("time.seconds", count = seconds),
+        _ => t!("time.minutes", count = seconds / 60, seconds = seconds % 60),
+    }
+    .into_owned()
 }
 
 /// A size for people, such as "18.4 MiB".

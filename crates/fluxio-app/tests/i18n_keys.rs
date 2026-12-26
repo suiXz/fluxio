@@ -99,6 +99,11 @@ fn runtime_keys() -> BTreeMap<&'static str, Vec<String>> {
     let forms = |start: &str| ["one", "other"].map(|form| format!("{start}.{form}"));
     let statuses = ["added", "modified", "deleted", "renamed"];
     let starts = ["open", "clone", "create"];
+    let of_hooks = |start: &str| {
+        let names = fluxio_core::HOOK_NAMES.iter();
+        let keys = names.map(|name| format!("{start}.{}", name.replace('-', "_")));
+        keys.collect()
+    };
     let modes = ["message", "content", "file"];
     BTreeMap::from([
         (
@@ -129,6 +134,12 @@ fn runtime_keys() -> BTreeMap<&'static str, Vec<String>> {
             forms("discard.lines_title").into(),
         ),
         ("discard.returns.{form}", forms("discard.returns").into()),
+        ("hook.effect.{name}", of_hooks("hook.effect")),
+        ("hook.moment.{name}", of_hooks("hook.moment")),
+        (
+            "hook.window.count.{form}",
+            forms("hook.window.count").into(),
+        ),
         ("filter.hidden.{form}", forms("filter.hidden").into()),
         ("lines.selected.{form}", forms("lines.selected").into()),
         ("search.found.{form}", forms("search.found").into()),
@@ -314,7 +325,7 @@ fn same_as_english(language: Language) -> &'static [&'static str] {
 }
 
 /// Texts written the same in French: git's own words, and a few that both languages share.
-const SAME_IN_FRENCH: [&str; 66] = [
+const SAME_IN_FRENCH: [&str; 70] = [
     "about.version",
     "blame.open",
     "columns.date",
@@ -330,6 +341,8 @@ const SAME_IN_FRENCH: [&str; 66] = [
     "file_menu.blame",
     "history.count.one",
     "history.count.other",
+    "hook.window.count.one",
+    "hook.window.count.other",
     "lfs.patterns.menu",
     "merge.confirm",
     "operation.abort",
@@ -381,6 +394,8 @@ const SAME_IN_FRENCH: [&str; 66] = [
     "stash.pop.menu",
     "stash.push.confirm",
     "tag.checkout.confirm",
+    "time.minutes",
+    "time.seconds",
 ];
 
 #[test]

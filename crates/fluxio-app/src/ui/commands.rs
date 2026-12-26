@@ -8,8 +8,8 @@ use rust_i18n::t;
 
 use super::actions::{
     ChooseTheme, CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout, OpenRepo,
-    OpenSettings, Quit, ShowReflog, ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel,
-    ToggleShaColumn, UndoLast, ZoomIn, ZoomOut, ZoomReset,
+    OpenSettings, Quit, ShowHooks, ShowReflog, ToggleAuthorColumn, ToggleDateColumn,
+    ToggleRefsPanel, ToggleShaColumn, UndoLast, ZoomIn, ZoomOut, ZoomReset,
 };
 use super::file_commands::FileAction;
 use super::operation_banner::{can_continue, can_skip};
@@ -74,6 +74,8 @@ pub enum RepoCommand {
     PruneWorktrees,
     /// Lists what Git LFS keeps.
     LargeFiles,
+    /// Shows the hooks of the repository.
+    Hooks,
     RefsPanel,
     Column(Column),
     ShowAllRefs,
@@ -195,6 +197,7 @@ impl RepoCommand {
         Some(match self {
             RepoCommand::Undo => Box::new(UndoLast),
             RepoCommand::Reflog => Box::new(ShowReflog),
+            RepoCommand::Hooks => Box::new(ShowHooks),
             RepoCommand::RefsPanel => Box::new(ToggleRefsPanel),
             RepoCommand::Column(Column::Author) => Box::new(ToggleAuthorColumn),
             RepoCommand::Column(Column::Date) => Box::new(ToggleDateColumn),
@@ -219,6 +222,7 @@ impl RepoCommand {
                 | RepoCommand::DiscardAll
                 | RepoCommand::Amend
                 | RepoCommand::Reflog
+                | RepoCommand::Hooks
                 | RepoCommand::AddRemote
                 | RepoCommand::AddSubmodule
                 | RepoCommand::RefsPanel
@@ -327,6 +331,7 @@ impl RepoView {
             RepoCommand::SyncSubmodules,
             RepoCommand::PruneWorktrees,
             RepoCommand::LargeFiles,
+            RepoCommand::Hooks,
             RepoCommand::RefsPanel,
             RepoCommand::Column(Column::Author),
             RepoCommand::Column(Column::Date),
@@ -455,6 +460,7 @@ impl RepoView {
             RepoCommand::SyncSubmodules => t!("submodule.sync", locale = language),
             RepoCommand::PruneWorktrees => t!("worktree.prune.section", locale = language),
             RepoCommand::LargeFiles => t!("lfs.patterns.menu", locale = language),
+            RepoCommand::Hooks => t!("hook.window.menu", locale = language),
             RepoCommand::RefsPanel => t!("palette.refs_panel", locale = language),
             RepoCommand::Column(Column::Author) => t!("menu.view.author_column", locale = language),
             RepoCommand::Column(Column::Date) => t!("menu.view.date_column", locale = language),
@@ -586,6 +592,7 @@ impl RepoView {
             RepoCommand::SyncSubmodules => self.sync_submodules(cx),
             RepoCommand::PruneWorktrees => self.prune_worktrees(cx),
             RepoCommand::LargeFiles => self.ask_patterns(window, cx),
+            RepoCommand::Hooks => self.show_hooks(None, window, cx),
             RepoCommand::RefsPanel => self.toggle_refs_panel(cx),
             RepoCommand::Column(column) => self.toggle_column(*column, cx),
             RepoCommand::ShowAllRefs => self.show_all_refs(cx),

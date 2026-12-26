@@ -35,6 +35,8 @@ pub mod graph_cell;
 pub mod highlight;
 pub mod history_search;
 pub mod hook_cards;
+mod hooks_drawing;
+mod hooks_window;
 pub mod icons;
 pub mod identity_form;
 mod ignoring;
