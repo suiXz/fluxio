@@ -36,6 +36,10 @@ pub struct Settings {
     /// Applications files and folders are opened with; `None` until the user picks one.
     pub editor: Option<String>,
     pub terminal: Option<String>,
+    /// Applications that show diffs and conflicts, by the name git gives them: empty for none,
+    /// `None` until the user picks one.
+    pub diff_tool: Option<String>,
+    pub merge_tool: Option<String>,
     /// Program that acts on repositories; `None` until the user picks one.
     pub git: Option<PathBuf>,
     /// The first launch screen was shown and left.
@@ -105,6 +109,8 @@ impl Default for Settings {
             file_layout: FileLayout::default(),
             editor: None,
             terminal: None,
+            diff_tool: None,
+            merge_tool: None,
             git: None,
             welcomed: false,
             session: Session::default(),

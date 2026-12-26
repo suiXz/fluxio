@@ -95,6 +95,7 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::PatchDoesNotFit => t!("patch.problem.does_not_fit"),
         GitProblem::PatchOneByOne => t!("patch.problem.one_by_one"),
         GitProblem::PatchChangedSince => t!("patch.problem.changed_since"),
+        GitProblem::NotForMergeTool => t!("outside.not_for_tool"),
         GitProblem::PatchInConflict => t!("patch.export.in_conflict"),
         GitProblem::PatchNotText => t!("patch.export.not_text"),
         GitProblem::NothingToStash => t!("stash.files.nothing"),

@@ -21,6 +21,7 @@ use super::file_picks;
 use super::file_tree::{FilePlace, folder_row, indent, layout_switch};
 use super::file_versions::FileVersions;
 use super::icons;
+use super::outside::file_entry;
 use super::patch_export::entry;
 use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
@@ -612,6 +613,7 @@ pub(super) fn change_row(
     let name = name.to_owned();
     let (entity, menu_path) = (cx.entity().downgrade(), change.path.clone());
     let root = view.path().to_path_buf();
+    let shown = change.clone();
     div()
         .id(row.id)
         .test_support()
@@ -705,6 +707,10 @@ pub(super) fn change_row(
                 Some(versions) => versions.menu(menu, &entity).separator(),
                 None => menu,
             };
+            let outside = entity
+                .upgrade()
+                .and_then(|view| file_entry(view.read(cx), &entity, area, &shown, cx));
+            let menu = menu.when_some(outside, |menu, entry| menu.item(entry));
             let exported = menu_path.clone();
             let menu = menu.when(is_listed, |menu| {
                 menu.item(entry(&entity, move |view, window, cx| {

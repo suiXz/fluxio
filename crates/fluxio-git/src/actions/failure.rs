@@ -90,6 +90,8 @@ pub enum GitProblem {
     PatchOneByOne,
     /// Files that a patch changed are not as it left them any more.
     PatchChangedSince,
+    /// One side of the conflict has no file, or not a plain one: a merge tool has nothing to show.
+    NotForMergeTool,
     /// The branch to pull is not the current one any more.
     OtherBranch,
     /// Both the branch and the one it follows have commits of their own.

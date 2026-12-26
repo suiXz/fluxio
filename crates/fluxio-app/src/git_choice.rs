@@ -8,6 +8,7 @@ use gpui_kit::{App, AppContext, Global, PathPromptOptions, Task};
 use rust_i18n::t;
 
 use crate::settings::{Settings, change_settings, settings_dir};
+use crate::tool_choice::read_tools;
 
 type Find = Arc<dyn Fn(Option<&Path>) -> GitPrograms + Send + Sync>;
 type Check = Arc<dyn Fn(&Path) -> Option<GitProgram> + Send + Sync>;
@@ -58,6 +59,11 @@ impl KnownGits {
         self.found.as_ref()?.lfs.as_ref()
     }
 
+    /// What programs are given, once a search has ended.
+    pub(crate) fn env(&self) -> Option<TerminalEnv> {
+        self.found.as_ref().map(|found| found.env.clone())
+    }
+
     /// Whether a search has ended without any Git LFS.
     pub fn lacks_lfs(&self) -> bool {
         self.found.as_ref().is_some_and(|found| found.lfs.is_none())
@@ -100,7 +106,8 @@ pub fn search_again(cx: &mut App) {
             update(cx, |known| {
                 known.searching = false;
                 known.found = Some(found);
-            })
+            });
+            read_tools(cx);
         });
     })
     .detach();
@@ -141,6 +148,7 @@ pub fn ready_git(cx: &mut App) -> Task<Option<(GitProgram, TerminalEnv)>> {
         let found = task.await;
         cx.update(|cx| {
             update(cx, |known| known.found = Some(found));
+            read_tools(cx);
             ready(cx)
         })
     })

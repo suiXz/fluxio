@@ -13,5 +13,6 @@ pub mod open_with;
 pub mod pictures;
 pub mod settings;
 mod settings_file;
+pub mod tool_choice;
 pub mod ui;
 pub mod vault;

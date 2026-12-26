@@ -53,6 +53,8 @@ struct Notification {
     pop: Option<CommitId>,
     /// Offers to take back this line of `.gitignore`.
     rule: Option<(RuleChange, RuleKind)>,
+    /// Offers to open this file, still in conflict, in the merge tool again.
+    reopen: Option<String>,
     /// Offers to show the hooks of the repository.
     hooks: Option<Shown>,
     /// Offers to delete this local branch, still on this commit.
@@ -151,6 +153,7 @@ impl Notifications {
             submodules: None,
             pop: None,
             rule: None,
+            reopen: None,
             hooks: None,
             joined: None,
             left,
@@ -227,6 +230,22 @@ impl RepoView {
         self.notifications.push(title, Body::Text(text));
         if let Some(item) = self.notifications.items.last_mut() {
             item.hooks = Some(shown);
+            item.left = None;
+        }
+        cx.notify();
+    }
+
+    /// Says that a file is still in conflict, with a button to open it again.
+    pub(super) fn announce_reopening(
+        &mut self,
+        title: String,
+        text: String,
+        path: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.notifications.push(title, Body::Text(text));
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.reopen = Some(path);
             item.left = None;
         }
         cx.notify();
@@ -722,6 +741,7 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
     let id = item.id;
     let (mark, color) = match item.body {
         Body::Text(_) if item.hooks.is_some() => ("i", theme.link),
+        Body::Text(_) if item.reopen.is_some() => ("!", theme.danger),
         Body::Text(_) => ("✓", theme.success),
         Body::Failure(_) => ("!", theme.danger),
     };
@@ -820,6 +840,18 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
                 move |view, _, cx| {
                     view.close_notification(id, cx);
                     view.take_rule_back(change.clone(), kind, cx);
+                },
+            ))
+        }))
+        .children(item.reopen.clone().map(|path| {
+            button_row(button(
+                ("notification-reopen", id),
+                t!("outside.reopen"),
+                Look::Plain,
+                cx,
+                move |view, _, cx| {
+                    view.close_notification(id, cx);
+                    view.open_merge_outside(&path, cx);
                 },
             ))
         }))

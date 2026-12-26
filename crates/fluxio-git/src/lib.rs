@@ -9,6 +9,7 @@ mod convert;
 pub mod create;
 mod diff;
 pub mod discard;
+pub mod external_tools;
 mod files;
 mod history;
 pub mod hook_run;

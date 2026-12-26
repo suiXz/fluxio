@@ -5,11 +5,12 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::time::SystemTime;
 
+use fluxio_git::external_tools::{Tool, ToolKind};
 use gpui_kit::{App, Global, OperatingSystem, PathPromptOptions, SharedString};
 use rust_i18n::t;
 
 use crate::host::apps::{self, AppPlaces, ExternalApp, Launch};
-use crate::host::{System, home};
+use crate::host::{System, home, tools};
 use crate::settings::{Settings, change_settings, settings_dir};
 
 pub use crate::host::apps::AppKind;
@@ -79,6 +80,12 @@ impl OpenWith {
 fn known_apps(kind: AppKind, cx: &App) -> Vec<ExternalApp> {
     let open_with = cx.try_global::<OpenWith>();
     open_with.map_or_else(Vec::new, |open_with| open_with.known(kind))
+}
+
+/// The tools for diffs or conflicts found on this computer.
+pub(crate) fn known_tools(kind: ToolKind, cx: &App) -> Vec<Tool> {
+    let open_with = cx.try_global::<OpenWith>();
+    open_with.map_or_else(Vec::new, |open_with| tools::find(&open_with.places, kind))
 }
 
 /// An application picked by the user, if it is still there.

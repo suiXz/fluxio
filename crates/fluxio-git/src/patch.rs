@@ -240,7 +240,7 @@ impl Git {
     }
 
     /// Git leaves the new files out of a diff, unless the index names them: a copy of it does.
-    fn index_with_new_files(
+    pub(crate) fn index_with_new_files(
         &self,
         scratch: &Scratch,
         cancelled: &AtomicBool,
@@ -290,7 +290,7 @@ impl Git {
         }
     }
 
-    fn empty_tree(&self) -> String {
+    pub(crate) fn empty_tree(&self) -> String {
         // Its input is empty: this is the tree without any file.
         self.read(&["hash-object", "-t", "tree", "--stdin"])
             .unwrap_or_else(|| "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into())

@@ -10,6 +10,7 @@ use rust_i18n::t;
 
 use super::actions::{ToggleDiffWrap, ToggleWholeFile};
 use super::diff_view::{BUTTON_HEIGHT, BUTTON_TEXT, DiffDocument, DiffItem, SplitItem, Unfolded};
+use super::outside::diff_entry;
 use super::patch_export::entry;
 use super::repo_view::RepoView;
 use super::theme::skin;
@@ -182,11 +183,12 @@ pub(super) fn menu_button(view: &RepoView, cx: &Context<RepoView>) -> impl IntoE
         .ghost()
         .xsmall()
         .tooltip(t!("diff.display"))
-        .dropdown_menu(move |menu, _, _| {
+        .dropdown_menu(move |menu, _, cx| {
             menu.action_context(focus.clone())
                 .menu_with_check(t!("diff.wrap"), wrap, Box::new(ToggleDiffWrap))
                 .menu_with_check(t!("diff.whole_file"), whole, Box::new(ToggleWholeFile))
                 .separator()
+                .item(diff_entry(&entity, cx))
                 .item(entry(&entity, |view, window, cx| {
                     view.export_open_file(window, cx)
                 }))
