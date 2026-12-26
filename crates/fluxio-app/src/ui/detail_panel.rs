@@ -22,6 +22,7 @@ use super::icons;
 use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
 use super::signing_form::short_id;
+use super::stash_files;
 use super::theme::{muted_on, selection, skin};
 use super::working::small_button;
 use super::{PANEL_PADDING, scrolling, selection_panel, working, zoomed};
@@ -251,6 +252,15 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 .child(changes_summary(&details.changes)),
         );
     panel
+        .when(is_stash, |panel| {
+            panel.child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(t!("stash.take.text")),
+            )
+        })
+        .children(stash_files::take_chosen(view, cx).map(|button| div().flex().child(button)))
         .child(file_list(view, details.changes.len(), cx))
         .into_any_element()
 }
@@ -500,13 +510,15 @@ fn file_row(view: &RepoView, i: usize, index: usize, cx: &mut Context<RepoView>)
     let row = FileRow {
         id: ("detail-file", i).into(),
         has_history: true,
-        button: found,
+        button: found.or_else(|| stash_files::take_button(view, i, &change.path, cx)),
         area: None,
-        chosen: false,
+        chosen: view.is_picked_in_stash(&change.path),
         versions: view.listed_versions(change),
     };
-    change_row(view, row, change, cx, move |view, _, window, cx| {
-        view.open_diff(path.clone(), window, cx)
+    change_row(view, row, change, cx, move |view, keys, window, cx| {
+        if !keys.secondary(cx) || !view.pick_in_stash(&path, cx) {
+            view.open_diff(path.clone(), window, cx)
+        }
     })
 }
 

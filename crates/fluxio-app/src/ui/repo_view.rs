@@ -42,6 +42,7 @@ use super::history_search::{self, LastSearch, SearchUi};
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
 use super::reflog_panel::ReflogPanel;
+use super::stash_files::StashPicks;
 use super::theme::skin;
 use super::undo::{LastAction, MessageMove, Undone};
 use super::working::Working;
@@ -116,6 +117,7 @@ pub struct RepoView {
     /// The commits chosen with the selected one.
     pub(super) selection: Selection,
     pub(super) working: Working,
+    pub(super) stash_picks: StashPicks,
     /// The last stash renamed: its old commit, then the new one, which stays selected.
     pub(super) renamed_stash: Option<(CommitId, CommitId)>,
     pub(super) form: CommitForm,
@@ -315,6 +317,7 @@ impl RepoView {
             selected: None,
             selection: Selection::default(),
             working: Working::default(),
+            stash_picks: StashPicks::default(),
             renamed_stash: None,
             form,
             fill_form: None,

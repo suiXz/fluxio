@@ -246,6 +246,11 @@ pub enum GitAction {
     StashDrop {
         stash: CommitId,
     },
+    /// Merges files of a stash with the ones on disk; the stash stays.
+    TakeFromStash {
+        stash: CommitId,
+        paths: Vec<String>,
+    },
     /// Gives a stash another name; it keeps its place in the list.
     RenameStash {
         stash: CommitId,

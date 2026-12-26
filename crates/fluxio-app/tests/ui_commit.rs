@@ -11,7 +11,9 @@ use fluxio_app::ui::repo_view::RepoView;
 use fluxio_git::GixRepository;
 use fluxio_git::programs::{GitProgram, GitPrograms};
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
-use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext};
+use gpui_kit::{
+    AnyWindowHandle, AppContext, ElementId, Entity, Modifiers, MouseButton, TestAppContext,
+};
 
 struct Fixture {
     dir: tempfile::TempDir,
@@ -429,6 +431,50 @@ fn a_stash_is_renamed_and_shown_under_its_name(cx: &mut TestAppContext) {
         .unwrap();
     fixture.press(cx, "enter");
     assert_eq!(names(cx), ["last", "three", "two bis"]);
+}
+
+#[gpui_kit::test]
+fn files_are_taken_from_a_stash_that_stays(cx: &mut TestAppContext) {
+    let fixture = open(cx, |demo| {
+        git(demo, &["stash", "clear"]);
+        edit(demo);
+        std::fs::write(demo.join("other.txt"), "other\n").unwrap();
+        git(demo, &["stash", "push", "-q", "-u", "-m", "kept"]);
+        std::fs::write(demo.join("README.md"), "mine\n").unwrap();
+    });
+    fixture.click(cx, "ref:stash@{0}");
+    // README.md has changes: they go to a stash first.
+    fixture.click(cx, ("take-from-stash", 0usize));
+    let title = fixture.label(cx, "prompt-title");
+    let expected = "README.md already has changes in progress";
+    assert_eq!(title.as_deref(), Some(expected));
+    fixture.click(cx, "prompt-confirm");
+    let readme = std::fs::read_to_string(fixture.demo.join("README.md")).unwrap();
+    assert_eq!(readme, "changed\n");
+    assert_eq!(fixture.status(), [" M README.md"]);
+    assert_eq!(fixture.stashes().len(), 2);
+    let taken = fixture.label(cx, ("taken-from-stash", 0usize));
+    assert_eq!(taken.as_deref(), Some("✓ taken"));
+
+    let pick = |cx: &mut TestAppContext, row: usize| {
+        cx.update_window(fixture.handle, |_, window, cx| {
+            window.render_frame(cx);
+            let keys = Modifiers::secondary_key(cx);
+            window.change_modifiers(keys, cx);
+            window.click(("detail-file", row), cx);
+            window.change_modifiers(Modifiers::default(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    pick(cx, 1);
+    pick(cx, 2);
+    let button = fixture.label(cx, "take-chosen-from-stash");
+    assert_eq!(button.as_deref(), Some("Take 2 files"));
+    fixture.click(cx, "take-chosen-from-stash");
+    let status = fixture.status();
+    assert_eq!(status, [" M README.md", "?? new.txt", "?? other.txt"]);
+    assert_eq!(fixture.label(cx, "take-chosen-from-stash"), None);
 }
 
 #[gpui_kit::test]

@@ -269,7 +269,9 @@ impl GitAction {
             GitAction::Amend { message: _, head } => {
                 Facts::default().ids([head]).seen(Seen::Head(head))
             }
-            GitAction::StashApply { stash } | GitAction::StashPop { stash } => {
+            GitAction::StashApply { stash }
+            | GitAction::TakeFromStash { stash, paths: _ }
+            | GitAction::StashPop { stash } => {
                 Facts::default().ids([stash]).conflicts(Conflicts::Files)
             }
             GitAction::StashDrop { stash }

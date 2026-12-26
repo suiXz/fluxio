@@ -79,6 +79,7 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::StashGone => t!("stash.gone"),
         GitProblem::ChangedHere(_) => t!("version.changed"),
         GitProblem::NotInCommit(_) => t!("version.not_in_commit"),
+        GitProblem::AlreadyThere(_) => t!("stash.take.already_there"),
         GitProblem::NameTaken(_) => t!("version.name_taken"),
         GitProblem::NothingToStash => t!("stash.files.nothing"),
         GitProblem::CannotStash(_) => t!("stash.files.refused"),
