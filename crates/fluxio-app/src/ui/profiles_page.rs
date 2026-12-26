@@ -556,7 +556,14 @@ fn folders_row(profile: &Profile, cx: &mut Context<ProfilesPage>) -> AnyElement 
             .flex()
             .items_center()
             .gap_2()
-            .child(name)
+            // A long name leaves the buttons in view.
+            .child(
+                div()
+                    .max_w(zoomed(280.))
+                    .truncate()
+                    .text_ellipsis_start()
+                    .child(name),
+            )
             .child(
                 div()
                     .id(("profile-detach", i))
