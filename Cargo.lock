@@ -2089,6 +2089,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "fluxio-update"
+version = "0.27.0"
+dependencies = [
+ "base64 0.22.1",
+ "fluxio-testkit",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7273,6 +7287,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "encoding_rs",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "h2",

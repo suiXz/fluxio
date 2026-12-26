@@ -1,0 +1,25 @@
+[package]
+name = "fluxio-update"
+version = "0.27.0"
+description = "Finds the next version of Fluxio, downloads it and checks that it is the one that was published."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+base64 = "0.22.1"
+# With the certificates of the system: a company may add its own.
+reqwest = { version = "0.12.28", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
+ring = "0.17"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2"
+
+[dev-dependencies]
+fluxio-testkit.workspace = true
+tempfile = "3.27.0"
+
+[lints]
+workspace = true
