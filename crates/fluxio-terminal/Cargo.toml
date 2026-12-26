@@ -1,0 +1,22 @@
+[package]
+name = "fluxio-terminal"
+version = "0.26.0"
+description = "The terminal of Fluxio: runs a shell and keeps its screen, without drawing it."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+alacritty_terminal = "0.26.0"
+portable-pty = "0.9.0"
+
+[target.'cfg(windows)'.dependencies]
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

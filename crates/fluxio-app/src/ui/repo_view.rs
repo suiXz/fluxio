@@ -56,6 +56,7 @@ use super::on_demand::{self, Receiving};
 use super::profile::RepoProfile;
 use super::reflog_panel::ReflogPanel;
 use super::stash_files::StashPicks;
+use super::terminal_panel::{self, TerminalPanel};
 use super::theme::skin;
 use super::undo::{LastAction, MessageMove, Undone};
 use super::working::Working;
@@ -268,6 +269,7 @@ pub struct RepoView {
     pub(super) history: Option<FileHistory>,
     pub(super) _history_load: Option<Task<()>>,
     pub(super) reflog: Option<ReflogPanel>,
+    pub(super) terminal: TerminalPanel,
     pub(super) _reflog_load: Option<Task<()>>,
     pub(super) _reflog_commit_load: Option<Task<()>>,
     /// Reads what a branch put back would change.
@@ -396,6 +398,7 @@ impl RepoView {
             settings_dir: settings_dir.to_path_buf(),
             columns: settings.columns,
             column_widths: settings.column_widths,
+            terminal: TerminalPanel::new(&settings),
             resizing: None,
             list_width: None,
             diff_layout: settings.diff_layout,
@@ -618,6 +621,11 @@ impl RepoView {
     }
 
     /// Whether git waits for the user.
+    /// Whether there is no graph to show.
+    pub(super) fn is_blank(&self) -> bool {
+        self.snapshot().is_none_or(is_blank)
+    }
+
     pub fn is_asking(&self) -> bool {
         self.ask.is_some()
     }
@@ -1702,6 +1710,11 @@ impl RepoView {
     }
 }
 
+/// Whether a repository has nothing to show yet.
+fn is_blank(snapshot: &RepoSnapshot) -> bool {
+    snapshot.commits.is_empty() && !snapshot.has_working()
+}
+
 impl Render for RepoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_zoom(window);
@@ -1738,9 +1751,7 @@ impl Render for RepoView {
                 t!("status.load_error", error = err).into_owned(),
             )
             .into_any_element(),
-            (LoadState::Ready, Some(snapshot))
-                if snapshot.commits.is_empty() && !snapshot.has_working() =>
-            {
+            (LoadState::Ready, Some(snapshot)) if is_blank(snapshot) => {
                 let add = branch_actions::button(
                     "empty-add-remote",
                     t!("remote.add.menu"),
@@ -1825,6 +1836,12 @@ impl Render for RepoView {
                     .size_full()
                     .child(center)
                     .children(notifications.take());
+                let center = div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().flex_1().min_h_0().child(center))
+                    .children(terminal_panel::render(self, cx));
                 let look = skin(cx);
                 let gutter = zoomed(look.gutter);
                 // The panel is a card laid on the pane.
@@ -1926,6 +1943,7 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_fold_folder))
                     .on_action(cx.listener(Self::on_unfold_folder))
                     .on_action(cx.listener(Self::on_show_reflog))
+                    .on_action(cx.listener(Self::on_toggle_terminal))
                     .on_action(cx.listener(Self::on_show_hooks))
                     .on_action(cx.listener(Self::on_show_flow))
                     .on_action(cx.listener(Self::on_show_template))

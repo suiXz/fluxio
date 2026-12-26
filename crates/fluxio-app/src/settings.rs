@@ -27,6 +27,8 @@ pub struct Settings {
     pub zoom: f32,
     pub columns: Columns,
     pub column_widths: ColumnWidths,
+    /// Height of the terminal; `None` until the user changes it.
+    pub terminal_height: Option<f32>,
     pub language: Language,
     pub appearance: Appearance,
     pub theme: SkinName,
@@ -118,6 +120,7 @@ impl Default for Settings {
             zoom: 1.0,
             columns: Columns::default(),
             column_widths: ColumnWidths::default(),
+            terminal_height: None,
             language: Language::default(),
             appearance: Appearance::default(),
             theme: SkinName::default(),

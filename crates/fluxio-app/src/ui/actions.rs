@@ -1,4 +1,4 @@
-use gpui_kit::component::input::{Copy, SelectAll};
+use gpui_kit::component::input::{Copy, Paste, SelectAll};
 use gpui_kit::{Action, App, Menu, MenuItem, actions};
 use rust_i18n::t;
 
@@ -57,6 +57,7 @@ actions!(
         ShowFlow,
         ShowTemplate,
         OpenPatch,
+        ToggleTerminal,
         TogglePalette,
         ToggleMenu
     ]
@@ -102,6 +103,9 @@ pub const FILE_EDITOR: &str = "FileEditor";
 pub const COMMIT_FORM: &str = "CommitForm";
 /// Key context of the diff and the blame, whose text can be selected.
 pub const CODE_VIEW: &str = "CodeView";
+
+/// Key context of the terminal: what the shell takes never comes here.
+pub const TERMINAL: &str = "Terminal";
 
 /// Key context of a window over the workspace.
 pub const DIALOG: &str = "Dialog";
@@ -171,9 +175,24 @@ pub fn bind_keys(cx: &mut App) {
         shortcut("right", UnfoldFolder, Some(COMMIT_LIST), cx),
         shortcut("secondary-c", Copy, Some(CODE_VIEW), cx),
         shortcut("secondary-a", SelectAll, Some(CODE_VIEW), cx),
+        shortcut("ctrl-`", ToggleTerminal, Some(REPO_VIEW), cx),
+    ]);
+    // Elsewhere Ctrl with a letter is for the shell.
+    let (copy, paste, all) = match mac {
+        true => ("cmd-c", "cmd-v", "cmd-a"),
+        false => ("ctrl-shift-c", "ctrl-shift-v", "ctrl-shift-a"),
+    };
+    cx.bind_keys([
+        shortcut(copy, Copy, Some(TERMINAL), cx),
+        shortcut(paste, Paste, Some(TERMINAL), cx),
+        shortcut(all, SelectAll, Some(TERMINAL), cx),
     ]);
     if !mac {
-        cx.bind_keys([shortcut("f10", ToggleMenu, None, cx)]);
+        cx.bind_keys([
+            shortcut("f10", ToggleMenu, None, cx),
+            // The same key on an AZERTY keyboard, where "`" needs AltGr.
+            shortcut("ctrl-²", ToggleTerminal, Some(REPO_VIEW), cx),
+        ]);
     }
     for (digit, on_mac, on_pc, tab) in TAB_KEYS {
         let azerty = if mac { on_mac } else { on_pc };
@@ -229,6 +248,8 @@ pub fn install_menus(cx: &mut App) {
             MenuItem::action(t!("menu.view.zoom_out"), ZoomOut),
             MenuItem::separator(),
             MenuItem::action(t!("menu.view.actual_size"), ZoomReset),
+            MenuItem::separator(),
+            MenuItem::action(t!("terminal.menu"), ToggleTerminal),
             MenuItem::separator(),
             MenuItem::action(t!("menu.view.author_column"), ToggleAuthorColumn),
             MenuItem::action(t!("menu.view.date_column"), ToggleDateColumn),

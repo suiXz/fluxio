@@ -411,7 +411,9 @@ fn progress_line(search: &SearchUi, cx: &Context<RepoView>) -> Option<AnyElement
     Some(line.into_any_element())
 }
 
-fn tip(text: SharedString) -> impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView {
+pub(super) fn tip(
+    text: SharedString,
+) -> impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView {
     move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
 }
 

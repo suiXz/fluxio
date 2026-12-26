@@ -28,7 +28,8 @@ icon_assets!(
         Menu,
         BadgeCheck,
         BadgeX,
-        Pin
+        Pin,
+        SquareTerminal
     ]
 );
 
@@ -60,6 +61,7 @@ pub const PUSH: IconName = IconName::ArrowUpFromLine;
 pub const FILE: IconName = IconName::File;
 pub const SIGNED: IconName = IconName::BadgeCheck;
 pub const BAD_SIGNATURE: IconName = IconName::BadgeX;
+pub const TERMINAL: IconName = IconName::SquareTerminal;
 pub const TAG: IconName = IconName::Tag;
 pub const BRANCH: IconName = IconName::GitBranch;
 pub const STASH_PUSH: IconName = IconName::Archive;
