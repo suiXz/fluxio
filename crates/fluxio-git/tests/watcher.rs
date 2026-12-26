@@ -81,6 +81,8 @@ fn staging_a_file_changes_the_files_not_the_history() {
     std::fs::write(dir.path().join("file.txt"), "hello\n").unwrap();
     let repo = GixRepository::open(dir.path()).unwrap();
     let (_watcher, rx) = watch(&repo);
+    // macOS may still report the first commit.
+    settle(&rx);
     git(dir.path(), &["add", "file.txt"]);
     let first = rx.recv_timeout(Duration::from_secs(5));
     assert_eq!(first, Ok(RepoChange::Files));
