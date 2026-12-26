@@ -12,6 +12,7 @@ use rust_i18n::t;
 use super::actions::{ExtendDown, ExtendUp};
 use super::file_tree::FilePlace;
 use super::ignoring;
+use super::patch_export::entry;
 use super::repo_view::RepoView;
 use super::theme::{selection, skin};
 use super::working::{files_label, index_action, small_button};
@@ -81,7 +82,7 @@ impl RepoView {
     }
 
     /// What a menu opened on `path` acts on: the chosen files when it is one of several.
-    fn files_from(&self, area: ChangeArea, path: &str) -> Vec<&FileChange> {
+    pub(super) fn files_from(&self, area: ChangeArea, path: &str) -> Vec<&FileChange> {
         let chosen = self.chosen_files(area);
         if chosen.len() > 1 && chosen.iter().any(|file| file.path == path) {
             return chosen;
@@ -359,6 +360,14 @@ pub(super) fn menu(
             })
             .disabled(!can_stash),
         );
+    let (chosen, settled) = (path.to_owned(), files.iter());
+    let settled = settled
+        .clone()
+        .all(|file| file.status != ChangeStatus::Conflicted);
+    let export = entry(entity, move |view, window, cx| {
+        view.export_files_of(area, &chosen, window, cx)
+    });
+    let menu = menu.item(export.disabled(!settled));
     let menu = menu.when(trackable, |menu| {
         let label = t!("lfs.track.menu").into_owned();
         menu.item(item(label, |view, _, path, window, cx| {

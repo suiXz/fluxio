@@ -15,6 +15,7 @@ use super::column_resize::{HANDLE, handle, measure, tracker};
 use super::graph_cell::{CellContent, NodeStyle, graph_cell};
 use super::icons;
 use super::notifications::home_path;
+use super::patch_export::commit_export;
 use super::picking::{PickEntry, pick_menu};
 use super::ref_commands::{is_branch, ref_menu};
 use super::refs_panel::stash_entries;
@@ -365,7 +366,7 @@ fn commit_menu(
     create_branch: (WeakEntity<RepoView>, CommitId),
     is_head: bool,
     stash: Option<GitRef>,
-    compare: (WeakEntity<RepoView>, usize, Option<String>),
+    compare: (WeakEntity<RepoView>, usize, Option<String>, bool),
     picks: Vec<PickEntry>,
 ) -> PopupMenu {
     let copy = |label: SharedString, text: &str| {
@@ -401,6 +402,7 @@ fn commit_menu(
                 }),
             );
     }
+    let is_stash = stash.is_some();
     menu = match stash {
         Some(stash) => stash_entries(menu.separator(), &stash, &view),
         None => {
@@ -430,7 +432,7 @@ fn commit_menu(
                 )
         }
     };
-    let (entity, row, name) = compare;
+    let (entity, row, name, is_merge) = compare;
     let now = entity.clone();
     menu = menu
         .separator()
@@ -439,6 +441,9 @@ fn commit_menu(
                 let _ = now.update(cx, |view, cx| view.compare_row_with_now(row, cx));
             }),
         );
+    if !is_stash {
+        menu = menu.item(commit_export(&entity, is_merge));
+    }
     if let Some(name) = name {
         menu = menu.item(
             PopupMenuItem::new(t!("commit_menu.compare_with", name = name)).on_click(
@@ -587,6 +592,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
     };
     let id = commit.id.clone();
     let is_head = snapshot.head.target() == Some(&commit.id);
+    let is_merge = commit.parents.len() > 1;
     let mut stashes = snapshot.refs.iter().filter(|r| r.kind == RefKind::Stash);
     let stash = stashes.find(|r| r.target == commit.id).cloned();
     let columns = view.columns();
@@ -692,7 +698,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             let selected_before = entity
                 .upgrade()
                 .and_then(|view| view.read(cx).compare_base_label());
-            let compare = (entity.clone(), row, selected_before);
+            let compare = (entity.clone(), row, selected_before, is_merge);
             let picks = match (&stash, entity.upgrade()) {
                 (None, Some(view)) => view.read(cx).pick_entries(&id),
                 _ => Vec::new(),

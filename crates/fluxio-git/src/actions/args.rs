@@ -263,12 +263,13 @@ impl GitAction {
             // Followed by the remote and the ids, a part at a time.
             GitAction::SendLargeFiles { .. } => vec!["lfs", "push", "--object-id"],
             // Several commands: see `discard.rs`, `rename_stash.rs`, `take_from_stash.rs`,
-            // `save_copy.rs`.
+            // `save_copy.rs`, `patch.rs`.
             GitAction::Discard { .. }
             | GitAction::DiscardLines { .. }
             | GitAction::RenameStash { .. }
             | GitAction::TakeFromStash { .. }
             | GitAction::SaveCopy { .. }
+            | GitAction::ExportPatch { .. }
             | GitAction::BringBack { .. } => Vec::new(),
             GitAction::PullLargeFiles => vec!["lfs", "pull"],
             GitAction::DownloadLargeFile { .. } => vec!["lfs", "smudge", "--"],

@@ -68,7 +68,7 @@ impl FileVersions {
 }
 
 /// A greyed entry with its reason.
-fn refused(label: String, reason: String) -> PopupMenuItem {
+pub(super) fn refused(label: String, reason: String) -> PopupMenuItem {
     let spoken = format!("{label} — {reason}");
     let item = PopupMenuItem::element(move |_, cx| {
         div()

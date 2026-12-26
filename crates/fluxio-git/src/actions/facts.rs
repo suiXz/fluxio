@@ -1,8 +1,9 @@
 //! What each git action is and holds, for whoever checks it, runs it or shows it.
 
-use fluxio_core::{CommitId, OperationKind};
+use fluxio_core::{CommitId, DiffSource, OperationKind};
 
 use super::{GitAction, MergeMode, PullMode, WorktreeTarget};
+use crate::patch::PatchOf;
 
 /// What Fluxio has to know about an action, besides how to run it.
 #[derive(Default)]
@@ -266,6 +267,15 @@ impl GitAction {
                 paths: _,
                 replace: _,
             } => Facts::default().ids([commit]),
+            GitAction::ExportPatch { what, to: _ } => Facts::default().ids(match what {
+                PatchOf::Commits(commits) => commits.iter().collect(),
+                PatchOf::Files { source, .. } => match source {
+                    DiffSource::Commit(id) | DiffSource::Now { from: id, .. } => vec![id],
+                    DiffSource::Between(base, target) => vec![base, target],
+                    DiffSource::Working(_) => Vec::new(),
+                },
+                PatchOf::Uncommitted { .. } => Vec::new(),
+            }),
             GitAction::SaveCopy {
                 commit,
                 path: _,

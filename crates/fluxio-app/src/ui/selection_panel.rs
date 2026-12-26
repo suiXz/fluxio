@@ -13,6 +13,7 @@ use rust_i18n::t;
 
 use super::actions::{ExtendDown, ExtendUp};
 use super::branch_actions::{Look, button};
+use super::patch_export::commit_export;
 use super::picking::{Pick, PickEntry, pick_menu};
 use super::repo_view::RepoView;
 use super::theme::skin;
@@ -387,6 +388,8 @@ pub(super) fn selection_menu(
         .item(copy_shas)
         .item(copy(copy_summaries.into(), summaries));
     let menu = pick_menu(menu, entries, view);
+    let merge = commits.iter().any(|commit| commit.parents.len() > 1);
+    let menu = menu.separator().item(commit_export(view, merge));
     if count != 2 {
         return menu;
     }

@@ -8,6 +8,7 @@ use fluxio_core::OperationKind;
 use fluxio_core::{CommitId, GitRef, PushTarget, RefKind};
 use fluxio_git::actions::{GitAction, GitFailure, GitProblem, MergeMode, PullMode};
 use fluxio_git::hook_run::{FailedHook, HookTrouble};
+use fluxio_git::patch::PatchTo;
 use fluxio_git::rules::RuleChange;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
@@ -527,6 +528,11 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::StashPush { message, .. } => (t!("stash.push.done"), first_line(message)),
         GitAction::StashApply { .. } => (t!("stash.apply.done"), String::new()),
         GitAction::StashPop { .. } => (t!("stash.pop.done"), String::new()),
+        GitAction::ExportPatch { to, .. } => match to {
+            PatchTo::File(file) => (t!("patch.export.saved"), home_path(file)),
+            PatchTo::Folder(folder) => (t!("patch.export.saved_all"), home_path(folder)),
+            PatchTo::Clipboard => (t!("patch.export.copied"), String::new()),
+        },
         GitAction::SaveCopy { to, .. } => (t!("version.save.done"), home_path(to)),
         GitAction::TakeFromStash { paths, .. } => return Some(taken_message(paths)),
         GitAction::RenameStash { name, .. } => (t!("stash.rename.done"), name.clone()),

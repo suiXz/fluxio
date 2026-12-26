@@ -706,7 +706,7 @@ impl RepoView {
     }
 
     /// The versions that the files listed for a commit, or a comparison, are between.
-    fn listed_source(&self) -> Option<DiffSource> {
+    pub(super) fn listed_source(&self) -> Option<DiffSource> {
         Some(match &self.comparison {
             Some(comparison) => comparison.source()?,
             None => DiffSource::Commit(self.selected_commit_id()?),

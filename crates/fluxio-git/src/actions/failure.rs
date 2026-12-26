@@ -76,6 +76,10 @@ pub enum GitProblem {
     NameTaken(Vec<String>),
     /// The files are in the stash, but what was staged of them still is.
     StashedButStaged,
+    /// Files in conflict have no version to put in a patch.
+    PatchInConflict,
+    /// A patch has bytes that are not text: the clipboard would change them.
+    PatchNotText,
     /// The branch to pull is not the current one any more.
     OtherBranch,
     /// Both the branch and the one it follows have commits of their own.

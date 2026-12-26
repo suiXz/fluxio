@@ -33,6 +33,7 @@ pub use submodule::SubmoduleWork;
 pub use worktree::WorktreeTarget;
 
 use crate::discard::{Discarded, DiscardedPart};
+use crate::patch::{PatchOf, PatchTo};
 use crate::reset::{Followed, Kept, ResetMode};
 
 /// A version of a file in conflict, as git numbers them.
@@ -252,6 +253,11 @@ pub enum GitAction {
     TakeFromStash {
         stash: CommitId,
         paths: Vec<String>,
+    },
+    /// Writes changes in a patch.
+    ExportPatch {
+        what: PatchOf,
+        to: PatchTo,
     },
     /// Writes a file of a commit somewhere else, as a checkout would.
     SaveCopy {

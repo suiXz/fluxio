@@ -24,6 +24,7 @@ pub mod message_template;
 mod now;
 mod operation;
 mod partial_stash;
+pub mod patch;
 mod process;
 pub mod programs;
 mod rebase;

@@ -34,7 +34,7 @@ impl Git {
     }
 
     /// Runs an action, and says better what git says of a server it could not use.
-    pub(super) fn told<T>(
+    pub(crate) fn told<T>(
         &self,
         action: &GitAction,
         run: impl FnOnce(&Git) -> Result<T, GitFailure>,
@@ -136,6 +136,7 @@ impl Git {
             GitAction::Discard { changed, new, .. } => self.discard(changed, new, cancelled),
             GitAction::DiscardLines { path, content, .. } => self.discard_lines(path, content),
             GitAction::RenameStash { stash, name } => self.rename_stash(stash, name),
+            GitAction::ExportPatch { what, to } => self.export_patch(what, to, cancelled).map(drop),
             GitAction::SaveCopy { commit, path, to } => self.save_copy(commit, path, to),
             GitAction::TakeFromStash { stash, paths } => {
                 self.take_from_stash(action, stash, paths, cancelled)
