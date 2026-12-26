@@ -5,10 +5,12 @@ mod common;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use common::{choose_in_menu, git, make_demo, open_repo, resize, with_git};
+use common::{choose_in_menu, git, make_demo, open_repo, resize};
+use fluxio_app::git_choice::GitSearch;
 use fluxio_app::ui::actions::{CloseOverlay, ShowHooks};
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_git::GixRepository;
+use fluxio_git::programs::{GitProgram, GitPrograms};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
 
@@ -38,7 +40,20 @@ fn open(cx: &mut TestAppContext, hooks: &[(&str, &str)]) -> Fixture {
     }
     let reader = Arc::new(GixRepository::open(&demo).unwrap());
     let (handle, view) = open_repo(cx, reader, &demo, &dir.path().join("settings"));
-    cx.update(with_git);
+    let program = GitProgram {
+        path: "git".into(),
+        version: "2.40.1".into(),
+    };
+    let programs = GitPrograms {
+        programs: vec![program],
+        ..Default::default()
+    };
+    cx.update(|cx| {
+        cx.set_global(GitSearch {
+            find: Arc::new(move |_| programs.clone()),
+            check: Arc::new(|_| None),
+        })
+    });
     cx.update(fluxio_app::git_choice::search_again);
     resize(cx, handle, 1200., 900.);
     cx.run_until_parked();
@@ -219,7 +234,8 @@ fn the_window_says_how_a_hook_last_ended(cx: &mut TestAppContext) {
     cx.update(|cx| fixture.view.update(cx, |view, cx| view.select_working(cx)));
     cx.run_until_parked();
     choose_in_menu(cx, fixture.handle, "commit-menu", "Git Hooks…");
-    assert_eq!(fixture.label(cx, "hook-last"), None);
+    let last = fixture.label(cx, "hook-last").unwrap();
+    assert!(last.starts_with("Has not run"), "{last}");
     fixture.click(cx, "hooks-close");
     let message = "Work".into();
     let action = fluxio_git::actions::GitAction::Commit { message };
@@ -232,4 +248,83 @@ fn the_window_says_how_a_hook_last_ended(cx: &mut TestAppContext) {
     fixture.click(cx, ("notification-hook-file", 1usize));
     let last = fixture.label(cx, "hook-last").unwrap();
     assert!(last.starts_with("Last run: just now, failed in "), "{last}");
+}
+
+#[gpui_kit::test]
+fn a_hook_is_added_from_a_template(cx: &mut TestAppContext) {
+    let lfs = "#!/bin/sh\ngit lfs pre-push \"$@\"\n";
+    let fixture = open(cx, &[("pre-commit", CHECK), ("pre-push", lfs)]);
+    fixture.show(cx);
+    fixture.click(cx, "hook-add");
+    // The first moment without a hook.
+    let script = fixture.label(cx, "hook-script").unwrap();
+    assert!(script.contains("types="), "{script}");
+    fixture.click(cx, ("hook-moment-choice", 0usize));
+    let note = fixture.label(cx, "hook-room").unwrap();
+    assert!(note.starts_with("A hook is already there."), "{note}");
+    fixture.click(cx, ("hook-template", 1usize));
+    let script = fixture.label(cx, "hook-script").unwrap();
+    assert!(script.contains("protected=") && script.ends_with("\n\ncargo fmt --check\n"));
+    fixture.click(cx, ("hook-moment-choice", 2usize));
+    let script = fixture.label(cx, "hook-script").unwrap();
+    assert!(
+        script.ends_with("\n\ngit lfs pre-push \"$@\"\n"),
+        "{script}"
+    );
+    fixture.click(cx, "hook-add-confirm");
+    assert_eq!(fixture.read("pre-push"), Some(script));
+    let row = fixture.row(cx, 1);
+    assert_eq!(row.as_deref(), Some("Before a push, pre-push, On"));
+    let title = fixture.label(cx, "hook-moment");
+    assert_eq!(title.as_deref(), Some("Before a push"));
+    assert!(fixture.label(cx, "hook-added").is_some());
+}
+
+#[gpui_kit::test]
+fn the_less_usual_moments_can_be_chosen(cx: &mut TestAppContext) {
+    let fixture = open(cx, &[]);
+    fixture.show(cx);
+    fixture.click(cx, "hook-add");
+    fixture.click(cx, ("hook-moment-choice", 5usize));
+    fixture.click(cx, ("hook-moment-choice", 3usize));
+    let script = fixture.label(cx, "hook-script");
+    assert_eq!(script.as_deref(), Some("#!/bin/sh\n"));
+    // Nothing was typed: nothing is asked.
+    fixture.click(cx, "hooks-close");
+    assert_eq!(fixture.label(cx, "hooks-window"), None);
+    fixture.show(cx);
+    fixture.click(cx, "hook-add");
+    fixture.click(cx, "hook-add-cancel");
+    assert!(fixture.label(cx, "hooks-none").is_some());
+}
+
+#[gpui_kit::test]
+fn nothing_is_added_to_a_hook_that_is_no_shell_script(cx: &mut TestAppContext) {
+    let script = "#!/usr/bin/env python3\n";
+    let fixture = open(cx, &[("pre-commit", script)]);
+    fixture.show(cx);
+    fixture.click(cx, "hook-add");
+    fixture.click(cx, ("hook-moment-choice", 0usize));
+    fixture.click(cx, "hook-add-confirm");
+    assert_eq!(fixture.read("pre-commit").as_deref(), Some(script));
+}
+
+#[gpui_kit::test]
+fn a_hook_is_tried_from_the_window(cx: &mut TestAppContext) {
+    let hooks = [
+        ("pre-commit", "#!/bin/sh\nexit 0\n"),
+        ("commit-msg", "#!/bin/sh\necho bad title; exit 1\n"),
+    ];
+    let fixture = open(cx, &hooks);
+    fixture.show(cx);
+    fixture.click(cx, "hook-try");
+    let said = fixture.label(cx, "hook-tried").unwrap();
+    assert!(said.starts_with("Went well in "), "{said}");
+    fixture.click(cx, ("hook-row", 1usize));
+    assert_eq!(fixture.label(cx, "hook-tried"), None);
+    fixture.click(cx, "hook-try");
+    let wrote = fixture.label(cx, "hook-tried-output");
+    assert_eq!(wrote.as_deref(), Some("bad title"));
+    let last = fixture.label(cx, ("hook-row", 0usize));
+    assert!(last.is_some());
 }

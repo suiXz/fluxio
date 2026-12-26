@@ -43,6 +43,7 @@ mod take_version;
 pub mod three_way;
 mod track;
 mod tracking;
+pub mod try_hook;
 mod walk;
 mod watched_folders;
 mod watcher;

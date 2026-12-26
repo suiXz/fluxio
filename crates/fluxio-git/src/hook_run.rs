@@ -258,7 +258,7 @@ pub(crate) fn followed<T>(
 }
 
 /// Git may write there the address of a server with its password.
-fn private_folder() -> Option<PathBuf> {
+pub(crate) fn private_folder() -> Option<PathBuf> {
     let mut name = [0; 16];
     getrandom::fill(&mut name).ok()?;
     let name = format!("fluxio-hooks-{:032x}", u128::from_ne_bytes(name));
