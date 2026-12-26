@@ -670,6 +670,32 @@ fn a_commit_given_up_changes_nothing_and_says_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_commit_that_cannot_be_signed_can_do_without(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let main = f.root.join("main");
+    for (key, value) in [
+        ("user.name", "Dana"),
+        ("user.email", "dana@example.test"),
+        ("commit.gpgSign", "true"),
+        ("gpg.format", "ssh"),
+        ("user.signingKey", "/nowhere/id_test.pub"),
+    ] {
+        git(&main, &["config", key, value]);
+    }
+    std::fs::write(main.join("a.txt"), "a\n").unwrap();
+    git(&main, &["add", "-A"]);
+    let message = "without".to_owned();
+    f.run(cx, GitAction::Commit { message });
+    let said = "The signing key /nowhere/id_test.pub cannot be found. Choose another one.";
+    assert_eq!(f.label(cx, text(0)), said);
+    assert!(f.shows(cx, ("notification-signing", 0usize)));
+    let button = ("notification-unsigned", 0usize);
+    assert_eq!(f.label(cx, button), "Commit without a signature");
+    f.click(cx, button);
+    assert_eq!(git(&main, &["log", "-1", "--format=%s"]).trim(), "without");
+}
+
+#[gpui_kit::test]
 fn a_server_whose_key_has_changed_says_what_to_do(cx: &mut TestAppContext) {
     let f = open(cx);
     f.fail_with(

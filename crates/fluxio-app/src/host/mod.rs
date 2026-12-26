@@ -50,6 +50,15 @@ impl System {
         }
     }
 
+    /// What lets GPG ask for a passphrase in a window.
+    pub fn pinentry(self) -> &'static str {
+        match self {
+            System::Mac => "pinentry-mac",
+            System::Linux => "pinentry-gnome3",
+            System::Windows => "Gpg4win",
+        }
+    }
+
     /// The path the user typed, where `~` is the home folder.
     pub fn typed_path(self, text: &str, home: Option<&Path>) -> PathBuf {
         let separators: &[char] = match self {

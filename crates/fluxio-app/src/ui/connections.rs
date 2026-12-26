@@ -27,7 +27,7 @@ pub struct SshFolder(pub PathBuf);
 
 impl Global for SshFolder {}
 
-fn ssh_folder(cx: &App) -> Option<PathBuf> {
+pub(super) fn ssh_folder(cx: &App) -> Option<PathBuf> {
     match cx.try_global::<SshFolder>() {
         Some(folder) => Some(folder.0.clone()),
         None => Some(host::home()?.join(".ssh")),
@@ -377,7 +377,7 @@ impl ConnectionsPage {
 }
 
 /// Where these sites take a public key.
-const GITHUB: &str = "https://github.com/settings/ssh/new";
+pub(super) const GITHUB: &str = "https://github.com/settings/ssh/new";
 const GITLAB: &str = "https://gitlab.com/-/user_settings/ssh_keys";
 
 fn render_form(form: &KeyForm, cx: &mut Context<ConnectionsPage>) -> AnyElement {
@@ -498,7 +498,7 @@ fn details(key: &SshKey) -> String {
     parts.join(", ")
 }
 
-fn file_name(path: &Path) -> String {
+pub(super) fn file_name(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default();
     name.to_string_lossy().into_owned()
 }

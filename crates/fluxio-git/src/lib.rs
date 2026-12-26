@@ -28,6 +28,7 @@ pub mod rules;
 pub mod search;
 mod series;
 pub mod server;
+pub mod signing;
 pub mod ssh_keys;
 mod submodule;
 mod take_version;

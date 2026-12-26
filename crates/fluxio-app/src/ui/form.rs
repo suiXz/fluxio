@@ -1,5 +1,7 @@
 //! Pieces of the settings and of the first launch: rows in a box, and what is on their right.
 
+use std::rc::Rc;
+
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
@@ -55,12 +57,17 @@ pub fn row(
         .into_any_element()
 }
 
+/// What a click does, given the position of the choice.
+pub type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
 /// One entry of a row of choices, all visible.
 pub struct Choice {
     pub id: ElementId,
     pub name: SharedString,
     pub selected: bool,
-    pub choose: fn(usize, &mut App),
+    /// Cannot be chosen here.
+    pub off: bool,
+    pub choose: Choose,
 }
 
 /// A few choices side by side; each is given its position when it is clicked.
@@ -73,6 +80,7 @@ pub fn choices(choices: impl IntoIterator<Item = Choice>, cx: &App) -> Div {
             id,
             name,
             selected,
+            off,
             choose,
         } = choice;
         div()
@@ -82,12 +90,17 @@ pub fn choices(choices: impl IntoIterator<Item = Choice>, cx: &App) -> Div {
             .px_3()
             .py_1()
             .rounded(zoomed(radius))
-            .cursor_pointer()
             .map(|entry| match selected {
                 true => entry.bg(active),
-                false => entry.hover(move |d| d.bg(hover)),
+                false => entry,
             })
-            .on_click(move |_, _, cx| choose(i, cx))
+            .map(|entry| match off {
+                true => entry.opacity(0.5),
+                false => entry
+                    .cursor_pointer()
+                    .when(!selected, |entry| entry.hover(move |d| d.bg(hover)))
+                    .on_click(move |_, window, cx| choose(i, window, cx)),
+            })
             .child(name)
     });
     div()
@@ -142,7 +155,11 @@ pub fn select(
         .into_any_element()
 }
 
-pub fn switch(id: &'static str, on: bool, change: fn(bool, &mut App)) -> AnyElement {
+pub fn switch(
+    id: &'static str,
+    on: bool,
+    change: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> AnyElement {
     div()
         .id(id)
         .test_support()
@@ -150,7 +167,7 @@ pub fn switch(id: &'static str, on: bool, change: fn(bool, &mut App)) -> AnyElem
         .child(
             Switch::new((id, 0usize))
                 .checked(on)
-                .on_change(move |on, _, cx| change(*on, cx)),
+                .on_change(move |on, window, cx| change(*on, window, cx)),
         )
         .into_any_element()
 }

@@ -12,6 +12,7 @@ use crate::ask;
 use crate::process::{self, Stop};
 use crate::programs::TerminalEnv;
 use crate::server;
+use crate::signing;
 
 /// The user's git, in one repository.
 #[derive(Clone, Debug)]
@@ -47,6 +48,9 @@ impl Git {
             }
             if failure.problem.is_none() && ask::is_wrong_passphrase(&failure.message) {
                 failure.problem = Some(GitProblem::WrongPassphrase);
+            }
+            if failure.problem.is_none() && action.signs() {
+                failure.problem = signing::explain(&failure.message).map(GitProblem::CannotSign);
             }
             failure
         })

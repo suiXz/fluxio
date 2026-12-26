@@ -1,5 +1,7 @@
 //! The settings window: one at a time, opened with ⌘,.
 
+use std::rc::Rc;
+
 use fluxio_git::programs::is_bundled;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
@@ -15,6 +17,7 @@ use super::connections::ConnectionsPage;
 use super::form::{self, Choice, Entry};
 use super::identity_form::{IdentityForm, IdentityTyped};
 use super::shell::failure_line;
+use super::signing_form::SigningForm;
 use super::theme::{
     apply_transparency, change_appearance, change_transparency, current_appearance, skin,
     transparency,
@@ -46,6 +49,12 @@ pub fn open_settings(cx: &mut App) {
 /// Opens the settings where the SSH keys are.
 pub fn open_connections(cx: &mut App) {
     cx.set_global(LastPage(Page::Logins));
+    open_settings(cx);
+}
+
+/// Opens the settings on the page of git, where commits are signed.
+pub fn open_git_settings(cx: &mut App) {
+    cx.set_global(LastPage(Page::Git));
     open_settings(cx);
 }
 
@@ -113,6 +122,7 @@ pub struct SettingsView {
     /// Why the menu of the desktop stayed as it was.
     menu_error: Option<String>,
     connections: Entity<ConnectionsPage>,
+    signing_form: Entity<SigningForm>,
 }
 
 impl SettingsView {
@@ -126,6 +136,8 @@ impl SettingsView {
             .detach();
         let connections = cx.new(|_| ConnectionsPage::new(identity.clone()));
         cx.observe(&connections, |_, _, cx| cx.notify()).detach();
+        let signing_form = cx.new(|_| SigningForm::new());
+        cx.observe(&signing_form, |_, _, cx| cx.notify()).detach();
         // Another window may ask for a page.
         cx.observe_global_in::<LastPage>(window, |view, _, cx| {
             view.page = last_page(cx);
@@ -141,6 +153,7 @@ impl SettingsView {
             signing: false,
             menu_error: None,
             connections,
+            signing_form,
         };
         view.read_page(cx);
         view
@@ -258,8 +271,10 @@ impl SettingsView {
 
     /// Reads what the page shows, if it may have changed since the last time.
     fn read_page(&self, cx: &mut Context<Self>) {
-        if self.page == Page::Logins {
-            self.connections.update(cx, |page, cx| page.refresh(cx));
+        match self.page {
+            Page::Logins => self.connections.update(cx, |page, cx| page.refresh(cx)),
+            Page::Git => self.signing_form.update(cx, |form, cx| form.refresh(cx)),
+            Page::General | Page::Appearance | Page::Apps => {}
         }
     }
 
@@ -331,6 +346,7 @@ impl SettingsView {
                     .chain(self.identity_row(cx))
                     .chain([lfs_row(cx)])
                     .collect(),
+                self.signing_form.update(cx, |form, cx| form.rows(cx)),
                 vec![submodules_row(cx), worktree_row(cx)],
             ],
             Page::Logins => {
@@ -378,7 +394,8 @@ fn language_row(cx: &App) -> AnyElement {
         id: ("settings-language", language as usize).into(),
         name: language.native_name().into(),
         selected: current_language() == language,
-        choose: |i, cx| change_language(Language::ALL[i], cx),
+        off: false,
+        choose: Rc::new(|i, _, cx| change_language(Language::ALL[i], cx)),
     });
     let control = form::choices(languages, cx);
     form::row(t!("settings.language.label"), None, control, cx)
@@ -403,7 +420,8 @@ pub(super) fn appearance_row(cx: &App) -> AnyElement {
             .into_owned()
             .into(),
         selected: current_appearance(cx) == appearance,
-        choose: |i, cx| change_appearance(Appearance::ALL[i], cx),
+        off: false,
+        choose: Rc::new(|i, _, cx| change_appearance(Appearance::ALL[i], cx)),
     });
     let control = form::choices(appearances, cx);
     form::row(t!("settings.appearance.label"), None, control, cx)
@@ -514,7 +532,7 @@ fn lfs_row(cx: &App) -> AnyElement {
 
 fn submodules_row(cx: &App) -> AnyElement {
     let on = Settings::load(&settings_dir(cx)).update_submodules_automatically;
-    let control = form::switch("settings-submodules", on, |on, cx| {
+    let control = form::switch("settings-submodules", on, |on, _, cx| {
         change(cx, |settings| settings.update_submodules_automatically = on)
     });
     form::row(
@@ -527,7 +545,7 @@ fn submodules_row(cx: &App) -> AnyElement {
 
 fn worktree_row(cx: &App) -> AnyElement {
     let on = !Settings::load(&settings_dir(cx)).worktrees_stay_closed;
-    let control = form::switch("settings-worktree", on, |on, cx| {
+    let control = form::switch("settings-worktree", on, |on, _, cx| {
         change(cx, |settings| settings.worktrees_stay_closed = !on)
     });
     form::row(

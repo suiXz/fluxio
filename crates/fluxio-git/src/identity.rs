@@ -1,6 +1,7 @@
-//! Who signs the commits, in the settings git keeps for every repository of the user.
+//! Whose name is on the commits, in the settings git keeps for every repository of the user.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
 use crate::actions::GitFailure;
@@ -50,16 +51,28 @@ impl UserConfig {
         Ok(())
     }
 
-    fn get(&self, key: &str) -> String {
-        let mut command = process::git(&self.program, &self.env, Path::new("/"));
+    pub(crate) fn command(&self, folder: &Path) -> Command {
+        process::git(&self.program, &self.env, folder)
+    }
+
+    pub(crate) fn is_on(&self, key: &str) -> bool {
+        let mut command = self.command(Path::new("/"));
+        command.args(["config", "--type=bool", "--get", key]);
+        command
+            .output()
+            .is_ok_and(|said| said.stdout.trim_ascii() == b"true")
+    }
+
+    pub(crate) fn get(&self, key: &str) -> String {
+        let mut command = self.command(Path::new("/"));
         command.args(["config", "--get", key]);
         let said = command.output().ok().filter(|said| said.status.success());
         said.map(|said| String::from_utf8_lossy(&said.stdout).trim().to_owned())
             .unwrap_or_default()
     }
 
-    fn set(&self, key: &str, value: &str) -> Result<(), GitFailure> {
-        let mut command = process::git(&self.program, &self.env, Path::new("/"));
+    pub(crate) fn set(&self, key: &str, value: &str) -> Result<(), GitFailure> {
+        let mut command = self.command(Path::new("/"));
         command.args(["config", "--global", "--replace-all", "--", key, value]);
         let never = AtomicBool::new(false);
         process::run(&mut command, None, &never, false, Stop::Kill, |_| {}).map(drop)

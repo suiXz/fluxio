@@ -18,7 +18,7 @@ use rust_i18n::t;
 use super::ask_card::{copyable, forget_key};
 use super::branch_actions::{Look, button};
 use super::repo_view::RepoView;
-use super::settings_window::open_connections;
+use super::settings_window::{open_connections, open_git_settings};
 use super::theme::{code_font, skin};
 use super::zoomed;
 use crate::host::{System, home};
@@ -87,6 +87,8 @@ pub(super) enum Again {
     Send(GitAction),
     /// Once git has forgotten its login for the repository at this address.
     OtherLogin(GitAction, String),
+    /// Without the signature that could not be made.
+    Unsigned(GitAction),
     /// Once the user has a key the server knows.
     Keys,
 }
@@ -872,6 +874,12 @@ fn failure_body(
         shown.push(code(("notification-message", id), lines, cx));
     }
     buttons.extend(body.again.clone().map(|again| again_button(id, again, cx)));
+    if let Some(GitProblem::CannotSign(_)) = failure.problem {
+        let (name, label) = (("notification-signing", id), t!("signing.settings"));
+        buttons.push(button(name, label, Look::Plain, cx, |_, _, cx| {
+            open_git_settings(cx)
+        }));
+    }
     if !details && !said.is_empty() {
         buttons.push(button(
             ("notification-details", id),
@@ -938,6 +946,10 @@ fn again_button(id: usize, again: Again, cx: &Context<RepoView>) -> AnyElement {
         }
         Again::Send(_) => ("notification-lfs-send", t!("lfs.send")),
         Again::OtherLogin(..) => ("notification-login", t!("server.other_login")),
+        Again::Unsigned(GitAction::Commit { .. } | GitAction::Amend { .. }) => {
+            ("notification-unsigned", t!("signing.commit_without"))
+        }
+        Again::Unsigned(_) => ("notification-unsigned", t!("signing.go_on_without")),
         Again::Keys => ("notification-keys", t!("server.keys")),
     };
     button((name, id), label, Look::Plain, cx, move |view, _, cx| {
@@ -947,6 +959,7 @@ fn again_button(id: usize, again: Again, cx: &Context<RepoView>) -> AnyElement {
         match again.clone() {
             Again::Keys => open_connections(cx),
             Again::Retry(action) | Again::Send(action) => view.run_action(action, cx),
+            Again::Unsigned(action) => view.run_unsigned(action, cx),
             Again::OtherLogin(action, refused) => view.run_with_other_login(action, refused, cx),
         }
     })

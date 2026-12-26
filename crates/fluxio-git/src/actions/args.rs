@@ -220,12 +220,14 @@ impl GitAction {
             GitAction::RestoreStash { stash, message } => {
                 vec!["stash", "store", "--message", message, stash.as_str()]
             }
+            // Annotated by its message: `--annotate` would leave it without its signature.
             GitAction::CreateTag {
                 name,
                 at,
                 message: Some(_),
-            } => vec!["tag", "--annotate", "--file=-", name, at.as_str()],
-            GitAction::CreateTag { name, at, .. } => vec!["tag", name, at.as_str()],
+            } => vec!["tag", "--file=-", name, at.as_str()],
+            // A light tag cannot be signed, and git would ask for a message.
+            GitAction::CreateTag { name, at, .. } => vec!["tag", "--no-sign", name, at.as_str()],
             GitAction::Detach { at, .. } => vec!["switch", "--detach", at.as_str()],
             // Followed by the full name of the tag, then what it must still be.
             GitAction::DeleteTag { .. } => vec!["update-ref", "-d"],
