@@ -34,6 +34,7 @@ use super::branch_actions::{self, Prompt};
 use super::center::{Center, Shown};
 use super::code_selection::CodeSelection;
 use super::column_resize::Resizing;
+use super::commit_files::CommitFiles;
 use super::commit_form::{CommitForm, CommitPush};
 use super::connections::ssh_folder;
 use super::diff_view::{self, DiffDocument, SearchedText};
@@ -198,6 +199,7 @@ pub struct RepoView {
     pub(super) center: Center,
     diff_layout: DiffLayout,
     pub(super) folders: FileFolders,
+    pub(super) commit_files: CommitFiles,
     pub(super) diff_scroll: VirtualListScrollHandle,
     pub(super) _blame_load: Option<Task<()>>,
     pub(super) blame_scroll: VirtualListScrollHandle,
@@ -314,6 +316,7 @@ impl RepoView {
             list_width: None,
             diff_layout: settings.diff_layout,
             folders: FileFolders::new(settings.file_layout),
+            commit_files: CommitFiles::new(window, cx),
             state: LoadState::Loading,
             refresh_error: None,
             snapshot: None,
@@ -1487,6 +1490,7 @@ impl Render for RepoView {
         self.follow_zoom(window);
         self.follow_skin(cx);
         self.read_files(cx);
+        self.follow_commit_files(window, cx);
         self.sync_form(window, cx);
         sync_placeholder(&self.refs_filter, "refs.filter_placeholder", window, cx);
         self.recolor_diff(cx.theme().is_dark(), cx);

@@ -169,6 +169,7 @@ impl UndoKind {
             | GitAction::StashPush { .. }
             | GitAction::StashApply { .. }
             | GitAction::TakeFromStash { .. }
+            | GitAction::SaveCopy { .. }
             | GitAction::StashPop { .. }
             | GitAction::CreateTag { .. }
             | GitAction::PushTag { .. }

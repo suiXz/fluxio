@@ -1,9 +1,7 @@
 //! Discards changes that are not staged, and brings them back: a copy of the files goes first in
 //! the objects of git, on no branch.
 
-use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::atomic::AtomicBool;
 
 use fluxio_core::WithoutLines;
@@ -194,7 +192,8 @@ impl Git {
         let folder = Scratch::new(self)?;
         let sides = [(&file.after, "after"), (&file.before, "before")];
         for (content, name) in sides {
-            self.write_object(content.id().unwrap_or_default(), &folder.0.join(name))?;
+            let id = content.id().unwrap_or_default();
+            self.write_output(&["cat-file", "blob", id], &folder.0.join(name))?;
         }
         let merged = folder.0.join("merged");
         std::fs::copy(self.root.join(&file.path), &merged).map_err(unusable)?;
@@ -305,7 +304,7 @@ impl Git {
                 }),
             Content::File { id, is_executable } => std::fs::create_dir_all(folder)
                 .map_err(unusable)
-                .and_then(|()| self.write_object(id, &beside))
+                .and_then(|()| self.write_output(&["cat-file", "blob", id], &beside))
                 .and_then(|()| {
                     // The rights of the file that is there, when there is one.
                     if let Ok(found) = std::fs::metadata(&place) {
@@ -319,21 +318,6 @@ impl Git {
             let _ = std::fs::remove_file(&beside);
         }
         written
-    }
-
-    /// Writes the bytes of an object in a file, whatever its size.
-    fn write_object(&self, id: &str, file: &Path) -> Result<(), GitFailure> {
-        let out = File::create_new(file).map_err(unusable)?;
-        let mut command = self.command();
-        command.args(["cat-file", "blob", id]).stdout(out);
-        let said = command.stderr(Stdio::piped()).output().map_err(unusable)?;
-        match said.status.success() {
-            true => Ok(()),
-            false => Err(GitFailure {
-                message: String::from_utf8_lossy(&said.stderr).trim().to_owned(),
-                ..Default::default()
-            }),
-        }
     }
 
     fn object(&self, id: &str) -> Result<Vec<u8>, GitFailure> {
@@ -368,7 +352,7 @@ impl Git {
 }
 
 /// Where to write a file before it takes its place: it is never half written.
-fn beside(place: &Path) -> Result<PathBuf, GitFailure> {
+pub(crate) fn beside(place: &Path) -> Result<PathBuf, GitFailure> {
     Ok(place.with_file_name(random_name(".fluxio-back")?))
 }
 
@@ -404,7 +388,7 @@ fn is_nothing(err: &std::io::Error) -> bool {
     matches!(err.kind(), NotFound | NotADirectory)
 }
 
-fn unusable(err: std::io::Error) -> GitFailure {
+pub(crate) fn unusable(err: std::io::Error) -> GitFailure {
     GitFailure {
         message: err.to_string(),
         ..Default::default()

@@ -114,7 +114,10 @@ pub fn compare_file_diff(
     raw_diff(repo, raw)
 }
 
-fn commit_tree<'r>(repo: &'r gix::Repository, id: &CommitId) -> Result<gix::Tree<'r>, ReadError> {
+pub(crate) fn commit_tree<'r>(
+    repo: &'r gix::Repository,
+    id: &CommitId,
+) -> Result<gix::Tree<'r>, ReadError> {
     let oid = find_commit_id(repo, id)?;
     repo.find_commit(oid)
         .map_err(backend)?

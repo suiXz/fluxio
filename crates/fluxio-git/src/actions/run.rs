@@ -96,6 +96,7 @@ impl Git {
             GitAction::Discard { changed, new, .. } => self.discard(changed, new, cancelled),
             GitAction::DiscardLines { path, content, .. } => self.discard_lines(path, content),
             GitAction::RenameStash { stash, name } => self.rename_stash(stash, name),
+            GitAction::SaveCopy { commit, path, to } => self.save_copy(commit, path, to),
             GitAction::TakeFromStash { stash, paths } => {
                 self.take_from_stash(action, stash, paths, cancelled)
             }

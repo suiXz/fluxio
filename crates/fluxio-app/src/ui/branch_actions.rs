@@ -175,6 +175,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Amend { .. } => t!("commit.amend.failed"),
         GitAction::StashPush { .. } => t!("stash.push.failed"),
         GitAction::TakeVersion { .. } => t!("version.failed"),
+        GitAction::SaveCopy { .. } => t!("version.save.failed"),
         GitAction::TakeFromStash { .. } => t!("stash.take.failed"),
         GitAction::StashApply { .. } => t!("stash.apply.failed"),
         GitAction::StashPop { .. } => t!("stash.pop.failed"),
