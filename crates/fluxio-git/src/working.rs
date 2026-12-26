@@ -22,6 +22,7 @@ use crate::diff::{Contents, Side, content, hunks, is_binary, submodule_content};
 use crate::host;
 use crate::lfs;
 use crate::programs::{Lfs, TerminalEnv};
+use crate::versions::Stored;
 use crate::without_lines::without_lines as lines_out;
 
 /// A larger file on disk is not read: it is shown like a binary one.
@@ -70,10 +71,7 @@ pub fn file_diff(
     path: &str,
 ) -> Result<FileDiff, ReadError> {
     make_safe(&mut repo, terminal)?;
-    let found = find(&repo)?
-        .into_iter()
-        .find(|found| found.area == area && text(&found.path) == path)
-        .ok_or_else(|| ReadError::FileUnchanged(path.to_owned()))?;
+    let found = find_file(&repo, area, path)?;
     let contents = contents(&repo, &mut Disk::new(&repo)?, &found)?;
     Ok(contents.diff(text(&found.path), found.old_path.map(|p| text(&p))))
 }
@@ -182,6 +180,30 @@ fn find(repo: &gix::Repository) -> Result<Vec<Found>, ReadError> {
     }
     found.sort_by(|a, b| (a.area, &a.path).cmp(&(b.area, &b.path)));
     Ok(found)
+}
+
+fn find_file(repo: &gix::Repository, area: ChangeArea, path: &str) -> Result<Found, ReadError> {
+    let mut found = find(repo)?.into_iter();
+    found
+        .find(|found| found.area == area && text(&found.path) == path)
+        .ok_or_else(|| ReadError::FileUnchanged(path.to_owned()))
+}
+
+/// Both versions of an uncommitted file.
+pub(crate) fn sides(
+    repo: &gix::Repository,
+    area: ChangeArea,
+    path: &str,
+) -> Result<[Option<Stored>; 2], ReadError> {
+    let found = find_file(repo, area, path)?;
+    let root = repo.workdir().unwrap_or_else(|| repo.git_dir());
+    let file = gix::path::from_bstr(&found.path).map_err(backend)?;
+    let file = root.join(file);
+    Ok([found.old, found.new].map(|place| match place {
+        Place::Git(side) => Stored::of(side),
+        Place::Disk => Some(Stored::Disk(file.clone())),
+        Place::Nowhere | Place::Submodule(_) => None,
+    }))
 }
 
 fn git_side(id: gix::ObjectId, mode: Mode) -> Place {
@@ -407,10 +429,7 @@ struct Splittable {
 
 impl Splittable {
     fn read(repo: &gix::Repository, area: ChangeArea, path: &str) -> Result<Self, ReadError> {
-        let found = find(repo)?
-            .into_iter()
-            .find(|found| found.area == area && text(&found.path) == path)
-            .ok_or_else(|| ReadError::FileUnchanged(path.to_owned()))?;
+        let found = find_file(repo, area, path)?;
         let whole_only = || ReadError::NotSplittable(path.to_owned());
         let mode = file_mode(repo, &found).ok_or_else(whole_only)?;
         if found.status == ChangeStatus::Conflicted {

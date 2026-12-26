@@ -43,6 +43,7 @@ mod hooks_window;
 pub mod icons;
 pub mod identity_form;
 mod ignoring;
+pub mod image_diff;
 pub mod init_form;
 mod lfs_prompts;
 pub mod line_staging;

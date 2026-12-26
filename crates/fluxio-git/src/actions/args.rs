@@ -271,6 +271,7 @@ impl GitAction {
             | GitAction::SaveCopy { .. }
             | GitAction::BringBack { .. } => Vec::new(),
             GitAction::PullLargeFiles => vec!["lfs", "pull"],
+            GitAction::DownloadLargeFile { .. } => vec!["lfs", "smudge", "--"],
             GitAction::SyncSubmodules => vec!["submodule", "sync", "--recursive"],
             GitAction::AddSubmodule { url, path, branch } => {
                 let mut args = vec!["submodule", "add"];

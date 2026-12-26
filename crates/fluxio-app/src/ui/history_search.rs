@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use fluxio_core::{CommitId, RepositoryReader, Timestamp};
+use fluxio_core::{CommitId, DiffSource, RepositoryReader, Timestamp};
 use fluxio_git::GixRepository;
 use fluxio_git::actions::GitFailure;
 use fluxio_git::programs::{GitProgram, TerminalEnv};
@@ -20,7 +20,7 @@ use rust_i18n::t;
 
 use super::actions::Search;
 use super::diff_view::SearchedText;
-use super::repo_view::{DiffSource, RepoView};
+use super::repo_view::RepoView;
 use crate::git_choice::ready_git;
 use crate::i18n::{current_language, sync_placeholder};
 use crate::model::search::{

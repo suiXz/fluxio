@@ -7,6 +7,7 @@ use gix::object::tree::EntryMode;
 
 use crate::convert::{backend, object_id, text};
 use crate::lfs;
+use crate::versions::Stored;
 use crate::walk::read_commit;
 
 const CONTEXT_LINES: u32 = 3;
@@ -35,6 +36,12 @@ pub(crate) struct RawChange {
     status: ChangeStatus,
     old: Option<Side>,
     new: Option<Side>,
+}
+
+impl RawChange {
+    fn stored(self) -> [Option<Stored>; 2] {
+        [self.old, self.new].map(|side| side.and_then(Stored::of))
+    }
 }
 
 pub fn commit_details(repo: &gix::Repository, id: &CommitId) -> Result<CommitDetails, ReadError> {
@@ -74,15 +81,30 @@ fn signed_with(signature: &gix::bstr::BStr) -> SigningKind {
 }
 
 pub fn file_diff(repo: &gix::Repository, id: &CommitId, path: &str) -> Result<FileDiff, ReadError> {
-    let oid = find_commit_id(repo, id)?;
-    let raw = raw_changes(repo, oid)?
-        .into_iter()
-        .find(|c| c.path == path)
-        .ok_or_else(|| ReadError::FileNotInCommit {
-            commit: id.clone(),
-            path: path.to_owned(),
-        })?;
-    raw_diff(repo, raw)
+    raw_diff(repo, change_of(repo, id, path)?)
+}
+
+/// Both versions of a file changed by a commit.
+pub(crate) fn sides(
+    repo: &gix::Repository,
+    id: &CommitId,
+    path: &str,
+) -> Result<[Option<Stored>; 2], ReadError> {
+    Ok(change_of(repo, id, path)?.stored())
+}
+
+fn change_of(repo: &gix::Repository, id: &CommitId, path: &str) -> Result<RawChange, ReadError> {
+    let changes = raw_changes(repo, find_commit_id(repo, id)?)?;
+    find_change(changes, id, path)
+}
+
+fn find_change(changes: Vec<RawChange>, id: &CommitId, path: &str) -> Result<RawChange, ReadError> {
+    let not_found = || ReadError::FileNotInCommit {
+        commit: id.clone(),
+        path: path.to_owned(),
+    };
+    let mut changes = changes.into_iter();
+    changes.find(|c| c.path == path).ok_or_else(not_found)
 }
 
 pub fn compare(
@@ -103,15 +125,27 @@ pub fn compare_file_diff(
     target: &CommitId,
     path: &str,
 ) -> Result<FileDiff, ReadError> {
+    raw_diff(repo, compared_change(repo, base, target, path)?)
+}
+
+/// Both versions of a file that differs between two commits.
+pub(crate) fn compared_sides(
+    repo: &gix::Repository,
+    base: &CommitId,
+    target: &CommitId,
+    path: &str,
+) -> Result<[Option<Stored>; 2], ReadError> {
+    Ok(compared_change(repo, base, target, path)?.stored())
+}
+
+fn compared_change(
+    repo: &gix::Repository,
+    base: &CommitId,
+    target: &CommitId,
+    path: &str,
+) -> Result<RawChange, ReadError> {
     let (old, new) = (commit_tree(repo, base)?, commit_tree(repo, target)?);
-    let raw = tree_changes(repo, Some(&old), &new)?
-        .into_iter()
-        .find(|c| c.path == path)
-        .ok_or_else(|| ReadError::FileNotInCommit {
-            commit: target.clone(),
-            path: path.to_owned(),
-        })?;
-    raw_diff(repo, raw)
+    find_change(tree_changes(repo, Some(&old), &new)?, target, path)
 }
 
 pub(crate) fn commit_tree<'r>(

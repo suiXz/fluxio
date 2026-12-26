@@ -6,8 +6,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use fluxio_core::{
-    ChangeArea, CommitDetails, CommitId, FileChange, GitRef, Head, ReadError, RepositoryReader,
-    Submodule,
+    ChangeArea, CommitDetails, CommitId, DiffSource, FileChange, GitRef, Head, ReadError,
+    RepositoryReader, Submodule,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, h_resizable, resizable_panel};
@@ -44,6 +44,7 @@ use super::file_history::FileHistory;
 use super::file_tree::FileFolders;
 use super::history_search::{self, LastSearch, SearchUi};
 use super::hooks_window::{HookRuns, OpenHooks};
+use super::image_diff::ImageView;
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
 use super::reflog_panel::ReflogPanel;
@@ -212,6 +213,7 @@ pub struct RepoView {
     /// The commit list, or what takes its place.
     pub(super) center: Center,
     diff_layout: DiffLayout,
+    pub(super) images: ImageView,
     pub(super) diff_wrap: bool,
     pub(super) diff_whole_file: bool,
     pub(super) folders: FileFolders,
@@ -266,17 +268,6 @@ pub struct Comparison {
     pub changes: Option<Vec<FileChange>>,
 }
 
-/// The two versions of a file that a diff compares.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum DiffSource {
-    /// A commit and its first parent.
-    Commit(CommitId),
-    /// A first commit, then a second one.
-    Between(CommitId, CommitId),
-    /// What is not committed yet.
-    Working(ChangeArea),
-}
-
 /// The file diff shown in place of the commit list.
 pub(super) struct OpenDiff {
     pub(super) path: String,
@@ -286,6 +277,8 @@ pub(super) struct OpenDiff {
     /// The text searched in the history, shown in the lines.
     pub(super) searched: Option<SearchedText>,
     current_find: usize,
+    /// Images of any size are drawn: the user asked for it.
+    any_size: bool,
 }
 
 fn row_sizes(count: usize, height: f32) -> Rc<Vec<Size<Pixels>>> {
@@ -335,6 +328,7 @@ impl RepoView {
             resizing: None,
             list_width: None,
             diff_layout: settings.diff_layout,
+            images: ImageView::new(cx),
             diff_wrap: settings.diff_wrap,
             diff_whole_file: settings.diff_whole_file,
             folders: FileFolders::new(settings.file_layout),
@@ -730,6 +724,7 @@ impl RepoView {
             current_hunk: 0,
             searched,
             current_find: 0,
+            any_size: false,
         });
         self.leave_folder();
         self.line_selection.clear();
@@ -741,12 +736,14 @@ impl RepoView {
     }
 
     /// Reads the open diff in the background; the one on screen stays until then.
-    fn load_diff(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn load_diff(&mut self, cx: &mut Context<Self>) {
         let Some(open) = self.center.diff() else {
             return;
         };
         let (path, source) = (open.path.clone(), open.source.clone());
         let searched = open.searched.clone();
+        let any_size = open.any_size;
+        let known = open.document.as_ref().and_then(|doc| doc.pictures.clone());
         let reader = self.reader.clone();
         let wanted = (path.clone(), source.clone());
         let dark = cx.theme().is_dark();
@@ -770,7 +767,8 @@ impl RepoView {
                 }
                 let document = DiffDocument::unfolded(diff, dark, unfolded);
                 let document = document.with_finds(searched.as_ref());
-                document.with_submodule_log(reader.as_ref())
+                let document = document.with_submodule_log(reader.as_ref());
+                document.with_pictures(reader.as_ref(), &source, any_size, known)
             })
         });
         self._diff_load = Some(cx.spawn(async move |this, cx| {
@@ -805,6 +803,19 @@ impl RepoView {
                 cx.notify();
             });
         }));
+    }
+
+    /// Draws the images of the open diff whatever their size.
+    pub fn draw_huge_pictures(&mut self, cx: &mut Context<Self>) {
+        if let Some(open) = self.center.diff_mut() {
+            open.any_size = true;
+            self.load_diff(cx);
+        }
+    }
+
+    /// Whether they were asked for, and are not ready yet.
+    pub(super) fn is_drawing_huge(&self) -> bool {
+        self.center.diff().is_some_and(|open| open.any_size)
     }
 
     /// File and versions of the open diff.
@@ -1520,6 +1531,7 @@ impl Render for RepoView {
         self.sync_form(window, cx);
         sync_placeholder(&self.refs_filter, "refs.filter_placeholder", window, cx);
         self.rebuild_diff(cx);
+        self.drop_old_images(window, cx);
         self.recolor_blame(cx.theme().is_dark(), cx);
         history_search::sync_placeholders(self, window, cx);
         self.follow_bar();

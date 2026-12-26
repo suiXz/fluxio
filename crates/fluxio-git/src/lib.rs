@@ -46,6 +46,7 @@ pub mod three_way;
 mod track;
 mod tracking;
 pub mod try_hook;
+mod versions;
 mod walk;
 mod watched_folders;
 mod watcher;
@@ -61,10 +62,10 @@ pub use submodule::is_submodule_folder;
 pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
-    ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, FileBlame, FileChange,
-    FileContent, FileDiff, FileRevision, GitRef, Head, HookSet, MessageTemplate, Operation,
-    ReadError, RebasePlan, ReflogEntry, Remote, RepositoryReader, Submodule, SubmoduleLog, TagInfo,
-    Tracking, TreeEntry, WithoutLines, WorkingChanges, Worktree,
+    ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, DiffSource, FileBlame,
+    FileChange, FileContent, FileDiff, FileRevision, FileVersions, GitRef, Head, HookSet,
+    MessageTemplate, Operation, ReadError, RebasePlan, ReflogEntry, Remote, RepositoryReader,
+    Submodule, SubmoduleLog, TagInfo, Tracking, TreeEntry, WithoutLines, WorkingChanges, Worktree,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -284,6 +285,10 @@ impl RepositoryReader for GixRepository {
 
     fn working_file_diff(&self, area: ChangeArea, path: &str) -> Result<FileDiff, ReadError> {
         working::file_diff(self.local(), &|| self.terminal(), area, path)
+    }
+
+    fn file_versions(&self, source: &DiffSource, path: &str) -> Result<FileVersions, ReadError> {
+        versions::read(self.local(), &|| self.terminal(), source, path)
     }
 
     fn partial_patch(

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use fluxio_core::{ChangeArea, ChangeStatus, DiffLine, LineKind};
+use fluxio_core::{ChangeArea, ChangeStatus, DiffLine, DiffSource, LineKind};
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::repo_view::{DiffSource, RepoView};
+use super::repo_view::RepoView;
 use super::theme::skin;
 use super::working::small_button;
 use super::zoomed;

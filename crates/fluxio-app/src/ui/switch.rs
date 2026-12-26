@@ -1,4 +1,4 @@
-//! Two ways to show the same thing, side by side: the one in use is lit.
+//! Ways to show the same thing, side by side: the one in use is lit.
 
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{Context, SharedString, TestSupportExt, div, prelude::*};
@@ -8,8 +8,8 @@ use super::repo_view::RepoView;
 use super::theme::skin;
 use super::zoomed;
 
-pub(super) fn switch<T: Copy + PartialEq + 'static>(
-    options: [(&'static str, T, SharedString); 2],
+pub(super) fn switch<T: Copy + PartialEq + 'static, const N: usize>(
+    options: [(&'static str, T, SharedString); N],
     current: T,
     choose: fn(&mut RepoView, T, &mut Context<RepoView>),
     cx: &mut Context<RepoView>,

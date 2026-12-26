@@ -93,7 +93,8 @@ impl RepoView {
         let Some(doc) = &open.document else {
             return;
         };
-        let (path, diff, submodule) = (open.path.clone(), doc.diff.clone(), doc.submodule.clone());
+        let (path, diff) = (open.path.clone(), doc.diff.clone());
+        let (submodule, pictures) = (doc.submodule.clone(), doc.pictures.clone());
         let searched = open.searched.clone();
         self.diff_wanted = Some(wanted.clone());
         let (unfolded, dark) = wanted;
@@ -101,6 +102,7 @@ impl RepoView {
             let document = DiffDocument::unfolded(diff, dark, unfolded);
             let mut document = document.with_finds(searched.as_ref());
             document.submodule = submodule;
+            document.pictures = pictures;
             document
         });
         self._diff_rebuild = Some(cx.spawn(async move |this, cx| {

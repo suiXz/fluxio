@@ -181,6 +181,7 @@ impl UndoKind {
             | GitAction::UpdateSubmodules { .. }
             | GitAction::SyncSubmodules
             | GitAction::PullLargeFiles
+            | GitAction::DownloadLargeFile { .. }
             | GitAction::SendLargeFiles { .. }
             | GitAction::ResolveSubmodule { .. } => None,
         }

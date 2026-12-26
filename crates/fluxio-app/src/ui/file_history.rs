@@ -2,14 +2,14 @@
 
 use std::rc::Rc;
 
-use fluxio_core::{ChangeStatus, CommitId, FileRevision};
+use fluxio_core::{ChangeStatus, CommitId, DiffSource, FileRevision};
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, v_virtual_list};
 use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px, size};
 use rust_i18n::t;
 
 use super::detail_panel::status_mark;
-use super::repo_view::{DiffSource, RepoView};
+use super::repo_view::RepoView;
 use super::theme::{muted_on, selection, skin};
 use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::model::format::{display_summary, now_seconds, relative_date};

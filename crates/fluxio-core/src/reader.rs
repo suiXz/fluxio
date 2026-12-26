@@ -14,6 +14,7 @@ use crate::reflog::ReflogEntry;
 use crate::refs::{GitRef, Head, Remote, TagInfo, Tracking};
 use crate::submodule::{Submodule, SubmoduleLog};
 use crate::tree::{FileContent, TreeEntry};
+use crate::versions::{DiffSource, FileVersions};
 use crate::worktree::Worktree;
 
 #[derive(Debug, thiserror::Error)]
@@ -154,6 +155,10 @@ pub trait RepositoryReader: Send + Sync {
     fn working_changes(&self) -> Result<WorkingChanges, ReadError>;
     /// Diff of one uncommitted file: from the index to the disk, or from HEAD to the index.
     fn working_file_diff(&self, area: ChangeArea, path: &str) -> Result<FileDiff, ReadError>;
+    /// Both versions of a file that a diff compares, whole.
+    fn file_versions(&self, _source: &DiffSource, _path: &str) -> Result<FileVersions, ReadError> {
+        Ok(FileVersions::default())
+    }
     /// Patch for the index that moves only some lines of a file out of `area`, given as its diff
     /// shows them: as it is to stage them, in reverse to unstage them. `None` for the whole change.
     fn partial_patch(

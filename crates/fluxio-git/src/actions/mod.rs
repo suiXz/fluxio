@@ -372,6 +372,11 @@ pub enum GitAction {
     // Git LFS.
     /// Gets the large files of the current commit that are not there yet.
     PullLargeFiles,
+    /// Gets some versions of a file, from what git has in their place.
+    DownloadLargeFile {
+        path: String,
+        pointers: Vec<Vec<u8>>,
+    },
     /// Sends large files that a push went without; `in_hook` first makes the `pre-push` hook of
     /// the user call Git LFS.
     SendLargeFiles {

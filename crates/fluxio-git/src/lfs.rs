@@ -1,6 +1,6 @@
 //! Files that Git LFS keeps: git only has a pointer to them, a few lines of text.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gix::bstr::{BStr, ByteSlice};
 
@@ -26,6 +26,27 @@ pub(crate) fn pointed_size(data: &[u8]) -> Option<u64> {
     }
     let size = data.lines().find_map(|line| line.strip_prefix(b"size "))?;
     size.to_str().ok()?.trim().parse().ok()
+}
+
+/// Id of the file that these bytes stand for, when they are a pointer.
+fn pointed_id(data: &[u8]) -> Option<&str> {
+    pointed_size(data)?;
+    let id = data
+        .lines()
+        .find_map(|line| line.strip_prefix(b"oid sha256:"))?;
+    let id = id.to_str().ok()?.trim();
+    let is_id = id.len() == 64 && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+    is_id.then_some(id)
+}
+
+/// Where Git LFS puts the file of a pointer once it has it.
+pub(crate) fn object(repo: &gix::Repository, pointer: &[u8]) -> Option<PathBuf> {
+    let id = pointed_id(pointer)?;
+    let chosen = repo.config_snapshot().string("lfs.storage");
+    let chosen = chosen.and_then(|folder| Some(PathBuf::from(folder.to_str().ok()?)));
+    let folder = chosen.unwrap_or_else(|| PathBuf::from("lfs"));
+    let objects = repo.common_dir().join(folder).join("objects");
+    Some(objects.join(&id[..2]).join(&id[2..4]).join(id))
 }
 
 /// Size of a version of a file, kept by Git LFS or not; none where there is no file.

@@ -14,6 +14,7 @@ mod reflog;
 mod refs;
 mod submodule;
 mod tree;
+mod versions;
 mod worktree;
 
 pub use address::{
@@ -37,4 +38,5 @@ pub use refs::{
 };
 pub use submodule::{Submodule, SubmoduleLog, SubmoduleState, newly_outdated};
 pub use tree::{EntryKind, FileContent, TreeEntry};
+pub use versions::{DiffSource, FileVersions, WholeFile};
 pub use worktree::{Worktree, WorktreeHead};
