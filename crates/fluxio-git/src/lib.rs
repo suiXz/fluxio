@@ -21,6 +21,7 @@ pub mod large_files;
 mod lfs;
 pub mod lfs_track;
 pub mod message_template;
+mod now;
 mod operation;
 mod partial_stash;
 mod process;
@@ -231,6 +232,23 @@ impl RepositoryReader for GixRepository {
         path: &str,
     ) -> Result<FileDiff, ReadError> {
         diff::compare_file_diff(&self.local(), base, target, path)
+    }
+
+    fn compare_with_now(
+        &self,
+        from: &CommitId,
+        backwards: bool,
+    ) -> Result<Vec<FileChange>, ReadError> {
+        now::changes(self.local(), &|| self.terminal(), from, backwards)
+    }
+
+    fn compare_with_now_file_diff(
+        &self,
+        from: &CommitId,
+        backwards: bool,
+        path: &str,
+    ) -> Result<FileDiff, ReadError> {
+        now::file_diff(self.local(), &|| self.terminal(), from, backwards, path)
     }
 
     fn file_history(&self, from: &CommitId, path: &str) -> Result<Vec<FileRevision>, ReadError> {

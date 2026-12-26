@@ -21,7 +21,7 @@ pub(crate) struct Side {
 }
 
 impl Side {
-    fn new(id: gix::ObjectId, mode: EntryMode) -> Self {
+    pub(crate) fn new(id: gix::ObjectId, mode: EntryMode) -> Self {
         Self {
             id,
             is_submodule: mode.is_commit(),

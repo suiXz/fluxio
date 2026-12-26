@@ -188,7 +188,7 @@ impl RepoView {
             chosen.retain(self.working.files(area));
             self.working.selection = chosen;
         }
-        self.refresh_working_diff(cx);
+        self.follow_disk(cx);
         self.show_working_row(cx);
     }
 

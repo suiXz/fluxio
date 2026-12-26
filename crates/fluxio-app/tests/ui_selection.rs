@@ -253,8 +253,8 @@ fn two_commits_are_compared_from_the_oldest(cx: &mut TestAppContext) {
         let view = f.view.read(cx);
         let commits = &view.snapshot().unwrap().commits;
         let comparison = view.comparison().unwrap();
-        assert_eq!(comparison.base, commits[5].id);
-        assert_eq!(comparison.target, commits[2].id);
+        assert_eq!(comparison.base.as_ref(), Some(&commits[5].id));
+        assert_eq!(comparison.target.as_ref(), Some(&commits[2].id));
     });
     f.press(cx, "escape");
     assert_eq!(f.chosen(cx), [2, 5], "the selection comes back");

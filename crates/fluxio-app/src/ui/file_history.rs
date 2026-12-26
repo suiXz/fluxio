@@ -50,10 +50,14 @@ impl RepoView {
         if listed_as_working || self.shows_working_diff(path) {
             return self.working_file_origin(path);
         }
-        Some((self.commit_with_file(path)?, path.to_owned()))
+        match self.commit_with_file(path) {
+            Some(commit) => Some((commit, path.to_owned())),
+            // Compared with the disk, where the file is.
+            None => self.working_file_origin(path),
+        }
     }
 
-    /// A file deleted by a comparison only exists in its base.
+    /// A file deleted by a comparison only exists in its base; none for one that is on disk.
     fn commit_with_file(&self, path: &str) -> Option<CommitId> {
         if let Some(history) = &self.history {
             return Some(history.current.clone());
@@ -71,7 +75,7 @@ impl RepoView {
         } else {
             &comparison.target
         };
-        Some(commit.clone())
+        commit.clone()
     }
 
     /// Lists the commits that changed a file of the side panel; an open comparison ends.

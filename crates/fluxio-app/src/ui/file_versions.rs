@@ -120,16 +120,15 @@ impl RepoView {
         if self.is_submodule(&change.path) {
             return None;
         }
-        let absent = |status| match change.status == status {
-            true => Err(t!("version.absent").into_owned()),
-            false => Ok(()),
+        let place = |commit: &Option<CommitId>, path: &String, absent| match commit {
+            Some(_) if change.status == absent => Err(t!("version.absent").into_owned()),
+            Some(commit) => Ok((commit.clone(), path.clone())),
+            None => Err(t!("version.on_disk").into_owned()),
         };
         let old_path = change.old_path.as_ref().unwrap_or(&change.path);
         Some(FileVersions {
-            this: absent(ChangeStatus::Deleted)
-                .map(|()| (comparison.target.clone(), change.path.clone())),
-            before: absent(ChangeStatus::Added)
-                .map(|()| (comparison.base.clone(), old_path.clone())),
+            this: place(&comparison.target, &change.path, ChangeStatus::Deleted),
+            before: place(&comparison.base, old_path, ChangeStatus::Added),
             names: [
                 comparison.target_label.clone(),
                 comparison.base_label.clone(),

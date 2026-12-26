@@ -484,7 +484,15 @@ fn render_comparison(
             button("compare-close", "✕", t!("compare.close").into())
                 .on_click(cx.listener(|view, _, _, cx| view.close_comparison(cx))),
         );
-    let panel = panel.child(header);
+    let follows = comparison.follows_disk().then(|| {
+        div()
+            .id("compare-follows")
+            .test_support()
+            .text_xs()
+            .text_color(muted)
+            .child(t!("compare.follows"))
+    });
+    let panel = panel.child(header).children(follows);
     let Some(changes) = view.listed_changes() else {
         return panel
             .child(div().text_color(muted).child("…"))

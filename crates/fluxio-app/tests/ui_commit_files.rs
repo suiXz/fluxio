@@ -169,3 +169,22 @@ fn a_file_is_taken_back_or_copied_elsewhere(cx: &mut TestAppContext) {
     assert_eq!(std::fs::read(copy).unwrap(), b"\0\x01png");
     assert!(cx.update(|cx| fixture.view.read(cx).detail().is_some()));
 }
+
+#[gpui_kit::test]
+fn a_file_is_compared_with_the_one_on_disk(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    write(&fixture.dir.path().join("repo"), "README.md", b"now\n");
+    let diff = |cx: &mut TestAppContext| {
+        cx.update(|cx| fixture.view.read(cx).diff_path().map(str::to_owned))
+    };
+    fixture.choose(
+        cx,
+        "tree-file:README.md",
+        "Compare with Uncommitted Changes",
+    );
+    assert_eq!(diff(cx).as_deref(), Some("README.md"));
+    fixture.choose(cx, "tree-file:logo.png", "Compare with Uncommitted Changes");
+    assert_eq!(diff(cx), None);
+    let said = fixture.label(cx, ("notification-title", 0usize));
+    assert_eq!(said.as_deref(), Some("No differences"));
+}

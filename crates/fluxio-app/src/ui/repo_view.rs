@@ -260,12 +260,31 @@ pub struct RepoView {
 
 /// Two commits compared: the changes from `base` to `target`.
 pub struct Comparison {
-    pub base: CommitId,
-    pub target: CommitId,
+    /// The files on disk when there is no commit.
+    pub base: Option<CommitId>,
+    pub target: Option<CommitId>,
     pub base_label: String,
     pub target_label: String,
     /// `None` while loading.
     pub changes: Option<Vec<FileChange>>,
+}
+
+impl Comparison {
+    /// The versions compared; none when both sides are the files on disk.
+    fn source(&self) -> Option<DiffSource> {
+        Some(match (&self.base, &self.target) {
+            (Some(base), Some(target)) => DiffSource::Between(base.clone(), target.clone()),
+            (base, target) => DiffSource::Now {
+                from: base.as_ref().or(target.as_ref())?.clone(),
+                backwards: base.is_none(),
+            },
+        })
+    }
+
+    /// Whether it changes with the files on disk.
+    pub(super) fn follows_disk(&self) -> bool {
+        self.base.is_none() || self.target.is_none()
+    }
 }
 
 /// The file diff shown in place of the commit list.
@@ -689,7 +708,7 @@ impl RepoView {
     /// The versions that the files listed for a commit, or a comparison, are between.
     fn listed_source(&self) -> Option<DiffSource> {
         Some(match &self.comparison {
-            Some(c) => DiffSource::Between(c.base.clone(), c.target.clone()),
+            Some(comparison) => comparison.source()?,
             None => DiffSource::Commit(self.selected_commit_id()?),
         })
     }
@@ -759,6 +778,9 @@ impl RepoView {
             let diff = match &source {
                 DiffSource::Commit(id) => reader.file_diff(id, &path),
                 DiffSource::Between(base, target) => reader.compare_file_diff(base, target, &path),
+                DiffSource::Now { from, backwards } => {
+                    reader.compare_with_now_file_diff(from, *backwards, &path)
+                }
                 DiffSource::Working(area) => reader.working_file_diff(*area, &path),
             };
             diff.map(|diff| {
@@ -798,7 +820,14 @@ impl RepoView {
                         }
                     }
                     Err(_) if covered => view.center.forget_diff(),
-                    Err(_) => view.close_diff(cx),
+                    Err(error) => {
+                        let is_asked = open.document.is_none();
+                        view.close_diff(cx);
+                        if is_asked && matches!(error, ReadError::FileUnchanged(_)) {
+                            let same = t!("compare.identical").into_owned();
+                            view.announce(same, wanted.0, cx);
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -830,10 +859,19 @@ impl RepoView {
         open.is_some_and(|open| matches!(open.source, DiffSource::Working(_)))
     }
 
-    /// Follows the file on disk; the diff closes once the file has no change left.
-    pub(super) fn refresh_working_diff(&mut self, cx: &mut Context<Self>) {
+    /// Follows the files on disk; the diff closes once its file has no change left.
+    pub(super) fn follow_disk(&mut self, cx: &mut Context<Self>) {
+        if self
+            .comparison
+            .as_ref()
+            .is_some_and(Comparison::follows_disk)
+        {
+            self.load_comparison(cx);
+        }
         let open = self.center.diff();
-        if open.is_some_and(|open| matches!(open.source, DiffSource::Working(_))) {
+        let on_disk =
+            |source: &DiffSource| matches!(source, DiffSource::Working(_) | DiffSource::Now { .. });
+        if open.is_some_and(|open| on_disk(&open.source)) {
             self.load_diff(cx);
         }
     }
@@ -1357,7 +1395,7 @@ impl RepoView {
         else {
             return;
         };
-        self.start_comparison(base, base_label, target, target_label, cx);
+        self.start_comparison(Some(base), base_label, Some(target), target_label, cx);
     }
 
     /// Compares the checked-out commit with the ref named `full_name`.
@@ -1377,7 +1415,7 @@ impl RepoView {
         };
         let (base, target, target_label) =
             (head.clone(), git_ref.target.clone(), git_ref.name.clone());
-        self.start_comparison(base, head_label, target, target_label, cx);
+        self.start_comparison(Some(base), head_label, Some(target), target_label, cx);
     }
 
     /// Compares two commits given by id, with the names shown above the changes.
@@ -1389,14 +1427,29 @@ impl RepoView {
         target_label: String,
         cx: &mut Context<Self>,
     ) {
-        self.start_comparison(base, base_label, target, target_label, cx);
+        self.start_comparison(Some(base), base_label, Some(target), target_label, cx);
+    }
+
+    /// Compares a commit with the files on disk, staged or not.
+    pub fn compare_with_now(&mut self, from: CommitId, label: String, cx: &mut Context<Self>) {
+        let now = t!("working.title").into_owned();
+        self.start_comparison(Some(from), label, None, now, cx);
+    }
+
+    /// The same, for the commit of a row.
+    pub(super) fn compare_row_with_now(&mut self, row: usize, cx: &mut Context<Self>) {
+        let commit = self.snapshot.as_ref().and_then(|s| s.commits.get(row));
+        let id = commit.map(|commit| commit.id.clone());
+        if let (Some(id), Some(label)) = (id, self.row_label(row)) {
+            self.compare_with_now(id, label, cx);
+        }
     }
 
     fn start_comparison(
         &mut self,
-        base: CommitId,
+        base: Option<CommitId>,
         base_label: String,
-        target: CommitId,
+        target: Option<CommitId>,
         target_label: String,
         cx: &mut Context<Self>,
     ) {
@@ -1433,21 +1486,22 @@ impl RepoView {
 
     /// Loads the changed files in the background; an unreadable comparison is closed.
     fn load_comparison(&mut self, cx: &mut Context<Self>) {
-        let Some(comparison) = &self.comparison else {
+        let Some(source) = self.comparison.as_ref().and_then(Comparison::source) else {
             return;
         };
-        let (base, target) = (comparison.base.clone(), comparison.target.clone());
-        let reader = self.reader.clone();
-        let wanted = (base.clone(), target.clone());
-        let task = cx.background_spawn(async move { reader.compare(&wanted.0, &wanted.1) });
+        let (reader, wanted) = (self.reader.clone(), source.clone());
+        let task = cx.background_spawn(async move {
+            match &wanted {
+                DiffSource::Between(base, target) => reader.compare(base, target),
+                DiffSource::Now { from, backwards } => reader.compare_with_now(from, *backwards),
+                DiffSource::Commit(_) | DiffSource::Working(_) => Ok(Vec::new()),
+            }
+        });
         self._compare_load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |view, cx| {
-                let current = view
-                    .comparison
-                    .as_ref()
-                    .is_some_and(|c| c.base == base && c.target == target);
-                if !current {
+                let shown = view.comparison.as_ref().and_then(Comparison::source);
+                if shown.as_ref() != Some(&source) {
                     return;
                 }
                 match result {
