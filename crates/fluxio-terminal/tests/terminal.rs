@@ -279,7 +279,7 @@ mod unix {
     #[test]
     fn typed_accents_reach_the_shell() {
         let tried = start();
-        tried.run_until("echo 'déjà 🎉' | wc -c", "12");
+        tried.run_until("echo 'déjà 🎉' | wc -c | tr -d ' '", "12");
     }
 
     #[test]
@@ -326,7 +326,11 @@ mod unix {
         let tried = start();
         tried.write_file("text.txt", "first\nsecond\n");
         tried.run("vim -u NONE -i NONE text.txt");
-        let screen = tried.wait_text(|text| text[0] == "first" && text[2] == "~");
+        // Vim hides the cursor while it draws.
+        let screen = tried.wait(|screen| {
+            let text = screen.text();
+            text[0] == "first" && text[2] == "~" && screen.cursor.is_some()
+        });
         assert!(tried.terminal.is_full_screen() && tried.terminal.is_busy());
         assert_eq!(
             screen.cursor.map(|cursor| (cursor.column, cursor.row)),
