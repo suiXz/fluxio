@@ -1,7 +1,7 @@
 //! Makes the key that signs the updates of Fluxio, and signs a version with it.
 //!
-//! - `update key <file>`: the private key goes to this file, the public one to the app;
-//! - `update sign <folder> <version> <notes>`: describes the files of the folder in `update.json`,
+//! - `publish key <file>`: the private key goes to this file, the public one to the app;
+//! - `publish sign <folder> <version> <notes>`: describes the files of the folder in `update.json`,
 //!   with the private key in the variable `UPDATE_KEY`.
 
 use std::io::{self, Write};
@@ -20,7 +20,7 @@ fn main() -> io::Result<()> {
         ["key", file] => make_key(Path::new(file)),
         ["sign", folder, version, notes] => sign(Path::new(folder), version, Path::new(notes)),
         _ => Err(io::Error::other(
-            "usage: update key <file> | update sign <folder> <version> <notes>",
+            "usage: publish key <file> | publish sign <folder> <version> <notes>",
         )),
     }
 }

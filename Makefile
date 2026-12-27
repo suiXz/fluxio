@@ -50,7 +50,7 @@ install: app
 KEY := $(HOME)/fluxio-update-key
 
 update-key:
-	cargo run -q -p fluxio-update --example update -- key "$(KEY)"
+	cargo run -q -p fluxio-update --example publish -- key "$(KEY)"
 
 # Needs cargo-about, for the licenses of the packages the app is made with on this system.
 TARGET := aarch64-apple-darwin

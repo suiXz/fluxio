@@ -183,7 +183,7 @@ jobs:
 
       # Before the secret is there: nothing that is built sees it.
       - name: Build what signs the updates
-        run: cargo build --locked -p fluxio-update --example update
+        run: cargo build --locked -p fluxio-update --example publish
 
       - uses: actions/download-artifact@v8
         with:
@@ -196,7 +196,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           (cd dist && sha256sum --check ./*.sha256)
-          target/debug/examples/update sign dist "$VERSION" dist/changes.md
+          target/debug/examples/publish sign dist "$VERSION" dist/changes.md
 
       - name: Draft of the release
         env:
