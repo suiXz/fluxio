@@ -103,7 +103,7 @@ pub mod toolbar;
 pub mod uncommit;
 pub mod undo;
 pub mod update_card;
-mod update_pill;
+pub mod update_pill;
 mod upstream_prompt;
 pub mod welcome;
 pub mod working;

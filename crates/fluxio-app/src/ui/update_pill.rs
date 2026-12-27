@@ -10,9 +10,10 @@ use rust_i18n::t;
 
 use super::branch_actions::{Look, button, buttons};
 use super::theme::skin;
+use super::update_card::failure_title;
 use super::workspace::Workspace;
 use super::{icons, shell, zoomed};
-use crate::updates::{Step, page_of, updates};
+use crate::updates::{Step, last_check_text, page_of, updates};
 
 const HEIGHT: f32 = 26.0;
 const WIDTH: f32 = 300.0;
@@ -120,7 +121,7 @@ fn forget(cx: &mut App) {
 }
 
 /// What the settings say of the last search.
-pub(super) fn last_search(cx: &App) -> Option<SharedString> {
+pub fn last_search(cx: &App) -> Option<SharedString> {
     let updates = updates(cx)?;
     let text = match updates.read(cx).step() {
         Step::Searching => t!("update.search.title").into_owned(),
@@ -129,7 +130,16 @@ pub(super) fn last_search(cx: &App) -> Option<SharedString> {
             t!("update.download.title", version = release.version).into_owned()
         }
         Step::Ready(release, _) => t!("update.ready.title", version = release.version).into_owned(),
-        Step::Idle | Step::UpToDate | Step::Failed(..) => crate::updates::last_check_text(cx)?,
+        Step::UpToDate => [
+            Some(t!("update.none.title").into_owned()),
+            last_check_text(cx),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · "),
+        Step::Failed(failure, _) => failure_title(failure),
+        Step::Idle => last_check_text(cx)?,
     };
     Some(text.into())
 }

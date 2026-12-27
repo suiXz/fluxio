@@ -6,9 +6,10 @@ use std::time::Duration;
 use common::{make_demo, menu_items, open_test_window, with_git};
 use fluxio_app::settings::{Settings, SettingsDir, UpdateMode};
 use fluxio_app::ui::actions::{
-    CheckForUpdates, OpenSettings, bind_keys, install_menus, register_app_actions,
+    CheckForUpdates, OpenAbout, OpenSettings, bind_keys, install_menus, register_app_actions,
 };
 use fluxio_app::ui::update_card;
+use fluxio_app::ui::update_pill::last_search;
 use fluxio_app::ui::workspace::Workspace;
 use fluxio_app::updates::{Place, Step, updates};
 use fluxio_git::actions::GitAction;
@@ -436,13 +437,61 @@ fn the_settings_choose_who_looks(cx: &mut TestAppContext) {
     f.click(cx, "update-close");
     cx.update(|cx| cx.dispatch_action(&OpenSettings));
     cx.run_until_parked();
-    let main = f.window;
-    let windows = cx.update(|cx| cx.windows());
-    f.window = windows.into_iter().find(|w| *w != main).unwrap();
+    f.window = other_window(cx, f.window);
     f.in_window(cx, |window, cx| {
         window.click(("settings-updates", 0usize), cx)
     });
     cx.run_until_parked();
     assert_eq!(f.settings().updates, UpdateMode::Automatic);
     assert!(matches!(step(cx), Step::Ready(..)), "what was found comes");
+}
+
+/// The one that has just opened beside the tabs.
+fn other_window(cx: &mut TestAppContext, main: AnyWindowHandle) -> AnyWindowHandle {
+    let windows = cx.update(|cx| cx.windows());
+    windows.into_iter().find(|w| *w != main).unwrap()
+}
+
+#[gpui_kit::test]
+fn the_settings_look_for_a_version_and_say_what_they_found(cx: &mut TestAppContext) {
+    let mut f = open(cx, true);
+    f.publish(Version(1, 0, 0));
+    f.change_settings(|settings| settings.update_checked = Some(0));
+    cx.update(|cx| cx.dispatch_action(&OpenSettings));
+    cx.run_until_parked();
+    let main = f.window;
+    f.window = other_window(cx, main);
+    let said = |cx: &mut TestAppContext| cx.update(|cx| last_search(cx).unwrap().to_string());
+    assert!(!said(cx).contains("up to date"));
+
+    f.click(cx, "settings-check");
+    assert_eq!(f.server.asked(), [NEWS]);
+    assert!(said(cx).starts_with("Fluxio is up to date · Last check:"));
+    assert!(f.settings().update_checked.unwrap() > 0);
+
+    f.server.remove(NEWS);
+    f.click(cx, "settings-check");
+    assert_eq!(said(cx), "GitHub does not answer");
+
+    f.publish(Version(1, 1, 0));
+    f.click(cx, "settings-check");
+    assert_eq!(said(cx), "Fluxio 1.1.0 is available");
+    f.click(cx, "settings-check");
+    f.window = main;
+    assert_eq!(f.title(cx).unwrap(), "Fluxio 1.1.0 is available");
+}
+
+#[gpui_kit::test]
+fn the_about_window_looks_for_a_version(cx: &mut TestAppContext) {
+    let mut f = open(cx, true);
+    cx.update(|cx| cx.dispatch_action(&OpenAbout));
+    cx.run_until_parked();
+    let main = f.window;
+    f.window = other_window(cx, main);
+    // As on a real screen: a click is in the window in use.
+    f.in_window(cx, |window, _| window.activate_window());
+    cx.run_until_parked();
+    f.click(cx, "about-update");
+    f.window = main;
+    assert_eq!(f.title(cx).unwrap(), "Fluxio 1.1.0 is available");
 }

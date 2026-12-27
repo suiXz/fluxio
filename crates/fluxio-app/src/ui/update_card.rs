@@ -349,14 +349,11 @@ impl UpdateCard {
     }
 
     fn failed_page(failure: &Failure, cx: &Context<Self>) -> Page {
-        let (title, text) = match failure {
-            Failure::NoKey => (t!("update.no_key.title"), t!("update.no_key.text")),
-            Failure::Unreachable => (
-                t!("update.unreachable.title"),
-                t!("update.unreachable.text"),
-            ),
-            Failure::Refused => (t!("update.refused.title"), t!("update.refused.text")),
-            Failure::Disk(why) => (t!("update.disk.title"), t!("update.disk.text", error = why)),
+        let text = match failure {
+            Failure::NoKey => t!("update.no_key.text"),
+            Failure::Unreachable => t!("update.unreachable.text"),
+            Failure::Refused => t!("update.refused.text"),
+            Failure::Disk(why) => t!("update.disk.text", error = why),
         };
         let act = match failure {
             Failure::NoKey => Self::page_button(t!("about.versions"), Look::Main, None, cx),
@@ -369,12 +366,22 @@ impl UpdateCard {
             ),
         };
         Page {
-            title: title.into(),
+            title: failure_title(failure).into(),
             text: text.into(),
             body: None,
             buttons: vec![Self::close_button(t!("update.close"), cx), act],
         }
     }
+}
+
+pub(super) fn failure_title(failure: &Failure) -> String {
+    match failure {
+        Failure::NoKey => t!("update.no_key.title"),
+        Failure::Unreachable => t!("update.unreachable.title"),
+        Failure::Refused => t!("update.refused.title"),
+        Failure::Disk(_) => t!("update.disk.title"),
+    }
+    .into_owned()
 }
 
 /// How far the download has come.
