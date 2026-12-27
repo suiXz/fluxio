@@ -24,5 +24,7 @@ it. A major version starts a new list: 2.0 removes every `## 1.x`, which the cha
 
 News only come with the first two numbers. The third one, as in 1.1.1, is for security and dependencies.
 
+Before each release, read the whole site and the README of the repository again, pictures included.
+
 The site goes online when the release is published. To fix a text in between, run the **Site** workflow by hand on
 `main`: it puts online all that `main` holds.

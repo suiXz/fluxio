@@ -32,22 +32,58 @@ Un bandeau dit combien de fichiers sont en conflit. C’est pareil pour un merge
 
 1. ### Ouvre les fichiers
 
-   Clique sur **Résoudre dans Fluxio**. Ton côté est à gauche, l’autre à droite, le résultat au milieu.
+   Clique sur **Résoudre dans Fluxio**. S’il y a plusieurs fichiers, choisis-en un dans la liste.
 
 2. ### Choisis
 
-   Les flèches prennent un bloc à gauche ou à droite, ou les deux, l’un après l’autre. Tu peux aussi écrire dans le
-   résultat.
+   Ton côté est à gauche, l’autre à droite, le résultat au milieu. Les flèches entre les colonnes prennent un bloc d’un
+   côté, ou les deux, l’un après l’autre. Tu peux aussi écrire dans le résultat.
 
 3. ### Enregistre
 
-   **Enregistrer et marquer résolu**, puis passe au suivant avec **Fichier suivant**.
+   Relis le résultat, puis choisis **Enregistrer et marquer résolu**.
 
 4. ### Termine
 
    Quand il ne reste plus de conflit, clique sur **Continuer**.
 
 </Steps>
+
+## Laisser Fluxio régler les plus simples
+
+<New in="1.1" />
+
+Un conflit est simple quand les deux côtés ont changé des mots différents des mêmes lignes. La baguette garde les deux
+changements, et surligne les mots pris de chaque côté. Elle n’enregistre jamais seule : relis d’abord le résultat.
+
+**Résoudre les … simples** règle d’un coup tous ceux du fichier.
+
+## Prendre tout un côté
+
+<New in="1.1" />
+
+**Tout prendre**, au-dessus d’une colonne, propose deux choix :
+
+- **Les conflits restants** prend ce côté partout où il reste à choisir. Ce que tu as déjà réglé ne change pas.
+- **Le fichier entier** prend exactement le fichier de ce côté. Les changements de l’autre quittent le résultat.
+
+## Voir tous les fichiers en conflit
+
+<New in="1.1" />
+
+La liste dit ce qu’il reste dans chaque fichier. **Prendre** garde un côté pour un fichier entier, ou pour tous ceux que tu
+as sélectionnés.
+
+![La liste des fichiers en conflit, avec un bouton pour prendre chaque côté](../../../assets/shots/fr/conflicts.webp)
+
+Tu as choisi trop vite ? **Remettre en conflit** rend ses conflits au fichier, tant que le merge n’est pas terminé.
+
+## Corriger ce qui a été mergé tout seul
+
+<New in="1.1" />
+
+Git merge seul ce qu’un seul côté a changé. Ces blocs sont colorés aussi : le ✕ à côté retire le changement du résultat, ou
+le remet.
 
 ## Renoncer
 
@@ -70,5 +106,6 @@ enregistres un résultat sans marques de conflit, Fluxio marque le fichier comme
   ['⌥↑ / ⌥↓', 'Conflit précédent ou suivant'],
   ['⌥⌘← / ⌥⌘→', 'Prendre le côté gauche, le côté droit'],
   ['⌥⌘B', 'Prendre les deux'],
+  ['⌥⌘R', 'Régler un conflit simple'],
   ['⌘S', 'Enregistrer'],
 ]} />
