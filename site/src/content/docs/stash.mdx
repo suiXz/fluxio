@@ -1,0 +1,40 @@
+---
+title: Stash
+description: Put changes aside, take them back, whole or file by file.
+---
+
+import New from '../../components/New.astro';
+
+A stash keeps your uncommitted changes aside, for example to change branch with clean files.
+
+![A stash selected in the graph, with its files on the right](../../assets/shots/en/stash.webp)
+
+## Put your changes aside
+
+Click on **Stash** in the top bar, and give it a name if you want to find it later. Everything not committed goes in it.
+
+To put only some files aside, select them in **Uncommitted changes**, then right click and choose **Stash…**
+
+## Take them back
+
+**Pop**, in the top bar, brings the newest stash back and removes it from the list.
+
+For another one, right click on it in the graph or in the left panel:
+
+- **Pop** brings it back and removes it.
+- **Apply** brings it back and keeps it.
+- **Drop…** deletes it. **Undo** brings it back.
+
+If the same lines have changed since, git stops on a conflict. The stash is then kept.
+
+## Take only some files
+
+<New in="1.0" />
+
+Click on a stash to see its files, then **Take** on the ones you want. They join your changes, and the stash stays whole.
+
+## Rename a stash
+
+<New in="1.0" />
+
+Click on it, then **Rename…** in the panel on the right. Its place in the list does not change.

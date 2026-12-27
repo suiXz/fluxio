@@ -25,7 +25,18 @@ fn repository() -> tempfile::TempDir {
     for name in ["one", "two"] {
         fs::write(manifest(root, name), "[package]\nversion = \"1.2.3\"\n").unwrap();
     }
+    for language in ["", "fr"] {
+        fs::create_dir_all(news(root, language).parent().unwrap()).unwrap();
+        fs::write(news(root, language), "## 1.2\n\nNew.\n").unwrap();
+    }
     dir
+}
+
+/// What the site says of the versions.
+fn news(root: &Path, language: &str) -> std::path::PathBuf {
+    root.join("site/src/content/docs")
+        .join(language)
+        .join("whats-new.mdx")
 }
 
 fn manifest(root: &Path, name: &str) -> std::path::PathBuf {
@@ -71,4 +82,13 @@ fn refuses_a_version_without_a_changelog_entry() {
     let dir = repository();
     fs::write(dir.path().join("CHANGELOG.md"), "# Changelog\n").unwrap();
     assert!(refusal(dir.path()).contains("CHANGELOG.md"));
+}
+
+#[test]
+fn refuses_a_version_that_the_site_does_not_tell_in_both_languages() {
+    for language in ["", "fr"] {
+        let dir = repository();
+        fs::write(news(dir.path(), language), "## 1.1\n").unwrap();
+        assert!(refusal(dir.path()).contains("nothing about version 1.2"));
+    }
 }

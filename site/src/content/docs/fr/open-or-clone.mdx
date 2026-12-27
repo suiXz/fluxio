@@ -1,0 +1,64 @@
+---
+title: Ouvrir ou cloner un dépôt
+description: Ouvrir un dépôt dans un onglet, en cloner un depuis un serveur, ou en créer un vide.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Keys from '../../../components/Keys.astro';
+import New from '../../../components/New.astro';
+
+Chaque dépôt a son onglet, et Fluxio rouvre les mêmes onglets au lancement suivant.
+
+## Ouvrir un dépôt
+
+Choisis **Fichier › Ouvrir un dépôt…**, ou prends un des dépôts récents dans un nouvel onglet.
+
+Depuis un terminal, `fluxio` ouvre le dépôt du dossier courant, et `fluxio <chemin>` en ouvre un autre.
+
+## Cloner un dépôt
+
+<Steps>
+
+1. ### Donne son adresse
+
+   Choisis **Cloner un dépôt…** dans un nouvel onglet, puis colle l’adresse `https` ou `ssh`.
+
+2. ### Choisis le dossier
+
+   Fluxio montre le chemin qu’il va créer.
+
+3. ### Choisis quoi recevoir
+
+   **Tout** est le plus sûr. Pour un gros dépôt, les anciens fichiers peuvent venir à la demande, ou tu peux prendre
+   seulement les derniers commits.
+
+</Steps>
+
+![La fenêtre pour cloner un dépôt, avec son adresse, son dossier et quoi recevoir](../../../assets/shots/fr/clone.webp)
+
+Le clone avance dans son propre onglet. Si tu l’arrêtes, ce qui a été reçu est retiré.
+
+## Quand le serveur demande qui tu es
+
+Une carte prend ton identifiant et ton jeton, ou la phrase secrète de ta clé SSH. Le trousseau de ton système peut les
+retenir, et les **Réglages** les oublient.
+
+À la première connexion à un serveur SSH, Fluxio montre son empreinte et dit si c’est bien celle que publient les sites
+les plus connus.
+
+## Les favoris
+
+<New in="1.0" />
+
+Dans un nouvel onglet, l’étoile d’un dépôt le met en favori : il reste au-dessus des dépôts récents.
+
+## Raccourcis
+
+<Keys rows={[
+  ['⌘O', 'Ouvrir un dépôt'],
+  ['⇧⌘O', 'Cloner un dépôt'],
+  ['⌘N', 'Créer un dépôt vide'],
+  ['⌘T', 'Nouvel onglet, avec les dépôts récents'],
+  ['⌘W', 'Fermer l’onglet'],
+  ['⌃Tab', 'Onglet suivant'],
+]} />

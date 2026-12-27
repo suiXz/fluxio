@@ -1,0 +1,40 @@
+---
+title: Fluxio
+description: Un client Git visuel et rapide pour macOS, Linux et Windows. Libre et gratuit.
+template: splash
+editUrl: false
+hero:
+  title: Vois ton dépôt Git, sans jamais t’y perdre
+  tagline: Fluxio est un client Git visuel et rapide, écrit en Rust, pour macOS, Linux et Windows. Libre et gratuit, sans compte ni télémétrie.
+  actions:
+    - text: Installer Fluxio
+      link: /fluxio/fr/install/
+    - text: Lire le guide
+      link: /fluxio/fr/graph/
+      variant: minimal
+---
+
+import Home from '../../../components/Home.astro';
+import diff from '../../../assets/shots/fr/diff.webp';
+import search from '../../../assets/shots/fr/search.webp';
+
+<Home
+  root="/fluxio/fr/"
+  main="Fluxio avec son thème Lagon, en sombre : les branches à gauche, le graphe des commits au milieu, le commit choisi à droite"
+  tasksTitle="Que veux-tu faire ?"
+  tasks={[
+    { title: 'Démarrer', links: [['install/', 'L’installer sur mon ordinateur'], ['open-or-clone/', 'Cloner mon premier dépôt'], ['graph/', 'Comprendre le graphe'], ['first-launch/#les-trois-thèmes', 'Choisir un thème']] },
+    { title: 'Travailler', links: [['commit/', 'Commiter une partie de mes fichiers'], ['branches/', 'Créer une branche ou en changer'], ['pull-and-push/', 'Faire un pull ou un push'], ['stash/', 'Mettre mon travail de côté']] },
+    { title: 'Réparer', links: [['commit/#annuler', 'Annuler ma dernière action'], ['branches/#remettre-une-branche-en-arrière', 'Remettre une branche en arrière'], ['graph/#retrouver-un-commit-perdu', 'Retrouver un commit perdu'], ['pull-and-push/#force-push', 'Régler un push refusé']] },
+  ]}
+  shows={[
+    { title: 'Lis un changement ligne par ligne', text: 'Côte à côte ou en une colonne, avec les mots changés mis en avant. Sélectionne du texte et copie-le, sans les numéros de ligne ni les signes.', link: ['diff/', 'Lire un diff'], picture: { src: diff, alt: 'Un diff côte à côte, avec les mots changés mis en avant' } },
+    { title: 'Trouve le commit que tu cherches', text: 'Par son message, son contenu ou ses fichiers. Les filtres sur l’auteur, les dates et le dossier s’ajoutent.', link: ['search/', 'Chercher dans l’historique'], picture: { src: search, alt: 'Une recherche du mot report : les commits trouvés restent nets, les autres s’estompent' } },
+  ]}
+  themes={{
+    title: 'Trois thèmes, en clair et en sombre',
+    text: 'Lagon, translucide comme une app Mac, est le premier. Galet est calme et précis. Récif met le graphe en avant.',
+    galet: ['Galet, en clair', 'Fluxio avec son thème Galet, en clair'],
+    recif: ['Récif, en sombre', 'Fluxio avec son thème Récif, en sombre'],
+  }}
+/>

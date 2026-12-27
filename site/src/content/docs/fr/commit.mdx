@@ -1,0 +1,73 @@
+---
+title: Commiter
+description: Choisir les fichiers, les hunks ou les lignes d’un commit, et revenir en arrière.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Keys from '../../../components/Keys.astro';
+import New from '../../../components/New.astro';
+
+Tes changements sont sur la première ligne du graphe, **Modifications en cours**. Clique dessus pour préparer un commit.
+
+![Les modifications en cours : fichiers non indexés, fichiers indexés, et le message du commit](../../../assets/shots/fr/commit.webp)
+
+<Steps>
+
+1. ### Choisis ce qui part
+
+   Indexe un fichier, ou tous. Ce qui est sous **Indexés** va dans le commit.
+
+2. ### Écris le message
+
+   Un titre, et une description si besoin. Fluxio garde le texte si tu t’en vas.
+
+3. ### Commit
+
+   Le nouveau commit apparaît en haut du graphe.
+
+</Steps>
+
+## Seulement quelques lignes
+
+Clique sur un fichier pour ouvrir son diff. Chaque hunk s’indexe seul, et les lignes que tu sélectionnes aussi.
+
+## Plusieurs fichiers à la fois
+
+Garde <kbd>⌘</kbd> (<kbd>Ctrl</kbd>) ou <kbd>⇧</kbd> en cliquant, puis indexe-les, abandonne-les ou mets-les dans un stash
+ensemble.
+
+## Commit et push
+
+<New in="1.0" />
+
+La flèche à côté de **Commit** ouvre les autres façons de commiter, dont **Commit et push**.
+
+## Corriger le dernier commit
+
+Coche **Amend du dernier commit**, au-dessus du bouton. Le message revient, et les fichiers indexés rejoignent le commit.
+S’il était déjà envoyé, Fluxio te prévient qu’il faudra un force push.
+
+## Abandonner une modification
+
+Clic droit sur un fichier, puis **Abandonner les modifications…**. Fluxio demande d’abord, et **Annuler** ramène le
+fichier. Un fichier trop gros pour être gardé est signalé avant que tu confirmes.
+
+## Ignorer un fichier
+
+Clic droit sur un nouveau fichier pour l’ignorer, lui, les fichiers du même type ou son dossier. Une ligne est ajoutée à
+`.gitignore`.
+
+## Annuler
+
+**Dépôt › Annuler la dernière action** revient sur un commit, un merge, un rebase, une branche supprimée et bien d’autres.
+Après un commit, ses fichiers restent indexés et son message revient. Si tu changes d’avis, **Rétablir la dernière action
+annulée** la refait.
+
+## Raccourcis
+
+<Keys rows={[
+  ['⌘↵', 'Commit, depuis le message'],
+  ['⇧⌘↵', 'Commit et push, depuis le message'],
+  ['⌘Z', 'Annuler la dernière action'],
+  ['⇧⌘Z', 'La rétablir'],
+]} />

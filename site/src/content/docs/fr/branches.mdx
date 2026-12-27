@@ -1,0 +1,75 @@
+---
+title: Branches
+description: Changer de branche, en créer une, partir d’une branche distante, et remettre une branche en arrière.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Keys from '../../../components/Keys.astro';
+import New from '../../../components/New.astro';
+
+Tu peux créer une branche, en changer ou en déplacer une depuis le graphe ou le panneau de gauche. **Annuler** ramène une
+branche supprimée ou déplacée.
+
+## Changer de branche
+
+Double-clique sur la branche, dans le panneau ou sur son étiquette dans le graphe. Si un autre worktree l’utilise, Fluxio
+t’y emmène au lieu d’échouer.
+
+## Créer une branche
+
+<Steps>
+
+1. ### Choisis où elle commence
+
+   Clic droit sur un commit, puis **Créer une branche ici…**
+
+2. ### Donne-lui un nom
+
+   Fluxio te dit si git refuse ce nom, ou s’il est déjà pris.
+
+3. ### Décide si tu y vas
+
+   Laisse **Checkout tout de suite** coché pour y travailler aussitôt.
+
+</Steps>
+
+## Partir d’une branche distante
+
+<New in="1.0" />
+
+Double-clique sur une branche distante. Si tu as une branche du même nom sur un autre commit, Fluxio demande quoi faire.
+
+![La fenêtre qui dit que main existe déjà en local, avec un champ pour nommer une nouvelle branche](../../../assets/shots/fr/branch-twin.webp)
+
+- Quand la tienne est seulement en retard, **Avancer main ici** la rattrape.
+- Quand elle a ses propres commits, **Remettre main ici…** montre d’abord ceux qui la quitteraient.
+- Ou donne un nom, et **Créer une branche ici** laisse la tienne où elle est.
+
+## Remettre une branche en arrière
+
+Clic droit sur un commit, puis **Remettre main ici…**, avec le nom de ta branche courante. Fluxio liste les commits qui
+quittent la branche, et dit lesquels n’ont jamais été poussés.
+
+![La fenêtre qui remet main en arrière, avec les choix soft, mixed, keep et hard](../../../assets/shots/fr/reset.webp)
+
+Tu choisis ensuite ce que deviennent leurs changements. Chaque choix indique l’option de `git reset` utilisée.
+
+## Glisser une branche sur une autre
+
+<New in="1.0" />
+
+Glisse une étiquette sur une autre pour un merge, un rebase ou un push. Fluxio dit d’abord s’il faut s’attendre à un
+conflit.
+
+## Renommer ou supprimer
+
+Clic droit sur la branche. Avant d’en supprimer une, Fluxio montre les commits qu’elle est seule à garder. Une branche
+peut aussi être supprimée sur son serveur.
+
+## Raccourcis
+
+<Keys rows={[
+  ['⌘P', 'Aller à une branche par son nom'],
+  ['⌘⌥F', 'Filtrer les branches et les tags'],
+  ['⌘J', 'Afficher ou masquer le panneau de gauche'],
+]} />

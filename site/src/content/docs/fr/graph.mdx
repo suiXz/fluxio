@@ -1,0 +1,66 @@
+---
+title: Lire le graphe
+description: Ce que veulent dire les lignes, les étiquettes et les cadres pointillés du graphe des commits.
+---
+
+import Keys from '../../../components/Keys.astro';
+import New from '../../../components/New.astro';
+
+Chaque ligne est un commit, le plus récent en haut. Les traits montrent comment les branches partent et se rejoignent.
+
+![Le graphe d’un dépôt, avec ses branches, deux stashes et un tag](../../../assets/shots/fr/graph.webp)
+
+## Ce que tu vois
+
+- **Un rond avec des initiales** est un commit, et qui l’a fait.
+- **Un petit point** est un merge.
+- **Un rond pointillé**, tout en haut, contient tes modifications pas encore commitées.
+- **Un cadre pointillé** est un stash, relié au commit sur lequel il a été fait.
+- **Une étiquette** est une branche ou un tag. Un ordinateur marque une branche que tu as ici, un nuage une branche sur
+  un serveur.
+- **L’étiquette pleine avec une coche** est ta branche courante.
+
+Le graphe suit tout seul ce que tu fais ailleurs : un fichier enregistré dans ton éditeur, un commit fait dans un
+terminal.
+
+## Regarder un commit
+
+Clique dessus. Le panneau de droite montre son auteur, son message et ses fichiers. Clique sur un fichier pour
+[lire son diff](/fluxio/fr/diff/).
+
+Un clic droit sur un commit propose ce qu’on peut en faire. Une entrée impossible reste grise, avec la raison.
+
+## Sélectionner plusieurs commits
+
+Garde <kbd>⌘</kbd> (<kbd>Ctrl</kbd> sur Linux et Windows) pour ajouter un commit, ou <kbd>⇧</kbd> pour aller jusqu’à un
+commit en suivant la branche. Un clic droit permet ensuite un cherry-pick, un revert ou un squash, ou d’en comparer deux.
+
+## Garder un graphe clair
+
+- Clic droit sur une branche dans le panneau de gauche, puis **Masquer** ou **Afficher seulement celle-ci**. Fluxio s’en
+  souvient pour ce dépôt.
+- Tire le bord d’une colonne pour changer sa largeur. Un double clic lui rend sa largeur de départ.
+- Le bouton à droite des titres affiche ou masque l’auteur, la date et le SHA.
+
+## Suivre une branche
+
+<New in="1.0" />
+
+Passe le pointeur sur une branche : elle ressort, et les autres s’estompent. Pour en garder une sous les yeux, clic droit
+dessus, puis **Épingler à gauche du graphe**.
+
+## Retrouver un commit perdu
+
+Après un reset ou une branche supprimée, ouvre le reflog avec <kbd>⌘Y</kbd> (<kbd>Ctrl+Y</kbd>). Il liste les endroits où
+tes branches sont passées, avec les commits qu’aucune branche ne garde plus. Un clic droit crée une branche sur l’un
+d’eux.
+
+## Raccourcis
+
+<Keys rows={[
+  ['↑ / ↓', 'Commit précédent ou suivant'],
+  ['⇧↑ / ⇧↓', 'Sélectionner un commit de plus ou de moins'],
+  ['⌘J', 'Afficher ou masquer le panneau de gauche'],
+  ['⌘Y', 'Ouvrir le reflog'],
+  ['⌘= / ⌘− / ⌘0', 'Zoom avant, zoom arrière, taille normale'],
+]} />

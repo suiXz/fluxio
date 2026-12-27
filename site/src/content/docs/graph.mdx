@@ -1,0 +1,63 @@
+---
+title: Read the graph
+description: What the lanes, the labels and the dashed boxes of the commit graph mean.
+---
+
+import Keys from '../../components/Keys.astro';
+import New from '../../components/New.astro';
+
+Each row is a commit, the newest at the top. The lanes show how branches start and come together.
+
+![The graph of a repository, with its branches, two stashes and a tag](../../assets/shots/en/graph.webp)
+
+## What you see
+
+- **A circle with initials** is a commit, and who made it.
+- **A small dot** is a merge.
+- **A dashed circle**, at the top, holds your changes not committed yet.
+- **A dashed box** is a stash, linked to the commit it was made on.
+- **A label** is a branch or a tag. A computer marks a branch you have here, a cloud a branch on a server.
+- **The full label with a check** is your current branch.
+
+The graph follows by itself what you do elsewhere: a file saved in your editor, a commit made in a terminal.
+
+## Look at a commit
+
+Click on it. The panel on the right shows its author, its message and its files. Click on a file to
+[read its diff](/fluxio/diff/).
+
+A right click on a commit offers what can be done with it. An entry that cannot apply stays gray, with the reason.
+
+## Select several commits
+
+Hold <kbd>⌘</kbd> (<kbd>Ctrl</kbd> on Linux and Windows) to add a commit, or <kbd>⇧</kbd> to select up to a commit
+along the branch. A right click can then cherry-pick, revert or squash them, or compare two of them.
+
+## Keep the graph clear
+
+- Right click on a branch in the left panel, then **Hide** or **Show Only This**. Fluxio remembers it for this
+  repository.
+- Drag the edge of a column to resize it. A double click gives its first width back.
+- The button at the right of the headers shows or hides the author, the date and the SHA.
+
+## Follow one branch
+
+<New in="1.0" />
+
+Put the pointer on a branch: it stands out, and the others fade. To keep one in sight, right click
+on it, then **Pin to the Left of the Graph**.
+
+## Find a lost commit
+
+After a reset or a deleted branch, open the reflog with <kbd>⌘Y</kbd> (<kbd>Ctrl+Y</kbd>). It lists where your branches
+have been, with the commits that no branch holds any more. A right click creates a branch on one of them.
+
+## Shortcuts
+
+<Keys rows={[
+  ['↑ / ↓', 'Previous or next commit'],
+  ['⇧↑ / ⇧↓', 'Select one commit more or less'],
+  ['⌘J', 'Show or hide the left panel'],
+  ['⌘Y', 'Open the reflog'],
+  ['⌘= / ⌘− / ⌘0', 'Zoom in, zoom out, normal size'],
+]} />

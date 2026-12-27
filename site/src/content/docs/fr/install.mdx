@@ -1,0 +1,145 @@
+---
+title: Installer Fluxio
+description: Installer Fluxio sur macOS, Linux ou Windows, et que faire quand le système te met en garde.
+---
+
+import { Steps, TabItem, Tabs } from '@astrojs/starlight/components';
+import New from '../../../components/New.astro';
+
+Choisis ton système. Il faut quelques minutes, et macOS ou Windows te demandera de confirmer que tu fais confiance à
+Fluxio.
+
+<Tabs syncKey="system">
+<TabItem label="macOS">
+
+Pour un Mac avec une puce Apple et macOS 15 ou plus récent. Git est fourni avec l’app si tu n’en as pas.
+
+<Steps>
+
+1. ### Télécharge le fichier .dmg
+
+   Prends `Fluxio-x.y.z-arm64.dmg` dans la [dernière version](https://github.com/suiXz/fluxio/releases/latest).
+
+2. ### Glisse Fluxio dans Applications
+
+   Ouvre le fichier, puis glisse l’icône.
+
+3. ### Ouvre Fluxio une première fois
+
+   macOS le bloque et propose de le placer dans la corbeille. Choisis **Terminé**.
+
+4. ### Autorise-le
+
+   Dans **Réglages Système › Confidentialité et sécurité**, descends et choisis **Ouvrir quand même**, puis confirme.
+
+</Steps>
+
+:::caution[Le bouton « Ouvrir quand même » n’est pas là ?]
+Il n’apparaît qu’une fois l’app bloquée par macOS. Ouvre encore Fluxio, choisis **Terminé**, puis reviens dans
+**Confidentialité et sécurité**. [Apple l’explique aussi](https://support.apple.com/fr-fr/102445).
+:::
+
+**Désinstaller.** Mets Fluxio à la corbeille, depuis Applications.
+
+**La commande `fluxio`.** Choisis **Fluxio › Installer la commande fluxio…** pour ouvrir un dépôt depuis le terminal.
+
+</TabItem>
+<TabItem label="Linux">
+
+Pour un PC avec un processeur Intel ou AMD, un système de 2022 ou plus récent (Ubuntu 22.04, Debian 12, Fedora…) et un
+pilote Vulkan, présent sur la plupart des ordinateurs de bureau. Fluxio utilise le `git` de ton système.
+
+<Steps>
+
+1. ### Télécharge l’AppImage
+
+   Prends `Fluxio-x.y.z-x86_64.AppImage` dans la [dernière version](https://github.com/suiXz/fluxio/releases/latest).
+   Toute l’app est dans ce fichier.
+
+2. ### Rends-le exécutable
+
+   Dans les propriétés du fichier, ou avec `chmod +x Fluxio-*.AppImage`.
+
+3. ### Ouvre-le
+
+   Si ton système dit que FUSE manque, installe le paquet `fuse3`.
+
+4. ### Ajoute-le à ton menu
+
+   **Réglages › Général** ajoute Fluxio à tes applications, et la commande `fluxio` à ton terminal.
+
+</Steps>
+
+**Désinstaller.** Retire Fluxio du menu dans **Réglages › Général**, puis supprime le fichier.
+
+</TabItem>
+<TabItem label="Windows">
+
+Pour Windows 10 ou 11 avec un processeur Intel ou AMD, et [Git pour Windows](https://git-scm.com/downloads/win).
+
+<Steps>
+
+1. ### Télécharge l’installateur
+
+   Prends `Fluxio-x.y.z-x64-setup.exe` dans la [dernière version](https://github.com/suiXz/fluxio/releases/latest).
+
+2. ### Ouvre-le
+
+   Windows dit qu’il ne connaît pas l’app. Choisis **Informations complémentaires**, puis **Exécuter quand même**.
+
+3. ### Installe
+
+   Aucun mot de passe administrateur n’est demandé. La commande `fluxio` marche dans les terminaux ouverts ensuite.
+
+</Steps>
+
+:::caution[Aucun bouton pour continuer ?]
+Sur certains ordinateurs Windows 11, le Contrôle intelligent des applications est activé. Il bloque les apps qu’il ne
+connaît pas, et
+[Microsoft ne permet pas d’en autoriser une seule](https://support.microsoft.com/fr-fr/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003).
+Le désactiver baisse la protection de tout l’ordinateur : nous ne le conseillons pas seulement pour Fluxio.
+:::
+
+**Désinstaller.** Passe par **Paramètres › Applications** dans Windows.
+
+</TabItem>
+</Tabs>
+
+## Mettre Fluxio à jour
+
+<New in="1.0" />
+
+Une fois par jour, Fluxio cherche une nouvelle version, et une pastille à droite des onglets te le dit. Sauf si tu en
+décides autrement, rien ne s’installe sans ton clic. La nouvelle version prend la place quand tu quittes, ou tout de suite
+avec **Redémarrer maintenant**. Tes onglets et tes réglages restent.
+
+- Pour chercher toi-même, choisis **Rechercher les mises à jour…** dans le menu Fluxio (☰ sous Linux et Windows).
+- **Réglages › Général › Mises à jour** a trois choix : **Automatique** installe la nouvelle version quand tu quittes,
+  **Me prévenir** te le dit seulement, et **À la demande** ne se connecte jamais tout seul.
+
+Depuis la version 0.27, cette mise à jour se fait encore à la main : installe la nouvelle version par-dessus l’ancienne,
+avec les étapes ci-dessus.
+
+## Pourquoi ton système te met en garde
+
+macOS et Windows font confiance à une app quand son auteur est inscrit chez Apple, ou possède un certificat que Windows
+connaît. Les deux sont payants, et Fluxio n’en a pas. Le message dit que l’auteur est inconnu, pas qu’un danger a été
+trouvé.
+
+Télécharge Fluxio seulement depuis sa [page des versions](https://github.com/suiXz/fluxio/releases).
+
+## Vérifier ton téléchargement
+
+Chaque fichier d’une version est accompagné d’un fichier `.sha256`. Télécharge les deux dans le même dossier, puis
+compare.
+
+| Système | Commande | Ce qu’il faut voir |
+|---|---|---|
+| macOS | `shasum -a 256 Fluxio-*.dmg` | Le même code que dans le fichier `.sha256` |
+| Linux | `sha256sum --check Fluxio-*.sha256` | `OK` ou `Réussi` |
+| Windows | `certutil -hashfile Fluxio-x.y.z-x64-setup.exe SHA256` | Le même code que dans le fichier `.sha256` |
+
+## Le compiler toi-même
+
+Pour un Mac avec une puce Intel, ou pour modifier Fluxio, vois
+[comment le compiler](https://github.com/suiXz/fluxio#readme) (en anglais).

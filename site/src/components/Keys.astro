@@ -1,0 +1,53 @@
+---
+// A table of shortcuts, written as on a Mac: the keys of Linux and Windows are worked out.
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+
+interface Props {
+  rows: [keys: string, action: string][];
+}
+const { rows } = Astro.props;
+const names: Record<string, string> = { '⌘': 'Ctrl', '⌃': 'Ctrl', '⌥': 'Alt', '⇧': 'Shift' };
+const order = ['Ctrl', 'Alt', 'Shift'];
+
+const onPc = (keys: string) =>
+  keys
+    .split(' / ')
+    .map((combo) => {
+      const held = [...new Set([...combo].filter((key) => key in names).map((key) => names[key]))];
+      const key = combo.replace(/[⌘⌃⌥⇧]/g, '').trim();
+      held.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+      return [...held, key].join('+');
+    })
+    .join(' / ');
+const systems = [
+  { label: 'Mac', show: (keys: string) => keys },
+  { label: 'Linux, Windows', show: onPc },
+];
+---
+
+<Tabs syncKey="keys">
+  {systems.map(({ label, show }) => (
+    <TabItem label={label}>
+      <table>
+        <tbody>
+          {rows.map(([keys, action]) => (
+            <tr>
+              <td>{action}</td>
+              <td>{show(keys).split(' / ').map((combo, i) => <>{i > 0 && ' '}<kbd>{combo}</kbd></>)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TabItem>
+  ))}
+</Tabs>
+
+<style>
+  table {
+    display: table;
+    width: 100%;
+  }
+  td:last-child {
+    width: 40%;
+  }
+</style>

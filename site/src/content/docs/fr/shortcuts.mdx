@@ -1,0 +1,74 @@
+---
+title: Raccourcis clavier
+description: Tous les raccourcis clavier de Fluxio, pour Mac, Linux et Windows.
+---
+
+import Keys from '../../../components/Keys.astro';
+
+Si tu n’en retiens qu’un, prends <kbd>⌘P</kbd> (<kbd>Ctrl+P</kbd>) : il trouve une action, une branche ou un fichier par son
+nom.
+
+## Partout
+
+<Keys rows={[
+  ['⌘P', 'Palette de commandes'],
+  ['⌘F', 'Chercher dans l’historique'],
+  ['⌘Z', 'Annuler la dernière action'],
+  ['⇧⌘Z', 'La rétablir'],
+  ['⌘Y', 'Reflog'],
+  ['⌘J', 'Afficher ou masquer le panneau de gauche'],
+  ['⌘⌥F', 'Filtrer les branches et les tags'],
+  ['⌃`', 'Ouvrir le terminal, y aller, le fermer'],
+  ['⌘,', 'Réglages'],
+  ['⌘= / ⌘− / ⌘0', 'Zoom avant, zoom arrière, taille normale'],
+]} />
+
+## Dépôts et onglets
+
+<Keys rows={[
+  ['⌘O', 'Ouvrir un dépôt'],
+  ['⇧⌘O', 'Cloner un dépôt'],
+  ['⌘N', 'Créer un dépôt vide'],
+  ['⌘T', 'Nouvel onglet'],
+  ['⌘W / ⇧⌘W', 'Fermer l’onglet, fermer la fenêtre'],
+  ['⌃Tab / ⌃⇧Tab', 'Onglet suivant ou précédent'],
+  ['⌘1 / ⌘8', 'Aller à un onglet par sa place, de 1 à 8'],
+  ['⌘9', 'Aller au dernier onglet'],
+]} />
+
+## Graphe et commit
+
+<Keys rows={[
+  ['↑ / ↓', 'Commit précédent ou suivant'],
+  ['⇧↑ / ⇧↓', 'Sélectionner un commit de plus ou de moins'],
+  ['⌘↵', 'Commit, depuis le message'],
+  ['⇧⌘↵', 'Commit et push, depuis le message'],
+]} />
+
+## Diff
+
+<Keys rows={[
+  ['⌥Z', 'Passer les longues lignes à la ligne'],
+  ['⌥F', 'Montrer le fichier entier'],
+  ['⌘C', 'Copier le texte sélectionné'],
+  ['⌘A', 'Tout sélectionner'],
+]} />
+
+## Plan de rebase
+
+<Keys rows={[
+  ['⌥↑ / ⌥↓', 'Déplacer le commit'],
+  ['P / R / E', 'Pick, reword, edit'],
+  ['S / F / D', 'Squash, fixup, drop'],
+  ['↵', 'Lancer le rebase'],
+  ['Esc', 'Fermer le plan'],
+]} />
+
+## Conflits
+
+<Keys rows={[
+  ['⌥↑ / ⌥↓', 'Conflit précédent ou suivant'],
+  ['⌥⌘← / ⌥⌘→', 'Prendre le côté gauche, le côté droit'],
+  ['⌥⌘B', 'Prendre les deux'],
+  ['⌘S', 'Enregistrer'],
+]} />

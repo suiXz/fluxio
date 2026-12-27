@@ -1,0 +1,73 @@
+---
+title: Keyboard shortcuts
+description: Every keyboard shortcut of Fluxio, for Mac, Linux and Windows.
+---
+
+import Keys from '../../components/Keys.astro';
+
+If you only remember one, take <kbd>⌘P</kbd> (<kbd>Ctrl+P</kbd>): it finds any action, branch or file by its name.
+
+## Everywhere
+
+<Keys rows={[
+  ['⌘P', 'Command palette'],
+  ['⌘F', 'Search the history'],
+  ['⌘Z', 'Undo the last action'],
+  ['⇧⌘Z', 'Redo it'],
+  ['⌘Y', 'Reflog'],
+  ['⌘J', 'Show or hide the left panel'],
+  ['⌘⌥F', 'Filter the branches and the tags'],
+  ['⌃`', 'Open the terminal, go to it, close it'],
+  ['⌘,', 'Settings'],
+  ['⌘= / ⌘− / ⌘0', 'Zoom in, zoom out, normal size'],
+]} />
+
+## Repositories and tabs
+
+<Keys rows={[
+  ['⌘O', 'Open a repository'],
+  ['⇧⌘O', 'Clone a repository'],
+  ['⌘N', 'Start an empty repository'],
+  ['⌘T', 'New tab'],
+  ['⌘W / ⇧⌘W', 'Close the tab, close the window'],
+  ['⌃Tab / ⌃⇧Tab', 'Next or previous tab'],
+  ['⌘1 / ⌘8', 'Show a tab by its position, from 1 to 8'],
+  ['⌘9', 'Show the last tab'],
+]} />
+
+## Graph and commit
+
+<Keys rows={[
+  ['↑ / ↓', 'Previous or next commit'],
+  ['⇧↑ / ⇧↓', 'Select one commit more or less'],
+  ['⌘↵', 'Commit, from the message'],
+  ['⇧⌘↵', 'Commit and push, from the message'],
+]} />
+
+## Diff
+
+<Keys rows={[
+  ['⌥Z', 'Wrap long lines'],
+  ['⌥F', 'Show the whole file'],
+  ['⌘C', 'Copy the selected text'],
+  ['⌘A', 'Select everything'],
+]} />
+
+## Rebase plan
+
+<Keys rows={[
+  ['⌥↑ / ⌥↓', 'Move the commit'],
+  ['P / R / E', 'Pick, reword, edit'],
+  ['S / F / D', 'Squash, fixup, drop'],
+  ['↵', 'Start the rebase'],
+  ['Esc', 'Close the plan'],
+]} />
+
+## Conflicts
+
+<Keys rows={[
+  ['⌥↑ / ⌥↓', 'Previous or next conflict'],
+  ['⌥⌘← / ⌥⌘→', 'Take the left side, the right side'],
+  ['⌥⌘B', 'Take both'],
+  ['⌘S', 'Save'],
+]} />

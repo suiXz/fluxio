@@ -1,0 +1,46 @@
+---
+title: Pull et push
+description: Recevoir les commits d’un serveur, envoyer les tiens, et que faire quand un push est refusé.
+---
+
+import New from '../../../components/New.astro';
+
+La barre du haut dit combien de commits attendent de chaque côté : **↓** à recevoir, **↑** à envoyer. Les mêmes signes
+sont à côté de chaque branche, dans le panneau de gauche.
+
+![La barre du haut, avec Pull, Push et le nombre de commits à envoyer](../../../assets/shots/fr/push.webp)
+
+## Pull
+
+**Pull** reçoit les commits de la branche que la tienne suit. La flèche à côté change la façon de faire, pour ce dépôt :
+
+- **Pull (merge si besoin)** fait un commit de merge quand les deux côtés ont avancé.
+- **Pull (fast-forward seulement)** ne change rien quand les deux côtés ont avancé.
+- **Pull (rebase)** met tes commits après ceux que tu reçois.
+
+**Fetch de tous les remotes**, dans le même menu, regarde seulement ce qui est nouveau.
+
+## Push
+
+**Push** envoie tes commits. Le premier push d’une branche la crée sur le serveur.
+
+Pour choisir le serveur et le nom de la branche là-bas, clic droit sur la branche, puis **Push vers…**
+
+## Force push
+
+Si le push est refusé, la branche du serveur a des commits que la tienne n’a pas. Le plus souvent, fais d’abord un pull.
+
+Après un amend ou un rebase, il faut un **Force push…**, dans la flèche à côté de **Push**. Fluxio liste d’abord les
+commits que le serveur perdrait. Si quelqu’un a poussé entre-temps, rien n’est envoyé.
+
+## La branche suivie
+
+<New in="1.0" />
+
+Clic droit sur une branche locale, puis **Branche suivie…** Elle sert à compter les commits à recevoir et à envoyer. Rien
+n’est envoyé.
+
+## Plusieurs serveurs
+
+La section **Remote** du panneau de gauche les liste. Un clic droit permet un fetch de l’un d’eux, de changer son adresse
+ou de le retirer. Rien n’est supprimé sur le serveur.

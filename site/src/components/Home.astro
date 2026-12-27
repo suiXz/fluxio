@@ -1,0 +1,155 @@
+---
+// The home page, under its title: the same for every language, which only brings its words and pictures.
+import { Image } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
+import galet from '../../../docs/images/galet-light.webp';
+import lagon from '../../../docs/images/lagon-dark.webp';
+import recif from '../../../docs/images/recif-dark.webp';
+
+type Picture = { src: ImageMetadata; alt: string };
+type Link = [page: string, label: string];
+interface Props {
+  root: string;
+  main: string;
+  tasksTitle: string;
+  tasks: { title: string; links: Link[] }[];
+  shows: { title: string; text: string; link: Link; picture: Picture }[];
+  themes: { title: string; text: string; galet: [string, string]; recif: [string, string] };
+}
+const { root, main, tasksTitle, tasks, shows, themes } = Astro.props;
+---
+
+<div class="home not-content">
+  <Image src={lagon} alt={main} widths={[800, 1400, 2000]} sizes="(min-width: 72rem) 67rem, 95vw" loading="eager" />
+
+  <section>
+    <h2>{tasksTitle}</h2>
+    <div class="tasks">
+      {tasks.map(({ title, links }) => (
+        <div>
+          <h3>{title}</h3>
+          <ul>
+            {links.map(([page, label]) => <li><a href={root + page}>{label}</a></li>)}
+          </ul>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  {shows.map(({ title, text, link, picture }) => (
+    <section class="show">
+      <div>
+        <h2>{title}</h2>
+        <p>{text}</p>
+        <a href={root + link[0]}>{link[1]}</a>
+      </div>
+      <Image src={picture.src} alt={picture.alt} widths={[640, 1200, 1600]} sizes="(min-width: 50rem) 40rem, 95vw" />
+    </section>
+  ))}
+
+  <section>
+    <h2>{themes.title}</h2>
+    <p>{themes.text}</p>
+    <div class="themes">
+      {[{ src: galet, words: themes.galet }, { src: recif, words: themes.recif }].map(({ src, words }) => (
+        <figure>
+          <Image src={src} alt={words[1]} widths={[560, 1100]} sizes="(min-width: 50rem) 32rem, 95vw" />
+          <figcaption>{words[0]}</figcaption>
+        </figure>
+      ))}
+    </div>
+  </section>
+</div>
+
+<style>
+  .home {
+    display: grid;
+    gap: clamp(3rem, 8vw, 5.5rem);
+  }
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.75rem;
+  }
+  h2,
+  h3,
+  p,
+  ul,
+  figure {
+    margin: 0;
+  }
+  h2 {
+    color: var(--sl-color-white);
+    font-size: 1.6rem;
+    line-height: 1.25;
+  }
+  p {
+    max-width: 42em;
+    margin-top: 0.75rem;
+    color: var(--sl-color-gray-3);
+  }
+  a {
+    color: var(--sl-color-text-accent);
+    text-underline-offset: 3px;
+  }
+  a:hover {
+    color: var(--sl-color-white);
+  }
+  .tasks {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    gap: 2.5rem;
+    margin-top: 1.75rem;
+  }
+  .tasks > div {
+    padding-top: 0.9rem;
+    border-top: 2px solid var(--lane);
+  }
+  .tasks > :nth-child(1) {
+    --lane: #4d9bff;
+  }
+  .tasks > :nth-child(2) {
+    --lane: #e8834f;
+  }
+  .tasks > :nth-child(3) {
+    --lane: #58b368;
+  }
+  .tasks h3 {
+    color: var(--sl-color-white);
+    font-size: 1.05rem;
+  }
+  .tasks ul {
+    padding: 0.4rem 0 0;
+    list-style: none;
+  }
+  .tasks li {
+    padding: 0.35rem 0;
+  }
+  .show {
+    display: grid;
+    align-items: center;
+    gap: 1.5rem 3rem;
+  }
+  .show a {
+    display: inline-block;
+    margin-top: 0.75rem;
+  }
+  .themes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    gap: 1.75rem;
+    margin-top: 1.5rem;
+  }
+  figcaption {
+    padding-top: 0.6rem;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+  @media (min-width: 50rem) {
+    .show {
+      grid-template-columns: 2fr 3fr;
+    }
+  }
+</style>

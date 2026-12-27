@@ -1,0 +1,70 @@
+---
+title: Commit
+description: Choose the files, the hunks or the lines of a commit, and undo it.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Keys from '../../components/Keys.astro';
+import New from '../../components/New.astro';
+
+Your changes are in the first row of the graph, **Uncommitted changes**. Click on it to prepare a commit.
+
+![The uncommitted changes: unstaged files, staged files, and the message of the commit](../../assets/shots/en/commit.webp)
+
+<Steps>
+
+1. ### Choose what goes in
+
+   Stage a file, or all of them. What is under **Staged** goes in the commit.
+
+2. ### Write the message
+
+   A title, and a description if you need one. Fluxio keeps the text if you leave.
+
+3. ### Commit
+
+   The new commit shows at the top of the graph.
+
+</Steps>
+
+## Only some lines
+
+Click on a file to open its diff. Each hunk can be staged alone, and so can the lines you select.
+
+## Several files at once
+
+Hold <kbd>⌘</kbd> (<kbd>Ctrl</kbd>) or <kbd>⇧</kbd> while you click, then stage, stash or discard them together.
+
+## Commit and push
+
+<New in="1.0" />
+
+The arrow beside **Commit** opens the other ways to commit, among them **Commit and Push**.
+
+## Fix the last commit
+
+Check **Amend the last commit**, above the button. The message comes back, and the staged files join the commit. If it was already
+pushed, Fluxio warns you that it will take a force push.
+
+## Discard a change
+
+Right click on a file, then **Discard…**. Fluxio asks first, and **Undo** brings the file back. A file too large to be
+kept is announced before you confirm.
+
+## Ignore a file
+
+Right click on a new file to ignore it, the files of its kind or its folder. One line is added to `.gitignore`.
+
+## Undo
+
+**Repository › Undo Last Action** takes back a commit, a merge, a rebase, a deleted branch and more. After a commit, its
+files stay staged and its message comes back. If you change your mind, **Redo** does it again.
+
+## Shortcuts
+
+<Keys rows={[
+  ['⌘↵', 'Commit, from the message'],
+  ['⇧⌘↵', 'Commit and push, from the message'],
+  ['⌘Z', 'Undo the last action'],
+  ['⇧⌘Z', 'Redo it'],
+]} />
