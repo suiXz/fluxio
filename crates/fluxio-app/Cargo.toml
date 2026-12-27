@@ -29,7 +29,7 @@ tree-sitter-cmake = "0.7.6"
 tree-sitter-swift = "0.7.4"
 
 [target.'cfg(windows)'.dependencies]
-windows-registry = "0.6.1"
+windows-registry = "0.101.0"
 
 [build-dependencies]
 winresource = { version = "0.1.34", default-features = false }
