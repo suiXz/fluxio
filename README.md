@@ -92,7 +92,7 @@ from source, and what to do when something goes wrong.
 </p>
 
 <p align="center">
-  <img src="docs/images/conflicts.webp" width="100%" alt="The conflict editor, in Galet: the current branch on the left, the result in the middle, the other branch on the right, with an arrow to take each side">
+  <img src="docs/images/conflicts.webp" width="100%" alt="The conflict editor, in Galet: the current branch on the left, the result in the middle, the other branch on the right, with an arrow to take each side and a wand for the simple conflict">
   <br><em>A conflict being solved: your work, the result, and what comes in.</em>
 </p>
 
