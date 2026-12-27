@@ -1,11 +1,12 @@
 ---
 title: First launch
-description: The four steps of the first launch, and the three themes of Fluxio.
+description: The steps of the first launch, and the three themes of Fluxio.
 ---
 
 import { Steps } from '@astrojs/starlight/components';
+import New from '../../components/New.astro';
 
-The first time, Fluxio asks four short questions. You can skip them, and change everything later in the settings.
+The first time, Fluxio asks a few short questions. You can skip them, and change everything later in the settings.
 
 ![The first launch, on the choice of the style](../../assets/shots/en/first-launch.webp)
 
@@ -24,7 +25,20 @@ The first time, Fluxio asks four short questions. You can skip them, and change 
    Fluxio lists the `git` programs it finds. If git does not have your name and email yet, it asks for them:
    they go on your commits, in all your repositories.
 
-4. ### Your first repository
+4. ### Fluxio on your computer
+
+   <New in="1.1" />
+
+   - How Fluxio gets its [updates](/fluxio/install/#update-fluxio). At the first launch, it does not look for any before you are
+     done with these steps.
+   - The editor and the terminal it opens your files and folders with, already chosen among yours.
+   - On a Mac and on Linux, the `fluxio` command, which opens a repository from a terminal. On Windows, the installer
+     offers it.
+   - On Linux, an entry in the applications menu.
+
+   The command and the entry are added only if you click.
+
+5. ### Your first repository
 
    Open a folder, clone an address, or create a repository.
 
@@ -39,4 +53,4 @@ Each one exists in light and dark, or follows your system.
 - **Récif** has bold blocks of color, and puts the graph in front.
 
 To change later, open the settings with <kbd>⌘,</kbd> on a Mac, or <kbd>Ctrl+,</kbd> on Linux and Windows.
-**Settings › General** can also show the four steps again.
+**Settings › General** can also show these steps again.

@@ -42,13 +42,18 @@ fn open(cx: &mut TestAppContext, installed: bool) -> Fixture {
 }
 
 fn open_with(cx: &mut TestAppContext, installed: bool, updates: UpdateMode) -> Fixture {
+    let chosen = Settings {
+        updates,
+        welcomed: true,
+        ..Settings::default()
+    };
+    open_as(cx, installed, chosen)
+}
+
+fn open_as(cx: &mut TestAppContext, installed: bool, chosen: Settings) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(app_image(&dir), "old").unwrap();
     let settings = dir.path().join("settings");
-    let chosen = Settings {
-        updates,
-        ..Settings::default()
-    };
     chosen.save(&settings).unwrap();
     let server = FileServer::start();
     let key = PrivateKey::read(&PrivateKey::make().unwrap()).unwrap();
@@ -401,6 +406,33 @@ fn on_demand_never_connects_by_itself(cx: &mut TestAppContext) {
     assert_eq!(f.server.asked(), Vec::<String>::new());
     f.check(cx);
     assert_eq!(f.title(cx).unwrap(), "Fluxio 1.1.0 is available");
+}
+
+#[gpui_kit::test]
+fn the_first_launch_waits_for_the_choice_before_it_connects(cx: &mut TestAppContext) {
+    for (choice, asks) in [(None, true), (Some(UpdateMode::Manual), false)] {
+        let f = open_as(cx, true, Settings::default());
+        let workspace = f.workspace.clone();
+        f.in_window(cx, |window, cx| {
+            workspace.update(cx, |workspace, cx| workspace.start_setup(window, cx));
+        });
+        wait(cx, 30);
+        look_again(cx);
+        assert_eq!(f.server.asked(), Vec::<String>::new());
+        f.click(cx, "setup-skip");
+        f.click(cx, "setup-back");
+        if let Some(mode) = choice {
+            f.in_window(cx, |window, cx| {
+                window.click(("settings-updates", mode as usize), cx)
+            });
+            cx.run_until_parked();
+            assert_eq!(f.settings().updates, mode);
+        }
+        f.click(cx, "setup-next");
+        assert_eq!(f.server.asked(), Vec::<String>::new());
+        f.click(cx, "setup-later");
+        assert_eq!(!f.server.asked().is_empty(), asks);
+    }
 }
 
 #[gpui_kit::test]

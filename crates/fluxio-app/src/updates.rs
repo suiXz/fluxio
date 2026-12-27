@@ -283,7 +283,8 @@ impl Updates {
         }));
     }
 
-    /// Looks for a version when a day has passed, if the user wants it. Only a version is told: a
+    /// Looks for a version when a day has passed, if the user wants it: not before the end of the first
+    /// launch, where they choose. Only a version is told: a
     /// failure is tried again later.
     pub fn look_daily(&mut self, cx: &mut Context<Self>) {
         let settings = Settings::load(&settings_dir(cx));
@@ -294,6 +295,7 @@ impl Updates {
             Step::Searching | Step::Downloading(..) | Step::Ready(..)
         );
         if is_busy
+            || !settings.welcomed
             || settings.updates == UpdateMode::Manual
             || settings.update_checked.is_some_and(is_recent)
         {

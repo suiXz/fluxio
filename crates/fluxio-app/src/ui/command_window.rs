@@ -19,8 +19,11 @@ use crate::git_choice::{find_gits, terminal_finds};
 /// What the user adds to their profile when the terminal does not look in the folder.
 pub const PROFILE_LINE: &str = "export PATH=\"$HOME/.local/bin:$PATH\"";
 
+/// What the command is typed with, to show it.
+pub(super) const EXAMPLE: &str = "fluxio ~/Projects/demo";
+
 /// The file to add it to.
-fn profile_here(cx: &App) -> &'static str {
+pub(super) fn profile_here(cx: &App) -> &'static str {
     let shell = std::env::var_os("SHELL").unwrap_or_default();
     profile(Path::new(&shell), cx.platform_info().os)
 }
@@ -35,17 +38,35 @@ pub fn open_command(cx: &mut App) {
     );
 }
 
-/// What the window says.
-enum Step {
+/// Where the command is on this computer, or why it cannot be there.
+pub(super) enum CommandState {
     Misplaced,
     Foreign,
     Offer {
         replaces: bool,
     },
-    Remove,
     Done,
     /// Installed, in a folder where the terminal does not look.
     OutOfPath,
+}
+
+pub(super) fn command_state(command: &CommandLine, cx: &App) -> CommandState {
+    match command.installed() {
+        Installed::ThisApp if terminal_finds(command.folder(), cx) == Some(false) => {
+            CommandState::OutOfPath
+        }
+        Installed::ThisApp => CommandState::Done,
+        _ if command.is_app_misplaced() => CommandState::Misplaced,
+        Installed::Foreign => CommandState::Foreign,
+        Installed::Nothing => CommandState::Offer { replaces: false },
+        Installed::OtherApp => CommandState::Offer { replaces: true },
+    }
+}
+
+/// What the window says.
+enum Step {
+    Remove,
+    State(CommandState),
 }
 
 pub struct CommandView {
@@ -70,14 +91,7 @@ impl CommandView {
     fn step(&self, command: &CommandLine, cx: &App) -> Step {
         match command.installed() {
             Installed::ThisApp if !self.just_installed => Step::Remove,
-            Installed::ThisApp if terminal_finds(command.folder(), cx) == Some(false) => {
-                Step::OutOfPath
-            }
-            Installed::ThisApp => Step::Done,
-            _ if command.is_app_misplaced() => Step::Misplaced,
-            Installed::Foreign => Step::Foreign,
-            Installed::Nothing => Step::Offer { replaces: false },
-            Installed::OtherApp => Step::Offer { replaces: true },
+            _ => Step::State(command_state(command, cx)),
         }
     }
 
@@ -141,19 +155,19 @@ impl Render for CommandView {
             .map(|command| command.link().display().to_string())
             .unwrap_or_default();
         let (title, texts, shown, buttons) = match step {
-            None | Some(Step::Misplaced) => (
+            None | Some(Step::State(CommandState::Misplaced)) => (
                 t!("command.misplaced.title"),
                 vec![t!("command.misplaced.text")],
                 None,
                 vec![close(t!("command.close"))],
             ),
-            Some(Step::Foreign) => (
+            Some(Step::State(CommandState::Foreign)) => (
                 t!("command.foreign.title"),
                 vec![t!("command.foreign.text", path = place)],
                 None,
                 vec![close(t!("command.close"))],
             ),
-            Some(Step::Offer { replaces }) => {
+            Some(Step::State(CommandState::Offer { replaces })) => {
                 let mut texts = vec![t!("command.offer.text"), t!("command.offer.place")];
                 if replaces {
                     texts.push(t!("command.offer.replaces"));
@@ -166,7 +180,7 @@ impl Render for CommandView {
                 (
                     t!("command.offer.title"),
                     texts,
-                    Some(example("fluxio ~/Projects/demo")),
+                    Some(example(EXAMPLE)),
                     vec![
                         close(t!("command.cancel")),
                         button("command-install", t!("command.offer.button"), true)
@@ -191,13 +205,13 @@ impl Render for CommandView {
                     ],
                 )
             }
-            Some(Step::Done) => (
+            Some(Step::State(CommandState::Done)) => (
                 t!("command.done.title"),
                 vec![t!("command.done.text")],
-                Some(example("fluxio ~/Projects/demo")),
+                Some(example(EXAMPLE)),
                 vec![close(t!("command.close"))],
             ),
-            Some(Step::OutOfPath) => (
+            Some(Step::State(CommandState::OutOfPath)) => (
                 t!("command.path.title"),
                 vec![
                     t!("command.path.text", file = profile_here(cx)),

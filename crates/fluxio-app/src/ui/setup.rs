@@ -1,4 +1,4 @@
-//! First launch: language, style, git and a first repository, one step at a time.
+//! First launch: language, style, git, this computer and a first repository, one step at a time.
 
 use std::borrow::Cow;
 
@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::computer_step::ComputerStep;
 use super::form;
 use super::identity_form::{IdentityForm, IdentityTyped};
 use super::logo::logo;
@@ -27,6 +28,7 @@ use crate::git_choice::{
 };
 use crate::i18n::{change_language, current_language};
 use crate::settings::{Language, settings_dir};
+use crate::updates::updates;
 
 const WIDTH: f32 = 640.0;
 /// Command that installs Apple's git.
@@ -39,11 +41,18 @@ enum Step {
     Language,
     Style,
     Git,
+    Computer,
     Repository,
 }
 
 impl Step {
-    const ALL: [Step; 4] = [Step::Language, Step::Style, Step::Git, Step::Repository];
+    const ALL: [Step; 5] = [
+        Step::Language,
+        Step::Style,
+        Step::Git,
+        Step::Computer,
+        Step::Repository,
+    ];
 
     /// Its title, and the sentence under it.
     fn texts(self) -> [SharedString; 2] {
@@ -51,6 +60,7 @@ impl Step {
             Step::Language => [t!("setup.language.title"), t!("setup.language.text")],
             Step::Style => [t!("setup.style.title"), t!("setup.style.text")],
             Step::Git => [t!("setup.git.title"), t!("setup.git.text")],
+            Step::Computer => [t!("setup.computer.title"), t!("setup.computer.text")],
             Step::Repository => [t!("setup.repository.title"), t!("setup.repository.text")],
         };
         texts.map(|text| text.into_owned().into())
@@ -71,6 +81,7 @@ pub struct SetupView {
     step: Step,
     slider: Entity<SliderState>,
     identity: Entity<IdentityForm>,
+    computer: Entity<ComputerStep>,
     /// Git is writing the name and the email address.
     saving: bool,
 }
@@ -149,6 +160,10 @@ impl Workspace {
         }
         self.change_settings(|settings| settings.welcomed = true, cx);
         self.setup = None;
+        // Nothing was looked for before the user could choose.
+        if let Some(updates) = updates(cx) {
+            updates.update(cx, |updates, cx| updates.look_daily(cx));
+        }
         self.take_keyboard(window, cx);
         cx.notify();
     }
@@ -172,6 +187,7 @@ impl SetupView {
             step: Step::Language,
             slider: transparency_slider(cx),
             identity,
+            computer: cx.new(|_| ComputerStep::default()),
             saving: false,
         }
     }
@@ -189,7 +205,8 @@ impl SetupView {
             Step::Language => Step::Style,
             Step::Style => Step::Git,
             Step::Git if self.identity.read(cx).is_needed() => return self.sign(window, cx),
-            Step::Git => Step::Repository,
+            Step::Git => Step::Computer,
+            Step::Computer => Step::Repository,
             Step::Repository => return,
         };
         self.show(next, window, cx);
@@ -207,7 +224,7 @@ impl SetupView {
                 view.saving = false;
                 // The user may have gone back meanwhile.
                 if saved && view.step == Step::Git {
-                    view.show(Step::Repository, window, cx);
+                    view.show(Step::Computer, window, cx);
                 }
             });
         })
@@ -267,6 +284,7 @@ impl SetupView {
                     })
                     .into_any_element()
             }
+            Step::Computer => self.computer.clone().into_any_element(),
             Step::Repository => {
                 let [open, clone, create] = [
                     ("open", icons::OPEN_REPO, SetupEnd::Open),
