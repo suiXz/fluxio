@@ -16,6 +16,7 @@ use super::icons;
 use super::logo::logo;
 use super::shell;
 use super::shortcuts::written_for;
+use super::signs::Sign;
 use super::theme::skin;
 use super::workspace::Workspace;
 use super::zoomed;
@@ -160,10 +161,10 @@ fn favorite_rows(
             rows.push(row.into_any_element());
             continue;
         }
-        let step = |id, name: Cow<'static, str>, icon, to: Option<usize>| {
+        let step = |id, name: Cow<'static, str>, sign: Sign, to: Option<usize>| {
             let path = path.clone();
             small_button((id, i).into(), name, cx)
-                .child(Icon::new(icon).xsmall())
+                .child(sign)
                 .when(to.is_none(), |button| button.invisible())
                 .when_some(to, |button, to| {
                     button.on_click(cx.listener(move |workspace, _, _, cx| {
@@ -173,13 +174,8 @@ fn favorite_rows(
         };
         let up = i.checked_sub(1);
         let down = (i < last).then_some(i + 1);
-        let up = step("favorite-up", t!("favorite.move_up"), icons::MOVE_UP, up);
-        let down = step(
-            "favorite-down",
-            t!("favorite.move_down"),
-            icons::MOVE_DOWN,
-            down,
-        );
+        let up = step("favorite-up", t!("favorite.move_up"), Sign::Up, up);
+        let down = step("favorite-down", t!("favorite.move_down"), Sign::Down, down);
         let dragged = DraggedFavorite {
             path: path.clone(),
             from: i,

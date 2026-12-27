@@ -14,9 +14,10 @@ use rust_i18n::t;
 use super::actions::{FoldFolder, NextFile, PreviousFile, UnfoldFolder};
 use super::icons;
 use super::repo_view::RepoView;
+use super::signs::Sign;
 use super::switch::switch;
 use super::theme::skin;
-use super::working::{files_label, index_action, small_button};
+use super::working::{files_label, index_action, small_sign};
 use super::zoomed;
 use crate::model::file_tree::{Folder, TreeRow, file_tree, is_inside};
 use crate::settings::FileLayout;
@@ -310,10 +311,7 @@ pub(super) fn folder_line(
 ) -> Stateful<Div> {
     let theme = cx.theme();
     let (muted, hover) = (theme.muted_foreground, theme.list_hover);
-    let chevron = match open {
-        true => icons::UNFOLDED,
-        false => icons::FOLDED,
-    };
+    let chevron = Sign::fold(open);
     let label = match &count {
         Some(count) => format!("{path}, {count}"),
         None => path.to_owned(),
@@ -332,7 +330,7 @@ pub(super) fn folder_line(
         .flex()
         .gap_2()
         .items_center()
-        .child(Icon::new(chevron).xsmall().text_color(muted))
+        .child(div().flex_none().text_color(muted).child(chevron))
         .child(Icon::new(icons::FOLDER).small().text_color(muted))
         .child(div().flex_1().min_w_0().truncate().child(name.to_owned()))
         .children(
@@ -359,11 +357,11 @@ pub(super) fn folder_row(
     let can_stash = view.has_commit() && files.iter().any(|file| view.can_stash(file));
     let button = area.filter(|_| free).map(|area| {
         let (id, sign, verb) = match area {
-            ChangeArea::Unstaged => ("stage-folder", "+", t!("stage.file")),
-            ChangeArea::Staged => ("unstage-folder", "−", t!("unstage.file")),
+            ChangeArea::Unstaged => ("stage-folder", Sign::Add, t!("stage.file")),
+            ChangeArea::Staged => ("unstage-folder", Sign::Remove, t!("unstage.file")),
         };
         let path = folder.path.clone();
-        small_button(
+        small_sign(
             ElementId::Name(format!("{id}:{path}").into()),
             format!("{verb} {path}"),
             sign,

@@ -8,7 +8,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, v_virtual_list};
 use gpui_kit::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, ElementId, FontWeight, Hsla, Modifiers,
-    SharedString, TestSupportExt, Window, div, prelude::*, px, size,
+    TestSupportExt, Window, div, prelude::*, px, size,
 };
 use rust_i18n::t;
 
@@ -29,6 +29,7 @@ use super::patch_export::entry;
 use super::reflog_panel;
 use super::repo_view::{Comparison, RepoView};
 use super::signing_form::short_id;
+use super::signs::{Sign, sign_button};
 use super::stash_files;
 use super::theme::{muted_on, selection, skin};
 use super::working::small_button;
@@ -445,22 +446,11 @@ fn render_comparison(
     panel: impl ParentElement + IntoElement,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
-    let (muted, hover, background) = {
+    let (muted, background) = {
         let theme = cx.theme();
-        (theme.muted_foreground, theme.list_hover, theme.background)
+        (theme.muted_foreground, theme.background)
     };
     let title = format!("{} → {}", comparison.base_label, comparison.target_label);
-    let button = |id: &'static str, text: &'static str, label: SharedString| {
-        div()
-            .id(id)
-            .test_support()
-            .aria_label(label)
-            .px_2()
-            .rounded_sm()
-            .cursor_pointer()
-            .hover(move |d| d.bg(hover))
-            .child(text)
-    };
     let header = div()
         .flex()
         .items_center()
@@ -485,11 +475,11 @@ fn render_comparison(
                 ),
         )
         .child(
-            button("compare-swap", "⇄", t!("compare.swap").into())
+            sign_button("compare-swap", Sign::Swap, t!("compare.swap"), cx)
                 .on_click(cx.listener(|view, _, _, cx| view.swap_comparison(cx))),
         )
         .child(
-            button("compare-close", "✕", t!("compare.close").into())
+            sign_button("compare-close", Sign::Close, t!("compare.close"), cx)
                 .on_click(cx.listener(|view, _, _, cx| view.close_comparison(cx))),
         );
     let follows = comparison.follows_disk().then(|| {

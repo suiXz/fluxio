@@ -23,6 +23,7 @@ use super::file_versions::Taking;
 use super::graph_cell::{CellContent, NodeStyle};
 use super::patch_export::entry;
 use super::repo_view::RepoView;
+use super::signs::Sign;
 use super::theme::{muted_on, skin};
 use super::{scrolling, zoomed};
 use crate::i18n::explain_read_error;
@@ -343,6 +344,9 @@ pub(super) fn render_panel(
         .into_any_element()
 }
 
+/// Side of a button that only has a sign.
+const SIGN_BUTTON: f32 = 20.;
+
 /// A small button that does not open the row it is in.
 pub(super) fn small_button(
     id: ElementId,
@@ -351,6 +355,35 @@ pub(super) fn small_button(
     cx: &Context<RepoView>,
     action: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
 ) -> AnyElement {
+    small_frame(id, label, cx, action)
+        .px_1p5()
+        .child(text.into())
+        .into_any_element()
+}
+
+/// The same with a sign alone, in the center of a square.
+pub(super) fn small_sign(
+    id: ElementId,
+    label: String,
+    sign: Sign,
+    cx: &Context<RepoView>,
+    action: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
+) -> AnyElement {
+    small_frame(id, label, cx, action)
+        .size(zoomed(SIGN_BUTTON))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(sign)
+        .into_any_element()
+}
+
+fn small_frame(
+    id: ElementId,
+    label: String,
+    cx: &Context<RepoView>,
+    action: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
+) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement {
     let theme = cx.theme();
     let (border, hover) = (theme.border, theme.list_hover);
     div()
@@ -358,7 +391,6 @@ pub(super) fn small_button(
         .test_support()
         .aria_label(label)
         .flex_none()
-        .px_1p5()
         .rounded(zoomed(skin(cx).button_radius))
         .border_1()
         .border_color(border)
@@ -369,8 +401,6 @@ pub(super) fn small_button(
             cx.stop_propagation();
             action(view, window, cx)
         }))
-        .child(text.into())
-        .into_any_element()
 }
 
 fn file_row(
@@ -393,18 +423,22 @@ fn file_row(
         // Staging a file in conflict is how git learns it is resolved.
         ChangeArea::Unstaged if conflict => (
             "stage-file",
-            "✓",
+            Sign::Check,
             t!("working.mark_resolved", path = path).into_owned(),
         ),
-        ChangeArea::Unstaged => ("stage-file", "+", format!("{} {path}", t!("stage.file"))),
+        ChangeArea::Unstaged => (
+            "stage-file",
+            Sign::Add,
+            format!("{} {path}", t!("stage.file")),
+        ),
         ChangeArea::Staged => (
             "unstage-file",
-            "−",
+            Sign::Remove,
             format!("{} {path}", t!("unstage.file")),
         ),
     };
     let toggled = path.clone();
-    let button = small_button(
+    let button = small_sign(
         (button, index).into(),
         label,
         sign,

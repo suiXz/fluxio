@@ -20,6 +20,7 @@ use super::detail_panel::{FileRow, change_row};
 use super::marks::Mark;
 use super::reflog_actions::entry_menu;
 use super::repo_view::RepoView;
+use super::signs::{Sign, sign_button};
 use super::theme::{muted_on, selection, skin};
 use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::i18n::edit_menu;
@@ -286,10 +287,7 @@ pub fn render(
     panel: impl ParentElement + IntoElement,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
-    let (muted, hover) = {
-        let theme = cx.theme();
-        (theme.muted_foreground, theme.list_hover)
-    };
+    let muted = cx.theme().muted_foreground;
     let names = panel_state.names.clone();
     let entity = cx.entity().downgrade();
     let chooser = Button::new("reflog-name")
@@ -313,16 +311,8 @@ pub fn render(
         .child(chooser)
         .child(div().flex_1())
         .child(
-            div()
-                .id("reflog-close")
-                .test_support()
-                .aria_label(t!("reflog.close"))
-                .px_2()
-                .rounded(zoomed(skin(cx).row_radius))
-                .cursor_pointer()
-                .hover(move |d| d.bg(hover))
-                .on_click(cx.listener(|view, _, _, cx| view.close_reflog(cx)))
-                .child("✕"),
+            sign_button("reflog-close", Sign::Close, t!("reflog.close"), cx)
+                .on_click(cx.listener(|view, _, _, cx| view.close_reflog(cx))),
         );
     let only_lost = panel_state.only_lost;
     let toggle = div()
@@ -561,7 +551,7 @@ fn group_row(
     let (hover, active) = (theme.list_hover, selection(cx));
     let action = action_label(&entries[first].action);
     let text = group_text(entries, row);
-    let chevron = if expanded { "▾" } else { "▸" };
+    let chevron = Sign::fold(expanded);
     let origin = format!(
         "{} – {} · {}",
         entries[first].selector,

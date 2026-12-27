@@ -28,6 +28,7 @@ static OTHER: Skin = Skin {
     label_radius: 2.0,
     labels: LabelStyle::Tinted,
     actions: ActionStyle::Capsules,
+    signs: "lagon",
     place_text: 15.0,
     text: 14.0,
     tab_bar_height: 40.0,

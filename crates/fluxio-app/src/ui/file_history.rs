@@ -12,6 +12,7 @@ use super::detail_panel::status_mark;
 use super::incomplete;
 use super::on_demand;
 use super::repo_view::RepoView;
+use super::signs::{Sign, sign_button};
 use super::theme::{muted_on, selection, skin};
 use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::model::format::{display_summary, now_seconds, relative_date};
@@ -174,9 +175,9 @@ pub fn render(
     panel: impl ParentElement + IntoElement,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
-    let (muted, hover, background) = {
+    let (muted, background) = {
         let theme = cx.theme();
-        (theme.muted_foreground, theme.list_hover, theme.background)
+        (theme.muted_foreground, theme.background)
     };
     let header = div()
         .flex()
@@ -203,16 +204,8 @@ pub fn render(
                 ),
         )
         .child(
-            div()
-                .id("history-close")
-                .test_support()
-                .aria_label(t!("history.close"))
-                .px_2()
-                .rounded(zoomed(skin(cx).row_radius))
-                .cursor_pointer()
-                .hover(move |d| d.bg(hover))
-                .on_click(cx.listener(|view, _, _, cx| view.close_history(cx)))
-                .child("✕"),
+            sign_button("history-close", Sign::Close, t!("history.close"), cx)
+                .on_click(cx.listener(|view, _, _, cx| view.close_history(cx))),
         );
     let panel = panel.child(header);
     let Some(revisions) = &history.revisions else {

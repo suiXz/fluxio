@@ -16,6 +16,7 @@ use super::branch_actions::{Look, button};
 use super::patch_export::commit_export;
 use super::picking::{Pick, PickEntry, pick_menu};
 use super::repo_view::RepoView;
+use super::signs::{Sign, sign_button};
 use super::theme::skin;
 use super::{PANEL_PADDING, scrolling, zoomed};
 use crate::model::selection::Selection;
@@ -335,7 +336,7 @@ fn commit_row(view: &RepoView, i: usize, row: usize, cx: &mut Context<RepoView>)
         return div().into_any_element();
     };
     let theme = cx.theme();
-    let (muted, hover) = (theme.muted_foreground, theme.list_hover);
+    let muted = theme.muted_foreground;
     let summary: SharedString = commit.summary.clone().into();
     let sha = commit.id.short().to_owned();
     let remove = t!("selection.remove", sha = sha);
@@ -351,17 +352,8 @@ fn commit_row(view: &RepoView, i: usize, row: usize, cx: &mut Context<RepoView>)
         .child(div().flex_none().text_xs().text_color(muted).child(sha))
         .child(div().flex_1().min_w_0().truncate().child(summary))
         .child(
-            div()
-                .id(("selection-remove", i))
-                .test_support()
-                .aria_label(remove)
-                .flex_none()
-                .px_2()
-                .rounded(zoomed(skin(cx).row_radius))
-                .cursor_pointer()
-                .hover(move |d| d.bg(hover))
-                .on_click(cx.listener(move |view, _, _, cx| view.toggle_row(row, cx)))
-                .child("✕"),
+            sign_button(("selection-remove", i), Sign::Close, remove, cx)
+                .on_click(cx.listener(move |view, _, _, cx| view.toggle_row(row, cx))),
         )
         .into_any_element()
 }

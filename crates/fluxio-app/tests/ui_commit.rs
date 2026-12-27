@@ -140,6 +140,17 @@ fn edit(demo: &Path) {
 }
 
 #[gpui_kit::test]
+fn the_sign_of_a_file_is_alone_in_a_square_button(cx: &mut TestAppContext) {
+    let fixture = open(cx, edit);
+    let button = cx.update_window(fixture.handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.find(("stage-file", 0usize)).bounds().size
+    });
+    let button = button.unwrap();
+    assert_eq!(button.width, button.height);
+}
+
+#[gpui_kit::test]
 fn files_are_staged_and_unstaged_one_by_one_or_all_at_once(cx: &mut TestAppContext) {
     let fixture = open(cx, edit);
     let first = fixture.label(cx, ("stage-file", 0usize));

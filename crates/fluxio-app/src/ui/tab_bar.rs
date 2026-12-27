@@ -21,6 +21,7 @@ use super::icons;
 use super::repo_view::RepoView;
 use super::shell;
 use super::shortcuts::written_for;
+use super::signs::Sign;
 use super::theme::skin;
 use super::workspace::Workspace;
 use super::zoomed;
@@ -255,7 +256,7 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
                     .on_click(
                         cx.listener(|workspace, _, window, cx| workspace.show_welcome(window, cx)),
                     )
-                    .child(Icon::new(icons::NEW_TAB).small()),
+                    .child(Sign::Add.sized(14.)),
             )
         })
         .into_any_element()
@@ -346,5 +347,5 @@ fn close_button(
         .rounded_full()
         .text_color(muted)
         .hover(move |d| d.bg(hover))
-        .child(Icon::new(icons::CLOSE).xsmall())
+        .child(Sign::Close)
 }

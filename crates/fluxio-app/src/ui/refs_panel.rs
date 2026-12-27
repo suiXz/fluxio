@@ -27,6 +27,7 @@ use super::ref_commands::ref_menu;
 use super::remote_actions::change_entries;
 use super::repo_view::RepoView;
 use super::shell;
+use super::signs::Sign;
 use super::theme::{lane_hsla, selection, skin};
 use super::{gitflow_rows, roomy, scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
@@ -298,9 +299,7 @@ fn render_row(
                         .gap_1()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(label)
-                        .when(*collapsed, |title| {
-                            title.child(Icon::new(icons::FOLDED).xsmall())
-                        }),
+                        .when(*collapsed, |title| title.child(Sign::Folded)),
                 )
                 .map(|row| match has_merged {
                     true => row.child(merged_button(cx)),
@@ -469,9 +468,10 @@ fn folder_line(
         .child(div().min_w_0().truncate().child(name.to_owned()))
         .when(!expanded, |row| {
             row.child(
-                Icon::new(icons::FOLDED)
-                    .xsmall()
-                    .text_color(shell::quiet_text(cx)),
+                div()
+                    .flex_none()
+                    .text_color(shell::quiet_text(cx))
+                    .child(Sign::Folded),
             )
         })
 }

@@ -19,6 +19,7 @@ use super::file_tree::indent;
 use super::marks::Mark;
 use super::repo_view::RepoView;
 use super::shell;
+use super::signs::Sign;
 use super::theme::skin;
 use super::working::files_label;
 use super::{icons, zoomed};
@@ -365,10 +366,7 @@ fn folder_row(
     };
     let id = |kind: &str| ElementId::Name(format!("{kind}:{}", row.path).into());
     let (toggled, unfolded) = (row.path.clone(), row.path.clone());
-    let arrow = match choice.is_unfolded(&row.path) {
-        true => icons::UNFOLDED,
-        false => icons::FOLDED,
-    };
+    let arrow = Sign::fold(choice.is_unfolded(&row.path));
     let arrow = row.has_folders.then(|| {
         div()
             .id(id("folder-open"))
@@ -378,7 +376,8 @@ fn folder_row(
                 cx.stop_propagation();
                 view.fold_or_unfold(&unfolded, cx)
             }))
-            .child(Icon::new(arrow).xsmall().text_color(muted))
+            .text_color(muted)
+            .child(arrow)
     });
     div()
         .id(id("folder"))

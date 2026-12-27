@@ -18,6 +18,7 @@ use super::branch_actions::{Look, Prompt, button, buttons, title};
 use super::marks::Mark;
 use super::patch_export::{end, file_line, line, shortened};
 use super::repo_view::RepoView;
+use super::signs::Sign;
 use super::theme::skin;
 use super::working::files_label;
 use super::zoomed;
@@ -319,23 +320,23 @@ pub(super) fn apply_card(
     });
     let refused = view.patch_refusal(prompt);
     let state = match (&refused, prompt.fit()) {
-        (Some(why), _) => Some((why.clone(), "!", warning)),
+        (Some(why), _) => Some((why.clone(), Sign::Alert, warning)),
         (None, Some(Fit::Conflicts(files))) => {
             let place = match files.as_slice() {
                 [file] => file.clone(),
                 files => files_label(files.len()),
             };
             let said = t!("patch.apply.conflict", place = place).into_owned();
-            Some((said, "!", warning))
+            Some((said, Sign::Alert, warning))
         }
-        (None, Some(_)) => Some((t!("patch.apply.clean").into_owned(), "✓", success)),
+        (None, Some(_)) => Some((t!("patch.apply.clean").into_owned(), Sign::Check, success)),
         (None, None) => None,
     };
     let state = state.map(|(said, mark, color)| {
         div()
             .flex()
             .gap_2()
-            .child(div().flex_none().text_color(color).child(mark))
+            .child(div().flex_none().text_color(color).child(mark.leading()))
             .child(text("patch-fit", said).flex_1().min_w_0())
     });
     let look = match view.prompted_patch() {

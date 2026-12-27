@@ -19,6 +19,7 @@ use super::delete_branch::name_there;
 use super::form;
 use super::repo_view::RepoView;
 use super::shortcuts::adding_key;
+use super::signs::Sign;
 use crate::model::ref_tree::PanelRow;
 
 /// Tallest list of a window: more is scrolled.
@@ -55,11 +56,11 @@ enum Fate {
 }
 
 impl Fate {
-    fn sign(&self) -> &'static str {
+    fn sign(&self) -> Sign {
         match self {
-            Fate::Merged | Fate::Elsewhere => "✓",
-            Fate::Lost(_) => "!",
-            Fate::InUse(_) => "–",
+            Fate::Merged | Fate::Elsewhere => Sign::Check,
+            Fate::Lost(_) => Sign::Alert,
+            Fate::InUse(_) => Sign::Remove,
         }
     }
 
@@ -343,10 +344,8 @@ fn list(view: &RepoView, names: &[&str], cx: &App) -> impl IntoElement {
                 .child(
                     div()
                         .flex_none()
-                        .w_3()
-                        .font_weight(FontWeight::BOLD)
                         .text_color(fate.color(cx))
-                        .child(fate.sign()),
+                        .child(fate.sign().leading()),
                 )
                 .child(
                     div()
@@ -437,7 +436,7 @@ pub(super) fn card(
             .flex()
             .gap_2()
             .text_color(warning)
-            .child("!")
+            .child(Sign::Alert.leading())
             .child(div().flex_1().min_w_0().child(text))
     };
     let in_use = (!prompt.in_use.is_empty()).then(|| {
