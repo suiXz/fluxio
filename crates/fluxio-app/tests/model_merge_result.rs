@@ -1,4 +1,4 @@
-use fluxio_app::model::merge_result::{BlockState, MergeResult, Side};
+use fluxio_app::model::merge_result::{BlockState, Edit, MergeResult, Side};
 use fluxio_git::three_way::three_way;
 
 /// Two conflicts around a change only the right side made.
@@ -218,4 +218,78 @@ fn undoing_typing_returns_to_the_choice_before() {
     assert_eq!(result.blocks()[0].state, BlockState::Edited);
     type_in(&mut result, block.start + 1..block.start + 2, "");
     assert_eq!(result.blocks()[0].state, BlockState::Taken(Side::Left));
+}
+
+/// Two conflicts, and between them a change of each side alone.
+fn mixed() -> fluxio_core::ThreeWay {
+    three_way(
+        "a\nb\nc\nd\ne\nf\ng\nh\n",
+        "a\nB1\nc\nD mine\ne\nf\ng\nH1\n",
+        "a\nB2\nc\nd\ne\nF theirs\ng\nH2\n",
+    )
+}
+
+/// Applies an edit as the editor does, and tells whether it gives the text of the result.
+fn applied(before: &str, edit: &Edit) -> String {
+    let mut text = before.to_owned();
+    text.replace_range(edit.range.clone(), &edit.text);
+    text
+}
+
+#[test]
+fn a_side_taken_for_the_open_conflicts_keeps_the_rest() {
+    let three = mixed();
+    let mut result = MergeResult::new(&three);
+    result.take(0, Side::Right, &three);
+    let before = result.text().to_owned();
+    let edit = result.take_open(Side::Left, &three).unwrap();
+    // The choice already made stays, and so does the change only the right side made.
+    assert_eq!(result.text(), "a\nB2\nc\nD mine\ne\nF theirs\ng\nH1\n");
+    assert_eq!(applied(&before, &edit), result.text());
+    let states: Vec<_> = result.blocks().iter().map(|b| b.state).collect();
+    assert_eq!(
+        states,
+        [
+            BlockState::Taken(Side::Right),
+            BlockState::Taken(Side::Left)
+        ]
+    );
+    assert_eq!(result.take_open(Side::Right, &three), None);
+}
+
+#[test]
+fn a_whole_file_drops_every_change_of_the_other_side() {
+    let three = mixed();
+    for (side, lines) in [(Side::Left, &three.ours), (Side::Right, &three.theirs)] {
+        let mut result = MergeResult::new(&three);
+        let before = result.text().to_owned();
+        let edit = result.take_file(side, &three).unwrap();
+        assert_eq!(result.text(), lines.concat());
+        assert_eq!(applied(&before, &edit), result.text());
+        assert!(result.is_complete());
+        let last = result.blocks()[1].range.clone();
+        assert_eq!(&result.text()[last], lines.last().unwrap());
+        // An arrow still finds its block.
+        result.take(0, side.other(), &three);
+        assert!(
+            result
+                .text()
+                .contains(if side == Side::Left { "B2" } else { "B1" })
+        );
+    }
+}
+
+#[test]
+fn one_undo_takes_a_whole_gesture_back_and_redo_makes_it_again() {
+    let three = mixed();
+    let mut result = MergeResult::new(&three);
+    result.take(1, Side::Right, &three);
+    let (before, states) = (result.text().to_owned(), result.blocks().to_vec());
+    let edit = result.take_file(Side::Left, &three).unwrap();
+    let (after, taken) = (result.text().to_owned(), result.blocks().to_vec());
+    let (start, new_end) = (edit.range.start, edit.range.start + edit.text.len());
+    result.edited(start, new_end, edit.range.end, &before);
+    assert_eq!((result.text(), result.blocks()), (&*before, &*states));
+    result.edited(start, edit.range.end, new_end, &after);
+    assert_eq!((result.text(), result.blocks()), (&*after, &*taken));
 }

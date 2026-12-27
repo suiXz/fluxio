@@ -54,6 +54,8 @@ pub struct Edit {
 pub struct MergeResult {
     text: String,
     blocks: Vec<Block>,
+    /// The result before and after each gesture on several blocks: undo and redo come back to them.
+    gestures: Vec<(String, Vec<Block>)>,
 }
 
 fn joined(lines: &[String], range: &Range<usize>) -> String {
@@ -84,7 +86,11 @@ impl MergeResult {
                 });
             }
         }
-        Self { text, blocks }
+        Self {
+            text,
+            blocks,
+            gestures: Vec::new(),
+        }
     }
 
     pub fn text(&self) -> &str {
@@ -125,6 +131,57 @@ impl MergeResult {
         self.replace_block(block, text, BlockState::Both(first))
     }
 
+    /// Puts one side in place of every conflict still to choose, in one change.
+    pub fn take_open(&mut self, side: Side, three: &ThreeWay) -> Option<Edit> {
+        self.gesture(|result| {
+            for block in 0..result.blocks.len() {
+                if result.blocks[block].state == BlockState::Open {
+                    result.take(block, side, three);
+                }
+            }
+        })
+    }
+
+    /// Makes the result the whole file of one side: nothing of the other side is left.
+    pub fn take_file(&mut self, side: Side, three: &ThreeWay) -> Option<Edit> {
+        let lines = match side {
+            Side::Left => &three.ours,
+            Side::Right => &three.theirs,
+        };
+        self.gesture(|result| {
+            for block in &mut result.blocks {
+                let chunk = &three.chunks[block.chunk];
+                let rows = match side {
+                    Side::Left => &chunk.ours,
+                    Side::Right => &chunk.theirs,
+                };
+                let start = lines[..rows.start].concat().len();
+                let before = (result.text[block.range.clone()].to_owned(), block.state);
+                block.history.push(before);
+                block.range = start..start + joined(lines, rows).len();
+                block.state = BlockState::Taken(side);
+            }
+            result.text = lines.concat();
+        })
+    }
+
+    /// Changes several blocks at once; the edit covers them all, none when the text stays the same.
+    fn gesture(&mut self, change: impl FnOnce(&mut Self)) -> Option<Edit> {
+        let before = (self.text.clone(), self.blocks.clone());
+        change(self);
+        if self.text == before.0 {
+            return None;
+        }
+        let (start, old_end, new_end) =
+            narrowed(&before.0, &self.text, 0, before.0.len(), self.text.len());
+        self.gestures.push(before);
+        self.gestures.push((self.text.clone(), self.blocks.clone()));
+        Some(Edit {
+            range: start..old_end,
+            text: self.text[start..new_end].to_owned(),
+        })
+    }
+
     fn replace_block(&mut self, block: usize, text: String, state: BlockState) -> Edit {
         let range = self.blocks[block].range.clone();
         let before = (
@@ -149,6 +206,11 @@ impl MergeResult {
         let (start, old_end, new_end) = narrowed(&self.text, after, start, old_end, new_end);
         if start == old_end && start == new_end {
             self.text = after.to_owned();
+            return;
+        }
+        // Undo or redo of a gesture on several blocks: each one is as it was.
+        if let Some((text, blocks)) = self.gestures.iter().rfind(|(text, _)| text == after) {
+            (self.text, self.blocks) = (text.clone(), blocks.clone());
             return;
         }
         let grown = new_end as isize - old_end as isize;
