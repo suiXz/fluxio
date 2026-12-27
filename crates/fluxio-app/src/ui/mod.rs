@@ -26,6 +26,7 @@ mod commit_form;
 pub mod commit_list;
 pub mod conflict_editor;
 mod conflict_list;
+pub mod conflict_margins;
 mod conflict_sides;
 pub mod connections;
 mod delete_branch;

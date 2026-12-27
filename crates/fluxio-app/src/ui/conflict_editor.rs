@@ -1,7 +1,7 @@
 //! A file in conflict on three columns: your work, the result, what comes in.
 
-use std::cell::Cell;
-use std::collections::VecDeque;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -19,35 +19,30 @@ use gpui_kit::component::input::{
 };
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyElement, Context, Entity, Hsla, Pixels, SharedString, Subscription, Task, TestSupportExt,
-    Window, anchored, deferred, div, point, prelude::*, px,
+    AnyElement, Bounds, ClickEvent, Context, Entity, Hsla, Pixels, SharedString, Subscription,
+    Task, TestSupportExt, Window, div, prelude::*,
 };
 use rust_i18n::t;
 
 use super::actions::{
-    CONFLICT_EDITOR, MergeSimple, NextConflict, PreviousConflict, SaveConflict, TakeBoth, TakeLeft,
-    TakeRight,
+    CONFLICT_EDITOR, ChangeBlock, MergeSimple, NextConflict, PreviousConflict, SaveConflict,
+    TakeBoth, TakeLeft, TakeRight,
 };
 use super::branch_actions::{Look, button, button_with};
+use super::conflict_margins::{
+    self, Choice, block_menu, change_color, conflict_color, room, rows_in,
+};
 use super::conflict_sides::take_menu;
 use super::file_editor::Then;
 use super::highlight::language_for;
 use super::repo_view::RepoView;
-use super::shortcuts::written_for;
-use super::signs::Sign;
+use super::signs::{Sign, sign_button};
 use super::theme::skin;
 use super::zoomed;
 use crate::i18n::explain_read_error;
 use crate::model::line_map::LineMap;
-use crate::model::merge_result::{BlockState, Edit, MergeResult, Side};
+use crate::model::merge_result::{Block, BlockState, Edit, MergeResult, Side};
 use crate::open_with::working_file;
-
-#[derive(Clone, Copy)]
-enum Choice {
-    Side(Side),
-    Both,
-    Simple,
-}
 
 /// Whole lines colored behind the text: the rows of each block, and their color.
 #[derive(Default)]
@@ -78,7 +73,7 @@ pub struct OpenConflict {
     /// The user was told that leaving drops their choices: the next try leaves.
     leave_asked: bool,
     columns: Option<Columns>,
-    result: Option<MergeResult>,
+    pub(super) result: Option<MergeResult>,
     _load: Option<Task<()>>,
 }
 
@@ -94,8 +89,10 @@ pub(super) struct Columns {
     empty_marks: GutterDecorationCollection,
     /// Changes Fluxio made itself, whose edit events are not the user's.
     pub(super) pending: VecDeque<(usize, usize, usize)>,
-    /// A second frame was asked for, once, so that the arrows find the lines laid out.
-    asked_frame: Cell<bool>,
+    /// Where the blocks were when last drawn: drawn again until they stop moving.
+    pub(super) places: RefCell<Vec<Pixels>>,
+    /// The room between the columns, as last laid out: on the left of the result, then on its right.
+    pub(super) margins: Rc<Cell<[Bounds<Pixels>; 2]>>,
     /// Vertical scroll of each column when last seen, in pixels.
     scrolled: Cell<[f64; 3]>,
     /// The column was scrolled by Fluxio to follow another: its next move is not the user's.
@@ -105,12 +102,24 @@ pub(super) struct Columns {
 }
 
 impl Columns {
+    pub(super) fn of(&self, side: Side) -> &Entity<EditorState> {
+        match side {
+            Side::Left => &self.left,
+            Side::Right => &self.right,
+        }
+    }
+
     fn states(&self) -> [&Entity<EditorState>; 3] {
         [&self.left, &self.middle, &self.right]
     }
 
     /// Makes in the result column a change the result already has.
     fn write(&mut self, edit: &Edit, window: &mut Window, cx: &mut Context<RepoView>) {
+        let now = self.middle.read(cx).value();
+        // Nothing would tell that this change was seen.
+        if now.get(edit.range.clone()) == Some(edit.text.as_str()) {
+            return;
+        }
         let end = edit.range.start + edit.text.len();
         self.pending
             .push_back((edit.range.start, edit.range.end, end));
@@ -333,7 +342,8 @@ impl RepoView {
             opened,
             empty_marks,
             pending: VecDeque::new(),
-            asked_frame: Cell::new(false),
+            places: RefCell::default(),
+            margins: Rc::default(),
             scrolled: Cell::new([0.; 3]),
             driven: Cell::new([false; 3]),
             _edits: edits,
@@ -377,10 +387,11 @@ impl RepoView {
         let (columns, result) = (open.columns.as_ref()?, open.result.as_ref()?);
         let rope = columns.middle.read(cx).text();
         let row = |offset: usize| rope.offset_to_point(offset).row;
-        let mut blocks = result.blocks().iter().peekable();
+        let blocks = result.blocks().iter().chain(result.changes());
+        let blocks: HashMap<usize, &Block> = blocks.map(|block| (block.chunk, block)).collect();
         let (mut anchors, mut middle) = (Vec::new(), 0);
         for (index, chunk) in three.chunks.iter().enumerate() {
-            let (start, end) = match blocks.next_if(|b| b.chunk == index) {
+            let (start, end) = match blocks.get(&index) {
                 Some(block) => (row(block.range.start), row(block.range.end)),
                 None => {
                     let lines = match chunk.kind {
@@ -435,8 +446,14 @@ impl RepoView {
         columns.driven.set(driven);
     }
 
-    /// Puts a side, or both, in place of a conflict of the result.
-    fn choose(
+    /// The open file, its columns and its result, once they are there.
+    pub(super) fn open_conflict_parts(&self) -> Option<(&ThreeWay, &Columns, &MergeResult)> {
+        let open = self.center.conflict()?;
+        Some((self.three()?, open.columns.as_ref()?, open.result.as_ref()?))
+    }
+
+    /// Makes the choice of a conflict in the result.
+    pub(super) fn choose(
         &mut self,
         block: usize,
         choice: Choice,
@@ -466,6 +483,8 @@ impl RepoView {
                 Some(edit) => edit,
                 None => return,
             },
+            Choice::Original => result.put_original(block, true, &three),
+            Choice::Again => result.put_original(block, false, &three),
         };
         columns.write(&edit, window, cx);
         self.paint_blocks(cx);
@@ -724,15 +743,6 @@ impl RepoView {
 
     /// Colors each conflict by its state, in the three columns.
     pub(super) fn paint_blocks(&mut self, cx: &mut Context<Self>) {
-        let theme = cx.theme();
-        let color = |state: BlockState| -> Hsla {
-            match state {
-                BlockState::Open => theme.warning,
-                BlockState::Taken(_) | BlockState::Both(_) | BlockState::Merged => theme.success,
-                BlockState::Edited => theme.info,
-            }
-            .opacity(0.18)
-        };
         let Some(open) = self.center.conflict() else {
             return;
         };
@@ -752,7 +762,7 @@ impl RepoView {
         let bytes_before = |lines: &[String]| lines.iter().map(String::len).sum::<usize>();
         for (index, block) in result.blocks().iter().enumerate() {
             let chunk = &three.chunks[block.chunk];
-            let color = color(block.state);
+            let color = conflict_color(block.state, cx);
             sides[0].0.push((chunk.ours.clone(), color));
             sides[2].0.push((chunk.theirs.clone(), color));
             let starts = [
@@ -773,6 +783,20 @@ impl RepoView {
                 false => {
                     sides[1].0.push((rows_of(rope, &block.range), color));
                 }
+            }
+        }
+        for (index, block) in result.changes().iter().enumerate() {
+            let chunk = &three.chunks[block.chunk];
+            let color = change_color(block.state, cx);
+            let column = match result.change_side(index) {
+                Side::Left => 0,
+                Side::Right => 2,
+            };
+            let rows = rows_in(chunk, result.change_side(index));
+            sides[column].0.push((rows, color));
+            match block.range.is_empty() {
+                true => empty.push(GutterDecoration::new(block.range.clone()).with_color(color)),
+                false => sides[1].0.push((rows_of(rope, &block.range), color)),
             }
         }
         for (marks, bands) in columns.marks.iter().zip(sides) {
@@ -877,7 +901,8 @@ fn column(
     title_id: &'static str,
     title: String,
     state: &Entity<EditorState>,
-    readonly: bool,
+    // None for the result, the only one that is typed in.
+    side: Option<Side>,
     action: Option<AnyElement>,
     cx: &Context<RepoView>,
 ) -> AnyElement {
@@ -920,7 +945,8 @@ fn column(
             div().flex_1().min_h_0().child(
                 Editor::new(state)
                     .appearance(false)
-                    .readonly(readonly)
+                    .readonly(side.is_some())
+                    .context_menu(block_menu(side, cx.weak_entity(), state))
                     .h_full(),
             ),
         )
@@ -933,7 +959,7 @@ pub(super) fn render(
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
     view.make_columns(window, cx);
-    let theme = cx.theme();
+    let (danger, muted) = (cx.theme().danger, cx.theme().muted_foreground);
     let Some(open) = view.center.conflict() else {
         return div().into_any_element();
     };
@@ -941,18 +967,12 @@ pub(super) fn render(
         (None, _) => div().into_any_element(),
         (Some(Err(message)), _) => div()
             .p_4()
-            .text_color(theme.danger)
+            .text_color(danger)
             .child(message.clone())
             .into_any_element(),
         (Some(Ok(file)), Some(columns)) => {
             let header = SharedString::from(header_text(view, open, file));
-            let placed = arrows(open, file, columns, cx);
-            // The editors lay their lines out in this frame: the arrows find them in the next.
-            let expected = open.result.as_ref().map_or(0, |r| r.blocks().len());
-            // Later, scrolling the editors draws again; a block out of view has no arrow.
-            if placed.len() < expected && !columns.asked_frame.replace(true) {
-                cx.on_next_frame(window, |_, _, cx| cx.notify());
-            }
+            let margins = conflict_margins::render(open, file, columns, window, cx);
             div()
                 .size_full()
                 .flex()
@@ -981,7 +1001,7 @@ pub(super) fn render(
                                 .child(
                                     div()
                                         .text_xs()
-                                        .text_color(theme.muted_foreground)
+                                        .text_color(muted)
                                         .truncate()
                                         .child(header_details(view, open, file)),
                                 ),
@@ -991,39 +1011,41 @@ pub(super) fn render(
                 )
                 .child(
                     div()
+                        .relative()
                         .flex_1()
                         .min_h_0()
                         .flex()
-                        .gap_2()
                         .child(column(
                             "conflict-left",
                             "conflict-left-title",
                             side_title(&file.left),
                             &columns.left,
-                            true,
+                            Some(Side::Left),
                             Some(take_menu(Side::Left, file, cx)),
                             cx,
                         ))
+                        .child(room(Side::Left, columns))
                         .child(column(
                             "conflict-result",
                             "conflict-result-title",
                             t!("conflict.result").into_owned(),
                             &columns.middle,
-                            false,
+                            None,
                             None,
                             cx,
                         ))
+                        .child(room(Side::Right, columns))
                         .child(column(
                             "conflict-right",
                             "conflict-right-title",
                             side_title(&file.right),
                             &columns.right,
-                            true,
+                            Some(Side::Right),
                             Some(take_menu(Side::Right, file, cx)),
                             cx,
-                        )),
+                        ))
+                        .children(margins),
                 )
-                .children(placed)
                 .into_any_element()
         }
         // Deleted on one side, or binary: chosen as a whole.
@@ -1052,6 +1074,9 @@ pub(super) fn render(
         .on_action(cx.listener(|view, _: &MergeSimple, window, cx| {
             view.choose_current(Choice::Simple, window, cx)
         }))
+        .on_action(cx.listener(|view, action: &ChangeBlock, window, cx| {
+            view.change_block(action.0, window, cx)
+        }))
         .on_action(cx.listener(|view, _: &SaveConflict, window, cx| view.save_conflict(window, cx)))
         .size_full()
         .p_2()
@@ -1063,11 +1088,19 @@ pub(super) fn render(
 fn actions(view: &RepoView, open: &OpenConflict, cx: &Context<RepoView>) -> AnyElement {
     let complete = open.result.as_ref().is_some_and(MergeResult::is_complete);
     let several = view.conflicted_paths().len() > 1;
-    let step = |id: &'static str, text, forward| {
-        let look = if several { Look::Plain } else { Look::Off };
-        button(id, text, look, cx, move |view, window, cx| {
-            view.step_file(forward, window, cx)
-        })
+    let step = |id: &'static str, sign, label: std::borrow::Cow<'static, str>, forward| {
+        let tip = SharedString::from(label.to_string());
+        sign_button(id, sign, label, cx)
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .map(|step| match several {
+                // The second click of a double click is not a second press.
+                true => step.on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
+                    if event.click_count() <= 1 {
+                        view.step_file(forward, window, cx)
+                    }
+                })),
+                false => step.opacity(0.4),
+            })
     };
     let save = button(
         "conflict-save",
@@ -1091,10 +1124,16 @@ fn actions(view: &RepoView, open: &OpenConflict, cx: &Context<RepoView>) -> AnyE
         ))
         .child(step(
             "conflict-previous-file",
+            Sign::Up,
             t!("conflict.previous"),
             false,
         ))
-        .child(step("conflict-next-file", t!("conflict.next"), true))
+        .child(step(
+            "conflict-next-file",
+            Sign::Down,
+            t!("conflict.next"),
+            true,
+        ))
         .child(div().flex_1())
         .children(open.result.as_ref().map(|result| simple_button(result, cx)))
         .child(save)
@@ -1132,105 +1171,6 @@ fn rows_of(rope: &Rope, range: &Range<usize>) -> Range<usize> {
         false => end.row,
     };
     start.row..last + 1
-}
-
-const ARROW: f32 = 22.;
-
-/// One arrow per conflict, in front of its first line, in each column; drawn over the text.
-fn arrows(
-    open: &OpenConflict,
-    file: &ConflictFile,
-    columns: &Columns,
-    cx: &Context<RepoView>,
-) -> Vec<AnyElement> {
-    let (ConflictShape::Text(three), Some(result)) = (&file.shape, &open.result) else {
-        return Vec::new();
-    };
-    let rope = columns.middle.read(cx).text();
-    let (middle_rows, last_row) = (
-        |offset| rope.offset_to_point(offset).row,
-        rope.offset_to_point(rope.len()).row,
-    );
-    let place = |state: &Entity<EditorState>, row: usize, last: usize, right_edge: bool| {
-        let bounds = state.read(cx).row_bounds(row.min(last))?;
-        let x: Pixels = match right_edge {
-            true => bounds.right() - px(ARROW + 4.),
-            false => bounds.left() + px(2.),
-        };
-        Some(point(x, bounds.top()))
-    };
-    let mut arrows = Vec::new();
-    for (index, block) in result.blocks().iter().enumerate() {
-        let chunk = &three.chunks[block.chunk];
-        let left = place(
-            &columns.left,
-            chunk.ours.start,
-            three.ours.len().saturating_sub(1),
-            true,
-        );
-        let right = place(
-            &columns.right,
-            chunk.theirs.start,
-            three.theirs.len().saturating_sub(1),
-            false,
-        );
-        let middle = place(
-            &columns.middle,
-            middle_rows(block.range.start),
-            last_row,
-            true,
-        );
-        let items = [
-            (left, "conflict-take-left", "»", Choice::Side(Side::Left)),
-            (right, "conflict-take-right", "«", Choice::Side(Side::Right)),
-            (middle, "conflict-both", "⇅", Choice::Both),
-        ];
-        let items = items.map(|(at, id, mark, choice)| (at, id, mark.into_any_element(), choice));
-        // Before the button that takes both.
-        let beside = middle.map(|at| point(at.x - px(ARROW + 4.), at.y));
-        let wand = result.is_simple(index).then(|| {
-            let sign = Sign::Wand.into_any_element();
-            (beside, "conflict-simple", sign, Choice::Simple)
-        });
-        for (at, id, mark, choice) in items.into_iter().chain(wand) {
-            let Some(at) = at else {
-                continue;
-            };
-            let (label, keys) = match choice {
-                Choice::Side(Side::Left) => (t!("conflict.take_left"), written_for(&TakeLeft, cx)),
-                Choice::Side(Side::Right) => {
-                    (t!("conflict.take_right"), written_for(&TakeRight, cx))
-                }
-                Choice::Both => (t!("conflict.take_both"), written_for(&TakeBoth, cx)),
-                Choice::Simple => (t!("conflict.merge_simple"), written_for(&MergeSimple, cx)),
-            };
-            let tip = SharedString::from(format!("{label} ({})", keys.unwrap_or_default()));
-            let hover = cx.theme().list_hover;
-            let arrow = div()
-                .id((id, index))
-                .test_support()
-                .aria_label(label)
-                .w(px(ARROW))
-                .h(px(ARROW - 4.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(zoomed(skin(cx).button_radius))
-                .border_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().background)
-                .text_xs()
-                .cursor_pointer()
-                .hover(move |d| d.bg(hover))
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .on_click(
-                    cx.listener(move |view, _, window, cx| view.choose(index, choice, window, cx)),
-                )
-                .child(mark);
-            arrows.push(deferred(anchored().position(at).child(arrow)).into_any_element());
-        }
-    }
-    arrows
 }
 
 /// A file that cannot be shown in columns: the versions that exist, kept whole, or deleted.

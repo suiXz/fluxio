@@ -224,6 +224,12 @@ pub fn edit_menu(menu: NativeMenu, _: &mut Window, _: &mut App) -> NativeMenu {
         .menu(t!("edit_menu.select_all"), Box::new(SelectAll))
 }
 
+/// The same for a text that is only read.
+pub fn copy_menu(menu: NativeMenu) -> NativeMenu {
+    menu.menu(t!("edit_menu.copy"), Box::new(Copy))
+        .menu(t!("edit_menu.select_all"), Box::new(SelectAll))
+}
+
 /// Keeps an input's placeholder in the current language; touches it only when the text changes.
 pub fn sync_placeholder(input: &Entity<InputState>, key: &str, window: &mut Window, cx: &mut App) {
     let text = t!(key);

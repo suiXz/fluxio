@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use common::{git, open_demo, with_git};
 use fluxio_app::model::merge_result::{BlockState, Side};
+use fluxio_app::ui::conflict_margins::{Choice, Gesture};
 use fluxio_app::ui::repo_view::RepoView;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, TestAppContext};
@@ -1069,4 +1070,91 @@ fn a_key_resolves_the_current_conflict_when_it_is_simple(cx: &mut TestAppContext
         1
     );
     assert_eq!((at, blocks[1]), (Some(1), BlockState::Open));
+}
+
+/// A conflict, then a change of each side alone.
+fn with_changes(cx: &mut TestAppContext) -> Fixture {
+    let base = "a\nb\nc\nd\ne\nf\ng\n";
+    let theirs = "a\nB2\nc\nd\ne\nF theirs\ng\n";
+    let mine = "a\nB1\nc\nD mine\ne\nf\ng\n";
+    let f = open_diverged(cx, "list.txt", base, theirs, mine);
+    f.click(cx, "operation-resolve");
+    f
+}
+
+#[gpui_kit::test]
+fn a_change_merged_by_itself_leaves_the_result_and_comes_back(cx: &mut TestAppContext) {
+    let f = with_changes(cx);
+    assert_eq!(
+        f.text(cx).as_deref(),
+        Some("a\nb\nc\nD mine\ne\nF theirs\ng\n")
+    );
+    f.click(cx, ("conflict-change", 1usize));
+    let without = "a\nb\nc\nD mine\ne\nf\ng\n";
+    assert_eq!(f.text(cx).as_deref(), Some(without));
+    f.click(cx, ("conflict-change", 1usize));
+    f.click(cx, ("conflict-change", 0usize));
+    assert_eq!(f.text(cx).as_deref(), Some("a\nb\nc\nd\ne\nF theirs\ng\n"));
+    assert_eq!(f.blocks(cx), [BlockState::Open]);
+}
+
+#[gpui_kit::test]
+fn the_buttons_stand_beside_the_text(cx: &mut TestAppContext) {
+    let f = with_changes(cx);
+    let bounds = |cx: &mut TestAppContext, id: ElementId| {
+        cx.update_window(f.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.find(id).bounds()
+        })
+        .unwrap()
+    };
+    let left = bounds(cx, "conflict-left".into());
+    let result = bounds(cx, "conflict-result".into());
+    let right = bounds(cx, "conflict-right".into());
+    let take_left = bounds(cx, ("conflict-take-left", 0usize).into());
+    assert!(take_left.left() >= left.right() && take_left.right() <= result.left());
+    for id in ["conflict-take-right", "conflict-both"] {
+        let button = bounds(cx, (id, 0usize).into());
+        assert!(button.left() >= result.right() && button.right() <= right.left());
+    }
+}
+
+#[gpui_kit::test]
+fn the_menu_of_a_block_keeps_the_original_or_waits_again(cx: &mut TestAppContext) {
+    let f = with_changes(cx);
+    let menu = |cx: &mut TestAppContext, column, row| {
+        cx.read(|cx| f.view.read(cx).gestures_at(column, row, cx))
+    };
+    let labels: Vec<_> = menu(cx, None, 1)
+        .into_iter()
+        .map(|(label, _)| label)
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "Take this block from the left",
+            "Take this block from the right",
+            "Take both sides, one after the other",
+            "Keep the Original"
+        ]
+    );
+    let act = |cx: &mut TestAppContext, gesture| {
+        cx.update_window(f.handle, |_, window, cx| {
+            f.view
+                .update(cx, |view, cx| view.change_block(gesture, window, cx))
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    act(cx, Gesture::Choose(0, Choice::Original));
+    assert_eq!(f.blocks(cx), [BlockState::Original]);
+    let last = menu(cx, Some(Side::Left), 1).pop().unwrap();
+    assert_eq!(last.0, "Choose Again");
+    act(cx, last.1);
+    assert_eq!(f.blocks(cx), [BlockState::Open]);
+    // The change of a side shows in its column and in the result, not in the other one.
+    assert_eq!(menu(cx, Some(Side::Left), 3).len(), 1);
+    assert_eq!(menu(cx, None, 3)[0].0, "Take This Change Out");
+    assert!(menu(cx, Some(Side::Right), 3).is_empty());
+    assert!(menu(cx, None, 0).is_empty());
 }
