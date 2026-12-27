@@ -227,6 +227,8 @@ fn stops_when_dropped() {
     let dir = repo_with_one_commit();
     let repo = GixRepository::open(dir.path()).unwrap();
     let (watcher, rx) = watch(&repo);
+    // macOS may still report the first commit.
+    settle(&rx);
     drop(watcher);
     git(
         dir.path(),
