@@ -132,13 +132,18 @@ impl Ready {
         }
         let replaced = self.replace();
         if reopen {
-            let app = match (&replaced, &self.installation) {
-                (Err(_), Installation::Mac(old) | Installation::AppImage(old)) => old,
-                _ => &self.place,
-            };
+            let app = self.app_after(&replaced);
             start(&mut self.reopening(app, std::process::id()))?;
         }
         replaced
+    }
+
+    /// The app to open: the old one is still there when it could not be replaced.
+    fn app_after(&self, replaced: &io::Result<()>) -> &Path {
+        match (replaced, &self.installation) {
+            (Err(_), Installation::Mac(old) | Installation::AppImage(old)) => old,
+            _ => &self.place,
+        }
     }
 
     fn replace(&self) -> io::Result<()> {
@@ -245,7 +250,7 @@ fn unpack(image: &Path, app: &Path) -> Result<(), UpdateError> {
         "-noautoopen",
         "-mountpoint",
     ]);
-    run(attach.arg(&volume).arg(image))?;
+    run(attach.arg(&volume).arg(image)).inspect_err(|_| forget(&volume))?;
     let copied = run(Command::new("/usr/bin/ditto")
         .arg(volume.join("Fluxio.app"))
         .arg(app));
@@ -397,6 +402,47 @@ mod tests {
         assert!(ready.install(false).is_err(), "there is no new one");
         assert_eq!(read(&app.join("Contents/version")), "old");
         assert_eq!(names(dir.path()), ["Fluxio.app"]);
+    }
+
+    #[test]
+    fn a_damaged_disk_image_changes_nothing() {
+        let dir = folder();
+        let (app, _) = ready_app(dir.path());
+        let downloads = folder();
+        let image = write(downloads.path().join("Fluxio.dmg"), "not a disk image");
+        let refused = Installation::Mac(app.clone()).prepare(&image, NOW, NEXT);
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(read(&app.join("Contents/version")), "old");
+        assert_eq!(names(dir.path()), ["Fluxio.app"]);
+        assert_eq!(names(downloads.path()), ["Fluxio.dmg"]);
+    }
+
+    #[test]
+    fn the_old_version_opens_again_when_it_could_not_be_replaced() {
+        let dir = folder();
+        let old = write(dir.path().join("Fluxio-1.0.0.AppImage"), "old");
+        let download = write(dir.path().join("download"), "new");
+        let installation = Installation::AppImage(old.clone());
+        let ready = installation.prepare(&download, NOW, NEXT).unwrap();
+        installation.tidy();
+        let replaced = ready.replace();
+        assert!(replaced.is_err(), "there is no new one");
+        assert_eq!(ready.app_after(&replaced), old);
+
+        let ready = installation.prepare(&download, NOW, NEXT).unwrap();
+        let replaced = ready.replace();
+        let new = dir.path().join("Fluxio-1.1.0.AppImage");
+        assert_eq!(ready.app_after(&replaced), new);
+        assert_eq!(read(&new), "new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_fails_tells_why() {
+        let sh = |script: &str| run(Command::new("/bin/sh").args(["-c", script]));
+        assert!(sh("exit 0").is_ok());
+        let error = sh("echo no room left >&2; exit 1").unwrap_err();
+        assert!(error.to_string().contains("no room left"), "{error}");
     }
 
     #[test]
