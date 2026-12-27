@@ -2016,7 +2016,7 @@ dependencies = [
 
 [[package]]
 name = "fluxio-app"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fluxio-core",
  "fluxio-git",
@@ -2040,7 +2040,7 @@ dependencies = [
 
 [[package]]
 name = "fluxio-command"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fluxio-testkit",
  "tempfile",
@@ -2048,7 +2048,7 @@ dependencies = [
 
 [[package]]
 name = "fluxio-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "proptest",
  "thiserror 2.0.24",
@@ -2056,7 +2056,7 @@ dependencies = [
 
 [[package]]
 name = "fluxio-git"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dunce",
  "fluxio-core",
@@ -2073,7 +2073,7 @@ dependencies = [
 
 [[package]]
 name = "fluxio-terminal"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "alacritty_terminal",
  "portable-pty",
@@ -2083,7 +2083,7 @@ dependencies = [
 
 [[package]]
 name = "fluxio-testkit"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dunce",
  "tempfile",
@@ -2091,7 +2091,7 @@ dependencies = [
 
 [[package]]
 name = "fluxio-update"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.22.1",
  "fluxio-testkit",

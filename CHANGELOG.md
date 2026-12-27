@@ -3,6 +3,13 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org):
 a minor version brings new features, and a patch version only fixes.
 
+## [1.0.1] - 2026-12-27
+
+### Changed
+
+- Fluxio is built with the latest versions of three of its libraries. One of them, serde, had its version in
+  use withdrawn by its authors.
+
 ## [1.0.0] - 2026-12-27
 
 ### Added
@@ -57,7 +64,7 @@ a minor version brings new features, and a patch version only fixes.
 
 **Terminal and editor**
 
-- A terminal under the graph (⌃`, or Ctrl+` on Linux and Windows), with several tabs.
+- A terminal under the graph (⌃\`, or Ctrl+\` on Linux and Windows), with several tabs.
 - Edit a file of the working folder beside its diff. The editor can be turned off in *Settings*.
 
 ### Changed
@@ -627,6 +634,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[1.0.1]: https://github.com/suiXz/fluxio/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/suiXz/fluxio/compare/v0.27.0...v1.0.0
 [0.27.0]: https://github.com/suiXz/fluxio/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/suiXz/fluxio/compare/v0.25.0...v0.26.0
