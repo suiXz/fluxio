@@ -21,7 +21,7 @@ use super::actions::{ToggleDiffWrap, ToggleWholeFile};
 use super::code_selection::{code_menu, code_text, code_view, starts_selection};
 use super::detail_panel::lfs_mark;
 use super::diff_wrap::{self, Wrapped};
-use super::file_editor::{changed_bar, edit_switch, file_name};
+use super::file_editor::{changed_bar, edit_switch, file_name, unsaved_bar};
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::line_staging::{LinePosition, hunk_button, margin_button, selection_bar};
 use super::on_demand;
@@ -568,6 +568,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .text_sm()
         .child(header)
         .children(changed_bar(view, cx))
+        .children(unsaved_bar(view, cx))
         .child(body)
         .children(selection_bar(view, cx))
         .into_any_element()

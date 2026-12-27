@@ -5,20 +5,21 @@ use std::time::Duration;
 
 use fluxio_core::FileContent;
 use fluxio_git::edit_file::{EditedFile, NotEditable, changed_lines, replace_file, text_diff};
-use gpui_kit::component::ActiveTheme;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{
     Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEditsEvent, Rope,
     RopeExt, TabSize,
 };
+use gpui_kit::component::{ActiveTheme, Icon};
 use gpui_kit::{
-    AnyElement, App, Context, Entity, SharedString, Subscription, Task, TestSupportExt, Window,
-    div, prelude::*,
+    AnyElement, App, Context, Entity, Hsla, SharedString, Subscription, Task, TestSupportExt,
+    Window, div, prelude::*,
 };
 use rust_i18n::t;
 
 use super::actions::{FILE_EDITOR, SaveFile};
 use super::branch_actions::{Look, Prompt, button as card_button, buttons, title};
-use super::diff_view::{HEADER_HEIGHT, button};
+use super::diff_view::{BUTTON_HEIGHT, BUTTON_TEXT, HEADER_HEIGHT, button};
 use super::highlight::language_for;
 use super::repo_view::RepoView;
 use super::shortcuts::written;
@@ -524,9 +525,26 @@ pub(super) fn edit_switch(view: &RepoView, cx: &mut Context<RepoView>) -> Option
     Some(switch(options, is_shown, RepoView::show_editor, cx).into_any_element())
 }
 
-/// The path of the open file, with a dot while something is not saved.
+/// The path of the open file, and whether what was typed is saved.
 pub(super) fn file_name(view: &RepoView, path: &str, cx: &App) -> impl IntoElement + use<> {
-    let is_unsaved = view.edited_path() == Some(path) && view.edit_unsaved();
+    let edit = view.center.edit().filter(|edit| edit.path == path);
+    let is_unsaved = edit.is_some() && view.edit_unsaved();
+    let is_saved = edit.is_some_and(|edit| edit.saves > 0) && !is_unsaved;
+    let (muted, primary) = (cx.theme().muted_foreground, cx.theme().primary);
+    let state = |id: &'static str, text: std::borrow::Cow<'static, str>| {
+        div()
+            .id(id)
+            .test_support()
+            .aria_label(text.clone())
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(zoomed(6.))
+            .font_family(cx.theme().font_family.clone())
+            .text_xs()
+            .text_color(muted)
+            .child(text.into_owned())
+    };
     let name = SharedString::from(path.to_owned());
     div()
         .flex_1()
@@ -536,17 +554,61 @@ pub(super) fn file_name(view: &RepoView, path: &str, cx: &App) -> impl IntoEleme
         .gap_2()
         .child(div().min_w_0().truncate().text_ellipsis_start().child(name))
         .when(is_unsaved, |row| {
-            row.child(
-                div()
-                    .id("edit-unsaved")
-                    .test_support()
-                    .aria_label(t!("edit.unsaved"))
-                    .flex_none()
-                    .size(zoomed(8.))
-                    .rounded_full()
-                    .bg(cx.theme().primary),
-            )
+            let dot = div().size(zoomed(8.)).rounded_full().bg(primary);
+            row.child(dot.flex_none())
+                .child(state("edit-unsaved", t!("edit.unsaved")))
         })
+        .when(is_saved, |row| {
+            let check = Icon::new(IconName::Check).size(zoomed(12.));
+            row.child(check.flex_none().text_color(muted))
+                .child(state("edit-saved", t!("edit.saved")))
+        })
+}
+
+/// A line under the header, for what the user has to know; its buttons come after.
+fn note(
+    id: &'static str,
+    text: String,
+    color: Hsla,
+    cx: &App,
+) -> impl IntoElement + ParentElement + FluentBuilder + use<> {
+    div()
+        .id(id)
+        .test_support()
+        .aria_label(text.clone())
+        .flex_none()
+        .mx(zoomed(10.))
+        .mb(zoomed(6.))
+        .py(zoomed(8.))
+        .pl(zoomed(14.))
+        .pr(zoomed(8.))
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .rounded(zoomed(skin(cx).row_radius))
+        .bg(color.opacity(0.18))
+        .font_family(cx.theme().font_family.clone())
+        .child(div().flex_1().min_w(zoomed(220.)).child(text))
+}
+
+/// Says that the diff leaves out what was typed, until it is saved.
+pub(super) fn unsaved_bar(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyElement> {
+    let edit = view.center.edit().filter(|_| view.edit_unsaved())?;
+    let is_left_out = view.center.diff().is_some_and(|diff| !diff.is_unsaved());
+    if !is_left_out || edit.elsewhere.is_some() {
+        return None;
+    }
+    let bar = note(
+        "edit-left-out",
+        t!("edit.left_out").into_owned(),
+        cx.theme().primary,
+        cx,
+    );
+    let save = button("edit-save", t!("edit.save"), cx, |view, _, cx| {
+        view.save_edit(cx);
+    });
+    Some(bar.child(save).into_any_element())
 }
 
 /// Says that the file has changed on the disk, and what can be done.
@@ -565,24 +627,7 @@ pub(super) fn changed_bar(view: &RepoView, cx: &mut Context<RepoView>) -> Option
         true => t!("edit.elsewhere.close"),
         false => t!("edit.elsewhere.take"),
     };
-    let bar = div()
-        .id("edit-elsewhere")
-        .test_support()
-        .aria_label(text.clone())
-        .flex_none()
-        .mx(zoomed(10.))
-        .mb(zoomed(6.))
-        .py(zoomed(8.))
-        .pl(zoomed(14.))
-        .pr(zoomed(8.))
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap_2()
-        .rounded(zoomed(skin(cx).row_radius))
-        .bg(cx.theme().warning.opacity(0.18))
-        .font_family(cx.theme().font_family.clone())
-        .child(div().flex_1().min_w(zoomed(220.)).child(text));
+    let bar = note("edit-elsewhere", text, cx.theme().warning, cx);
     let bar = bar
         .when(is_text, |bar| {
             let compare = t!("edit.elsewhere.compare");
@@ -628,9 +673,7 @@ pub(super) fn render(
             let save = with_keys(t!("edit.save"), "secondary-s", cx);
             let find = with_keys(t!("edit.find"), "secondary-f", cx);
             header
-                .child(button("edit-save", save, cx, |view, _, cx| {
-                    view.save_edit(cx);
-                }))
+                .child(save_button(save, view.edit_unsaved(), cx))
                 .child(button("edit-find", find, cx, |view, window, cx| {
                     view.find_in_file(window, cx)
                 }))
@@ -667,6 +710,43 @@ pub(super) fn render(
         .children(changed_bar(view, cx))
         .child(div().flex_1().min_h_0().child(body))
         .into_any_element()
+}
+
+/// Stands out while there is something to save, then goes quiet.
+fn save_button(
+    text: String,
+    is_unsaved: bool,
+    cx: &mut Context<RepoView>,
+) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    let (fill, ink) = match is_unsaved {
+        true => (theme.primary, theme.primary_foreground),
+        false => (theme.muted, theme.muted_foreground),
+    };
+    div()
+        .id("edit-save")
+        .test_support()
+        .flex_none()
+        .h(zoomed(BUTTON_HEIGHT))
+        .px(zoomed(10.))
+        .flex()
+        .items_center()
+        .rounded(zoomed(skin(cx).button_radius))
+        .bg(fill)
+        .text_color(ink)
+        .text_size(zoomed(BUTTON_TEXT))
+        .when(is_unsaved, |button| {
+            button
+                .cursor_pointer()
+                .hover(move |button| button.bg(fill.opacity(0.85)))
+        })
+        .on_click(cx.listener(|view, _, _, cx| {
+            view.save_edit(cx);
+            // The click took the keyboard: the user goes on writing.
+            view.refocus = true;
+            cx.notify();
+        }))
+        .child(text)
 }
 
 /// Why the file is not edited here, and the application that may open it.
