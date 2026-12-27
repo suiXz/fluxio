@@ -348,3 +348,62 @@ fn the_words_of_a_side_follow_the_block_to_the_result() {
     let word = result.result_words(1).remove(0);
     assert_eq!(&result.text()[word], "3");
 }
+
+#[test]
+fn a_change_merged_by_itself_is_taken_out_and_put_back() {
+    let three = mixed();
+    let mut result = MergeResult::new(&three);
+    let sides: Vec<_> = (0..result.changes().len())
+        .map(|change| result.change_side(change))
+        .collect();
+    assert_eq!(sides, [Side::Left, Side::Right]);
+    result.take(1, Side::Left, &three);
+    let before = result.text().to_owned();
+    let edit = result.toggle_change(0, &three);
+    assert_eq!(applied(&before, &edit), result.text());
+    assert_eq!(result.text(), "a\nb\nc\nd\ne\nF theirs\ng\nH1\n");
+    assert_eq!(result.changes()[0].state, BlockState::Open);
+    // The blocks after it still follow the text.
+    let last = result.blocks()[1].range.clone();
+    assert_eq!(&result.text()[last], "H1\n");
+    result.toggle_change(0, &three);
+    assert_eq!(result.text(), before);
+    // A change is not a conflict: only the conflicts wait for a choice.
+    assert_eq!(result.open_count(), 1);
+}
+
+#[test]
+fn undo_puts_a_change_taken_out_back() {
+    let three = mixed();
+    let mut result = MergeResult::new(&three);
+    let before = result.changes().to_vec();
+    result.toggle_change(1, &three);
+    let range = result.changes()[1].range.clone();
+    type_in(&mut result, range, "F theirs\n");
+    assert_eq!(result.changes(), before);
+}
+
+#[test]
+fn a_whole_file_says_which_changes_it_leaves_out() {
+    let three = mixed();
+    let mut result = MergeResult::new(&three);
+    result.take_file(Side::Left, &three);
+    let states: Vec<_> = result.changes().iter().map(|c| c.state).collect();
+    assert_eq!(states, [BlockState::Taken(Side::Left), BlockState::Open]);
+    result.toggle_change(1, &three);
+    assert_eq!(result.text(), "a\nB1\nc\nD mine\ne\nF theirs\ng\nH1\n");
+}
+
+#[test]
+fn the_original_can_be_kept_or_wait_for_a_choice_again() {
+    let three = mixed();
+    let mut result = MergeResult::new(&three);
+    let original = result.text().to_owned();
+    // Nothing changes in the text, but the choice is made.
+    result.put_original(0, true, &three);
+    assert_eq!(result.text(), original);
+    assert_eq!(result.blocks()[0].state, BlockState::Original);
+    result.take(0, Side::Left, &three);
+    result.put_original(0, false, &three);
+    assert_eq!((result.text(), result.open_count()), (&*original, 2));
+}

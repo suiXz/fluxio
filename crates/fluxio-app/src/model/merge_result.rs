@@ -30,11 +30,13 @@ pub enum BlockState {
     Both(Side),
     /// Both sides, word by word: they change different words.
     Merged,
+    /// The original lines, chosen over both sides.
+    Original,
     /// Changed by hand.
     Edited,
 }
 
-/// A conflict, as bytes of the result.
+/// A conflict, or a change merged by itself, as bytes of the result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     /// Its chunk in the `ThreeWay`.
@@ -66,9 +68,16 @@ pub struct MergeResult {
     text: String,
     words: Vec<Words>,
     blocks: Vec<Block>,
+    /// What only one side changed, merged by itself: `Taken`, or `Open` once taken out.
+    changes: Vec<Block>,
+    /// The side each of these changes comes from.
+    change_sides: Vec<Side>,
     /// The result before and after each gesture on several blocks: undo and redo come back to them.
-    gestures: Vec<(String, Vec<Block>)>,
+    gestures: Vec<Marked>,
 }
+
+/// A text of the result, with its conflicts and the changes merged by themselves.
+type Marked = (String, Vec<Block>, Vec<Block>);
 
 fn joined(lines: &[String], range: &Range<usize>) -> String {
     lines[range.clone()].concat()
@@ -79,6 +88,7 @@ impl MergeResult {
     pub fn new(three: &ThreeWay) -> Self {
         let mut text = String::new();
         let (mut blocks, mut words) = (Vec::new(), Vec::new());
+        let (mut changes, mut change_sides) = (Vec::new(), Vec::new());
         for (index, chunk) in three.chunks.iter().enumerate() {
             let lines = match chunk.kind {
                 ChunkKind::Same | ChunkKind::Ours | ChunkKind::Both => {
@@ -89,6 +99,21 @@ impl MergeResult {
             };
             let start = text.len();
             text.push_str(&lines);
+            let side = match chunk.kind {
+                ChunkKind::Ours => Some(Side::Left),
+                ChunkKind::Theirs => Some(Side::Right),
+                ChunkKind::Same | ChunkKind::Both | ChunkKind::Conflict => None,
+            };
+            let block = |state| Block {
+                chunk: index,
+                range: start..text.len(),
+                state,
+                history: Vec::new(),
+            };
+            if let Some(side) = side {
+                changes.push(block(BlockState::Taken(side)));
+                change_sides.push(side);
+            }
             if chunk.kind == ChunkKind::Conflict {
                 let ours = joined(&three.ours, &chunk.ours);
                 let theirs = joined(&three.theirs, &chunk.theirs);
@@ -96,18 +121,15 @@ impl MergeResult {
                     changed: [&ours, &theirs].map(|side| changed_words(&lines, side)),
                     merge: merge_words(&lines, &ours, &theirs),
                 });
-                blocks.push(Block {
-                    chunk: index,
-                    range: start..text.len(),
-                    state: BlockState::Open,
-                    history: Vec::new(),
-                });
+                blocks.push(block(BlockState::Open));
             }
         }
         Self {
             text,
             words,
             blocks,
+            changes,
+            change_sides,
             gestures: Vec::new(),
         }
     }
@@ -118,6 +140,31 @@ impl MergeResult {
 
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
+    }
+
+    /// What only one side changed, in order.
+    pub fn changes(&self) -> &[Block] {
+        &self.changes
+    }
+
+    /// The side that made a change merged by itself.
+    pub fn change_side(&self, change: usize) -> Side {
+        self.change_sides[change]
+    }
+
+    /// Takes a change merged by itself out of the result, or puts it back.
+    pub fn toggle_change(&mut self, change: usize, three: &ThreeWay) -> Edit {
+        let Block { chunk, state, .. } = self.changes[change];
+        let side = self.change_sides[change];
+        let (text, state) = match state {
+            BlockState::Taken(_) => (Self::base_text(three, chunk), BlockState::Open),
+            _ => (Self::side_text(three, chunk, side), BlockState::Taken(side)),
+        };
+        self.replace_chunk(chunk, text, state)
+    }
+
+    fn base_text(three: &ThreeWay, chunk: usize) -> String {
+        joined(&three.base, &three.chunks[chunk].base)
     }
 
     fn side_text(three: &ThreeWay, chunk: usize, side: Side) -> String {
@@ -148,6 +195,16 @@ impl MergeResult {
         }
         text.push_str(&second);
         self.replace_block(block, text, BlockState::Both(first))
+    }
+
+    /// Puts the original lines back: chosen over both sides, or to be chosen again.
+    pub fn put_original(&mut self, block: usize, is_chosen: bool, three: &ThreeWay) -> Edit {
+        let text = Self::base_text(three, self.blocks[block].chunk);
+        let state = match is_chosen {
+            true => BlockState::Original,
+            false => BlockState::Open,
+        };
+        self.replace_block(block, text, state)
     }
 
     /// Whether both sides of a conflict can be merged word by word.
@@ -195,7 +252,9 @@ impl MergeResult {
                 Some(merge) => merge.added.as_slice(),
                 None => &[],
             },
-            BlockState::Open | BlockState::Both(_) | BlockState::Edited => &[],
+            BlockState::Open | BlockState::Both(_) | BlockState::Original | BlockState::Edited => {
+                &[]
+            }
         };
         let start = self.blocks[block].range.start;
         let moved = words.iter().map(|w| start + w.start..start + w.end);
@@ -220,7 +279,11 @@ impl MergeResult {
             Side::Right => &three.theirs,
         };
         self.gesture(|result| {
-            for block in &mut result.blocks {
+            let sides = result.change_sides.iter();
+            let kept: Vec<bool> = sides.map(|from| *from == side).collect();
+            let changes = result.changes.iter_mut().zip(kept);
+            let conflicts = result.blocks.iter_mut().map(|block| (block, true));
+            for (block, is_kept) in conflicts.chain(changes) {
                 let chunk = &three.chunks[block.chunk];
                 let rows = match side {
                     Side::Left => &chunk.ours,
@@ -230,7 +293,10 @@ impl MergeResult {
                 let before = (result.text[block.range.clone()].to_owned(), block.state);
                 block.history.push(before);
                 block.range = start..start + joined(lines, rows).len();
-                block.state = BlockState::Taken(side);
+                block.state = match is_kept {
+                    true => BlockState::Taken(side),
+                    false => BlockState::Open,
+                };
             }
             result.text = lines.concat();
         })
@@ -238,7 +304,11 @@ impl MergeResult {
 
     /// Changes several blocks at once; the edit covers them all, none when the text stays the same.
     fn gesture(&mut self, change: impl FnOnce(&mut Self)) -> Option<Edit> {
-        let before = (self.text.clone(), self.blocks.clone());
+        let marked = |result: &Self| {
+            let changes = result.changes.clone();
+            (result.text.clone(), result.blocks.clone(), changes)
+        };
+        let before = marked(self);
         change(self);
         if self.text == before.0 {
             return None;
@@ -246,29 +316,51 @@ impl MergeResult {
         let (start, old_end, new_end) =
             narrowed(&before.0, &self.text, 0, before.0.len(), self.text.len());
         self.gestures.push(before);
-        self.gestures.push((self.text.clone(), self.blocks.clone()));
+        self.gestures.push(marked(self));
         Some(Edit {
             range: start..old_end,
             text: self.text[start..new_end].to_owned(),
         })
     }
 
+    /// The conflicts and the changes merged by themselves, in the order of the text.
+    fn every_block(&mut self) -> Vec<&mut Block> {
+        let mut all: Vec<_> = self.blocks.iter_mut().chain(&mut self.changes).collect();
+        all.sort_by_key(|block| block.chunk);
+        all
+    }
+
     fn replace_block(&mut self, block: usize, text: String, state: BlockState) -> Edit {
-        let range = self.blocks[block].range.clone();
-        let before = (
-            self.text[range.clone()].to_owned(),
-            self.blocks[block].state,
-        );
-        self.blocks[block].history.push(before);
-        self.text.replace_range(range.clone(), &text);
-        let grown = text.len() as isize - range.len() as isize;
-        let moved = |at: usize| (at as isize + grown) as usize;
-        self.blocks[block].range = range.start..range.start + text.len();
-        self.blocks[block].state = state;
-        for later in &mut self.blocks[block + 1..] {
-            later.range = moved(later.range.start)..moved(later.range.end);
+        self.replace_chunk(self.blocks[block].chunk, text, state)
+    }
+
+    fn replace_chunk(&mut self, chunk: usize, text: String, state: BlockState) -> Edit {
+        let whole = std::mem::take(&mut self.text);
+        let mut replaced = 0..0;
+        let mut grown = 0;
+        for block in self.every_block() {
+            let range = block.range.clone();
+            let moved = |at: usize| (at as isize + grown) as usize;
+            if block.chunk == chunk {
+                let before = whole[range.clone()].to_owned();
+                // The same text leaves nothing to undo.
+                if before != text {
+                    block.history.push((before, block.state));
+                }
+                block.range = range.start..range.start + text.len();
+                block.state = state;
+                grown = text.len() as isize - range.len() as isize;
+                replaced = range;
+            } else {
+                block.range = moved(range.start)..moved(range.end);
+            }
         }
-        Edit { range, text }
+        self.text = whole;
+        self.text.replace_range(replaced.clone(), &text);
+        Edit {
+            range: replaced,
+            text,
+        }
     }
 
     /// Follows a change typed in the result: bytes `start..old_end` became `start..new_end` of
@@ -280,8 +372,8 @@ impl MergeResult {
             return;
         }
         // Undo or redo of a gesture on several blocks: each one is as it was.
-        if let Some((text, blocks)) = self.gestures.iter().rfind(|(text, _)| text == after) {
-            (self.text, self.blocks) = (text.clone(), blocks.clone());
+        if let Some(marked) = self.gestures.iter().rfind(|(text, ..)| text == after) {
+            (self.text, self.blocks, self.changes) = marked.clone();
             return;
         }
         let grown = new_end as isize - old_end as isize;
@@ -289,7 +381,8 @@ impl MergeResult {
         let inserted = start == old_end;
         // Where the first block the change touches now ends: the next ones it touches follow it.
         let mut taken_until: Option<usize> = None;
-        for block in &mut self.blocks {
+        let whole = std::mem::take(&mut self.text);
+        for block in self.every_block() {
             let range = block.range.clone();
             let touches = if range.is_empty() {
                 start <= range.start && range.start <= old_end
@@ -303,7 +396,7 @@ impl MergeResult {
                 }
                 continue;
             }
-            let before = (self.text[range.clone()].to_owned(), block.state);
+            let before = (whole[range.clone()].to_owned(), block.state);
             block.range = match taken_until {
                 None => range.start.min(start)..moved(range.end.max(old_end)),
                 Some(end) => end..end,

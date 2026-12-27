@@ -80,7 +80,8 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
 - Interactive rebase without a text editor: reorder the commits by dragging, and pick, reword, edit, squash,
   fixup or drop each one. The plan warns about commits already pushed.
 - When there are conflicts, a banner to continue, skip or abort, and an editor on three columns: your work,
-  the result and what comes in, with an arrow to take each side.
+  the result and what comes in, linked by bands of color, with arrows between them to take each side.
+  A change that Fluxio merged by itself can be taken out and put back.
 - The wand resolves the simple conflicts, where both sides change different words. The words each side
   brings are highlighted, and nothing is saved before you have read the result.
 - *Take All* gives a side for every conflict left, or the whole file as this side has it.

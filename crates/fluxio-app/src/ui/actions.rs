@@ -2,6 +2,7 @@ use gpui_kit::component::input::{Copy, Paste, SelectAll};
 use gpui_kit::{Action, App, Menu, MenuItem, actions};
 use rust_i18n::t;
 
+use super::conflict_margins::Gesture;
 use super::shortcuts::shortcut;
 use crate::command_line::{Installed, command_line};
 use crate::settings::SkinName;
@@ -70,6 +71,11 @@ actions!(
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = fluxio, no_json)]
 pub struct SelectTab(pub usize);
+
+/// Does to a block of the conflict editor what its menu says.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = fluxio, no_json)]
+pub struct ChangeBlock(pub Gesture);
 
 /// Shows and saves a theme.
 #[derive(Clone, PartialEq, Action)]
