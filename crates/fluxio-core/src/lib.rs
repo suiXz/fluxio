@@ -12,6 +12,7 @@ mod reader;
 mod rebase;
 mod reflog;
 mod refs;
+mod sparse;
 mod submodule;
 mod tree;
 mod versions;
@@ -36,6 +37,7 @@ pub use reflog::{GroupKind, ReflogAction, ReflogEntry, ReflogRow, group as group
 pub use refs::{
     Annotation, GitRef, Head, PushTarget, RefKind, Remote, TagInfo, Tracking, Upstream,
 };
+pub use sparse::{OnDisk, SparseTree};
 pub use submodule::{Submodule, SubmoduleLog, SubmoduleState, newly_outdated};
 pub use tree::{EntryKind, FileContent, TreeEntry};
 pub use versions::{DiffSource, FileVersions, WholeFile};

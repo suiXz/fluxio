@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock};
 
 use fluxio_core::{
     Commit, CommitId, GitRef, GraphBuilder, GraphRow, Head, Operation, ReadError, RefKind, Remote,
-    RepositoryReader, Submodule, TagInfo, Worktree, order_commits,
+    RepositoryReader, SparseTree, Submodule, TagInfo, Worktree, order_commits,
 };
 
 use super::branch_state::{BranchState, History, branch_states};
@@ -50,6 +50,8 @@ pub struct RepoSnapshot {
     pub remotes: Arc<Vec<Remote>>,
     /// The start of the history was never received.
     pub is_shallow: bool,
+    /// The folders left out of the disk; nothing when all are there.
+    pub sparse: Option<Arc<SparseTree>>,
     index: HashMap<CommitId, usize>,
     stash_rows: HashSet<usize>,
     /// Lanes carrying a stash link in each row, below the stash itself.
@@ -98,6 +100,7 @@ impl RepoSnapshot {
         let branches = Arc::new(branch_states(tracking, &refs, &head, &commits));
         let mut snapshot = Self::build(head, refs, commits, branches, Shown::default());
         snapshot.is_shallow = reader.is_shallow();
+        snapshot.sparse = reader.sparse_tree().unwrap_or_default().map(Arc::new);
         snapshot.operation = reader.operation().unwrap_or_default();
         // A tag that cannot be read still shows as a ref, only without its message.
         snapshot.tags = Arc::new(reader.tags().unwrap_or_default());
@@ -144,6 +147,7 @@ impl RepoSnapshot {
             shown,
         );
         snapshot.is_shallow = self.is_shallow;
+        snapshot.sparse = self.sparse.clone();
         snapshot.operation = self.operation.clone();
         snapshot.tags = self.tags.clone();
         snapshot.worktrees = self.worktrees.clone();
@@ -369,6 +373,7 @@ impl RepoSnapshot {
             submodules: Arc::default(),
             remotes: Arc::default(),
             is_shallow: false,
+            sparse: None,
             index,
             stash_rows,
             stash_links,

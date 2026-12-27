@@ -388,3 +388,27 @@ fn a_clone_of_the_last_commits_says_where_it_stops_and_gets_the_rest(cx: &mut Te
     assert!(!cx.update(|cx| view.read(cx).is_shallow()));
     assert!(!f.shows(cx, "incomplete-history"));
 }
+
+#[gpui_kit::test]
+fn the_folders_of_a_clone_are_chosen_once_it_is_there(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let lib = f.root.join("lib");
+    for folder in ["app", "docs"] {
+        std::fs::create_dir(lib.join(folder)).unwrap();
+        std::fs::write(lib.join(folder).join("file"), "").unwrap();
+    }
+    git(&lib, &["add", "."]);
+    git(&lib, &["commit", "-q", "-m", "folders"]);
+    f.fill(cx, &f.path("lib"));
+    f.click(cx, "clone-folders");
+    f.press_button(cx, "prompt-confirm");
+    let told = f.label(cx, "clone-scope");
+    assert_eq!(told, "You will choose the folders next.");
+    cx.run_until_parked();
+    let copy = f.root.join("new/lib");
+    assert!(!copy.join("app").exists() && !copy.join("docs").exists());
+    f.click(cx, gpui_kit::ElementId::Name("folder:docs".into()));
+    f.press_button(cx, "prompt-confirm");
+    cx.run_until_parked();
+    assert!(!copy.join("app").exists() && copy.join("docs/file").exists());
+}

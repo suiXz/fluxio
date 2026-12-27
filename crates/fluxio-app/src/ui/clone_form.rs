@@ -35,6 +35,8 @@ pub struct CloneForm {
     parent: Entity<InputState>,
     name: Entity<InputState>,
     submodules: bool,
+    /// The folders are chosen once it is cloned.
+    choose_folders: bool,
     scope: ScopeChoice,
     /// Where the profiles are, and their folders.
     settings: Settings,
@@ -96,6 +98,7 @@ impl CloneForm {
             parent,
             name,
             submodules: true,
+            choose_folders: false,
             scope,
             settings,
             picked: None,
@@ -117,6 +120,7 @@ impl CloneForm {
         let name = name.to_string_lossy().into_owned();
         form.proposed = folder_of_address(&request.address);
         form.submodules = request.submodules;
+        form.choose_folders = request.without_folders;
         form.picked = form.settings.profile_with(request.profile.as_ref());
         for (field, value) in [(&form.address, &request.address), (&form.name, &name)] {
             field.update(cx, |input, cx| input.set_value(value.clone(), window, cx));
@@ -238,6 +242,7 @@ impl CloneForm {
             folder: self.folder(cx)?,
             submodules: self.submodules,
             scope: self.scope.scope(cx)?,
+            without_folders: self.choose_folders,
             profile: self.profile(cx).0.config(),
         })
     }
@@ -295,8 +300,9 @@ impl Render for CloneForm {
                 ("clone-folder", muted, text)
             }),
         };
-        let mark = if self.submodules { "☑" } else { "☐" };
-        let submodules = format!("{mark} {}", t!("clone.with_submodules"));
+        let mark = |on: bool| if on { "☑" } else { "☐" };
+        let submodules = format!("{} {}", mark(self.submodules), t!("clone.with_submodules"));
+        let folders = format!("{} {}", mark(self.choose_folders), t!("clone.folders"));
         let card = div()
             .flex()
             .flex_col()
@@ -332,6 +338,18 @@ impl Render for CloneForm {
                     .child(text)
             }))
             .child(self.scope.render(cx))
+            .child(
+                div()
+                    .id("clone-folders")
+                    .test_support()
+                    .aria_label(folders.clone())
+                    .cursor_pointer()
+                    .on_click(cx.listener(|form, _, _, cx| {
+                        form.choose_folders = !form.choose_folders;
+                        cx.notify();
+                    }))
+                    .child(folders),
+            )
             .child(
                 div()
                     .id("clone-submodules")

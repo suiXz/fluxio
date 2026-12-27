@@ -1843,6 +1843,7 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_show_template))
                     .on_action(cx.listener(Self::on_open_patch))
                     .on_drop(cx.listener(Self::on_drop_files))
+                    .on_action(cx.listener(Self::on_show_folders))
                     .on_action(cx.listener(Self::on_search))
                     .on_action(cx.listener(Self::on_focus_refs_filter))
                     .on_action(cx.listener(Self::on_toggle_author))

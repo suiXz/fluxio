@@ -8,8 +8,9 @@ use rust_i18n::t;
 
 use super::actions::{
     ChooseTheme, CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout, OpenPatch, OpenRepo,
-    OpenSettings, Quit, RedoLast, ShowHooks, ShowReflog, ShowTemplate, ToggleAuthorColumn,
-    ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, UndoLast, ZoomIn, ZoomOut, ZoomReset,
+    OpenSettings, Quit, RedoLast, ShowFolders, ShowHooks, ShowReflog, ShowTemplate,
+    ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, UndoLast, ZoomIn,
+    ZoomOut, ZoomReset,
 };
 use super::favorites::FavoriteCommand;
 use super::file_commands::FileAction;
@@ -79,6 +80,8 @@ pub enum RepoCommand {
     /// Shows the hooks of the repository.
     Hooks,
     MessageTemplate,
+    /// Chooses the folders that are on the disk.
+    Folders,
     /// Asks for the file of a patch.
     ApplyPatch,
     RefsPanel,
@@ -206,6 +209,7 @@ impl RepoCommand {
             RepoCommand::Reflog => Box::new(ShowReflog),
             RepoCommand::Hooks => Box::new(ShowHooks),
             RepoCommand::MessageTemplate => Box::new(ShowTemplate),
+            RepoCommand::Folders => Box::new(ShowFolders),
             RepoCommand::ApplyPatch => Box::new(OpenPatch),
             RepoCommand::RefsPanel => Box::new(ToggleRefsPanel),
             RepoCommand::Column(Column::Author) => Box::new(ToggleAuthorColumn),
@@ -233,6 +237,7 @@ impl RepoCommand {
                 | RepoCommand::Reflog
                 | RepoCommand::Hooks
                 | RepoCommand::MessageTemplate
+                | RepoCommand::Folders
                 | RepoCommand::ApplyPatch
                 | RepoCommand::AddRemote
                 | RepoCommand::AddSubmodule
@@ -346,6 +351,7 @@ impl RepoView {
             RepoCommand::LargeFiles,
             RepoCommand::Hooks,
             RepoCommand::MessageTemplate,
+            RepoCommand::Folders,
             RepoCommand::ApplyPatch,
             RepoCommand::RefsPanel,
             RepoCommand::Column(Column::Author),
@@ -478,6 +484,7 @@ impl RepoView {
             RepoCommand::LargeFiles => t!("lfs.patterns.menu", locale = language),
             RepoCommand::Hooks => t!("hook.window.menu", locale = language),
             RepoCommand::MessageTemplate => t!("template.menu", locale = language),
+            RepoCommand::Folders => t!("folders.menu", locale = language),
             RepoCommand::ApplyPatch => t!("patch.apply.menu", locale = language),
             RepoCommand::RefsPanel => t!("palette.refs_panel", locale = language),
             RepoCommand::Column(Column::Author) => t!("menu.view.author_column", locale = language),
@@ -614,6 +621,7 @@ impl RepoView {
             RepoCommand::LargeFiles => self.ask_patterns(window, cx),
             RepoCommand::Hooks => self.show_hooks(None, window, cx),
             RepoCommand::MessageTemplate => self.ask_template(window, cx),
+            RepoCommand::Folders => self.ask_folders(cx),
             RepoCommand::ApplyPatch => self.ask_patch(window, cx),
             RepoCommand::RefsPanel => self.toggle_refs_panel(cx),
             RepoCommand::Column(column) => self.toggle_column(*column, cx),

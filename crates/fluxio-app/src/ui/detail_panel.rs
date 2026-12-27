@@ -21,6 +21,7 @@ use super::file_history;
 use super::file_picks;
 use super::file_tree::{FilePlace, folder_row, indent, layout_switch};
 use super::file_versions::FileVersions;
+use super::folders_prompt::receive_entry;
 use super::icons;
 use super::outside::file_entry;
 use super::patch_export::entry;
@@ -618,6 +619,7 @@ pub(super) fn change_row(
     let (entity, menu_path) = (cx.entity().downgrade(), change.path.clone());
     let root = view.path().to_path_buf();
     let shown = change.clone();
+    let left_out = view.is_left_out(&change.path);
     div()
         .id(row.id)
         .test_support()
@@ -661,7 +663,14 @@ pub(super) fn change_row(
                             .child(folder),
                     )
                 })
-                .child(div().flex_none().max_w_full().truncate().child(name)),
+                .child(
+                    div()
+                        .flex_none()
+                        .max_w_full()
+                        .truncate()
+                        .when(left_out, |path| path.text_color(muted))
+                        .child(name),
+                ),
         )
         .when(view.is_submodule(&change.path), |row| {
             let id = ElementId::Name(format!("submodule-mark:{}", change.path).into());
@@ -700,6 +709,7 @@ pub(super) fn change_row(
             let (entity, history_path) = (entity.clone(), menu_path.clone());
             let (blame_entity, blame_path) = (entity.clone(), menu_path.clone());
             let copied = menu_path.clone();
+            let menu = receive_entry(menu, &entity, &menu_path, cx);
             let menu = match area {
                 Some(area) => match file_picks::menu(menu, &entity, area, &menu_path, window, cx) {
                     (menu, true) => return menu,

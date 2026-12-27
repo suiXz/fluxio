@@ -169,6 +169,8 @@ impl GitAction {
             | GitAction::RemoveRemote { name } => Facts::named([name]),
             GitAction::Fetch { remote } => Facts::named(remote).network(),
             GitAction::Deepen { remote, whole: _ } => Facts::named([remote]).network(),
+            // Folders are given on the input of git.
+            GitAction::ChooseFolders { folders: _ } => Facts::default(),
             GitAction::Pull {
                 branch,
                 remote,

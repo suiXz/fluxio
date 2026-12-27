@@ -130,6 +130,7 @@ fn a_clone_goes_on_without_a_file_that_the_server_lacks() {
         folder: folder.clone(),
         submodules: false,
         scope: Default::default(),
+        without_folders: false,
         profile: None,
     };
     let program = found.programs[0].path.clone();

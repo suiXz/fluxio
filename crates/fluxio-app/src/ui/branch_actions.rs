@@ -25,6 +25,7 @@ use super::branch_picks::{self, DeletePrompt};
 use super::commit_form::CommitPush;
 use super::discarding::{self, DiscardedPrompt};
 use super::file_picks::StashFiles;
+use super::folders_prompt::{FoldersPrompt, folders_card};
 use super::hook_cards::{self, HookOutput, late_title, refusal_title, stopped_message};
 use super::lfs_prompts::{PatternsPrompt, TrackPrompt, patterns_card, track_card};
 use super::notifications::{Again, Failure};
@@ -82,6 +83,7 @@ pub enum Prompt {
     DeleteBranches(DeletePrompt),
     LockWorktree(LockPrompt),
     RemoveWorktree(RemoveWorktreePrompt),
+    Folders(FoldersPrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -204,6 +206,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::RemoveRemote { name } => t!("remote.failed.remove", name = name),
         GitAction::Fetch { .. } => t!("fetch.failed"),
         GitAction::Deepen { .. } => t!("incomplete.failed"),
+        GitAction::ChooseFolders { .. } => t!("folders.failed"),
         GitAction::Pull { .. } => t!("pull.failed"),
         GitAction::Push { .. }
         | GitAction::ForcePush { .. }
@@ -538,6 +541,7 @@ impl RepoView {
             | Prompt::Template(_)
             | Prompt::Export(_)
             | Prompt::Apply(_) => None,
+            Prompt::Folders(prompt) => self.prompted_folders(prompt),
             // Only shown.
             Prompt::Discarded(_) | Prompt::HookOutput(_) => None,
             Prompt::PushTo(prompt) => self.prompted_push(prompt, cx),
@@ -591,6 +595,7 @@ impl RepoView {
             || self.confirm_template(cx)
             || self.save_patch(cx)
             || self.confirm_patch(cx)
+            || self.confirm_same_folders(cx)
         {
             return;
         }
@@ -1210,6 +1215,7 @@ pub(super) fn render_prompt(
             | Prompt::Apply(_)
             | Prompt::Discarded(_)
             | Prompt::HookOutput(_)
+            | Prompt::Folders(_)
     ) && !view.is_asking()
         && !view.prompt_focus.is_focused(window)
     {
@@ -1255,7 +1261,11 @@ pub(super) fn render_prompt(
                 );
                 let typed = typed
                     || matches!(&view.prompt, Some(Prompt::Patterns(prompt)) if prompt.is_typed());
-                let erases = matches!(&view.prompt, Some(Prompt::Reset(prompt)) if prompt.erases());
+                let erases = match &view.prompt {
+                    Some(Prompt::Reset(prompt)) => prompt.erases(),
+                    Some(Prompt::Folders(prompt)) => prompt.erases(),
+                    _ => false,
+                };
                 if event.keystroke.key == "enter" && !typed && !erases {
                     view.confirm_prompt(window, cx);
                 }
@@ -1287,6 +1297,7 @@ pub(super) fn render_prompt(
         Prompt::RemoveWorktree(prompt) => {
             worktree_prompts::remove_card(view, prompt, card, cx).into_any_element()
         }
+        Prompt::Folders(prompt) => folders_card(view, prompt, card, cx).into_any_element(),
         Prompt::HookOutput(output) => hook_cards::output_card(output, card, cx),
         Prompt::Patterns(prompt) => patterns_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card

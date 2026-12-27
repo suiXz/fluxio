@@ -3,6 +3,7 @@
 use fluxio_core::{CommitId, OperationKind, PushTarget};
 
 use super::{DEEPER, GitAction, GitStage, MergeMode, WorktreeTarget};
+use crate::sparse;
 
 impl GitAction {
     pub(super) fn args(&self) -> Vec<&str> {
@@ -53,6 +54,10 @@ impl GitAction {
                 whole: true,
             } => vec!["fetch", "--unshallow", "--", remote],
             GitAction::Deepen { remote, .. } => vec!["fetch", "--deepen", DEEPER, "--", remote],
+            GitAction::ChooseFolders { folders: Some(_) } => {
+                vec!["sparse-checkout", "set", "--cone", "--stdin"]
+            }
+            GitAction::ChooseFolders { folders: None } => vec!["sparse-checkout", "disable"],
             // Followed by the merge.
             GitAction::Pull { remote, .. } => vec!["fetch", remote],
             // Git has no `merge --abort` for it.
@@ -314,6 +319,7 @@ impl GitAction {
             GitAction::Commit { message } | GitAction::Amend { message, .. } => {
                 Some(message.clone().into_bytes())
             }
+            GitAction::ChooseFolders { folders } => folders.as_deref().map(sparse::written),
             GitAction::Patch { patch, .. } => Some(patch.clone()),
             GitAction::CreateTag {
                 message: Some(message),

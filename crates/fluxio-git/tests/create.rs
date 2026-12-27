@@ -49,6 +49,7 @@ impl Fixture {
             folder: self.base.join("new/copy"),
             submodules: true,
             scope: Default::default(),
+            without_folders: false,
             profile: None,
         }
     }

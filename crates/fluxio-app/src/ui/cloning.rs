@@ -168,10 +168,15 @@ impl Workspace {
         if let Ok(repo) = GixRepository::open(&tab.path) {
             let path = repo.root();
             tab.path = path.clone();
-            let profile = clone.and_then(|clone| clone.read(cx).request().profile.clone());
+            let request = clone.map(|clone| clone.read(cx).request().clone());
+            let choose = request.as_ref().is_some_and(|r| r.without_folders);
+            let profile = request.and_then(|request| request.profile);
             // Before it opens: the profile of its folder was seen in the form.
             self.change_settings(|settings| settings.keep_clone_profile(&path, profile), cx);
             let view = self.load_repo(repo, window, cx);
+            if choose {
+                view.update(cx, |view, cx| view.ask_folders(cx));
+            }
             if let Some(why) = missing {
                 let title = t!("clone.without_submodules").into_owned();
                 view.update(cx, |view, cx| view.show_failure(title, why, cx));

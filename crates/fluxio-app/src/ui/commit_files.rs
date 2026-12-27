@@ -16,6 +16,7 @@ use rust_i18n::t;
 
 use super::detail_panel::{status_color, status_mark};
 use super::file_tree::{folder_line, indent};
+use super::folders_prompt::receive_entry;
 use super::icons;
 use super::repo_view::RepoView;
 use super::switch::switch;
@@ -398,6 +399,7 @@ fn file_row(view: &RepoView, row: &Row, cx: &mut Context<RepoView>) -> AnyElemen
     let status = changes.find(|c| c.path == row.path).map(|c| c.status);
     let (hover, chosen) = (cx.theme().list_hover, selection(cx));
     let is_open = view.open_content() == Some(row.path.as_str());
+    let (left_out, muted) = (view.is_left_out(&row.path), cx.theme().muted_foreground);
     let (path, entity) = (row.path.clone(), cx.entity().downgrade());
     let menu_path = row.path.clone();
     line(row, cx)
@@ -418,8 +420,15 @@ fn file_row(view: &RepoView, row: &Row, cx: &mut Context<RepoView>) -> AnyElemen
                         .child(status_mark(status))
                 }),
         )
-        .child(div().min_w_0().truncate().child(row.name.clone()))
-        .context_menu(move |menu, _, _| {
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .when(left_out, |name| name.text_color(muted))
+                .child(row.name.clone()),
+        )
+        .context_menu(move |menu, _, cx| {
+            let menu = receive_entry(menu, &entity, &menu_path, cx);
             let item = |label: String, act: fn(&mut RepoView, &str, &mut Window, &mut Context<RepoView>)| {
                 let (entity, path) = (entity.clone(), menu_path.clone());
                 PopupMenuItem::new(label).on_click(move |_, window, cx: &mut App| {
