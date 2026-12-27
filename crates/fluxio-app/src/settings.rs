@@ -90,6 +90,13 @@ pub struct Settings {
     pub repo_profiles: BTreeMap<PathBuf, ProfileId>,
     /// Repositories that commit with another profile than the one of their folder, on purpose.
     pub profile_confirmed: BTreeSet<PathBuf>,
+    pub updates: UpdateMode,
+    /// When a version was last looked for, in seconds since 1970.
+    pub update_checked: Option<i64>,
+    /// The version the user does not want to hear about.
+    pub update_skipped: Option<String>,
+    /// The version that ran last.
+    pub last_version: Option<String>,
     /// What a newer Fluxio added, kept as it is for the day it is used again.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -155,9 +162,30 @@ impl Default for Settings {
             profiles: Vec::new(),
             repo_profiles: BTreeMap::new(),
             profile_confirmed: BTreeSet::new(),
+            updates: UpdateMode::default(),
+            update_checked: None,
+            update_skipped: None,
+            last_version: None,
             other: serde_json::Map::new(),
         }
     }
+}
+
+/// What Fluxio does by itself about its next version.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateMode {
+    /// Looks once a day, and installs what it finds.
+    Automatic,
+    /// Looks once a day, and tells.
+    #[default]
+    Tell,
+    /// Never connects by itself.
+    Manual,
+}
+
+impl UpdateMode {
+    pub const ALL: [UpdateMode; 3] = [UpdateMode::Automatic, UpdateMode::Tell, UpdateMode::Manual];
 }
 
 /// Interface language; English unless the user picks another one.

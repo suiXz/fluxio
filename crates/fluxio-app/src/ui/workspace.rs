@@ -24,7 +24,7 @@ use super::commands::CommandId;
 use super::repo_view::{RepoEvent, RepoView};
 use super::setup::SetupView;
 use super::tab_bar::{self, RepoTab};
-use super::{shell, welcome};
+use super::{shell, update_pill, welcome};
 use crate::i18n::{explain_open_error, sync_placeholder};
 use crate::settings::{Session, Settings, WheelZoom, change_settings, settings_dir};
 use crate::updates::updates;
@@ -712,6 +712,19 @@ impl Render for Workspace {
             true => (header.fill, header.ink),
             false => (None, cx.theme().foreground),
         };
+        let pill = self
+            .setup
+            .is_none()
+            .then(|| update_pill::pill(cx))
+            .flatten();
+        let tabs = match (tabs, pill) {
+            (tabs, None) => tabs,
+            (tabs, Some(pill)) => {
+                let tabs = div().flex_1().min_w_0().children(tabs);
+                let row = div().size_full().flex().items_center();
+                Some(row.child(tabs).child(pill).into_any_element())
+            }
+        };
         let strip = match (shell::is_mac(cx), tabs) {
             (true, None) => shell::bare_strip(window, cx),
             (true, Some(tabs)) => Some(shell::top_strip(tabs, ink, window, cx)),
@@ -751,6 +764,7 @@ impl Render for Workspace {
             .children(strip)
             .children(unsaved)
             .child(div().flex_1().min_h_0().w_full().child(content))
+            .children(update_pill::installed(cx))
             .children(self.dialog.as_ref().map(|(dialog, _)| dialog.clone()))
             .children(self.palette.as_ref().map(|open| open.view.clone()))
             .child(wheel_zoom)

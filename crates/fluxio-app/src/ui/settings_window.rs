@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::actions::{CloseTab, CloseWindow};
+use super::actions::{CheckForUpdates, CloseTab, CloseWindow};
 use super::command_window::open_command;
 use super::connections::ConnectionsPage;
 use super::form::{self, Choice, Entry};
@@ -25,7 +25,7 @@ use super::theme::{
     transparency,
 };
 use super::theme_picker::themes;
-use super::{app_window, icons, setup, shell, zoomed};
+use super::{app_window, icons, setup, shell, update_pill, zoomed};
 use crate::command_line::{Installed, command_line};
 use crate::git_choice::{change_git, current_git, find_gits, known_gits, pick_git};
 use crate::host::desktop_menu::desktop_menu;
@@ -33,9 +33,10 @@ use crate::i18n::{change_language, current_language};
 use crate::model::skin::MAX_TRANSPARENCY;
 use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
 use crate::settings::{
-    Appearance, Language, Settings, change_settings, set_edits_files, settings_dir,
+    Appearance, Language, Settings, UpdateMode, change_settings, set_edits_files, settings_dir,
 };
 use crate::tool_choice::{change_tool, current_tool, read_tools, tool_choices, tool_name};
+use crate::updates::updates;
 
 const SIDEBAR: f32 = 204.0;
 const SLIDER: f32 = 200.0;
@@ -356,6 +357,7 @@ impl SettingsView {
         let boxes = match self.page {
             Page::General => vec![
                 vec![language_row(cx)],
+                update_rows(cx),
                 // Nothing here outside of an app, as with `cargo run`.
                 self.menu_row(cx)
                     .into_iter()
@@ -442,6 +444,53 @@ fn language_row(cx: &App) -> AnyElement {
     });
     let control = form::choices(languages, cx);
     form::row(t!("settings.language.label"), None, control, cx)
+}
+
+fn change_updates(mode: UpdateMode, cx: &mut App) {
+    change(cx, |settings| settings.updates = mode);
+    // What was already found comes too.
+    if let (UpdateMode::Automatic, Some(updates)) = (mode, updates(cx)) {
+        updates.update(cx, |updates, cx| updates.download(cx));
+    }
+}
+
+/// Nothing in a window that is not told about the versions, as in most tests.
+fn update_rows(cx: &App) -> Vec<AnyElement> {
+    let Some(updates) = updates(cx) else {
+        return Vec::new();
+    };
+    let current = Settings::load(&settings_dir(cx)).updates;
+    let modes = UpdateMode::ALL.map(|mode| Choice {
+        id: ("settings-updates", mode as usize).into(),
+        name: match mode {
+            UpdateMode::Automatic => t!("settings.updates.automatic"),
+            UpdateMode::Tell => t!("settings.updates.tell"),
+            UpdateMode::Manual => t!("settings.updates.manual"),
+        }
+        .into_owned()
+        .into(),
+        selected: mode == current,
+        off: false,
+        choose: Rc::new(|i, _, cx| change_updates(UpdateMode::ALL[i], cx)),
+    });
+    let about = match current {
+        UpdateMode::Automatic => t!("settings.updates.automatic_note"),
+        UpdateMode::Tell => t!("settings.updates.tell_note"),
+        UpdateMode::Manual => t!("settings.updates.manual_note"),
+    };
+    let check = form::button("settings-check", t!("settings.updates.check"), |_, cx| {
+        cx.dispatch_action(&CheckForUpdates)
+    });
+    let version = update_pill::name_of(updates.read(cx).now());
+    vec![
+        form::row(
+            t!("settings.updates.label"),
+            note(about),
+            form::choices(modes, cx),
+            cx,
+        ),
+        form::row(version, update_pill::last_search(cx), check, cx),
+    ]
 }
 
 fn setup_row(cx: &App) -> AnyElement {
