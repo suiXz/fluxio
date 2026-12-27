@@ -1008,3 +1008,65 @@ fn a_column_gives_its_whole_file_and_one_undo_takes_it_back(cx: &mut TestAppCont
     f.press(cx, "secondary-z");
     assert_eq!((f.text(cx), f.blocks(cx)), before);
 }
+
+fn partly_simple(cx: &mut TestAppContext) -> Fixture {
+    let f = open_diverged(
+        cx,
+        "simple.txt",
+        "sum(a, b)\n\nlet x = 1;\n\nend(c)\n",
+        "sum(a, b)?\n\nlet x = 3;\n\nend(c)?\n",
+        "sum(a, b, more)\n\nlet x = 2;\n\nend(c, last)\n",
+    );
+    common::resize(cx, f.handle, 1400., 700.);
+    f.click(cx, "operation-resolve");
+    f
+}
+
+#[gpui_kit::test]
+fn the_wand_is_only_on_simple_conflicts(cx: &mut TestAppContext) {
+    let f = partly_simple(cx);
+    assert!(f.label(cx, ("conflict-simple", 0usize)).is_some());
+    assert_eq!(f.label(cx, ("conflict-simple", 1usize)), None);
+    f.click(cx, ("conflict-simple", 2usize));
+    let expected = [BlockState::Open, BlockState::Open, BlockState::Merged];
+    assert_eq!(f.blocks(cx), expected);
+    assert!(f.text(cx).unwrap().ends_with("end(c, last)?\n"));
+}
+
+#[gpui_kit::test]
+fn every_simple_conflict_is_resolved_at_once_and_nothing_is_saved(cx: &mut TestAppContext) {
+    let f = partly_simple(cx);
+    let button = f.label(cx, "conflict-merge-simple");
+    assert_eq!(button.as_deref(), Some("Resolve the 2 Simple Ones"));
+    f.click(cx, "conflict-merge-simple");
+    let expected = [BlockState::Merged, BlockState::Open, BlockState::Merged];
+    assert_eq!(f.blocks(cx), expected);
+    let button = f.label(cx, "conflict-merge-simple");
+    assert_eq!(button.as_deref(), Some("No Simple Conflict"));
+    assert!(f.on_disk("simple.txt").contains("<<<<<<<"));
+    // One undo takes both back.
+    f.click(cx, "conflict-result");
+    f.press(cx, "secondary-z");
+    assert_eq!(f.blocks(cx), [BlockState::Open; 3]);
+}
+
+#[gpui_kit::test]
+fn a_key_resolves_the_current_conflict_when_it_is_simple(cx: &mut TestAppContext) {
+    let f = partly_simple(cx);
+    let key = if cfg!(target_os = "macos") {
+        "alt-cmd-r"
+    } else {
+        "alt-r"
+    };
+    f.press(cx, key);
+    // The next one is not simple: the key does nothing.
+    f.press(cx, "alt-down");
+    let at = cx.read(|cx| f.view.read(cx).current_conflict(cx));
+    f.press(cx, key);
+    let blocks = f.blocks(cx);
+    assert_eq!(
+        blocks.iter().filter(|b| **b == BlockState::Merged).count(),
+        1
+    );
+    assert_eq!((at, blocks[1]), (Some(1), BlockState::Open));
+}

@@ -28,7 +28,7 @@ Ctrl+P there, and Fluxio shows its shortcuts that way.
 | ⌘Z / ⇧⌘Z | Undo the last action / redo it |
 | ⌥Z / ⌥F | In a diff: wrap long lines, show the whole file |
 | ⌘C / ⌘A | In a diff or a blame: copy the selected text, select it all |
-| ⌥↑ / ⌥↓, ⌥⌘← / ⌥⌘→, ⌥⌘B, ⌘S | In the conflict editor: previous / next conflict, take the left / right side, take both, save |
+| ⌥↑ / ⌥↓, ⌥⌘← / ⌥⌘→, ⌥⌘B, ⌥⌘R, ⌘S | In the conflict editor: previous / next conflict, take the left / right side, take both, resolve a simple conflict, save |
 | ⌘, | Settings (theme, language, git, editor and terminal) |
 | ⌘Q | Quit |
 

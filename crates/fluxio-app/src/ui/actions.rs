@@ -48,6 +48,7 @@ actions!(
         TakeLeft,
         TakeRight,
         TakeBoth,
+        MergeSimple,
         SaveConflict,
         SaveFile,
         CommitAndPush,
@@ -115,9 +116,9 @@ pub const DIALOG: &str = "Dialog";
 pub fn bind_keys(cx: &mut App) {
     let mac = cx.platform_info().is_mac();
     // Elsewhere the desktop often takes Ctrl and Alt with an arrow.
-    let (left, right, both) = match mac {
-        true => ("alt-cmd-left", "alt-cmd-right", "alt-cmd-b"),
-        false => ("alt-left", "alt-right", "alt-b"),
+    let (left, right, both, simple) = match mac {
+        true => ("alt-cmd-left", "alt-cmd-right", "alt-cmd-b", "alt-cmd-r"),
+        false => ("alt-left", "alt-right", "alt-b", "alt-r"),
     };
     cx.bind_keys([
         shortcut("down", SelectNext, Some(COMMIT_LIST), cx),
@@ -159,6 +160,7 @@ pub fn bind_keys(cx: &mut App) {
         shortcut(left, TakeLeft, Some(CONFLICT_EDITOR), cx),
         shortcut(right, TakeRight, Some(CONFLICT_EDITOR), cx),
         shortcut(both, TakeBoth, Some(CONFLICT_EDITOR), cx),
+        shortcut(simple, MergeSimple, Some(CONFLICT_EDITOR), cx),
         shortcut("secondary-s", SaveConflict, Some(CONFLICT_EDITOR), cx),
         shortcut("secondary-s", SaveFile, Some(FILE_EDITOR), cx),
         shortcut(

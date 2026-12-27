@@ -17,6 +17,7 @@ mod sparse;
 mod submodule;
 mod tree;
 mod versions;
+mod word_merge;
 mod worktree;
 
 pub use address::{
@@ -43,4 +44,5 @@ pub use sparse::{OnDisk, SparseTree};
 pub use submodule::{Submodule, SubmoduleLog, SubmoduleState, newly_outdated};
 pub use tree::{EntryKind, FileContent, TreeEntry};
 pub use versions::{DiffSource, FileVersions, WholeFile};
+pub use word_merge::{WordMerge, changed_words, merge_words};
 pub use worktree::{Worktree, WorktreeHead};

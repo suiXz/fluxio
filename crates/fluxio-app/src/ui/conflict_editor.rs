@@ -14,7 +14,8 @@ use fluxio_git::external_tools::has_conflict_marks;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{
     Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEditsEvent,
-    LineDecoration, LineDecorationCollection, LineDecorationProvider, Rope, RopeExt,
+    LineDecoration, LineDecorationCollection, LineDecorationProvider, RangeDecoration,
+    RangeDecorationCollection, RangeDecorationStyle, Rope, RopeExt,
 };
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
@@ -24,14 +25,16 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::{
-    CONFLICT_EDITOR, NextConflict, PreviousConflict, SaveConflict, TakeBoth, TakeLeft, TakeRight,
+    CONFLICT_EDITOR, MergeSimple, NextConflict, PreviousConflict, SaveConflict, TakeBoth, TakeLeft,
+    TakeRight,
 };
-use super::branch_actions::{Look, button};
+use super::branch_actions::{Look, button, button_with};
 use super::conflict_sides::take_menu;
 use super::file_editor::Then;
 use super::highlight::language_for;
 use super::repo_view::RepoView;
 use super::shortcuts::written_for;
+use super::signs::Sign;
 use super::theme::skin;
 use super::zoomed;
 use crate::i18n::explain_read_error;
@@ -43,6 +46,7 @@ use crate::open_with::working_file;
 enum Choice {
     Side(Side),
     Both,
+    Simple,
 }
 
 /// Whole lines colored behind the text: the rows of each block, and their color.
@@ -83,6 +87,8 @@ pub(super) struct Columns {
     pub middle: Entity<EditorState>,
     pub right: Entity<EditorState>,
     marks: [LineDecorationCollection; 3],
+    /// The words each side changed.
+    words: [RangeDecorationCollection; 3],
     /// The result as it was opened, to tell whether leaving loses anything.
     opened: String,
     empty_marks: GutterDecorationCollection,
@@ -295,6 +301,11 @@ impl RepoView {
                 state.create_line_decorations_collection(Rc::new(Bands::default()), cx)
             })
         });
+        let words = [&left, &middle, &right].map(|e| {
+            e.update(cx, |state, cx| {
+                state.create_range_decorations_collection(vec![], cx)
+            })
+        });
         let empty_marks = middle.update(cx, |state, cx| {
             state.create_gutter_decorations_collection(vec![], cx)
         });
@@ -314,6 +325,7 @@ impl RepoView {
             middle,
             right,
             marks,
+            words,
             opened,
             empty_marks,
             pending: VecDeque::new(),
@@ -435,6 +447,10 @@ impl RepoView {
             Choice::Both => match current {
                 BlockState::Both(first) => result.take_both(block, first.other(), &three),
                 _ => result.take_both(block, Side::Left, &three),
+            },
+            Choice::Simple => match result.merge_simple(block) {
+                Some(edit) => edit,
+                None => return,
             },
         };
         columns.write(&edit, window, cx);
@@ -700,7 +716,7 @@ impl RepoView {
         let color = |state: BlockState| -> Hsla {
             match state {
                 BlockState::Open => theme.warning,
-                BlockState::Taken(_) | BlockState::Both(_) => theme.success,
+                BlockState::Taken(_) | BlockState::Both(_) | BlockState::Merged => theme.success,
                 BlockState::Edited => theme.info,
             }
             .opacity(0.18)
@@ -719,11 +735,27 @@ impl RepoView {
         let rope = columns.middle.read(cx).text();
         let mut sides: [Bands; 3] = Default::default();
         let mut empty = Vec::new();
-        for block in result.blocks() {
+        let mut words: [Vec<RangeDecoration>; 3] = Default::default();
+        let shown = |range| RangeDecoration::new(range).with_style(RangeDecorationStyle::Fill);
+        let bytes_before = |lines: &[String]| lines.iter().map(String::len).sum::<usize>();
+        for (index, block) in result.blocks().iter().enumerate() {
             let chunk = &three.chunks[block.chunk];
             let color = color(block.state);
             sides[0].0.push((chunk.ours.clone(), color));
             sides[2].0.push((chunk.theirs.clone(), color));
+            let starts = [
+                (0, Side::Left, bytes_before(&three.ours[..chunk.ours.start])),
+                (
+                    2,
+                    Side::Right,
+                    bytes_before(&three.theirs[..chunk.theirs.start]),
+                ),
+            ];
+            for (column, side, start) in starts {
+                let ranges = result.side_words(index, side).iter();
+                words[column].extend(ranges.map(|w| shown(start + w.start..start + w.end)));
+            }
+            words[1].extend(result.result_words(index).into_iter().map(shown));
             match block.range.is_empty() {
                 true => empty.push(GutterDecoration::new(block.range.clone()).with_color(color)),
                 false => {
@@ -733,6 +765,9 @@ impl RepoView {
         }
         for (marks, bands) in columns.marks.iter().zip(sides) {
             marks.set_provider(Rc::new(bands), cx);
+        }
+        for (marks, words) in columns.words.iter().zip(words) {
+            marks.set(words, cx);
         }
         columns.empty_marks.set(empty, cx);
     }
@@ -992,6 +1027,9 @@ pub(super) fn render(
         .on_action(cx.listener(|view, _: &TakeBoth, window, cx| {
             view.choose_current(Choice::Both, window, cx)
         }))
+        .on_action(cx.listener(|view, _: &MergeSimple, window, cx| {
+            view.choose_current(Choice::Simple, window, cx)
+        }))
         .on_action(cx.listener(|view, _: &SaveConflict, window, cx| view.save_conflict(window, cx)))
         .size_full()
         .p_2()
@@ -1029,8 +1067,29 @@ fn actions(view: &RepoView, open: &OpenConflict, cx: &Context<RepoView>) -> AnyE
         ))
         .child(step("conflict-next-file", t!("conflict.next"), true))
         .child(div().flex_1())
+        .children(open.result.as_ref().map(|result| simple_button(result, cx)))
         .child(save)
         .into_any_element()
+}
+
+/// Merges every simple conflict left; the user reads the result before the save.
+fn simple_button(result: &MergeResult, cx: &Context<RepoView>) -> AnyElement {
+    let count = result.simple_count();
+    let text = match count {
+        0 => t!("conflict.simple.none"),
+        1 => t!("conflict.simple.one"),
+        _ => t!("conflict.simple.other", count = count),
+    };
+    let look = if count > 0 { Look::Plain } else { Look::Off };
+    let sign = Some(Sign::Wand);
+    button_with(
+        sign,
+        "conflict-merge-simple",
+        text,
+        look,
+        cx,
+        |view, window, cx| view.choose_many(|result, _| result.merge_every_simple(), window, cx),
+    )
 }
 
 /// The rows a non-empty range of the text covers; a range ending a line stops on it.
@@ -1097,7 +1156,14 @@ fn arrows(
             (right, "conflict-take-right", "«", Choice::Side(Side::Right)),
             (middle, "conflict-both", "⇅", Choice::Both),
         ];
-        for (at, id, mark, choice) in items {
+        let items = items.map(|(at, id, mark, choice)| (at, id, mark.into_any_element(), choice));
+        // Before the button that takes both.
+        let beside = middle.map(|at| point(at.x - px(ARROW + 4.), at.y));
+        let wand = result.is_simple(index).then(|| {
+            let sign = Sign::Wand.into_any_element();
+            (beside, "conflict-simple", sign, Choice::Simple)
+        });
+        for (at, id, mark, choice) in items.into_iter().chain(wand) {
             let Some(at) = at else {
                 continue;
             };
@@ -1107,6 +1173,7 @@ fn arrows(
                     (t!("conflict.take_right"), written_for(&TakeRight, cx))
                 }
                 Choice::Both => (t!("conflict.take_both"), written_for(&TakeBoth, cx)),
+                Choice::Simple => (t!("conflict.merge_simple"), written_for(&MergeSimple, cx)),
             };
             let tip = SharedString::from(format!("{label} ({})", keys.unwrap_or_default()));
             let hover = cx.theme().list_hover;

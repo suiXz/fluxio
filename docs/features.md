@@ -81,6 +81,8 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
   fixup or drop each one. The plan warns about commits already pushed.
 - When there are conflicts, a banner to continue, skip or abort, and an editor on three columns: your work,
   the result and what comes in, with an arrow to take each side.
+- The wand resolves the simple conflicts, where both sides change different words. The words each side
+  brings are highlighted, and nothing is saved before you have read the result.
 - *Take All* gives a side for every conflict left, or the whole file as this side has it.
 
 ## Undo
