@@ -774,6 +774,7 @@ settings.updates.automatic_note: "Downloaded in the background, installed when y
 settings.updates.tell_note: "One check a day. Nothing is installed without your click."
 settings.updates.manual_note: "Fluxio does not connect by itself: you check."
 settings.updates.check: "Check"
+settings.updates.see: "Show"
 settings.setup.label: "Setup steps"
 settings.setup.note: "The four steps of the first launch. Your tabs stay in place."
 settings.setup.show: "Show Again"

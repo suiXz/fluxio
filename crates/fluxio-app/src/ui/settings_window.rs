@@ -36,7 +36,7 @@ use crate::settings::{
     Appearance, Language, Settings, UpdateMode, change_settings, set_edits_files, settings_dir,
 };
 use crate::tool_choice::{change_tool, current_tool, read_tools, tool_choices, tool_name};
-use crate::updates::updates;
+use crate::updates::{Step, updates};
 
 const SIDEBAR: f32 = 204.0;
 const SLIDER: f32 = 200.0;
@@ -478,9 +478,26 @@ fn update_rows(cx: &App) -> Vec<AnyElement> {
         UpdateMode::Tell => t!("settings.updates.tell_note"),
         UpdateMode::Manual => t!("settings.updates.manual_note"),
     };
-    let check = form::button("settings-check", t!("settings.updates.check"), |_, cx| {
-        cx.dispatch_action(&CheckForUpdates)
-    });
+    let is_known = matches!(
+        updates.read(cx).step(),
+        Step::Found(..) | Step::Downloading(..) | Step::Ready(..)
+    );
+    // The card opens over the tabs: only for a version, the rest is told here.
+    let check = match is_known {
+        true => form::button(
+            "settings-check",
+            t!("settings.updates.see"),
+            |window, cx| window.dispatch_action(Box::new(CheckForUpdates), cx),
+        ),
+        false => {
+            let updates = updates.clone();
+            form::button(
+                "settings-check",
+                t!("settings.updates.check"),
+                move |_, cx| updates.update(cx, |updates, cx| updates.search(cx)),
+            )
+        }
+    };
     let version = update_pill::name_of(updates.read(cx).now());
     vec![
         form::row(

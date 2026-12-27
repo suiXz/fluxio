@@ -136,7 +136,10 @@ impl Render for AboutView {
                     )
                     .child(
                         button("about-update", t!("update.menu").into())
-                            .on_click(|_, _, cx| cx.dispatch_action(&CheckForUpdates)),
+                            // Not through the app: it would look for this window, busy with the click.
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(Box::new(CheckForUpdates), cx)
+                            }),
                     ),
             )
             .child(
