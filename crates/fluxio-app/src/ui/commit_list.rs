@@ -11,7 +11,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
-use super::branch_drop;
+use super::branch_drop::{self, LabelColors};
 use super::branch_hover;
 use super::column_resize::{HANDLE, handle, measure, tracker};
 use super::graph_cell::{CellContent, NodeStyle, graph_cell};
@@ -25,7 +25,7 @@ use super::refs_panel::stash_entries;
 use super::repo_view::RepoView;
 use super::selection_panel::selection_menu;
 use super::tag_actions::tag_entries;
-use super::theme::{lane_hsla, muted_on, rgb_hex, selection, skin};
+use super::theme::{lane_hsla, muted_on, selection, skin};
 use super::worktree_actions::WorktreeSource;
 use super::{roomy, scrolling, working, zoomed};
 use crate::model::column_widths::{ColumnWidths, SizedColumn};
@@ -52,6 +52,8 @@ const MIN_MESSAGE_WIDTH: f32 = 160.0;
 const MESSAGE_INSET: f32 = 10.0;
 /// Space on both sides of the rows, whose selection has round corners.
 const LIST_INSET: f32 = 6.0;
+/// The text of the commits while a branch is dragged.
+const DRAG_TEXT: f32 = 0.35;
 const LABEL_HEIGHT: f32 = 20.0;
 const LABEL_TEXT: f32 = 12.0;
 /// Space above and below the band of a row.
@@ -598,6 +600,8 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
     let selected = view.is_chosen(row);
     // The commits a search did not find step back; the lines of the graph stay whole.
     let opacity = view.row_opacity(row);
+    // While a branch is dragged, only the labels count.
+    let text_opacity = view.is_dragging(cx).then_some(DRAG_TEXT).or(opacity);
     let lane = snapshot.rows[row].lane;
     let node = if snapshot.is_stash(row) {
         NodeStyle::Stash
@@ -688,7 +692,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             message_cell(summary, cx)
                 .id(("commit-message", row))
                 .test_support()
-                .when_some(opacity, |cell, opacity| cell.opacity(opacity)),
+                .when_some(text_opacity, |cell, opacity| cell.opacity(opacity)),
         )
         .children(shown_columns(columns).map(|c| {
             div()
@@ -699,9 +703,10 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 .ml(zoomed(COLUMN_GAP))
                 .truncate()
                 .text_color(muted)
-                .when_some(opacity.filter(|_| view.is_faded(row)), |cell, opacity| {
-                    cell.opacity(opacity)
-                })
+                .when_some(
+                    text_opacity.filter(|_| view.is_dragging(cx) || view.is_faded(row)),
+                    |cell, opacity| cell.opacity(opacity),
+                )
                 .child(optional_text(c.column))
         }))
         .on_mouse_down(
@@ -862,21 +867,10 @@ fn refs_cell(
         false => tip,
     });
     let color = lane_hsla(lane, cx);
-    let theme = cx.theme();
-    let on_lane = skin(cx).lane_ink.map(rgb_hex);
-    let (fill, ink) = match (is_head, on_lane) {
-        // Where every label is colored, the current branch is the one that is not.
-        (true, _) if outlined || on_lane.is_some() => (theme.foreground, theme.background),
-        (true, _) => (color, theme.background),
-        (false, Some(ink)) => (color, ink),
-        (false, None) => (color.opacity(skin(cx).label_opacity), theme.foreground),
-    };
-    let line = match is_head {
-        true => theme.foreground,
-        false => theme.input,
-    };
+    let colors = LabelColors::of_lane(color, is_head, cx);
+    let LabelColors { fill, ink, line } = colors;
     let branch = view.label_ref(&first);
-    let is_target = branch.as_ref().is_some_and(|b| view.is_drop_target(b, cx));
+    let drag = branch.as_ref().map(|branch| view.drag_state(branch, cx));
     let view = cx.entity().downgrade();
     let view_for_menu = view.clone();
     let view_for_drop = view.clone();
@@ -895,16 +889,16 @@ fn refs_cell(
                 .overflow_hidden()
                 .rounded(zoomed(skin(cx).label_radius))
                 .bg(fill)
-                .when(outlined, |label| label.border_1().border_color(line))
+                .when_some(line, |label, line| label.border_1().border_color(line))
                 .text_color(ink)
                 .text_size(zoomed(LABEL_TEXT))
                 .when(is_head, |label| label.font_weight(FontWeight::MEDIUM))
                 .when_some(tip.or_else(|| branch_tip(&first)), |label, tip| {
                     label.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 })
-                .when_some(branch, |label, branch| {
+                .when_some(branch.zip(drag), |label, (branch, drag)| {
                     let label = branch_hover::hoverable(label, &branch, view_for_drop.clone());
-                    branch_drop::draggable(label, &branch, is_target, view_for_drop, cx)
+                    branch_drop::draggable(label, &branch, colors, drag, view_for_drop, cx)
                 })
                 .on_click(move |event: &ClickEvent, window, cx| {
                     if event.click_count() == 2 {
