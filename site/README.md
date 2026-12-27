@@ -27,6 +27,9 @@ The menu at the top opens the guide of an older version. The pull request of 1.2
 last commit of `main` before the first feature of 1.2: the release draft is refused without it. In 2.0, keep only the last
 1.x there.
 
+It also puts its number in the links of the main README, such as `/fluxio/1.2/`: the README of an old version then opens the
+guide of that version.
+
 News only come with the first two numbers. The third one, as in 1.1.1, is for security and dependencies.
 
 Before each release, read the whole site and the README of the repository again, pictures included.

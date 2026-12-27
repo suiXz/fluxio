@@ -22,6 +22,7 @@ fn repository() -> tempfile::TempDir {
     .unwrap();
     fs::write(root.join("packaging/Info.plist"), PLIST).unwrap();
     fs::write(root.join("CHANGELOG.md"), CHANGELOG).unwrap();
+    fs::write(root.join("README.md"), readme("1.2")).unwrap();
     for name in ["one", "two"] {
         fs::write(manifest(root, name), "[package]\nversion = \"1.2.3\"\n").unwrap();
     }
@@ -30,6 +31,11 @@ fn repository() -> tempfile::TempDir {
         fs::write(news(root, language), "## 1.2\n\nNew.\n").unwrap();
     }
     dir
+}
+
+fn readme(version: &str) -> String {
+    let site = "https://suixz.github.io/fluxio";
+    format!("<a href=\"{site}/{version}/\">Guide</a>\n<a href=\"{site}/{version}/fr/\">Guide</a>\n")
 }
 
 /// What the site says of the versions.
@@ -112,4 +118,14 @@ fn refuses_to_lose_the_guide_of_an_older_version() {
     assert!(refusal(dir.path()).contains("no commit for the guide of 1.1"));
     fs::write(&versions, "{\n  \"1.1\": \"def\"\n}\n").unwrap();
     assert!(check(dir.path()).status.success());
+}
+
+#[test]
+fn refuses_a_readme_that_opens_the_guide_of_another_version() {
+    let dir = repository();
+    let write = |text: String| fs::write(dir.path().join("README.md"), text).unwrap();
+    write(readme("1.1"));
+    assert!(refusal(dir.path()).contains("the guide of 1.2"));
+    write(readme("1.2").replacen("/1.2", "", 1));
+    assert!(refusal(dir.path()).contains("the guide of 1.2"));
 }

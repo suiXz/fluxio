@@ -41,6 +41,12 @@ for news in site/src/content/docs/whats-new.mdx site/src/content/docs/fr/whats-n
     fi
 done
 
+# Whoever reads the README of an old version finds the guide of that version.
+if grep -oE 'suixz\.github\.io/fluxio/[^"]*' README.md | grep -vqE "/fluxio/${version%.*}/"; then
+    echo "README.md: its links to the site must open the guide of ${version%.*}" >&2
+    exit 1
+fi
+
 # The guide of each older version stays online.
 while read -r _ old; do
     if [ "$old" != "${version%.*}" ] && ! grep -qF "\"$old\":" site/versions.json; then
