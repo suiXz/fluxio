@@ -20,6 +20,7 @@ use rust_i18n::t;
 use super::actions::{Search, TogglePalette};
 use super::branch_actions::backdrop;
 use super::commands::{Command, CommandId, RepoCommand, app_commands};
+use super::favorites::{FavoriteCommand, Favorites};
 use super::file_commands::{FileAction, FileApps, FileList};
 use super::operation_banner::operation_title;
 use super::ref_commands::{BranchChoice, RefAction};
@@ -28,7 +29,7 @@ use super::shortcuts::{written, written_for};
 use super::theme::skin;
 use super::workspace::Workspace;
 use super::{icons, zoomed};
-use crate::model::palette_search::{Target, arrange, search, shown};
+use crate::model::palette_search::{SHOWN, Target, arrange, search, shown};
 
 const WIDTH: f32 = 600.0;
 const TOP: f32 = 72.0;
@@ -131,6 +132,14 @@ impl Group {
     }
 }
 
+fn more_favorites(count: usize) -> String {
+    match count {
+        1 => t!("palette.more_favorites.one", count = count),
+        _ => t!("palette.more_favorites.other", count = count),
+    }
+    .into_owned()
+}
+
 fn more_files(count: usize) -> String {
     match count {
         1 => t!("palette.more_files.one", count = count),
@@ -170,6 +179,7 @@ pub struct CommandPalette {
     _reading: Option<Task<()>>,
     /// Chosen before in this repository, the last one first.
     recent: Vec<CommandId>,
+    favorites: Favorites,
     page: Option<Page>,
     unfolded: Vec<usize>,
     typed: String,
@@ -185,6 +195,7 @@ impl CommandPalette {
     pub fn new(
         repo: Option<Entity<RepoView>>,
         recent: Vec<CommandId>,
+        favorites: Favorites,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -212,6 +223,7 @@ impl CommandPalette {
             apps: FileApps::find(cx),
             _reading: None,
             recent,
+            favorites,
             page: None,
             unfolded: Vec::new(),
             typed: String::new(),
@@ -241,14 +253,27 @@ impl CommandPalette {
                 let title = repo.operation().as_ref().map(operation_title);
                 vec![
                     Group::new(title.unwrap_or_default(), repo.operation_commands()),
+                    self.favorite_group(SHOWN),
                     Group::new(t!("palette.recent").into_owned(), recent.collect()),
                     Group::new(actions, repo.toolbar_commands()),
                 ]
             }
-            None => vec![Group::new(actions, app_commands())],
+            None => vec![
+                self.favorite_group(SHOWN),
+                Group::new(actions, app_commands()),
+            ],
         };
         self.all.clear();
         self.find(cx);
+    }
+
+    /// The first favorites, by the name of their folder.
+    fn favorite_group(&self, count: usize) -> Group {
+        let commands = self.favorites.to_open().into_iter().take(count);
+        Group {
+            more: more_favorites,
+            ..Group::new(t!("palette.favorites").into_owned(), commands.collect())
+        }
     }
 
     /// Lists the files in the background, once.
@@ -285,9 +310,11 @@ impl CommandPalette {
             commands.extend(repo.operation_commands());
             commands.extend(repo.commands());
         }
+        commands.extend(self.favorites.to_change());
         commands.extend(app_commands());
         let refs = repo.map(RepoView::reveal_commands).unwrap_or_default();
         vec![
+            self.favorite_group(usize::MAX),
             Group::new(t!("palette.actions").into_owned(), commands),
             Group {
                 more: more_refs,
@@ -378,6 +405,7 @@ impl CommandPalette {
                     _ => icons::BRANCH,
                 },
                 CommandId::Repo(RepoCommand::File(_, FileAction::Show)) => icons::FILE,
+                CommandId::Favorite(_) => icons::FAVORITE,
                 _ if asks => icons::BRANCH,
                 _ => icons::COMMAND,
             }),
@@ -584,6 +612,9 @@ impl CommandPalette {
                         false => t!("palette.key.diff"),
                     }
                 }
+                Choice::Run(CommandId::Favorite(FavoriteCommand::Open(_))) => {
+                    t!("palette.key.open")
+                }
                 Choice::Run(_) => t!("palette.key.run"),
                 Choice::Search(_) => t!("palette.key.search"),
                 Choice::Unfold(_) => t!("palette.key.show"),
@@ -635,6 +666,7 @@ fn command_again(repo: &RepoView, id: &CommandId) -> Option<Command> {
     match id {
         CommandId::App(_) => app_commands().into_iter().find(|c| c.id == *id),
         CommandId::Repo(id) => repo.command_again(id),
+        CommandId::Favorite(_) => None,
     }
 }
 
@@ -875,7 +907,8 @@ impl Workspace {
         let path = repo.as_ref().map(|repo| repo.read(cx).path().to_owned());
         let recent = path.and_then(|path| self.recent_commands.get(&path));
         let recent = recent.cloned().unwrap_or_default();
-        let view = cx.new(|cx| CommandPalette::new(repo, recent, window, cx));
+        let favorites = self.read_favorites();
+        let view = cx.new(|cx| CommandPalette::new(repo, recent, favorites, window, cx));
         let events = cx.subscribe_in(&view, window, Self::on_palette_event);
         self.palette = Some(OpenPalette {
             view,
@@ -903,6 +936,7 @@ impl Workspace {
         let returns = match id {
             CommandId::App(_) => true,
             CommandId::Repo(id) => id.can_come_back(),
+            CommandId::Favorite(_) => false,
         };
         if !returns || repo.toolbar_commands().iter().any(|c| c.id == *id) {
             return;
@@ -936,6 +970,9 @@ impl Workspace {
             }
             (Choice::Run(CommandId::Repo(command)), Some(repo)) => {
                 repo.update(cx, |repo, cx| repo.run_command(command, window, cx));
+            }
+            (Choice::Run(CommandId::Favorite(command)), _) => {
+                self.run_favorite(command, window, cx);
             }
             (Choice::Search(text), Some(repo)) => {
                 repo.update(cx, |repo, cx| repo.search_for(text, window, cx));

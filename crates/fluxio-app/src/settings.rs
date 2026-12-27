@@ -21,6 +21,8 @@ const WHEEL_STEP: f32 = 40.0;
 #[serde(default)]
 pub struct Settings {
     pub recent: Vec<PathBuf>,
+    /// Repositories kept above the recent ones, in the order the user chose.
+    pub favorites: Vec<PathBuf>,
     pub zoom: f32,
     pub columns: Columns,
     pub column_widths: ColumnWidths,
@@ -101,6 +103,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             recent: Vec::new(),
+            favorites: Vec::new(),
             zoom: 1.0,
             columns: Columns::default(),
             column_widths: ColumnWidths::default(),
@@ -310,6 +313,37 @@ impl Settings {
             Some(branch) => self.pinned_branches.insert(repo.to_path_buf(), branch),
             None => self.pinned_branches.remove(repo),
         };
+    }
+
+    pub fn is_favorite(&self, repo: &Path) -> bool {
+        self.favorites.iter().any(|path| path == repo)
+    }
+
+    /// Adds `repo` after the other favorites.
+    pub fn add_favorite(&mut self, repo: &Path) {
+        if !self.is_favorite(repo) {
+            self.favorites.push(repo.to_path_buf());
+        }
+    }
+
+    /// Puts `repo` back among the recent repositories, even when it had left them.
+    pub fn remove_favorite(&mut self, repo: &Path) {
+        if !self.is_favorite(repo) {
+            return;
+        }
+        self.favorites.retain(|path| path != repo);
+        if !self.recent.iter().any(|path| path == repo) {
+            self.remember(repo);
+        }
+    }
+
+    /// Moves a favorite to `index`, or last when there are fewer of them.
+    pub fn move_favorite(&mut self, repo: &Path, index: usize) {
+        let Some(from) = self.favorites.iter().position(|path| path == repo) else {
+            return;
+        };
+        let path = self.favorites.remove(from);
+        self.favorites.insert(index.min(self.favorites.len()), path);
     }
 
     /// Whether a new tag of `repo` is pushed at once; not at first.

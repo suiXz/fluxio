@@ -88,11 +88,16 @@ pub const SHOW: IconName = IconName::Eye;
 pub const HIDE: IconName = IconName::EyeOff;
 pub const KEY: IconName = IconName::KeyRound;
 pub const COPY: IconName = IconName::Copy;
+pub const FAVORITE: IconName = IconName::StarFill;
+/// Makes a repository a favorite.
+pub const NOT_FAVORITE: IconName = IconName::Star;
+pub const MOVE_UP: IconName = IconName::ArrowUp;
+pub const MOVE_DOWN: IconName = IconName::ArrowDown;
 /// Leads out of Fluxio, to a web page.
 pub const OUTSIDE: IconName = IconName::ExternalLink;
 
 /// Every icon the app draws; each must be in `AppAssets`.
-pub const ALL: [IconName; 34] = [
+pub const ALL: [IconName; 38] = [
     STASH,
     COLUMNS_MENU,
     OPEN_REPO,
@@ -127,4 +132,8 @@ pub const ALL: [IconName; 34] = [
     KEY,
     OUTSIDE,
     PINNED,
+    FAVORITE,
+    NOT_FAVORITE,
+    MOVE_UP,
+    MOVE_DOWN,
 ];

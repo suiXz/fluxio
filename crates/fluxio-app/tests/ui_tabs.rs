@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use common::{SYSTEMS, as_if_on, git, open_test_window};
 use fluxio_app::settings::{Column, Settings};
 use fluxio_app::ui::workspace::Workspace;
-use gpui_kit::test::{TestEventExt, TestWindowExt};
+use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
 use gpui_kit::{
     AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, OperatingSystem, TestAppContext,
     point, px,
@@ -487,4 +487,36 @@ fn moving_a_tab_that_was_never_shown_does_not_read_it(cx: &mut TestAppContext) {
     tabs.drag(cx, ("tab", 0usize), ("tab", 1usize));
     assert_eq!(tabs.names(cx), ["beta", "alpha", "gamma"]);
     cx.update(|cx| assert_eq!(tabs.workspace.read(cx).loaded_tabs(), 1));
+}
+
+#[gpui_kit::test]
+fn the_menu_of_a_tab_changes_the_favorites_and_closes_it(cx: &mut TestAppContext) {
+    let tabs = open_tabs(cx, &["alpha", "beta"]);
+    let choose = |cx: &mut TestAppContext, entry: &str| {
+        cx.update_window(tabs.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.right_click(("tab", 0usize), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(tabs.handle, |_, window, cx| {
+            window.render_frame(cx);
+            // The button of the tabs has the same name: the menu is drawn last.
+            let entry = window.find_all_by_label(entry).pop().unwrap();
+            let centre = entry.bounds().center();
+            window.pointer_move(centre, None, cx);
+            window.pointer_down(centre, MouseButton::Left, cx);
+            window.pointer_up(centre, MouseButton::Left, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let favorites = || Settings::load(&tabs.settings).favorites;
+    choose(cx, "Add to Favorites");
+    assert_eq!(favorites(), tabs.repos[..1]);
+    assert_eq!(tabs.top_commit(cx), "beta 3", "the tab is not shown");
+    choose(cx, "Remove from Favorites");
+    assert!(favorites().is_empty());
+    choose(cx, "Close Tab");
+    assert_eq!(tabs.names(cx), ["beta"]);
 }

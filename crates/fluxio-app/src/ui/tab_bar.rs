@@ -5,6 +5,7 @@
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
+use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
@@ -15,6 +16,7 @@ use rust_i18n::t;
 
 use super::actions::OpenRepo;
 use super::clone_view::CloneView;
+use super::favorites::tab_menu;
 use super::icons;
 use super::repo_view::RepoView;
 use super::shell;
@@ -175,6 +177,7 @@ pub fn render(workspace: &Workspace, cx: &mut Context<Workspace>) -> AnyElement 
                 .on_click(
                     cx.listener(move |workspace, _, window, cx| workspace.show_tab(i, window, cx)),
                 )
+                .context_menu(tab_menu(workspace, i, cx))
                 .into_any_element()
         })
         .collect();
@@ -293,7 +296,7 @@ fn tab<I: IntoIterator<Item = AnyElement>>(
     icons: I,
     close: AnyElement,
     cx: &Context<Workspace>,
-) -> impl StatefulInteractiveElement + IntoElement + use<I> {
+) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + use<I> {
     let shell::Header {
         active,
         hover,

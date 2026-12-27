@@ -11,6 +11,7 @@ use super::actions::{
     OpenSettings, Quit, RedoLast, ShowHooks, ShowReflog, ShowTemplate, ToggleAuthorColumn,
     ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, UndoLast, ZoomIn, ZoomOut, ZoomReset,
 };
+use super::favorites::FavoriteCommand;
 use super::file_commands::FileAction;
 use super::operation_banner::can_skip;
 use super::picking::{Pick, PickEntry};
@@ -97,6 +98,7 @@ pub enum RepoCommand {
 pub enum CommandId {
     App(AppCommand),
     Repo(RepoCommand),
+    Favorite(FavoriteCommand),
 }
 
 /// A command as it can be asked now.
@@ -262,6 +264,7 @@ impl CommandId {
         match self {
             CommandId::App(command) => Some(command.action()),
             CommandId::Repo(command) => command.action(),
+            CommandId::Favorite(_) => None,
         }
     }
 }

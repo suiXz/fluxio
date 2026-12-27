@@ -779,3 +779,42 @@ fn the_keys_work_in_a_repository_without_commits(cx: &mut TestAppContext) {
     f.press(cx, "secondary-p");
     assert!(f.is_open(cx));
 }
+
+#[gpui_kit::test]
+fn the_favorites_come_first(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    let demo = fluxio_testkit::real_path(&f.demo);
+    let other = demo.with_file_name("other");
+    git(demo.parent().unwrap(), &["init", "-q", "other"]);
+    git(&other, &["commit", "-q", "--allow-empty", "-m", "One"]);
+    f.ask(cx, "favorites");
+    assert_eq!(f.lines(cx)[0], "Add to Favorites");
+    f.press(cx, "enter");
+    let dir = cx.update(|cx| settings_dir(cx));
+    let mut settings = Settings::load(&dir);
+    assert_eq!(settings.favorites, std::slice::from_ref(&demo));
+    settings.add_favorite(&demo.with_file_name("gone"));
+    settings.add_favorite(&other);
+    settings.save(&dir).unwrap();
+
+    // The one on screen is left out; ↵ takes the first that is still there.
+    f.press(cx, "secondary-p");
+    let lines = f.lines(cx);
+    assert_eq!(
+        lines[..3],
+        ["gone — not found", "other", "Fetch All Remotes"]
+    );
+    let keys = f.label_of(cx, "palette-keys").unwrap();
+    assert_eq!(keys, "↵ open, Esc close");
+    f.press(cx, "enter");
+    let last_opened = || Settings::load(&dir).recent[0].clone();
+    assert_eq!(last_opened(), other);
+
+    let name = demo.file_name().unwrap().to_str().unwrap().to_owned();
+    f.ask(cx, &name);
+    assert_eq!(f.lines(cx)[0], name);
+    f.press(cx, "enter");
+    assert_eq!(last_opened(), demo);
+    f.ask(cx, "favoris");
+    assert_eq!(f.lines(cx)[0], "Remove from Favorites");
+}
