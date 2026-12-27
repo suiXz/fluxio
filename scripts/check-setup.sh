@@ -52,6 +52,18 @@ step "update, which closes the old one"
 silently "$setup"
 wait_until is_closed "the app is still the old one"
 
+step "update by itself: wait for the old one, then open the new one"
+"$place/fluxio.exe" &
+wait_until is_open "the app opened no window"
+silently "$setup" /UPDATE /REOPEN &
+update=$!
+sleep 3
+is_open || fail "the installer did not wait for the app to quit"
+close
+wait "$update"
+wait_until is_open "the new app did not open"
+close
+
 step "open from the command"
 "$place/bin/fluxio.exe"
 wait_until is_open "the command opened no window"

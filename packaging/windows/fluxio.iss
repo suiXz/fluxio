@@ -79,6 +79,8 @@ Name: "{autodesktop}\Fluxio"; Filename: "{app}\fluxio.exe"; WorkingDir: "{%USERP
 
 [Run]
 Filename: "{app}\fluxio.exe"; Description: "{cm:LaunchProgram,Fluxio}"; WorkingDir: "{%USERPROFILE}"; Flags: nowait postinstall skipifsilent
+; After an update that Fluxio did by itself.
+Filename: "{app}\fluxio.exe"; WorkingDir: "{%USERPROFILE}"; Flags: nowait skipifnotsilent; Check: HasOption('/REOPEN')
 
 [Code]
 { Gives a text of any length to a page, and moves what follows. }
@@ -147,6 +149,29 @@ begin
     except
       Result := True;
     end;
+end;
+
+function HasOption(Name: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), Name) = 0 then
+      Result := True;
+end;
+
+{ Fluxio starts this installer, then quits: it gets the time to do so. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Tries: Integer;
+begin
+  Tries := 0;
+  while HasOption('/UPDATE') and IsOpen and (Tries < 300) do begin
+    Sleep(100);
+    Tries := Tries + 1;
+  end;
+  Result := '';
 end;
 
 function InitializeUninstall: Boolean;
