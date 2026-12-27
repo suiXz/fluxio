@@ -1,0 +1,52 @@
+---
+title: Git hooks
+description: Run a script before a commit or a push, try it, and share it with the team.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import New from '../../components/New.astro';
+
+<New in="1.0" />
+
+A hook is a script that git runs by itself, before a commit or a push for example. It can check your code, and refuse what
+does not pass.
+
+## See the hooks
+
+Choose **Repository › Git Hooks…** (☰ on Linux and Windows), or the arrow beside **Commit**.
+
+![The hooks of a repository: the list on the left, the script on the right](../../assets/shots/en/hooks.webp)
+
+Each one says when it runs, and what happens if it fails. The switch turns it off without deleting it.
+
+## Add a hook
+
+<Steps>
+
+1. ### Choose the moment
+
+   Click on **Add a Hook…**, then choose before a commit, before a push, and so on.
+
+2. ### Start from a template
+
+   Run a command, run the tests, protect branches, check the title of the message…
+
+3. ### Try it
+
+   **Try** runs it at once, without any commit or push.
+
+</Steps>
+
+## When a hook refuses
+
+Fluxio names the hook and shows what it answered. Fix the problem, or pass over it once with **Commit Anyway**. You can
+also stop a hook that takes too long.
+
+## Share them with the team
+
+**Share…** puts them in `.githooks`, a folder of the repository, and they leave with your next commit.
+
+## Hooks brought by a repository
+
+They never run until you click on **Turn On**. Read them first: they are programs that will run on your computer. If a
+pull changes them, Fluxio tells you.

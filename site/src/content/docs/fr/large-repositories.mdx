@@ -1,0 +1,37 @@
+---
+title: Gros fichiers et gros dépôts
+description: Garder les gros fichiers avec Git LFS, et ne recevoir que les dossiers utiles.
+---
+
+import New from '../../../components/New.astro';
+
+Des images, des vidéos ou des années d’historique peuvent alourdir un dépôt. Fluxio a deux façons de l’alléger.
+
+## Suivre les gros fichiers
+
+<New in="1.0" />
+
+Git LFS garde les gros fichiers sur le serveur, et seulement une référence dans l’historique. Clic droit sur un fichier,
+puis **Suivre avec Git LFS…** Tu choisis ce fichier seulement, les fichiers du même genre, ou son dossier.
+
+`.gitattributes` change, et part avec ton prochain commit. Les versions déjà dans l’historique ne bougent pas.
+
+**Git LFS…**, dans le menu Dépôt (☰ sous Linux et Windows), liste ce qui est suivi, ajoute un motif ou cesse d’en suivre un.
+
+Le serveur doit accepter Git LFS. L’app Mac l’apporte avec elle ; ailleurs, **Réglages › Git** dit s’il est installé.
+
+## Ne recevoir que certains dossiers
+
+<New in="1.0" />
+
+**Dossiers…**, dans le même menu, choisit les dossiers présents sur ton disque.
+
+![La fenêtre qui choisit les dossiers, avec le nombre de fichiers de chacun](../../../assets/shots/fr/folders.webp)
+
+Les autres restent dans git, et rien n’est supprimé pour les autres personnes. Un dossier qui a des modifications en cours
+ne peut pas être décoché.
+
+## Cloner plus vite
+
+Quand tu [clones](/fluxio/fr/open-or-clone/#cloner-un-dépôt), les anciens fichiers peuvent venir à la demande, ou tu peux ne prendre
+que les derniers commits. Le graphe dit alors où l’historique reçu s’arrête, et **Tout récupérer** ramène le reste.

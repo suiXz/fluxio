@@ -1,0 +1,49 @@
+---
+title: Profils, clés et signatures
+description: Commiter avec ton adresse du travail au travail, créer une clé SSH, et signer tes commits.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import New from '../../../components/New.astro';
+
+<New in="1.0" />
+
+Un profil contient un nom, une adresse e-mail et des clés. Avec deux profils, ton adresse personnelle ne se glisse plus dans
+un dépôt du travail.
+
+## Créer un profil
+
+<Steps>
+
+1. ### Ajoute-le
+
+   Dans **Réglages › Profils**, clique sur **Nouveau profil…**
+
+2. ### Remplis-le
+
+   Un nom pour le profil, puis le nom et l’e-mail qui vont sur les commits. Une clé SSH si ce profil a la sienne.
+
+3. ### Attache un dossier
+
+   Un dépôt cloné ou ouvert dans ce dossier prend le profil tout seul.
+
+</Steps>
+
+![Deux profils, Perso et Travail, avec leurs adresses](../../../assets/shots/fr/profiles.webp)
+
+Si tu t’apprêtes à commiter avec un autre profil que celui du dossier, Fluxio te le dit.
+
+## Créer une clé SSH
+
+Une clé SSH évite de taper un jeton. Dans **Réglages › Connexions**, clique sur **Créer une clé…**, puis donne sa partie
+publique à ton serveur : Fluxio la copie, et ouvre la bonne page.
+
+Protège-la par une phrase secrète : sans elle, qui prend le fichier peut se connecter à ta place.
+
+## Signer tes commits
+
+Une signature prouve qu’un commit vient de toi. Dans **Réglages › Git**, choisis **Clé SSH** ou **GPG** sous **Signer mes
+commits**. Ça vaut aussi dans le terminal.
+
+Sur GitHub, ajoute la clé une seconde fois, comme clé de signature. Les détails d’un commit disent ensuite s’il est signé,
+et par qui.

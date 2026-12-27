@@ -1,0 +1,56 @@
+---
+title: Annuler et revenir en arrière
+description: Annuler ta dernière action, effacer des changements, remettre une branche ou retrouver un commit perdu.
+---
+
+import Keys from '../../../components/Keys.astro';
+import New from '../../../components/New.astro';
+
+Presque rien n’est perdu pour de bon avec git. Voici quoi utiliser, du plus simple au dernier recours.
+
+## Annuler la dernière action
+
+<kbd>⌘Z</kbd> (<kbd>Ctrl+Z</kbd>) défait la dernière action faite dans Fluxio : un commit, un merge, un rebase, une
+branche supprimée, un fichier abandonné. Ça marche tant que rien n’a bougé depuis.
+
+## Rétablir
+
+<New in="1.0" />
+
+Tu as trop annulé ? <kbd>⇧⌘Z</kbd> (<kbd>Ctrl+Maj+Z</kbd>) refait l’action.
+
+## Lequel choisir
+
+| Tu veux | Utilise |
+|---|---|
+| Changer le message ou les fichiers du dernier commit | [L’amend](/fluxio/fr/commit/#corriger-le-dernier-commit) |
+| Reprendre un commit plus ancien, pas encore poussé | [Le rebase](/fluxio/fr/rebase/) |
+| Annuler un commit déjà poussé | [Le revert](/fluxio/fr/rebase/#défaire-ce-quun-commit-a-fait) |
+| Remettre une branche sur un ancien commit | [Remettre une branche](/fluxio/fr/branches/#remettre-une-branche-en-arrière) |
+| Retrouver un commit disparu | Le reflog, juste en dessous |
+
+## Effacer tous tes changements
+
+Clic droit sur le commit où se trouve ta branche, puis **Effacer les modifications en cours…** Les nouveaux fichiers jamais indexés restent.
+**Annuler** ramène le reste.
+
+## Retrouver un commit perdu
+
+Le reflog est le journal de tes branches : chaque commit, checkout ou reset y est noté. Ouvre-le avec <kbd>⌘Y</kbd>
+(<kbd>Ctrl+Y</kbd>).
+
+![Le reflog, à droite, avec tous les endroits où HEAD est passé](../../../assets/shots/fr/reflog.webp)
+
+- **Seulement les commits hors des branches** montre ce qu’aucune branche ne garde plus.
+- Clique sur une entrée pour voir son commit.
+- Clic droit dessus pour y créer une branche, ou y remettre la tienne.
+
+Git efface ces commits au bout de 30 jours : n’attends pas trop.
+
+## Raccourcis
+
+<Keys rows={[
+  ['⌘Z', 'Annuler la dernière action'],
+  ['⇧⌘Z', 'La rétablir'],
+  ['⌘Y', 'Reflog'],
+]} />

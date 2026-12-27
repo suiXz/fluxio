@@ -1,0 +1,49 @@
+---
+title: Worktrees
+description: Work on two branches at once, each one in its own folder.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import New from '../../components/New.astro';
+
+A worktree is a second folder for the same repository, on another branch. It lets you fix something urgent without
+touching your work in progress.
+
+## Create a worktree
+
+<Steps>
+
+1. ### Choose where it starts
+
+   Right click on a branch, then **New Worktree for …**, or on a commit, then **New Worktree Here…**
+
+2. ### Name the branch and the folder
+
+   Fluxio proposes a folder beside the repository. **No branch (HEAD detached)** only looks at a commit.
+
+3. ### Create it
+
+   With **Open in a tab**, it opens as soon as it is ready.
+
+</Steps>
+
+![The window for a new worktree, with its branch and its folder](../../assets/shots/en/worktree.webp)
+
+## Go from one to another
+
+The left panel lists them under **Worktrees**. Double click on one to open it in a tab.
+
+A branch can only be in one worktree at a time. A double click on a branch used elsewhere takes you to its worktree.
+
+## Delete a worktree
+
+Right click on it, then **Delete Worktree…** Its folder leaves the disk, and its branch stays unless you choose to delete
+it too. Fluxio first names the files that would be lost.
+
+If you deleted the folder yourself, **Clean Up Missing Worktrees** takes it off the list.
+
+## Lock a worktree
+
+<New in="1.0" />
+
+**Lock…** keeps git from deleting it, even when its folder cannot be found. It helps when it is on an external disk.

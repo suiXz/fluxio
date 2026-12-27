@@ -1,0 +1,80 @@
+---
+title: Rebase et cherry-pick
+description: Ranger tes commits avant de les partager, ou en copier un sur une autre branche.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Keys from '../../../components/Keys.astro';
+
+Un rebase réécrit tes commits : dans un autre ordre, réunis, renommés, ou posés sur une autre branche. Ils changent
+d’identifiant, alors fais-le avant de pousser.
+
+## Ranger tes commits
+
+<Steps>
+
+1. ### Choisis le point de départ
+
+   Clic droit sur un commit de ta branche, puis **Rebase interactif de … depuis ce commit…** Les commits d’après
+   s’affichent.
+
+2. ### Prépare ton plan
+
+   Glisse les lignes pour changer l’ordre, et clique sur le mot à gauche d’un commit pour choisir ce qu’il devient.
+
+3. ### Lance
+
+   Fluxio dit combien de commits il restera. Clique sur **Lancer le rebase**.
+
+</Steps>
+
+![Le plan d’un rebase : un commit change de message, un autre rejoint celui d’avant](../../../assets/shots/fr/rebase.webp)
+
+| Choix | Ce que devient le commit |
+|---|---|
+| **pick** | Il reste tel quel |
+| **reword** | Son message change |
+| **edit** | Le rebase s’arrête là, pour que tu le modifies |
+| **squash** | Il rejoint le commit du dessous, et tu écris le message |
+| **fixup** | Il rejoint le commit du dessous, qui garde son message |
+| **drop** | Il disparaît |
+
+Si d’autres branches sont posées sur ces commits, Fluxio propose de les déplacer aussi. Une plage qui contient un merge ne
+peut pas encore être rebasée.
+
+## Un seul commit à reprendre
+
+Clic droit dessus : **Reword…**, **Squash dans le commit d’avant**, **Fixup dans le commit d’avant** ou **Drop ce
+commit…** le font sans passer par un plan.
+
+## Poser ta branche sur une autre
+
+Clic droit sur l’autre branche, puis **Rebase … sur …**. La version interactive te montre d’abord le plan.
+
+## Copier un commit
+
+Clic droit dessus, puis **Cherry-pick sur …**, avec le nom de ta branche courante. Plusieurs commits sélectionnés se
+copient d’un coup.
+
+## Défaire ce qu’un commit a fait
+
+**Revert ce commit** ajoute un nouveau commit qui fait l’inverse. C’est la bonne façon pour un commit déjà poussé.
+
+## Si ça se passe mal
+
+- Sur un conflit, [règle-le](/fluxio/fr/merge/#régler-un-conflit), puis **Continuer**. **Passer ce commit** laisse celui-ci
+  de côté.
+- **Abort** remet tout comme avant.
+- Une fois terminé, **Annuler** le défait encore.
+
+## Raccourcis
+
+Dans le plan :
+
+<Keys rows={[
+  ['⌥↑ / ⌥↓', 'Déplacer le commit'],
+  ['P / R / E', 'Pick, reword, edit'],
+  ['S / F / D', 'Squash, fixup, drop'],
+  ['↵', 'Lancer le rebase'],
+  ['Esc', 'Fermer le plan'],
+]} />

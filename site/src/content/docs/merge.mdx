@@ -1,0 +1,73 @@
+---
+title: Merge and conflicts
+description: Merge a branch, and settle a conflict in three columns.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Keys from '../../components/Keys.astro';
+import New from '../../components/New.astro';
+
+Merging brings the commits of another branch into yours. When both changed the same lines, Fluxio helps you choose.
+
+## Merge a branch
+
+Go to the branch that receives, then right click on the other one and choose **Merge … into …**. Fluxio says how many
+commits come in, and lets you choose how:
+
+- **Fast-forward if possible** adds no commit when your branch is only late.
+- **Always a merge commit** keeps the trace of the branch.
+- **Fast-forward only** changes nothing if the branches have diverged.
+- **A single commit (squash)** gathers all the changes. Git will not see the branch as merged.
+
+**Undo** takes the merge back.
+
+## Settle a conflict
+
+A banner says how many files are in conflict. It is the same for a merge, a rebase or a cherry-pick.
+
+![A conflict: your version on the left, the other one on the right, the result in the middle](../../assets/shots/en/conflict.webp)
+
+<Steps>
+
+1. ### Open the files
+
+   Click on **Resolve in Fluxio**. Your side is on the left, the other one on the right, the result in the middle.
+
+2. ### Choose
+
+   The arrows take a block from the left or from the right, or both, one after the other. You can also write in the
+   result.
+
+3. ### Save
+
+   **Save and Mark Resolved**, then go on with **Next File**.
+
+4. ### Finish
+
+   When no conflict is left, click on **Continue**.
+
+</Steps>
+
+## Give up
+
+**Abort**, in the banner, puts everything back as it was before the merge.
+
+## An image, or a deleted file
+
+There are no lines to choose: keep one whole version, or delete the file.
+
+## Use another tool
+
+<New in="1.0" />
+
+Choose a **Merge tool** in **Settings › Applications**. The banner then offers to open it. When you save a result without
+conflict markers, Fluxio marks the file as resolved.
+
+## Shortcuts
+
+<Keys rows={[
+  ['⌥↑ / ⌥↓', 'Previous or next conflict'],
+  ['⌥⌘← / ⌥⌘→', 'Take the left side, the right side'],
+  ['⌥⌘B', 'Take both'],
+  ['⌘S', 'Save'],
+]} />

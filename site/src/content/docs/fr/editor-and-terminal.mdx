@@ -1,0 +1,45 @@
+---
+title: Éditeur et terminal
+description: Corriger un fichier et lancer une commande dans Fluxio, ou ouvrir tes propres applications.
+---
+
+import Keys from '../../../components/Keys.astro';
+import New from '../../../components/New.astro';
+
+Tu peux corriger une ligne ou lancer une commande dans Fluxio, ou passer par tes applications habituelles.
+
+## Modifier un fichier
+
+<New in="1.0" />
+
+Ouvre un fichier modifié, puis clique sur **Éditer**, à côté de **Diff**. Les lignes pas encore commitées sont marquées dans
+la marge.
+
+![Un fichier ouvert dans l’éditeur, avec ses lignes modifiées marquées](../../../assets/shots/fr/editor.webp)
+
+Si le fichier change ailleurs pendant que tu écris, Fluxio demande quelle version garder. Un fichier de plus de 5 Mo s’ouvre
+dans une autre application.
+
+Tu n’en veux pas ? Coupe l’**Éditeur intégré** dans **Réglages › Applications**.
+
+## Utiliser le terminal
+
+<New in="1.0" />
+
+Clique sur **Terminal** dans la barre du haut. Il s’ouvre sous le graphe, dans le dossier du dépôt, et peut avoir plusieurs
+onglets. Le graphe suit ce que tu y fais.
+
+![Le terminal sous le graphe, après git status](../../../assets/shots/fr/terminal.webp)
+
+## Tes propres applications
+
+Dans **Réglages › Applications**, choisis ton éditeur, ton terminal, et les outils pour comparer ou régler un conflit. Fluxio
+liste ceux qu’il trouve. Un clic droit sur un fichier propose ensuite de l’y ouvrir.
+
+## Raccourcis
+
+<Keys rows={[
+  ['⌃`', 'Ouvrir le terminal, y aller, le fermer'],
+  ['⌘S', 'Enregistrer le fichier'],
+  ['⌘F', 'Rechercher dans le fichier'],
+]} />

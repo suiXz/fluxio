@@ -1,0 +1,49 @@
+---
+title: Profiles, keys and signatures
+description: Commit with your work address at work, create an SSH key, and sign your commits.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import New from '../../components/New.astro';
+
+<New in="1.0" />
+
+A profile holds a name, an email address and keys. With two of them, your personal address no longer slips into a
+repository of your work.
+
+## Create a profile
+
+<Steps>
+
+1. ### Add it
+
+   In **Settings › Profiles**, click on **New Profile…**
+
+2. ### Fill it in
+
+   A name for the profile, then the name and the email that go on the commits. An SSH key if this profile has its own.
+
+3. ### Attach a folder
+
+   A repository cloned or opened in this folder takes the profile by itself.
+
+</Steps>
+
+![Two profiles, Personal and Work, with their addresses](../../assets/shots/en/profiles.webp)
+
+If you are about to commit with another profile than the one of the folder, Fluxio tells you.
+
+## Create an SSH key
+
+An SSH key saves you from typing a token. In **Settings › Connections**, click on **Create a key…**, then give its public
+part to your server: Fluxio copies it, and opens the right page.
+
+Protect it with a passphrase: without one, whoever takes the file can sign in as you.
+
+## Sign your commits
+
+A signature proves that a commit comes from you. In **Settings › Git**, choose **SSH key** or **GPG** under **Sign my
+commits**. It works in the terminal too.
+
+On GitHub, add the key a second time, as a signing key. The details of a commit then say whether it is signed, and by
+whom.

@@ -1,0 +1,36 @@
+---
+title: Large files and repositories
+description: Keep large files with Git LFS, and receive only the folders you need.
+---
+
+import New from '../../components/New.astro';
+
+Images, videos or years of history can make a repository heavy. Fluxio gives you two ways to make it lighter.
+
+## Track large files
+
+<New in="1.0" />
+
+Git LFS keeps the large files on the server, and only a reference in the history. Right click on a file, then **Track with
+Git LFS…** You choose this file only, the files of its kind, or its folder.
+
+`.gitattributes` changes, and goes with your next commit. The versions already in the history are not moved.
+
+**Git LFS…**, in the Repository menu (☰ on Linux and Windows), lists what is tracked, adds a pattern or stops tracking one.
+
+The server must accept Git LFS. The Mac app comes with it; elsewhere, **Settings › Git** says whether it is installed.
+
+## Receive only some folders
+
+<New in="1.0" />
+
+**Folders…**, in the same menu, chooses which folders are on your disk.
+
+![The window to choose the folders, with the number of files in each](../../assets/shots/en/folders.webp)
+
+The others stay in git, and nothing is deleted for anyone else. A folder with changes not committed cannot be unticked.
+
+## Clone faster
+
+When you [clone](/fluxio/open-or-clone/#clone-a-repository), the old files can come on demand, or you can take the last
+commits only. The graph then says where the history received stops, and **Get everything** brings the rest.

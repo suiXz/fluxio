@@ -1,0 +1,45 @@
+---
+title: Questions fréquentes
+description: Des réponses courtes sur Fluxio, son prix, tes données et ton ordinateur.
+---
+
+## Fluxio est-il gratuit ?
+
+Oui, pour tout usage, et son [code est ouvert](https://github.com/suiXz/fluxio).
+
+## Faut-il un compte ? Qu’envoie Fluxio ?
+
+Aucun compte, et rien sur toi n’est envoyé. Fluxio se connecte à tes serveurs quand tu le demandes, et à GitHub une fois par
+jour pour chercher une nouvelle version. **À la demande**, dans **Réglages › Général**, arrête ça aussi.
+
+## Pourquoi mon système me met-il en garde ?
+
+Parce que Fluxio n’est pas signé avec un certificat payant.
+[Que faire sur chaque système](/fluxio/fr/install/#pourquoi-ton-système-te-met-en-garde).
+
+## Je peux continuer à utiliser le terminal ?
+
+Oui. Fluxio travaille sur un dépôt git ordinaire et n’y ajoute rien de lui-même. Ce que tu fais dans un terminal se voit
+aussitôt dans le graphe.
+
+## Avec quels serveurs marche-t-il ?
+
+N’importe quel serveur git, en `https` ou en `ssh` : GitHub, GitLab, Bitbucket, ou le tien.
+
+## Le serveur refuse mon mot de passe
+
+La plupart des sites n’acceptent plus le mot de passe du compte. Crée un jeton sur le site et tape-le à la place, ou
+[utilise une clé SSH](/fluxio/fr/profiles/#créer-une-clé-ssh).
+
+## Mon push est refusé
+
+Quelqu’un a poussé avant toi : fais un pull, puis pousse à nouveau. Si tu as réécrit des commits déjà envoyés, vois le
+[force push](/fluxio/fr/pull-and-push/#force-push).
+
+## J’ai perdu un commit
+
+[Le reflog](/fluxio/fr/undo/#retrouver-un-commit-perdu) le retrouve pendant 30 jours.
+
+## Pourquoi une entrée d’un menu est-elle grise ?
+
+Elle ne peut pas s’appliquer ici, et la raison est écrite à côté.
