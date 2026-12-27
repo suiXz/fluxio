@@ -1,15 +1,17 @@
 mod common;
 
+#[cfg(unix)]
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use common::{as_if_on, choose_in_menu, make_demo, set_up};
 use fluxio_app::command_line::{CommandLine, Installed};
-use fluxio_app::git_choice::{GitSearch, current_git, search_again};
+use fluxio_app::git_choice::{GitSearch, current_git};
 use fluxio_app::host::desktop_menu::DesktopMenu;
 use fluxio_app::i18n::{apply_language, current_language};
 use fluxio_app::settings::{Appearance, Language, Settings, SettingsDir, SkinName};
+#[cfg(unix)]
 use fluxio_app::ui::command_window::PROFILE_LINE;
 use fluxio_app::ui::connections::SshFolder;
 use fluxio_app::ui::settings_window::open_settings;
@@ -29,6 +31,7 @@ struct Fixture {
     /// Programs the next search finds; the first one is the terminal's.
     installed: Arc<Mutex<Vec<&'static str>>>,
     /// Where the terminal looks for its commands, once it was asked.
+    #[cfg(unix)]
     terminal_path: Arc<Mutex<Option<OsString>>>,
 }
 
@@ -94,6 +97,7 @@ fn launch(
         dir,
         handle,
         installed,
+        #[cfg(unix)]
         terminal_path,
     }
 }
@@ -698,7 +702,7 @@ fn the_command_is_installed_in_place(cx: &mut TestAppContext) {
 
     // A terminal that looks elsewhere needs a line more.
     *fixture.terminal_path.lock().unwrap() = Some("/usr/bin".into());
-    cx.update(search_again);
+    cx.update(fluxio_app::git_choice::search_again);
     cx.run_until_parked();
     assert_eq!(done(cx).unwrap(), "Installed");
     fixture.click(cx, "setup-command-copy");
