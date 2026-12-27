@@ -30,6 +30,7 @@ mod partial_stash;
 pub mod patch;
 pub mod patch_apply;
 mod process;
+pub mod profile;
 pub mod programs;
 mod rebase;
 mod reflog;
@@ -63,6 +64,7 @@ mod worktree;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+pub use host::canonical;
 use programs::TerminalEnv;
 pub use submodule::is_submodule_folder;
 pub use watcher::{RepoChange, RepositoryWatcher, WatchError};

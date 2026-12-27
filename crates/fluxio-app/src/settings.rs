@@ -8,6 +8,7 @@ use crate::host::{self, System};
 use crate::keeping::Place;
 use crate::model::column_widths::ColumnWidths;
 use crate::model::skin::{GALET, LAGON, RECIF, Skin};
+use crate::profiles::{Profile, ProfileId};
 
 const MAX_RECENT: usize = 15;
 const ZOOM_STEP: f32 = 0.1;
@@ -77,6 +78,14 @@ pub struct Settings {
     pub update_submodules_automatically: bool,
     /// The scripts of the hooks that each repository brings, as they were last told of.
     pub known_hooks: BTreeMap<PathBuf, BTreeMap<String, String>>,
+    /// The profile that is what git has everywhere: only its label and its folders are used.
+    pub default_profile: Profile,
+    /// The other ones.
+    pub profiles: Vec<Profile>,
+    /// The profile each repository took; the default one when it was kept on purpose.
+    pub repo_profiles: BTreeMap<PathBuf, ProfileId>,
+    /// Repositories that commit with another profile than the one of their folder, on purpose.
+    pub profile_confirmed: BTreeSet<PathBuf>,
     /// What a newer Fluxio added, kept as it is for the day it is used again.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -136,6 +145,10 @@ impl Default for Settings {
             keeps_logins: true,
             known_hooks: BTreeMap::new(),
             update_submodules_automatically: false,
+            default_profile: Profile::default(),
+            profiles: Vec::new(),
+            repo_profiles: BTreeMap::new(),
+            profile_confirmed: BTreeSet::new(),
             other: serde_json::Map::new(),
         }
     }
@@ -305,6 +318,8 @@ impl Settings {
         self.push_destinations.remove(repo);
         self.pinned_branches.remove(repo);
         self.tag_pushes.remove(repo);
+        self.repo_profiles.remove(repo);
+        self.profile_confirmed.remove(repo);
     }
 
     /// Keeps this branch in the first column of the graph of `repo`, or none.

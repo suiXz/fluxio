@@ -59,6 +59,8 @@ mod outside;
 mod patch_apply;
 mod patch_export;
 pub mod picking;
+mod profile;
+mod profiles_page;
 pub mod push_actions;
 pub mod rebase_plan;
 pub mod ref_commands;

@@ -22,6 +22,7 @@ use super::branch_actions::{Look, button};
 use super::discarding::{discarded_message, discarded_part};
 use super::hook_cards::{self, late_title, running_card};
 use super::hooks_window::Shown;
+use super::profile::ProfileOffer;
 use super::repo_view::RepoView;
 use super::settings_window::{open_connections, open_git_settings};
 use super::stash_files::taken_message;
@@ -30,6 +31,7 @@ use super::zoomed;
 use crate::host::{System, home};
 use crate::i18n::explain_git_problem;
 use crate::model::snapshot::RepoSnapshot;
+use crate::profiles::DEFAULT;
 
 const WIDTH: f32 = 340.0;
 const TIME: Duration = Duration::from_secs(10);
@@ -61,6 +63,8 @@ struct Notification {
     hooks: Option<Shown>,
     /// Offers to delete this local branch, still on this commit.
     joined: Option<(String, CommitId)>,
+    /// Offers another profile than the one said.
+    profile: Option<ProfileOffer>,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -159,6 +163,7 @@ impl Notifications {
             reopen: None,
             hooks: None,
             joined: None,
+            profile: None,
             left,
             hovered: false,
         });
@@ -259,6 +264,29 @@ impl RepoView {
         if let Some(item) = self.notifications.items.last_mut() {
             item.redo = true;
         }
+    }
+
+    /// Says something about the profile of the repository, until it is closed.
+    pub(super) fn announce_profile(
+        &mut self,
+        title: String,
+        text: String,
+        offer: ProfileOffer,
+        cx: &mut Context<Self>,
+    ) {
+        self.notifications.push(title, Body::Text(text));
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.profile = Some(offer);
+            item.left = None;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn close_profile_offers(&mut self, cx: &mut Context<Self>) {
+        self.notifications
+            .items
+            .retain(|item| item.profile.is_none());
+        cx.notify();
     }
 
     /// Adds a Force push button to the last message.
@@ -757,7 +785,10 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
     let theme = cx.theme();
     let id = item.id;
     let (mark, color) = match item.body {
-        Body::Text(_) if item.hooks.is_some() => ("i", theme.link),
+        Body::Text(_) if matches!(item.profile, Some(ProfileOffer::Commit(..))) => {
+            ("!", theme.warning)
+        }
+        Body::Text(_) if item.hooks.is_some() || item.profile.is_some() => ("i", theme.link),
         Body::Text(_) if item.reopen.is_some() => ("!", theme.danger),
         Body::Text(_) => ("✓", theme.success),
         Body::Failure(_) => ("!", theme.danger),
@@ -823,6 +854,7 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
             Body::Failure(failure) => failure_body(id, failure, view, cx),
         })
         .children(first_answers(item, cx))
+        .children(profile_answers(item, view, cx))
         .children(item.force_push.then(|| {
             button_row(button(
                 ("notification-force-push", id),
@@ -910,6 +942,66 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
                 .bg(color)
         }))
         .into_any_element()
+}
+
+/// Keeps the profile said, or takes the other one.
+fn profile_answers(
+    item: &Notification,
+    view: &RepoView,
+    cx: &Context<RepoView>,
+) -> Option<AnyElement> {
+    let id = item.id;
+    let answers = match item.profile.clone()? {
+        ProfileOffer::Taken => {
+            let keep = t!("profile.keep", name = view.profile_label(DEFAULT));
+            [
+                button(
+                    ("notification-profile-keep", id),
+                    keep,
+                    Look::Plain,
+                    cx,
+                    move |view: &mut RepoView, _, cx| {
+                        view.close_notification(id, cx);
+                        view.keep_default_profile(cx);
+                    },
+                ),
+                button(
+                    ("notification-profile-ok", id),
+                    t!("profile.taken.ok"),
+                    Look::Plain,
+                    cx,
+                    move |view: &mut RepoView, _, cx| view.close_notification(id, cx),
+                ),
+            ]
+        }
+        ProfileOffer::Commit(way, wanted) => {
+            let take = t!("profile.other.take", name = view.profile_label(wanted));
+            [
+                button(
+                    ("notification-profile-commit", id),
+                    t!("hook.anyway.commit"),
+                    Look::Plain,
+                    cx,
+                    move |view: &mut RepoView, _, cx| {
+                        view.close_notification(id, cx);
+                        view.commit_anyway(way, cx);
+                    },
+                ),
+                button(
+                    ("notification-profile-take", id),
+                    take,
+                    Look::Main,
+                    cx,
+                    move |view: &mut RepoView, _, cx| {
+                        view.close_notification(id, cx);
+                        view.commit_with(wanted, way, cx);
+                    },
+                ),
+            ]
+        }
+    };
+    let row = div().flex().flex_wrap().gap_2().text_xs();
+    Some(row.children(answers).into_any_element())
 }
 
 /// Undoes what the message says, and deletes the branch it leaves of no use.

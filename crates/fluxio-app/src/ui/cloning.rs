@@ -38,7 +38,8 @@ impl Workspace {
             .filter(|folder| folder.is_dir())
             .or_else(home)
             .unwrap_or_default();
-        let form = cx.new(|cx| CloneForm::new(&parent, window, cx));
+        let settings = self.settings.clone();
+        let form = cx.new(|cx| CloneForm::new(&parent, settings, window, cx));
         self.show_clone_form(form, window, cx);
     }
 
@@ -140,7 +141,8 @@ impl Workspace {
             CloneEvent::Edit => {
                 let request = clone.read(cx).request().clone();
                 self.drop_clone(index, window, cx);
-                let form = cx.new(|cx| CloneForm::again(&request, window, cx));
+                let settings = Settings::load(&self.settings_dir);
+                let form = cx.new(|cx| CloneForm::again(&request, settings, window, cx));
                 self.show_clone_form(form, window, cx);
             }
         }
@@ -162,10 +164,13 @@ impl Workspace {
     ) {
         let shown = self.shown_tab() == Some(index);
         let tab = &mut self.tabs[index];
-        tab.clone = None;
+        let clone = tab.clone.take();
         if let Ok(repo) = GixRepository::open(&tab.path) {
             let path = repo.root();
             tab.path = path.clone();
+            let profile = clone.and_then(|clone| clone.read(cx).request().profile.clone());
+            // Before it opens: the profile of its folder was seen in the form.
+            self.change_settings(|settings| settings.keep_clone_profile(&path, profile), cx);
             let view = self.load_repo(repo, window, cx);
             if let Some(why) = missing {
                 let title = t!("clone.without_submodules").into_owned();

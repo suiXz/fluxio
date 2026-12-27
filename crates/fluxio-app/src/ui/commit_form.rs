@@ -16,6 +16,7 @@ use rust_i18n::t;
 
 use super::actions::{COMMIT_FORM, CommitAndPush, ShowHooks, ShowTemplate};
 use super::icons;
+use super::profile::CommitWay;
 use super::repo_view::RepoView;
 use super::shortcuts::written;
 use super::theme::skin;
@@ -200,14 +201,18 @@ impl RepoView {
 
     /// Commits what is staged, or amends the last commit.
     pub fn commit(&mut self, cx: &mut Context<Self>) {
-        if let Some(action) = self.commit_action(cx) {
+        if let Some(action) = self.commit_action(cx)
+            && !self.waits_for_profile(CommitWay::Usual, cx)
+        {
             self.run_action(action, cx);
         }
     }
 
     /// Commits once without the hooks that may refuse it.
     pub fn commit_without_hooks(&mut self, cx: &mut Context<Self>) {
-        if let Some(action) = self.commit_action(cx) {
+        if let Some(action) = self.commit_action(cx)
+            && !self.waits_for_profile(CommitWay::WithoutHooks, cx)
+        {
             self.run_without_hooks(action, cx);
         }
     }
@@ -238,7 +243,9 @@ impl RepoView {
         if self.commit_push_reason().is_some() || self.is_acting() {
             return;
         }
-        if let Some(action) = self.commit_action(cx) {
+        if let Some(action) = self.commit_action(cx)
+            && !self.waits_for_profile(CommitWay::AndPush, cx)
+        {
             self.commit_push = Some(CommitPush::Committing);
             self.run_action(action, cx);
         }
@@ -443,6 +450,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement 
         .flex()
         .flex_col()
         .gap_2()
+        .children(view.profile_chip(cx))
         .child(
             Input::new(&view.form.title)
                 .id("commit-title")

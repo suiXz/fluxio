@@ -48,6 +48,7 @@ impl Fixture {
             address: address.to_owned(),
             folder: self.base.join("new/copy"),
             submodules: true,
+            profile: None,
         }
     }
 
