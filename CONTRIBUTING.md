@@ -37,8 +37,7 @@ drawings that are right.
 What macOS, Linux and Windows do differently is in the `host` module of `fluxio-git` and of `fluxio-app`. The
 same tests run on the three systems; one is kept to a single system only when its feature is.
 
-How the graph is laid out and drawn is explained in [docs/architecture/graphe.md](docs/architecture/graphe.md)
-(in French).
+How the graph is laid out and drawn is explained in [docs/architecture/graph.md](docs/architecture/graph.md).
 
 ## Translations
 

@@ -44,7 +44,7 @@ install: app
 	rm -rf "$(INSTALLED)"
 	mv "$(INSTALLED).new" "$(INSTALLED)"
 	ln -sf "$(INSTALLED)/Contents/Resources/fluxio" "$(COMMAND)"
-	@case ":$$PATH:" in *":$(HOME)/.local/bin:"*) ;; *) echo "~/.local/bin n'est pas dans le PATH : ajoute-le dans ~/.zshrc pour utiliser la commande fluxio." ;; esac
+	@case ":$$PATH:" in *":$(HOME)/.local/bin:"*) ;; *) echo "~/.local/bin is not in your PATH: add it in ~/.zshrc to use the fluxio command." ;; esac
 
 # Once: the private key goes to this file, then to the secret UPDATE_KEY and to a safe place.
 KEY := $(HOME)/fluxio-update-key
