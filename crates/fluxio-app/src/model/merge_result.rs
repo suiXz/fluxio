@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use fluxio_core::{ChunkKind, ThreeWay};
+use fluxio_core::{ChunkKind, ThreeWay, WordMerge, changed_words, merge_words};
 
 /// A column: left is your own work, right is what comes in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +28,8 @@ pub enum BlockState {
     Taken(Side),
     /// Both sides, this one first.
     Both(Side),
+    /// Both sides, word by word: they change different words.
+    Merged,
     /// Changed by hand.
     Edited,
 }
@@ -50,9 +52,19 @@ pub struct Edit {
     pub text: String,
 }
 
+/// The words of a conflict, known once and for all when the file is opened.
+#[derive(Clone, Debug)]
+struct Words {
+    /// The bytes each side changed, in its own lines.
+    changed: [Vec<Range<usize>>; 2],
+    /// Both sides together, when the conflict is a simple one.
+    merge: Option<WordMerge>,
+}
+
 #[derive(Clone, Debug)]
 pub struct MergeResult {
     text: String,
+    words: Vec<Words>,
     blocks: Vec<Block>,
     /// The result before and after each gesture on several blocks: undo and redo come back to them.
     gestures: Vec<(String, Vec<Block>)>,
@@ -66,7 +78,7 @@ impl MergeResult {
     /// What does not conflict is merged; each conflict shows the lines both sides started from.
     pub fn new(three: &ThreeWay) -> Self {
         let mut text = String::new();
-        let mut blocks = Vec::new();
+        let (mut blocks, mut words) = (Vec::new(), Vec::new());
         for (index, chunk) in three.chunks.iter().enumerate() {
             let lines = match chunk.kind {
                 ChunkKind::Same | ChunkKind::Ours | ChunkKind::Both => {
@@ -78,6 +90,12 @@ impl MergeResult {
             let start = text.len();
             text.push_str(&lines);
             if chunk.kind == ChunkKind::Conflict {
+                let ours = joined(&three.ours, &chunk.ours);
+                let theirs = joined(&three.theirs, &chunk.theirs);
+                words.push(Words {
+                    changed: [&ours, &theirs].map(|side| changed_words(&lines, side)),
+                    merge: merge_words(&lines, &ours, &theirs),
+                });
                 blocks.push(Block {
                     chunk: index,
                     range: start..text.len(),
@@ -88,6 +106,7 @@ impl MergeResult {
         }
         Self {
             text,
+            words,
             blocks,
             gestures: Vec::new(),
         }
@@ -129,6 +148,58 @@ impl MergeResult {
         }
         text.push_str(&second);
         self.replace_block(block, text, BlockState::Both(first))
+    }
+
+    /// Whether both sides of a conflict can be merged word by word.
+    pub fn is_simple(&self, block: usize) -> bool {
+        self.words[block].merge.is_some()
+    }
+
+    /// How many simple conflicts are still to choose.
+    pub fn simple_count(&self) -> usize {
+        let open = self.blocks.iter().enumerate();
+        open.filter(|(block, b)| b.state == BlockState::Open && self.is_simple(*block))
+            .count()
+    }
+
+    /// Puts both sides, word by word, in place of a simple conflict; none for the others.
+    pub fn merge_simple(&mut self, block: usize) -> Option<Edit> {
+        let text = self.words[block].merge.as_ref()?.text.clone();
+        Some(self.replace_block(block, text, BlockState::Merged))
+    }
+
+    /// The same for every simple conflict still to choose, in one change.
+    pub fn merge_every_simple(&mut self) -> Option<Edit> {
+        self.gesture(|result| {
+            for block in 0..result.blocks.len() {
+                if result.blocks[block].state == BlockState::Open {
+                    result.merge_simple(block);
+                }
+            }
+        })
+    }
+
+    /// The bytes a side changed in its own lines of a conflict.
+    pub fn side_words(&self, block: usize, side: Side) -> &[Range<usize>] {
+        match side {
+            Side::Left => &self.words[block].changed[0],
+            Side::Right => &self.words[block].changed[1],
+        }
+    }
+
+    /// The words of the result that a side brought to a conflict, as bytes of the result.
+    pub fn result_words(&self, block: usize) -> Vec<Range<usize>> {
+        let words = match self.blocks[block].state {
+            BlockState::Taken(side) => self.side_words(block, side),
+            BlockState::Merged => match &self.words[block].merge {
+                Some(merge) => merge.added.as_slice(),
+                None => &[],
+            },
+            BlockState::Open | BlockState::Both(_) | BlockState::Edited => &[],
+        };
+        let start = self.blocks[block].range.start;
+        let moved = words.iter().map(|w| start + w.start..start + w.end);
+        moved.collect()
     }
 
     /// Puts one side in place of every conflict still to choose, in one change.

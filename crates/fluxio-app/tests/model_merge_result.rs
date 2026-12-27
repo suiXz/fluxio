@@ -293,3 +293,58 @@ fn one_undo_takes_a_whole_gesture_back_and_redo_makes_it_again() {
     result.edited(start, edit.range.end, new_end, &after);
     assert_eq!((result.text(), result.blocks()), (&*after, &*taken));
 }
+
+/// A conflict on different words, one on the same word, and another on different words.
+fn partly_simple() -> fluxio_core::ThreeWay {
+    three_way(
+        "sum(a, b)\n\nlet x = 1;\n\nend(c)\n",
+        "sum(a, b, more)\n\nlet x = 2;\n\nend(c, last)\n",
+        "sum(a, b)?\n\nlet x = 3;\n\nend(c)?\n",
+    )
+}
+
+#[test]
+fn a_simple_conflict_takes_the_words_of_both_sides() {
+    let three = partly_simple();
+    let mut result = MergeResult::new(&three);
+    let simple: Vec<_> = (0..3).map(|block| result.is_simple(block)).collect();
+    assert_eq!(
+        (simple, result.simple_count()),
+        (vec![true, false, true], 2)
+    );
+    assert_eq!(result.merge_simple(1), None);
+    assert_eq!(result.blocks()[1].state, BlockState::Open);
+    let edit = result.merge_simple(0).unwrap();
+    assert_eq!(edit.text, "sum(a, b, more)?\n");
+    assert_eq!(result.blocks()[0].state, BlockState::Merged);
+    let words = result.result_words(0).into_iter();
+    let words: Vec<_> = words.map(|range| &result.text()[range]).collect();
+    assert_eq!(words, [", more", "?"]);
+}
+
+#[test]
+fn every_simple_conflict_is_merged_at_once_and_the_others_wait() {
+    let three = partly_simple();
+    let mut result = MergeResult::new(&three);
+    let before = result.text().to_owned();
+    let edit = result.merge_every_simple().unwrap();
+    assert_eq!(applied(&before, &edit), result.text());
+    assert_eq!(
+        result.text(),
+        "sum(a, b, more)?\n\nlet x = 1;\n\nend(c, last)?\n"
+    );
+    assert_eq!((result.simple_count(), result.open_count()), (0, 1));
+    assert_eq!(result.merge_every_simple(), None);
+}
+
+#[test]
+fn the_words_of_a_side_follow_the_block_to_the_result() {
+    let three = partly_simple();
+    let mut result = MergeResult::new(&three);
+    assert_eq!(result.side_words(1, Side::Left).first(), Some(&(8..9)));
+    assert!(result.result_words(1).is_empty());
+    result.take(0, Side::Left, &three);
+    result.take(1, Side::Right, &three);
+    let word = result.result_words(1).remove(0);
+    assert_eq!(&result.text()[word], "3");
+}

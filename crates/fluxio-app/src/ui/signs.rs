@@ -27,10 +27,11 @@ pub enum Sign {
     Swap,
     Alert,
     Info,
+    Wand,
 }
 
 impl Sign {
-    pub const ALL: [Sign; 11] = [
+    pub const ALL: [Sign; 12] = [
         Sign::Add,
         Sign::Remove,
         Sign::Check,
@@ -42,6 +43,7 @@ impl Sign {
         Sign::Swap,
         Sign::Alert,
         Sign::Info,
+        Sign::Wand,
     ];
 
     /// The fold of a group: it points down once open.
@@ -65,6 +67,7 @@ impl Sign {
             Sign::Swap => "swap",
             Sign::Alert => "alert",
             Sign::Info => "info",
+            Sign::Wand => "wand",
         }
     }
 

@@ -46,7 +46,7 @@ macro_rules! drawings {
 /// The signs of each theme, by path.
 const SIGNS: &[&[(&str, &[u8])]] = drawings!(
     "lagon" "galet" "recif":
-    ["add" "remove" "check" "close" "up" "down" "folded" "unfolded" "swap" "alert" "info"]
+    ["add" "remove" "check" "close" "up" "down" "folded" "unfolded" "swap" "alert" "info" "wand"]
 );
 
 /// The icons of GPUI Kit, and the ones it leaves out that the app draws.

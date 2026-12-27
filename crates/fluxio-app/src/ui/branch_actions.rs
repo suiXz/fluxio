@@ -40,6 +40,7 @@ use super::push_actions::{DestinationPrompt, PushToPrompt, destination_card, pus
 use super::remote_actions::{RemotePrompt, remote_card};
 use super::repo_view::{RepoEvent, RepoView};
 use super::reset_prompt::{ResetPrompt, reset_card};
+use super::signs::Sign;
 use super::squash_prompt::{Gathered, SquashMessage};
 use super::submodule_actions::{SubmodulePrompt, submodule_card};
 use super::tag_actions::{TagPrompt, is_reported, tag_card, tag_push_message};
@@ -1514,6 +1515,18 @@ pub(super) fn button<V: 'static>(
     cx: &Context<V>,
     action: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
 ) -> AnyElement {
+    button_with(None, id, text, look, cx, action)
+}
+
+/// The same, with a sign before its text.
+pub(super) fn button_with<V: 'static>(
+    sign: Option<Sign>,
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    look: Look,
+    cx: &Context<V>,
+    action: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+) -> AnyElement {
     let theme = cx.theme();
     let hover = theme.accent;
     let text = text.into();
@@ -1548,6 +1561,10 @@ pub(super) fn button<V: 'static>(
                 }
             }))
         })
+        .when(sign.is_some(), |button| {
+            button.flex().items_center().gap_1()
+        })
+        .children(sign)
         .child(text)
         .into_any_element()
 }
