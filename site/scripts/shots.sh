@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 root="$PWD"
 work="$(mktemp -d)"
+: >"$work/Fluxio.AppImage" # Fluxio offers the command and the menu entry to an AppImage only.
 display=":${SHOTS_DISPLAY:-77}" # Another one lets two languages run at once.
 running=()
 stop() {
@@ -46,7 +47,7 @@ start() {
         --socket=fluxio >/dev/null 2>&1 &
     running+=($!)
     sleep 2
-    env -u DISPLAY WAYLAND_DISPLAY=fluxio target/debug/fluxio ${3:+"$3"} >/dev/null 2>&1 &
+    env -u DISPLAY WAYLAND_DISPLAY=fluxio target/debug/fluxio --app-image "$work/Fluxio.AppImage" ${3:+"$3"} >/dev/null 2>&1 &
     running+=($!)
     sleep 4
     double 700 120 # Fills the screen.
@@ -95,6 +96,9 @@ everyday() {
     start "$language" false
     click 1328 846
     shot first-launch
+    click 1328 846
+    click 1328 846
+    shot setup-computer
 
     start "$language" true "$demo"
     shot push 0 80 1400 250
