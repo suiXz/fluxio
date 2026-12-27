@@ -967,3 +967,44 @@ fn the_text_of_a_read_only_side_is_copied(cx: &mut TestAppContext) {
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert_eq!(copied.as_deref(), Some("a\nmine\nc\n"));
 }
+
+const MIXED: [&str; 3] = [
+    "a\nb\nc\nd\ne\nf\ng\nh\n",
+    "a\nB2\nc\nd\ne\nF theirs\ng\nH2\n",
+    "a\nB1\nc\nD mine\ne\nf\ng\nH1\n",
+];
+
+#[gpui_kit::test]
+fn a_column_gives_its_side_for_the_conflicts_left(cx: &mut TestAppContext) {
+    let [base, theirs, mine] = MIXED;
+    let f = open_diverged(cx, "mixed.txt", base, theirs, mine);
+    common::resize(cx, f.handle, 1400., 700.);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-right", 0usize));
+    f.click(cx, "take-all-left");
+    f.click(cx, "take-open-conflicts");
+    // The choice made before stays, and so does what only the server changed.
+    let expected = "a\nB2\nc\nD mine\ne\nF theirs\ng\nH1\n";
+    assert_eq!(f.text(cx).as_deref(), Some(expected));
+    f.press(cx, "secondary-s");
+    assert_eq!(f.on_disk("mixed.txt"), expected);
+}
+
+#[gpui_kit::test]
+fn a_column_gives_its_whole_file_and_one_undo_takes_it_back(cx: &mut TestAppContext) {
+    let [base, theirs, mine] = MIXED;
+    let f = open_diverged(cx, "mixed.txt", base, theirs, mine);
+    common::resize(cx, f.handle, 1400., 700.);
+    f.click(cx, "operation-resolve");
+    f.click(cx, ("conflict-take-left", 0usize));
+    let before = (f.text(cx), f.blocks(cx));
+    f.click(cx, "take-all-right");
+    f.click(cx, "take-whole-file");
+    assert_eq!(f.text(cx).as_deref(), Some(theirs));
+    assert_eq!(f.blocks(cx), [BlockState::Taken(Side::Right); 2]);
+    // Nothing is written before the save.
+    assert!(f.on_disk("mixed.txt").contains("<<<<<<<"));
+    f.click(cx, "conflict-result");
+    f.press(cx, "secondary-z");
+    assert_eq!((f.text(cx), f.blocks(cx)), before);
+}

@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use fluxio_core::{
     ChangeArea, ChangeStatus, ChunkKind, CommitId, ConflictFile, ConflictShape, OperationKind,
-    ReadError, RepositoryReader,
+    ReadError, RepositoryReader, ThreeWay,
 };
 use fluxio_git::actions::{GitAction, GitStage};
 use fluxio_git::external_tools::has_conflict_marks;
@@ -27,6 +27,7 @@ use super::actions::{
     CONFLICT_EDITOR, NextConflict, PreviousConflict, SaveConflict, TakeBoth, TakeLeft, TakeRight,
 };
 use super::branch_actions::{Look, button};
+use super::conflict_sides::take_menu;
 use super::file_editor::Then;
 use super::highlight::language_for;
 use super::repo_view::RepoView;
@@ -35,7 +36,7 @@ use super::theme::skin;
 use super::zoomed;
 use crate::i18n::explain_read_error;
 use crate::model::line_map::LineMap;
-use crate::model::merge_result::{BlockState, MergeResult, Side};
+use crate::model::merge_result::{BlockState, Edit, MergeResult, Side};
 use crate::open_with::working_file;
 
 #[derive(Clone, Copy)]
@@ -100,6 +101,17 @@ pub(super) struct Columns {
 impl Columns {
     fn states(&self) -> [&Entity<EditorState>; 3] {
         [&self.left, &self.middle, &self.right]
+    }
+
+    /// Makes in the result column a change the result already has.
+    fn write(&mut self, edit: &Edit, window: &mut Window, cx: &mut Context<RepoView>) {
+        let end = edit.range.start + edit.text.len();
+        self.pending
+            .push_back((edit.range.start, edit.range.end, end));
+        self.middle.update(cx, |state, cx| {
+            state.set_selected_range(edit.range.clone(), cx);
+            state.replace(edit.text.clone(), window, cx);
+        });
     }
 }
 
@@ -314,7 +326,7 @@ impl RepoView {
         self.paint_blocks(cx);
     }
 
-    fn three(&self) -> Option<&fluxio_core::ThreeWay> {
+    fn three(&self) -> Option<&ThreeWay> {
         match &self.center.conflict()?.file.as_ref()?.as_ref().ok()?.shape {
             ConflictShape::Text(three) => Some(three),
             _ => None,
@@ -425,14 +437,30 @@ impl RepoView {
                 _ => result.take_both(block, Side::Left, &three),
             },
         };
-        let end = edit.range.start + edit.text.len();
-        columns
-            .pending
-            .push_back((edit.range.start, edit.range.end, end));
-        columns.middle.update(cx, |state, cx| {
-            state.set_selected_range(edit.range.clone(), cx);
-            state.replace(edit.text.clone(), window, cx);
-        });
+        columns.write(&edit, window, cx);
+        self.paint_blocks(cx);
+        cx.notify();
+    }
+
+    /// Changes several conflicts at once, as one change for undo.
+    pub(super) fn choose_many(
+        &mut self,
+        change: impl FnOnce(&mut MergeResult, &ThreeWay) -> Option<Edit>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(three) = self.three().cloned() else {
+            return;
+        };
+        let Some(open) = self.center.conflict_mut() else {
+            return;
+        };
+        let (Some(columns), Some(result)) = (open.columns.as_mut(), open.result.as_mut()) else {
+            return;
+        };
+        if let Some(edit) = change(result, &three) {
+            columns.write(&edit, window, cx);
+        }
         self.paint_blocks(cx);
         cx.notify();
     }
@@ -776,7 +804,7 @@ impl RepoView {
     }
 }
 
-fn side_title(label: &fluxio_core::SideLabel) -> String {
+pub(super) fn side_title(label: &fluxio_core::SideLabel) -> String {
     let name = match label.name.is_empty() {
         true => t!("conflict.other_version").into_owned(),
         false => label.name.clone(),
@@ -793,6 +821,7 @@ fn column(
     title: String,
     state: &Entity<EditorState>,
     readonly: bool,
+    action: Option<AnyElement>,
     cx: &Context<RepoView>,
 ) -> AnyElement {
     let title = SharedString::from(title);
@@ -810,16 +839,25 @@ fn column(
         .overflow_hidden()
         .child(
             div()
-                .id(title_id)
-                .test_support()
-                .aria_label(title.clone())
                 .flex_none()
                 .px_2()
                 .py_1()
-                .text_size(zoomed(skin(cx).text))
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .truncate()
-                .child(title),
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .id(title_id)
+                        .test_support()
+                        .aria_label(title.clone())
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(zoomed(skin(cx).text))
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .truncate()
+                        .child(title),
+                )
+                .children(action),
         )
         .child(
             div().flex_1().min_h_0().child(
@@ -906,6 +944,7 @@ pub(super) fn render(
                             side_title(&file.left),
                             &columns.left,
                             true,
+                            Some(take_menu(Side::Left, file, cx)),
                             cx,
                         ))
                         .child(column(
@@ -914,6 +953,7 @@ pub(super) fn render(
                             t!("conflict.result").into_owned(),
                             &columns.middle,
                             false,
+                            None,
                             cx,
                         ))
                         .child(column(
@@ -922,6 +962,7 @@ pub(super) fn render(
                             side_title(&file.right),
                             &columns.right,
                             true,
+                            Some(take_menu(Side::Right, file, cx)),
                             cx,
                         )),
                 )
