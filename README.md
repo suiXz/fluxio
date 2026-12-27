@@ -82,9 +82,13 @@ from source, and what to do when something goes wrong.
 - **Stay in one window**: tabs, a terminal, a file editor, and a command palette (⌘P or Ctrl+P).
 
 <p align="center">
-  <img src="docs/images/rebase.webp" width="49%" alt="The plan of an interactive rebase, in Lagon on Linux: five commits to reorder by dragging, one of them set to fixup">
-  <img src="docs/images/conflicts.webp" width="49%" alt="The conflict editor, in Galet on Linux: the current branch on the left, the result in the middle, the other branch on the right, with an arrow to take each side">
-  <br><em>An interactive rebase, and a conflict being solved.</em>
+  <img src="docs/images/rebase.webp" width="100%" alt="The plan of an interactive rebase, in Lagon: six commits to reorder by dragging, one of them set to fixup">
+  <br><em>An interactive rebase: drag the commits, and choose what to do with each one.</em>
+</p>
+
+<p align="center">
+  <img src="docs/images/conflicts.webp" width="100%" alt="The conflict editor, in Galet: the current branch on the left, the result in the middle, the other branch on the right, with an arrow to take each side">
+  <br><em>A conflict being solved: your work, the result, and what comes in.</em>
 </p>
 
 The [complete list](docs/features.md) has the rest: stashes, tags, submodules, Git LFS, git hooks,
