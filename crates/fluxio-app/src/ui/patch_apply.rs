@@ -15,6 +15,7 @@ use rust_i18n::t;
 
 use super::actions::OpenPatch;
 use super::branch_actions::{Look, Prompt, button, buttons, title};
+use super::marks::Mark;
 use super::patch_export::{end, file_line, line, shortened};
 use super::repo_view::RepoView;
 use super::theme::skin;
@@ -381,7 +382,7 @@ fn way(
     cx: &mut Context<RepoView>,
 ) -> impl IntoElement + use<> {
     let (muted, hover) = (cx.theme().muted_foreground, cx.theme().list_hover);
-    let mark = if is_chosen { "◉" } else { "○" };
+    let mark = Mark::choice(is_chosen);
     div()
         .id(if commits {
             "patch-commits"

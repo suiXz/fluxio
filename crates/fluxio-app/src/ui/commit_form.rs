@@ -16,6 +16,7 @@ use rust_i18n::t;
 
 use super::actions::{COMMIT_FORM, CommitAndPush, ShowHooks, ShowTemplate};
 use super::icons;
+use super::marks::Mark;
 use super::profile::CommitWay;
 use super::repo_view::RepoView;
 use super::shortcuts::written;
@@ -439,7 +440,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> AnyElement 
         (false, count) => format!("{} {}", t!("commit.button"), files_label(count)),
     };
     let ink = if ready { on_primary } else { muted };
-    let mark = if amending { "☑" } else { "☐" };
+    let mark = Mark::tick(amending);
     div()
         .id("commit-form")
         .test_support()

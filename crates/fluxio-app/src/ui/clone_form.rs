@@ -16,6 +16,7 @@ use super::actions::{CloseOverlay, DIALOG};
 use super::branch_actions::{Look, button, buttons, dialog, title};
 use super::clone_scope::ScopeChoice;
 use super::form::{Entry, select};
+use super::marks::Mark;
 use super::notifications::home_path;
 use super::profile::label;
 use super::worktree_actions::{holds_files, typed_path};
@@ -300,9 +301,8 @@ impl Render for CloneForm {
                 ("clone-folder", muted, text)
             }),
         };
-        let mark = |on: bool| if on { "☑" } else { "☐" };
-        let submodules = format!("{} {}", mark(self.submodules), t!("clone.with_submodules"));
-        let folders = format!("{} {}", mark(self.choose_folders), t!("clone.folders"));
+        let submodules = (Mark::tick(self.submodules), t!("clone.with_submodules"));
+        let folders = (Mark::tick(self.choose_folders), t!("clone.folders"));
         let card = div()
             .flex()
             .flex_col()
@@ -342,25 +342,31 @@ impl Render for CloneForm {
                 div()
                     .id("clone-folders")
                     .test_support()
-                    .aria_label(folders.clone())
+                    .aria_label(format!("{} {}", folders.0, folders.1))
+                    .flex()
+                    .gap_2()
                     .cursor_pointer()
                     .on_click(cx.listener(|form, _, _, cx| {
                         form.choose_folders = !form.choose_folders;
                         cx.notify();
                     }))
-                    .child(folders),
+                    .child(folders.0)
+                    .child(folders.1),
             )
             .child(
                 div()
                     .id("clone-submodules")
                     .test_support()
-                    .aria_label(submodules.clone())
+                    .aria_label(format!("{} {}", submodules.0, submodules.1))
+                    .flex()
+                    .gap_2()
                     .cursor_pointer()
                     .on_click(cx.listener(|form, _, _, cx| {
                         form.submodules = !form.submodules;
                         cx.notify();
                     }))
-                    .child(submodules),
+                    .child(submodules.0)
+                    .child(submodules.1),
             )
             .children(self.profile_row(cx))
             .child(buttons([

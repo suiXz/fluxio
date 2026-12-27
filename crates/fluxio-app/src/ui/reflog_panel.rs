@@ -17,6 +17,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::detail_panel::{FileRow, change_row};
+use super::marks::Mark;
 use super::reflog_actions::entry_menu;
 use super::repo_view::RepoView;
 use super::theme::{muted_on, selection, skin};
@@ -334,7 +335,7 @@ pub fn render(
         .text_xs()
         .cursor_pointer()
         .on_click(cx.listener(|view, _, _, cx| view.toggle_only_lost(cx)))
-        .child(if only_lost { "☑" } else { "☐" })
+        .child(Mark::tick(only_lost))
         .child(t!("reflog.only_lost"));
     let panel = panel
         .child(header)

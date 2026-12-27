@@ -16,6 +16,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::branch_actions::{Look, button};
+use super::marks::Mark;
 use super::picking::{Pick, PickEntry};
 use super::repo_view::RepoView;
 use super::shortcuts::written;
@@ -752,7 +753,7 @@ pub(super) fn render(
     let branches = view.branches_on_plan();
     let moving = (!branches.is_empty()).then(|| {
         let names: Vec<&str> = branches.iter().map(|(name, _)| name.as_str()).collect();
-        let mark = if open.move_branches { "☑" } else { "☐" };
+        let mark = Mark::tick(open.move_branches);
         let text = t!("rebase.move_branches", names = names.join(", ")).into_owned();
         div()
             .id("plan-move-branches")

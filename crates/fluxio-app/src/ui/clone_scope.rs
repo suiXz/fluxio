@@ -9,6 +9,7 @@ use gpui_kit::{AnyElement, App, Context, Entity, TestSupportExt, Window, div, pr
 use rust_i18n::t;
 
 use super::clone_form::CloneForm;
+use super::marks::Mark;
 use super::theme::skin;
 use super::zoomed;
 use crate::i18n::edit_menu;
@@ -77,7 +78,7 @@ impl ScopeChoice {
             ),
         ];
         let choices = choices.map(|(kind, id, label, note)| {
-            let mark = if kind == self.kind { "◉" } else { "○" };
+            let mark = Mark::choice(kind == self.kind);
             div()
                 .id(id)
                 .test_support()

@@ -11,6 +11,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::branch_actions::{Confirm, Look, Prompt, button, buttons, title};
+use super::marks::Mark;
 use super::ref_commands::command_menu;
 use super::repo_view::RepoView;
 use crate::i18n::edit_menu;
@@ -201,11 +202,7 @@ pub(super) fn tag_card(
     let theme = cx.theme();
     let (danger, muted, hover) = (theme.danger, theme.muted_foreground, theme.list_hover);
     let kind = |id: &'static str, annotated: bool, label: String, cx: &mut Context<RepoView>| {
-        let mark = if prompt.annotated == annotated {
-            "◉"
-        } else {
-            "○"
-        };
+        let mark = Mark::choice(prompt.annotated == annotated);
         div()
             .id(id)
             .test_support()
@@ -267,7 +264,7 @@ pub(super) fn tag_card(
             ),
         })
         .when_some(prompt.remote.clone(), |card, remote| {
-            let mark = if prompt.push { "☑" } else { "☐" };
+            let mark = Mark::tick(prompt.push);
             let text = t!("tag.create.push", remote = remote);
             card.child(
                 div()
