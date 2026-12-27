@@ -1,10 +1,10 @@
-//! The terminal of a repository, in a panel under the graph.
+//! The terminals of a repository, in a panel under the graph.
 
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
-    AnyElement, App, Context, CursorStyle, DispatchPhase, Entity, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, SharedString, Subscription, TestSupportExt, Window,
-    canvas, div, prelude::*, px,
+    AnyElement, App, Context, CursorStyle, DispatchPhase, Entity, EntityId, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, SharedString, Subscription,
+    TestSupportExt, Window, canvas, div, prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -32,12 +32,21 @@ const LINE: f32 = 2.0;
 
 /// The panel, closed at first: a repository starts nothing by itself.
 pub(super) struct TerminalPanel {
-    /// Kept while the panel is closed: what runs in it goes on.
-    terminal: Option<(Entity<TerminalView>, Subscription)>,
+    /// Kept while the panel is closed: what runs in them goes on.
+    terminals: Vec<OpenTerminal>,
+    /// The position of the one on screen.
+    active: usize,
     shown: bool,
     /// At 100 % zoom.
     height: f32,
     drag: Option<Drag>,
+}
+
+struct OpenTerminal {
+    view: Entity<TerminalView>,
+    /// Tells it from the others of the same shell, from 1.
+    number: usize,
+    _ended: Subscription,
 }
 
 /// The edge being dragged.
@@ -49,34 +58,51 @@ struct Drag {
 
 /// Asks before stopping a command.
 pub struct RunningPrompt {
-    /// Done once the command may be stopped.
-    then: Then,
+    stops: Stops,
+}
+
+/// What ends with the command.
+enum Stops {
+    /// One terminal.
+    One(EntityId),
+    /// Every terminal, before what comes next.
+    All(Then),
 }
 
 impl TerminalPanel {
     pub fn new(settings: &Settings) -> Self {
         Self {
-            terminal: None,
+            terminals: Vec::new(),
+            active: 0,
             shown: false,
             height: settings.terminal_height.unwrap_or(FIRST_HEIGHT),
             drag: None,
         }
+    }
+
+    fn position(&self, id: EntityId) -> Option<usize> {
+        self.terminals.iter().position(|t| t.view.entity_id() == id)
+    }
+
+    /// The first number that no terminal has.
+    fn free_number(&self) -> usize {
+        let taken = |number: &usize| self.terminals.iter().any(|t| t.number == *number);
+        (1..).find(|number| !taken(number)).unwrap_or(1)
     }
 }
 
 impl RepoView {
     /// The terminal on screen.
     pub fn shown_terminal(&self) -> Option<&Entity<TerminalView>> {
-        let terminal = self.terminal.terminal.as_ref();
-        terminal
-            .filter(|_| self.terminal.shown)
-            .map(|(terminal, _)| terminal)
+        let panel = &self.terminal;
+        let terminal = panel.terminals.get(panel.active);
+        terminal.filter(|_| panel.shown).map(|t| &t.view)
     }
 
     /// Whether closing this repository would stop a command.
     pub fn runs_a_command(&self, cx: &App) -> bool {
-        let terminal = self.terminal.terminal.as_ref();
-        terminal.is_some_and(|(terminal, _)| terminal.read(cx).is_busy())
+        let mut terminals = self.terminal.terminals.iter();
+        terminals.any(|t| t.view.read(cx).is_busy())
     }
 
     /// Opens the panel, and its shell the first time, or closes the panel.
@@ -106,20 +132,67 @@ impl RepoView {
         if self.is_blank() {
             return;
         }
+        match self.terminal.terminals.is_empty() {
+            true => self.add_terminal(window, cx),
+            false => self.show_terminal(self.terminal.active, window, cx),
+        }
+    }
+
+    /// Opens one more terminal, after the others.
+    pub fn add_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let folder = self.path().to_owned();
-        let (terminal, _) = self.terminal.terminal.get_or_insert_with(|| {
-            let terminal = cx.new(|cx| TerminalView::new(folder, window, cx));
-            let ended = cx.subscribe(&terminal, |view, _, _: &Ended, cx| {
-                view.terminal.terminal = None;
-                view.close_terminal(cx);
-            });
-            (terminal, ended)
+        let view = cx.new(|cx| TerminalView::new(folder, window, cx));
+        let ended = cx.subscribe_in(&view, window, |view, terminal, _: &Ended, window, cx| {
+            view.remove_terminal(terminal.entity_id(), window, cx);
         });
-        let focus = terminal.read(cx).focus.clone();
+        let number = self.terminal.free_number();
+        self.terminal.terminals.push(OpenTerminal {
+            view,
+            number,
+            _ended: ended,
+        });
+        self.show_terminal(self.terminal.terminals.len() - 1, window, cx);
+    }
+
+    fn show_terminal(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.terminal.active = index;
         self.terminal.shown = true;
         self.refocus = false;
-        focus.focus(window, cx);
+        if let Some(terminal) = self.shown_terminal() {
+            let focus = terminal.read(cx).focus.clone();
+            focus.focus(window, cx);
+        }
         cx.notify();
+    }
+
+    /// Takes a terminal out, and its shell with it; the panel closes with the last one.
+    fn remove_terminal(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        let panel = &mut self.terminal;
+        let Some(index) = panel.position(id) else {
+            return;
+        };
+        let gone = panel.terminals.remove(index);
+        if index < panel.active || panel.active == panel.terminals.len() {
+            panel.active = panel.active.saturating_sub(1);
+        }
+        cx.notify();
+        if panel.terminals.is_empty() {
+            return self.close_terminal(cx);
+        }
+        // The keyboard may be elsewhere by now.
+        if panel.shown && gone.view.read(cx).focus.is_focused(window) {
+            self.show_terminal(self.terminal.active, window, cx);
+        }
+    }
+
+    /// Closes one terminal, once the user agrees when a command runs in it.
+    fn end_terminal(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        let terminal = self.terminal.position(id);
+        let terminal = terminal.map(|index| &self.terminal.terminals[index].view);
+        if terminal.is_some_and(|terminal| terminal.read(cx).is_busy()) {
+            return self.ask_stop(Stops::One(id), cx);
+        }
+        self.remove_terminal(id, window, cx);
     }
 
     fn close_terminal(&mut self, cx: &mut Context<Self>) {
@@ -130,9 +203,13 @@ impl RepoView {
         }
     }
 
-    /// Asks before stopping a command; `then` goes on once the user agrees.
-    pub(super) fn ask_stop_command(&mut self, then: Then, cx: &mut Context<Self>) {
-        self.prompt = Some(Prompt::Running(RunningPrompt { then }));
+    /// Asks before stopping the commands; `then` goes on once the user agrees.
+    pub(super) fn ask_stop_commands(&mut self, then: Then, cx: &mut Context<Self>) {
+        self.ask_stop(Stops::All(then), cx);
+    }
+
+    fn ask_stop(&mut self, stops: Stops, cx: &mut Context<Self>) {
+        self.prompt = Some(Prompt::Running(RunningPrompt { stops }));
         cx.notify();
     }
 
@@ -140,10 +217,15 @@ impl RepoView {
         let Some(Prompt::Running(prompt)) = self.prompt.take() else {
             return;
         };
-        self.terminal.terminal = None;
-        self.close_terminal(cx);
         cx.notify();
-        (prompt.then)(self, window, cx);
+        match prompt.stops {
+            Stops::One(id) => self.remove_terminal(id, window, cx),
+            Stops::All(then) => {
+                self.terminal.terminals.clear();
+                self.close_terminal(cx);
+                then(self, window, cx);
+            }
+        }
     }
 
     fn drag_terminal(&mut self, y: Pixels, window: &Window, cx: &mut Context<Self>) {
@@ -181,20 +263,73 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
         .border_t_1()
         .border_color(cx.theme().border)
         .bg(paper(cx))
-        .child(bar(view, &terminal, cx))
+        .child(bar(view, cx))
         .child(div().flex_1().min_h_0().child(terminal))
         .child(edge(view, cx))
         .children(tracker(view, cx));
     Some(panel.into_any_element())
 }
 
-fn bar(
+/// The tab of a terminal: a click shows it, and its cross ends it when it is not the only one.
+fn tab(
     view: &RepoView,
-    terminal: &Entity<TerminalView>,
+    index: usize,
+    open: &OpenTerminal,
     cx: &mut Context<RepoView>,
 ) -> impl IntoElement + use<> {
-    let name = SharedString::from(terminal.read(cx).name());
-    let radius = zoomed(skin(cx).row_radius);
+    let theme = cx.theme();
+    let (hover, muted) = (theme.list_hover, theme.muted_foreground);
+    let is_active = index == view.terminal.active;
+    let is_alone = view.terminal.terminals.len() == 1;
+    let id = open.view.entity_id();
+    let shell = open.view.read(cx).name();
+    let name = SharedString::from(match open.number {
+        1 => shell,
+        number => format!("{shell} {number}"),
+    });
+    div()
+        .id(("terminal-tab", index))
+        .test_support()
+        .aria_label(name.clone())
+        .aria_selected(is_active)
+        .h(zoomed(TAB))
+        .px(zoomed(10.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .rounded(zoomed(skin(cx).row_radius))
+        .cursor_pointer()
+        .map(|tab| match is_active {
+            true => tab.bg(theme.accent),
+            false => tab.text_color(muted).hover(move |tab| tab.bg(hover)),
+        })
+        .on_click(cx.listener(move |view, _, window, cx| view.show_terminal(index, window, cx)))
+        .child(name)
+        .when(is_active && !is_alone, |tab| {
+            tab.child(
+                div()
+                    .id("terminal-end")
+                    .test_support()
+                    .aria_label(t!("terminal.end"))
+                    .rounded_full()
+                    .text_color(muted)
+                    .hover(move |cross| cross.bg(hover))
+                    .tooltip(tip(t!("terminal.end").into_owned().into()))
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        cx.stop_propagation();
+                        view.end_terminal(id, window, cx);
+                    }))
+                    .child(Icon::new(icons::CLOSE).xsmall()),
+            )
+        })
+}
+
+fn bar(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement + use<> {
+    let terminals = view.terminal.terminals.iter().enumerate();
+    let tabs: Vec<_> = terminals
+        .map(|(index, open)| tab(view, index, open, cx))
+        .collect();
     let external = current_app(AppKind::Terminal, cx).map(|app| {
         let label = t!("file_menu.open_in", name = app.name).into_owned();
         let folder = view.path().to_owned();
@@ -213,16 +348,21 @@ fn bar(
         .text_xs()
         .child(
             div()
-                .id("terminal-tab")
-                .test_support()
-                .aria_label(name.clone())
-                .h(zoomed(TAB))
-                .px(zoomed(10.))
+                .id("terminal-tabs")
+                .min_w_0()
                 .flex()
                 .items_center()
-                .rounded(radius)
-                .bg(cx.theme().accent)
-                .child(name),
+                .gap_1()
+                .overflow_x_scroll()
+                .children(tabs),
+        )
+        .child(
+            bar_button("terminal-new", t!("terminal.new").into_owned(), cx)
+                .w(zoomed(TAB))
+                .justify_center()
+                .tooltip(tip(t!("terminal.new").into_owned().into()))
+                .on_click(cx.listener(|view, _, window, cx| view.add_terminal(window, cx)))
+                .child(Icon::new(icons::NEW_TAB).xsmall()),
         )
         .child(div().flex_1())
         .children(external)

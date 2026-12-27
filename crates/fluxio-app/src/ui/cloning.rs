@@ -243,7 +243,7 @@ impl Workspace {
                 true => {
                     view.may_leave_edit(Some(then), cx);
                 }
-                false => view.ask_stop_command(then, cx),
+                false => view.ask_stop_commands(then, cx),
             });
             return false;
         }
