@@ -7,6 +7,11 @@
 </p>
 
 <p align="center">
+  <strong><a href="https://suixz.github.io/fluxio/">Read the documentation</a></strong><br>
+  A guide with pictures, in English and <a href="https://suixz.github.io/fluxio/fr/">in French</a>
+</p>
+
+<p align="center">
   <a href="#install">Install</a> ·
   <a href="#what-it-does">What it does</a> ·
   <a href="docs/features.md">All the features</a> ·
