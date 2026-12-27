@@ -40,4 +40,12 @@ for news in site/src/content/docs/whats-new.mdx site/src/content/docs/fr/whats-n
         exit 1
     fi
 done
+
+# The guide of each older version stays online.
+while read -r _ old; do
+    if [ "$old" != "${version%.*}" ] && ! grep -qF "\"$old\":" site/versions.json; then
+        echo "site/versions.json: no commit for the guide of $old" >&2
+        exit 1
+    fi
+done < <(grep -E '^## [0-9]' site/src/content/docs/whats-new.mdx)
 echo "$version"

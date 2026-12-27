@@ -102,3 +102,14 @@ fn keeps_only_the_news_of_the_major_version_on_the_site() {
     tell("## 1.2\n\nNew.\n\n## 0.27\n\nOlder.\n");
     assert!(refusal(dir.path()).contains("only the news of 1.x stay"));
 }
+
+#[test]
+fn refuses_to_lose_the_guide_of_an_older_version() {
+    let dir = repository();
+    fs::write(news(dir.path(), ""), "## 1.2\n\nNew.\n\n## 1.1\n\nOld.\n").unwrap();
+    let versions = dir.path().join("site/versions.json");
+    fs::write(&versions, "{\n  \"1.0\": \"abc\"\n}\n").unwrap();
+    assert!(refusal(dir.path()).contains("no commit for the guide of 1.1"));
+    fs::write(&versions, "{\n  \"1.1\": \"def\"\n}\n").unwrap();
+    assert!(check(dir.path()).status.success());
+}
