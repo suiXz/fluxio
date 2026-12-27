@@ -97,6 +97,12 @@ impl GitAction {
                 mode: MergeMode::Squash,
                 message: _,
             } => vec!["merge", "--ff", "--squash", commit.as_str()],
+            // No commit is made: with an empty message, git would leave HEAD where it is.
+            GitAction::Merge {
+                commit,
+                mode: MergeMode::FastForwardOnly,
+                message: _,
+            } => vec!["merge", "--ff-only", commit.as_str()],
             GitAction::Merge {
                 commit,
                 mode,

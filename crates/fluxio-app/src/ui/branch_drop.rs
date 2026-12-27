@@ -287,7 +287,7 @@ impl RepoView {
         }
     }
 
-    fn count_only_in(&self, theirs: &CommitId, ours: &CommitId) -> usize {
+    pub(super) fn count_only_in(&self, theirs: &CommitId, ours: &CommitId) -> usize {
         self.snapshot().map_or(0, |s| s.only_in(theirs, ours).len())
     }
 

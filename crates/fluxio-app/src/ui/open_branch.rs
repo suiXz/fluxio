@@ -1,6 +1,7 @@
 //! Opening a branch: a remote one whose local branch is on another commit asks what to do.
 
-use fluxio_core::{GitRef, RefKind};
+use fluxio_core::{CommitId, GitRef, RefKind};
+use fluxio_git::actions::{GitAction, MergeMode};
 use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*};
 use rust_i18n::t;
 
@@ -15,6 +16,8 @@ use crate::model::snapshot::RefLabel;
 pub(super) struct Twins {
     pub(super) there: GitRef,
     pub(super) here: GitRef,
+    /// How many commits the local one lacks, when it has none of its own.
+    behind: Option<usize>,
 }
 
 impl RepoView {
@@ -42,7 +45,43 @@ impl RepoView {
         (here.target != there.target).then(|| Twins {
             there: there.clone(),
             here: here.clone(),
+            behind: self.steps_to(&here.target, &there.target),
         })
+    }
+
+    /// How many commits lead from one to the other; none when the first has commits of its own.
+    fn steps_to(&self, from: &CommitId, to: &CommitId) -> Option<usize> {
+        let steps = self.count_only_in(to, from);
+        (steps > 0 && self.count_only_in(from, to) == 0).then_some(steps)
+    }
+
+    /// Moves the current branch forward; git refuses if that would lose a commit or a change.
+    pub(super) fn advance(&mut self, to: CommitId, cx: &mut Context<Self>) {
+        if self.is_acting() {
+            return;
+        }
+        let action = GitAction::Merge {
+            commit: to,
+            mode: MergeMode::FastForwardOnly,
+            message: String::new(),
+        };
+        self.run_action(action, cx);
+    }
+
+    /// Checks out the local branch, then brings it where the remote one is.
+    pub(super) fn advance_twin(
+        &mut self,
+        twins: &Twins,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_acting() || self.busy_reason().is_some() {
+            return;
+        }
+        self.close_prompt(cx);
+        self.focus_center(window, cx);
+        let pick = Pick::Advance(twins.there.target.clone());
+        self.pick_on(&twins.here, pick, window, cx);
     }
 
     /// Leaves the question for the one of the reset, on the local branch.
@@ -66,14 +105,32 @@ impl RepoView {
     }
 }
 
+impl Twins {
+    /// Whether the local branch only has to move forward.
+    pub(super) fn is_behind(&self) -> bool {
+        self.behind.is_some()
+    }
+}
+
 /// Where the remote branch is, and what can be done there.
 pub(super) fn twins_text(twins: &Twins) -> impl IntoElement + use<> {
-    let text = t!(
-        "branch.twin.text",
-        there = twins.there.name,
-        sha = twins.there.target.short(),
-        name = twins.here.name
-    );
+    let (there, name) = (&twins.there.name, &twins.here.name);
+    let sha = twins.there.target.short();
+    let text = match twins.behind {
+        None => t!("branch.twin.text", there = there, sha = sha, name = name),
+        Some(1) => t!(
+            "branch.twin.behind.one",
+            there = there,
+            name = name,
+            count = 1
+        ),
+        Some(count) => t!(
+            "branch.twin.behind.other",
+            there = there,
+            name = name,
+            count = count
+        ),
+    };
     div()
         .id("prompt-text")
         .test_support()
@@ -82,9 +139,11 @@ pub(super) fn twins_text(twins: &Twins) -> impl IntoElement + use<> {
 }
 
 /// The answers about the local branch: checked out as it is, or put where the remote one is.
+/// `is_named` once a name is typed: the main answer is then the new branch.
 pub(super) fn twins_buttons(
     view: &RepoView,
     twins: &Twins,
+    is_named: bool,
     cx: &Context<RepoView>,
 ) -> Vec<AnyElement> {
     let name = &twins.here.name;
@@ -98,17 +157,27 @@ pub(super) fn twins_buttons(
             move |view: &mut RepoView, window, cx| view.checkout_twin(&kept, window, cx),
         )
     });
-    // Git resets nothing in the middle of a merge or a rebase.
+    // Git moves nothing in the middle of a merge or a rebase.
     let look = match view.busy_reason() {
         Some(_) => Look::Off,
+        None if twins.is_behind() && !is_named => Look::Main,
         None => Look::Plain,
     };
-    let reset = button(
-        "twin-reset",
-        t!("reflog.back.menu", branch = name),
-        look,
-        cx,
-        move |view: &mut RepoView, window, cx| view.reset_twin(&moved, window, cx),
-    );
-    checkout.into_iter().chain([reset]).collect()
+    let to_remote = match twins.is_behind() {
+        true => button(
+            "twin-advance",
+            t!("branch.twin.advance", name = name),
+            look,
+            cx,
+            move |view: &mut RepoView, window, cx| view.advance_twin(&moved, window, cx),
+        ),
+        false => button(
+            "twin-reset",
+            t!("reflog.back.menu", branch = name),
+            look,
+            cx,
+            move |view: &mut RepoView, window, cx| view.reset_twin(&moved, window, cx),
+        ),
+    };
+    checkout.into_iter().chain([to_remote]).collect()
 }

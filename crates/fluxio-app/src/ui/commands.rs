@@ -695,6 +695,7 @@ fn pick_name(pick: &Pick, head: &str, language: &str) -> String {
             _ => t!("selection.drop", locale = language, count = commits.len()),
         },
         Pick::ResetHere(_) => t!("reflog.back.menu", locale = language, branch = head),
+        Pick::Advance(_) => t!("branch.twin.advance", locale = language, name = head),
         Pick::EraseChanges(_) => t!("reset.stays_menu", locale = language),
         Pick::Uncommit(_) => t!("uncommit.menu", locale = language),
         Pick::Merge {

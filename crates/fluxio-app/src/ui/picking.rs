@@ -22,6 +22,8 @@ pub enum Pick {
     Uncommit(CommitId),
     /// Puts the current branch on this commit.
     ResetHere(CommitId),
+    /// Moves the current branch forward to this commit, which comes after it.
+    Advance(CommitId),
     /// Erases the uncommitted changes, on the commit of HEAD.
     EraseChanges(CommitId),
     /// Several commits, in the order git applies them.
@@ -181,6 +183,7 @@ impl RepoView {
                 let shown = id.short().to_owned();
                 return self.ask_reset(id, shown, ResetMode::Soft, window, cx);
             }
+            Pick::Advance(id) => return self.advance(id, cx),
             Pick::RebaseWith {
                 base,
                 commit,
@@ -221,6 +224,7 @@ impl RepoView {
             Pick::Merge { commit, name } => self.merge(commit, name, window, cx),
             Pick::Uncommit(_)
             | Pick::ResetHere(_)
+            | Pick::Advance(_)
             | Pick::EraseChanges(_)
             | Pick::Rebase(_)
             | Pick::RebaseWith { .. }
@@ -240,6 +244,7 @@ impl RepoView {
             Pick::Merge { .. } => t!("merge.failed"),
             Pick::Uncommit(_)
             | Pick::ResetHere(_)
+            | Pick::Advance(_)
             | Pick::EraseChanges(_)
             | Pick::Rebase(_)
             | Pick::RebaseWith { .. }

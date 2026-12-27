@@ -2072,7 +2072,7 @@ dependencies = [
 
 [[package]]
 name = "fluxio-terminal"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "alacritty_terminal",
  "portable-pty",
