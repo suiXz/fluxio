@@ -8,6 +8,7 @@ use fluxio_core::CommitId;
 use crate::actions::{Git, GitAction, GitFailure, GitProblem, check_id, check_names};
 use crate::delete_branches::{BranchAt, NotDeleted};
 use crate::discard::Discarded;
+use crate::finish_flow::FinishedFlow;
 
 /// Names are arguments: a command line only holds so many.
 const NAMES_AT_ONCE: usize = 500;
@@ -68,6 +69,8 @@ pub struct Kept {
     /// The branches deleted together, with what they followed.
     pub gone: Vec<BranchAt>,
     pub not_deleted: Vec<NotDeleted>,
+    /// What finishing a branch of GitFlow did.
+    pub flow: Option<Box<FinishedFlow>>,
     /// The files taken from a commit were already so in the last one.
     pub same: bool,
 }
@@ -101,6 +104,12 @@ impl Git {
         }
         if let GitAction::DeleteBranches { branches } = action {
             (kept.gone, kept.not_deleted) = self.delete_branches(branches, cancelled)?;
+            return Ok(kept);
+        }
+        if action.ends_flow() {
+            kept.flow = self
+                .told(action, |git| git.finish_flow(action, cancelled))?
+                .map(Box::new);
             return Ok(kept);
         }
         let resets = matches!(action, GitAction::ResetBranch { .. });

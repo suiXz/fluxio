@@ -318,7 +318,7 @@ fn is_incomplete(flow: &GitFlow) -> bool {
 }
 
 /// A line of text under the title of a window.
-fn note(text: String, cx: &App) -> impl IntoElement + use<> {
+pub(super) fn note(text: String, cx: &App) -> impl IntoElement + use<> {
     div()
         .id("prompt-text")
         .test_support()
@@ -327,7 +327,7 @@ fn note(text: String, cx: &App) -> impl IntoElement + use<> {
         .child(text)
 }
 
-fn error_line(error: String, cx: &App) -> impl IntoElement + use<> {
+pub(super) fn error_line(error: String, cx: &App) -> impl IntoElement + use<> {
     div()
         .id("flow-error")
         .test_support()
@@ -338,7 +338,11 @@ fn error_line(error: String, cx: &App) -> impl IntoElement + use<> {
 }
 
 /// Cancel, then what the window does.
-fn answers(confirm: String, ready: bool, cx: &Context<RepoView>) -> impl IntoElement + use<> {
+pub(super) fn answers(
+    confirm: String,
+    ready: bool,
+    cx: &Context<RepoView>,
+) -> impl IntoElement + use<> {
     let look = if ready { Look::Main } else { Look::Off };
     buttons([
         button(

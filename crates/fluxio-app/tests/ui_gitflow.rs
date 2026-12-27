@@ -18,6 +18,8 @@ struct Fixture {
 
 fn open(cx: &mut TestAppContext) -> Fixture {
     let (dir, demo, handle, view) = open_demo(cx);
+    git(&demo, &["config", "user.name", "Dana"]);
+    git(&demo, &["config", "user.email", "dana@example.test"]);
     cx.update(with_git);
     Fixture {
         _dir: dir,
@@ -97,6 +99,45 @@ impl Fixture {
         .unwrap();
         cx.run_until_parked();
         self.type_in(cx, "flow-start-name", name);
+    }
+
+    /// Ready to finish `branch`, on top of `develop` and with a commit of its own.
+    fn branch_to_finish(&self, cx: &mut TestAppContext, branch: &str) {
+        self.git(cx, &["branch", "develop", "main"]);
+        self.git(cx, &["switch", "-q", "-c", branch, "develop"]);
+        self.write_commit(cx, "version.txt", "1.1\n");
+        self.prepare(cx);
+        self.finish(cx, branch);
+    }
+
+    fn write_commit(&self, cx: &mut TestAppContext, file: &str, text: &str) {
+        std::fs::write(self.demo.join(file), text).unwrap();
+        git(&self.demo, &["add", file]);
+        self.git(cx, &["commit", "-q", "-m", &format!("write {file}")]);
+    }
+
+    fn finish(&self, cx: &mut TestAppContext, branch: &str) {
+        self.click(cx, ElementId::Name(format!("finish:{branch}").into()));
+    }
+
+    fn steps(&self, cx: &mut TestAppContext) -> Vec<String> {
+        let mut steps = Vec::new();
+        while self.shows(cx, ("flow-step", steps.len())) {
+            steps.push(self.label(cx, ("flow-step", steps.len())));
+        }
+        steps
+    }
+
+    /// Every title on screen, the last one first.
+    fn last_title(&self, cx: &mut TestAppContext) -> String {
+        let shown: Vec<usize> = (0..9)
+            .filter(|i| self.shows(cx, ("notification-title", *i)))
+            .collect();
+        self.label(cx, ("notification-title", *shown.last().unwrap()))
+    }
+
+    fn refs(&self) -> String {
+        git(&self.demo, &["show-ref", "--heads", "--tags"])
     }
 
     fn head(&self) -> String {
@@ -224,4 +265,129 @@ fn settings_of_another_tool_are_left_alone(cx: &mut TestAppContext) {
     }
     f.ask(cx);
     assert!(!f.shows(cx, "flow-main"));
+}
+
+#[gpui_kit::test]
+fn a_release_is_finished_and_undone(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.branch_to_finish(cx, "release/1.1");
+    let before = f.refs();
+    assert_eq!(f.label(cx, "prompt-title"), "Finish release 1.1");
+    assert_eq!(
+        f.steps(cx),
+        [
+            "Merge release/1.1 into main, no conflict",
+            "Tag v1.1 on main",
+            "Merge tag v1.1 into develop, no conflict",
+            "Delete release/1.1",
+        ]
+    );
+    f.click(cx, "prompt-confirm");
+    assert_eq!(f.last_title(cx), "Release 1.1 finished");
+    assert_eq!(f.head(), "develop");
+    assert_eq!(f.tip("v1.1^{commit}"), f.tip("main"));
+    let message = git(&f.demo, &["tag", "-l", "--format=%(contents)", "v1.1"]);
+    assert_eq!(message.trim(), "Version 1.1");
+    cx.update_window(f.handle, |_, _, cx| {
+        f.view.update(cx, |view, cx| view.undo_last(cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(f.last_title(cx), "Finish undone");
+    assert_eq!((f.refs(), f.head()), (before, "release/1.1".to_owned()));
+}
+
+#[gpui_kit::test]
+fn a_feature_is_finished_in_one_commit_and_kept(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.branch_to_finish(cx, "feature/pdf");
+    f.click(cx, "flow-squash");
+    f.click(cx, "flow-keep");
+    assert_eq!(
+        f.steps(cx),
+        ["One commit of feature/pdf on develop, no conflict"]
+    );
+    f.click(cx, "prompt-confirm");
+    assert_eq!(f.last_title(cx), "Feature pdf finished");
+    let last = git(&f.demo, &["log", "-1", "--format=%s|%P", "develop"]);
+    assert_eq!(last.trim(), format!("write version.txt|{}", f.tip("main")));
+    assert!(f.shows(cx, "ref:feature/pdf"));
+}
+
+#[gpui_kit::test]
+fn a_conflict_is_foreseen_then_told_by_the_banner(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.branch_to_finish(cx, "release/1.1");
+    f.click(cx, "prompt-cancel");
+    f.git(cx, &["switch", "-q", "develop"]);
+    f.write_commit(cx, "version.txt", "2.0\n");
+    let before = f.refs();
+    f.finish(cx, "release/1.1");
+    let foreseen = f.steps(cx).remove(2);
+    assert_eq!(foreseen, "Merge tag v1.1 into develop, 1 file in conflict");
+    f.click(cx, "prompt-confirm");
+    let text = f.label(cx, "operation-text");
+    assert!(
+        text.starts_with("Finishing release 1.1, step 3 of 4"),
+        "{text}"
+    );
+    let note = f.label(cx, "operation-note");
+    assert_eq!(note, "main is done, with its tag. develop is left.");
+    assert!(!f.shows(cx, "operation-skip"));
+    f.click(cx, "operation-abort");
+    assert_eq!(f.refs(), before);
+    assert!(!f.shows(cx, "operation"));
+}
+
+#[gpui_kit::test]
+fn a_push_refused_leaves_the_choice(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.branch_to_finish(cx, "release/1.1");
+    let origin = f.demo.parent().unwrap().join("origin.git");
+    let away = origin.with_extension("away");
+    std::fs::rename(&origin, &away).unwrap();
+    f.click(cx, "flow-push");
+    assert_eq!(f.steps(cx).last().unwrap(), "Push to origin");
+    f.click(cx, "prompt-confirm");
+    let text = f.label(cx, "operation-text");
+    assert_eq!(
+        text,
+        "Finishing release 1.1, step 5 of 5: the push has not left"
+    );
+    f.click(cx, "operation-skip");
+    assert_eq!(f.last_title(cx), "Release 1.1 finished");
+    assert!(!f.shows(cx, "operation"));
+}
+
+#[gpui_kit::test]
+fn a_late_branch_is_told_first_and_brought_up_to_date(cx: &mut TestAppContext) {
+    let f = open(cx);
+    // The server has one more commit on main than here.
+    f.git(cx, &["push", "-q", "-u", "origin", "main"]);
+    f.git(cx, &["branch", "develop", "main~1"]);
+    f.git(cx, &["switch", "-q", "-c", "hotfix/1.0.1", "main~1"]);
+    f.git(cx, &["branch", "-f", "main", "main~1"]);
+    f.write_commit(cx, "fix.txt", "fixed\n");
+    f.prepare(cx);
+    f.finish(cx, "hotfix/1.0.1");
+    assert_eq!(
+        f.label(cx, "flow-late"),
+        "main is not up to date: origin/main has 1 more commit."
+    );
+    f.click(cx, "flow-update");
+    assert_eq!(f.tip("main"), f.tip("origin/main"));
+    f.finish(cx, "hotfix/1.0.1");
+    assert!(!f.shows(cx, "flow-late") && f.shows(cx, "flow-message"));
+}
+
+#[gpui_kit::test]
+fn changed_files_wait_for_the_end_of_a_branch(cx: &mut TestAppContext) {
+    let f = open(cx);
+    f.branch_to_finish(cx, "release/1.1");
+    f.click(cx, "prompt-cancel");
+    std::fs::write(f.demo.join("version.txt"), "changed\n").unwrap();
+    f.git(cx, &["status"]);
+    f.finish(cx, "release/1.1");
+    let error = f.label(cx, "flow-error");
+    assert!(error.starts_with("Some files are changed"), "{error}");
 }

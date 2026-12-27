@@ -14,7 +14,7 @@ use super::actions::{
 };
 use super::favorites::FavoriteCommand;
 use super::file_commands::FileAction;
-use super::operation_banner::can_skip;
+use super::operation_banner::{can_skip, skip_label};
 use super::picking::{Pick, PickEntry};
 use super::ref_commands::{BranchChoice, RefAction};
 use super::repo_view::RepoView;
@@ -368,6 +368,9 @@ impl RepoView {
         ]);
         if self.flow().is_some() {
             ids.extend(FlowKind::ALL.map(RepoCommand::StartFlow));
+            let refs = self.snapshot().map_or(&[][..], |s| &s.refs).iter();
+            let ends = refs.filter(|r| self.flow_part(r).is_some());
+            ids.extend(ends.map(|r| RepoCommand::Ref(r.clone(), RefAction::Finish)));
         }
         if self.snapshot().is_some_and(|s| s.hidden_count() > 0) {
             ids.push(RepoCommand::ShowAllRefs);
@@ -465,7 +468,7 @@ impl RepoView {
         };
         match button {
             RepoCommand::Continue => t!("operation.continue", locale = language),
-            RepoCommand::Skip => t!("operation.skip", locale = language),
+            RepoCommand::Skip => skip_label(self.operation().as_ref(), language).into(),
             RepoCommand::KeepEmpty => t!("operation.keep_empty", locale = language),
             RepoCommand::Abort => t!("operation.abort", locale = language),
             RepoCommand::Resolve => t!("conflict.resolve", locale = language),

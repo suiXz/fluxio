@@ -1,6 +1,8 @@
 //! Says that a merge or a rebase waits for the user, and ends it.
 
-use fluxio_core::{ChangeArea, ChangeStatus, Operation, OperationKind, Stop};
+use fluxio_core::{
+    ChangeArea, ChangeStatus, FlowKind, FlowProgress, FlowStep, Operation, OperationKind, Stop,
+};
 use fluxio_git::actions::GitAction;
 use fluxio_git::external_tools::ToolKind;
 use gpui_kit::component::ActiveTheme;
@@ -11,6 +13,7 @@ use super::branch_actions::{Look, button};
 use super::repo_view::RepoView;
 use super::theme::skin;
 use super::zoomed;
+use crate::i18n::current_language;
 use crate::open_with::{AppKind, current_app, working_file};
 use crate::tool_choice::{current_tool, tool_name};
 
@@ -84,19 +87,85 @@ pub(super) fn operation_title(operation: &Operation) -> String {
         (OperationKind::Patch, None) => t!("operation.patch.title"),
         (OperationKind::CherryPick, _) => t!("operation.cherry_pick.title", sha = sha),
         (OperationKind::Revert, _) => t!("operation.revert.title", sha = sha),
+        (OperationKind::Flow, _) => {
+            return operation.flow.as_ref().map_or_else(String::new, flow_title);
+        }
     }
     .into_owned()
+}
+
+/// Which branch is being finished, and at which step.
+fn flow_title(flow: &FlowProgress) -> String {
+    let (name, (step, total)) = (&flow.name, flow.step);
+    match flow.kind {
+        FlowKind::Feature => t!(
+            "flow.banner.feature",
+            name = name,
+            step = step,
+            total = total
+        ),
+        FlowKind::Release => t!(
+            "flow.banner.release",
+            name = name,
+            step = step,
+            total = total
+        ),
+        FlowKind::Hotfix => t!(
+            "flow.banner.hotfix",
+            name = name,
+            step = step,
+            total = total
+        ),
+    }
+    .into_owned()
+}
+
+/// Whether only the push of a finished branch is left: it can end without it.
+fn is_at_push(operation: &Operation) -> bool {
+    let flow = operation.flow.as_ref();
+    flow.is_some_and(|flow| flow.at == FlowStep::Push)
+}
+
+/// The end of a branch that waits between two steps: why, and what can be done.
+fn flow_stop(operation: &Operation) -> Option<(String, String)> {
+    let what = flow_title(operation.flow.as_ref()?);
+    operation.stopped.as_ref()?;
+    let (state, note) = match is_at_push(operation) {
+        true => (t!("flow.banner.not_sent"), t!("flow.banner.not_sent_note")),
+        false => (t!("flow.banner.waiting"), t!("flow.banner.waiting_note")),
+    };
+    let text = t!("operation.summary", what = what, state = state);
+    Some((text.into_owned(), note.into_owned()))
+}
+
+/// What is done already when the second merge meets a conflict.
+fn flow_note(operation: &Operation) -> Option<String> {
+    let flow = operation.flow.as_ref()?;
+    let (Some(joined), FlowStep::Merge(into)) = (&flow.joined, &flow.at) else {
+        return None;
+    };
+    Some(t!("flow.banner.joined", name = joined, into = into).into_owned())
 }
 
 /// Whether the commit can be left out; an edit stop would lose the changes made to it.
 pub(super) fn can_skip(operation: &Operation, conflicts: usize) -> bool {
     match (&operation.stopped, operation.kind) {
+        (_, OperationKind::Flow) => is_at_push(operation) && operation.stopped.is_some(),
         (Some(Stop::Edit(_)), _) if conflicts == 0 => false,
         (Some(Stop::Between | Stop::Blocked(_)), _) => false,
         (_, OperationKind::Rebase | OperationKind::CherryPick | OperationKind::Patch) => true,
         (_, OperationKind::Revert) => operation.series.is_some(),
         (_, OperationKind::Merge | OperationKind::Squash) => false,
     }
+}
+
+/// What leaving out the current step is called.
+pub(super) fn skip_label(operation: Option<&Operation>, language: &str) -> String {
+    match operation.is_some_and(is_at_push) {
+        true => t!("flow.banner.skip", locale = language),
+        false => t!("operation.skip", locale = language),
+    }
+    .into_owned()
 }
 
 impl RepoView {
@@ -202,13 +271,18 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
     }
     let empty = view.is_empty_pick(&operation, conflicts);
     let stop = edit_stop(view, &operation).filter(|_| conflicts == 0);
-    let stop = stop.or_else(|| series_stop(view, &operation));
+    let stop = stop
+        .or_else(|| flow_stop(&operation))
+        .or_else(|| series_stop(view, &operation));
     let text = SharedString::from(match &stop {
         Some((text, _)) => text.clone(),
         None => summary(view, &operation, conflicts, empty),
     });
     let note = stop.map(|(_, note)| note);
-    let note = note.or_else(|| series_note(&operation)).map(|note| {
+    let note = note
+        .or_else(|| flow_note(&operation))
+        .or_else(|| series_note(&operation));
+    let note = note.map(|note| {
         div()
             .id("operation-note")
             .test_support()
@@ -270,7 +344,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
         )
     });
     let skip = skips.then(|| {
-        let text = t!("operation.skip");
+        let text = skip_label(Some(&operation), current_language().code());
         button(
             "operation-skip",
             text,

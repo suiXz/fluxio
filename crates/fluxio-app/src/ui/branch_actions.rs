@@ -25,6 +25,7 @@ use super::branch_picks::{self, DeletePrompt};
 use super::commit_form::CommitPush;
 use super::discarding::{self, DiscardedPrompt};
 use super::file_picks::StashFiles;
+use super::finish_prompt::{FinishPrompt, finish_card};
 use super::folders_prompt::{FoldersPrompt, folders_card};
 use super::gitflow::{FlowPrompt, StartPrompt, flow_card, start_card};
 use super::hook_cards::{self, HookOutput, late_title, refusal_title, stopped_message};
@@ -76,6 +77,7 @@ pub enum Prompt {
     Upstream(UpstreamPrompt),
     Flow(FlowPrompt),
     StartFlow(StartPrompt),
+    Finish(FinishPrompt),
     Track(TrackPrompt),
     Patterns(PatternsPrompt),
     Discarded(DiscardedPrompt),
@@ -170,7 +172,7 @@ enum Purpose {
 /// What git gave when an action went well.
 enum Outcome {
     Pushed(PushReport),
-    Done(Kept),
+    Done(Box<Kept>),
 }
 
 /// The first commits, one per line, then how many others there are.
@@ -196,6 +198,8 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Delete { branch, .. } => t!("branch.failed.delete", name = branch),
         GitAction::SetUpstream { .. } => t!("upstream.failed"),
         GitAction::PrepareFlow { .. } => t!("flow.failed.prepare"),
+        GitAction::FinishFlow(_) => t!("flow.failed.finish"),
+        GitAction::UndoFlow(_) => t!("undo.failed"),
         GitAction::DeleteRemoteBranch { name, remote, .. } => {
             t!("branch.failed.delete", name = format!("{remote}/{name}"))
         }
@@ -552,6 +556,7 @@ impl RepoView {
             Prompt::Upstream(prompt) => self.prompted_upstream(prompt),
             Prompt::Flow(prompt) => self.prompted_flow(prompt, cx),
             Prompt::StartFlow(prompt) => self.prompted_start(prompt, cx),
+            Prompt::Finish(prompt) => self.prompted_finish(prompt, cx),
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
             Prompt::Worktree(prompt) => self.prompted_worktree(prompt, cx),
             Prompt::Submodule(prompt) => self.prompted_submodule(prompt, cx),
@@ -812,7 +817,9 @@ impl RepoView {
                             }
                             match is_reported(&action) {
                                 true => git.push_report(&action, &stop).map(Outcome::Pushed),
-                                false => git.run_keeping(&action, &stop).map(Outcome::Done),
+                                false => git
+                                    .run_keeping(&action, &stop)
+                                    .map(|kept| Outcome::Done(Box::new(kept))),
                             }
                         });
                     let result = ask_card::follow(work, &this, reason, |_, (), _| {}, cx);
@@ -874,7 +881,7 @@ impl RepoView {
                         }
                         view.note_taken(&asked);
                         if let Outcome::Done(kept) = outcome {
-                            view.keep_for_undo(&asked, kept);
+                            view.keep_for_undo(&asked, *kept);
                         }
                         if let GitAction::Commit { message } | GitAction::Amend { message, .. } =
                             &asked
@@ -1211,7 +1218,7 @@ pub(super) fn render_prompt(
 ) -> Option<AnyElement> {
     let prompt = view.prompt.as_ref()?;
     // A confirmation takes the keyboard when it is first shown.
-    if matches!(
+    let needs_keyboard = matches!(
         prompt,
         Prompt::Confirm(_)
             | Prompt::Reset(_)
@@ -1222,15 +1229,14 @@ pub(super) fn render_prompt(
             | Prompt::Discarded(_)
             | Prompt::HookOutput(_)
             | Prompt::Folders(_)
-    ) && !view.is_asking()
-        && !view.prompt_focus.is_focused(window)
-    {
+    ) || matches!(prompt, Prompt::Finish(prompt) if !prompt.is_typed());
+    if needs_keyboard && !view.is_asking() && !view.prompt_focus.is_focused(window) {
         view.prompt_focus.focus(window, cx);
     }
     let width = match prompt {
         Prompt::Confirm(confirm) if confirm.other.is_some() => WIDE_CARD,
         Prompt::Name(prompt) if prompt.twins().is_some() => WIDE_CARD,
-        Prompt::Discarded(_) | Prompt::HookOutput(_) => WIDE_CARD,
+        Prompt::Discarded(_) | Prompt::HookOutput(_) | Prompt::Finish(_) => WIDE_CARD,
         _ => CARD_WIDTH,
     };
     let theme = cx.theme();
@@ -1268,7 +1274,8 @@ pub(super) fn render_prompt(
                     )
                 );
                 let typed = typed
-                    || matches!(&view.prompt, Some(Prompt::Patterns(prompt)) if prompt.is_typed());
+                    || matches!(&view.prompt, Some(Prompt::Patterns(prompt)) if prompt.is_typed())
+                    || matches!(&view.prompt, Some(Prompt::Finish(prompt)) if prompt.is_typed());
                 let erases = match &view.prompt {
                     Some(Prompt::Reset(prompt)) => prompt.erases(),
                     Some(Prompt::Folders(prompt)) => prompt.erases(),
@@ -1291,6 +1298,7 @@ pub(super) fn render_prompt(
         Prompt::Upstream(prompt) => upstream_card(view, prompt, card, cx).into_any_element(),
         Prompt::Flow(prompt) => flow_card(view, prompt, card, cx).into_any_element(),
         Prompt::StartFlow(prompt) => start_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Finish(prompt) => finish_card(view, prompt, card, cx),
         Prompt::Track(prompt) => track_card(view, prompt, card, cx).into_any_element(),
         Prompt::Discarded(prompt) => {
             discarding::discarded_card(prompt, card, cx).into_any_element()

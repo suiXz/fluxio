@@ -12,6 +12,7 @@ mod diff;
 pub mod discard;
 pub mod external_tools;
 mod files;
+pub mod finish_flow;
 mod foresee;
 pub mod gitflow;
 mod history;

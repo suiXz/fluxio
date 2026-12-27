@@ -68,7 +68,7 @@ impl Git {
 
     /// The large files that a push of `branch` is about to leave here: Git LFS adds its hook by
     /// itself, but not over the one of the user, and says nothing of it.
-    pub(super) fn large_files_forgotten(&self, branch: &str, remote: &str) -> Option<GitProblem> {
+    pub(crate) fn large_files_forgotten(&self, branch: &str, remote: &str) -> Option<GitProblem> {
         self.env.left_out.as_ref()?;
         let hook = self.push_hook()?;
         if calls_lfs(&std::fs::read_to_string(&hook).ok()?) {
@@ -84,7 +84,7 @@ impl Git {
     }
 
     /// Sends what the hook of a push, passed over, would have sent: git says nothing of it.
-    pub(super) fn send_like_hook(
+    pub(crate) fn send_like_hook(
         &self,
         branch: &str,
         remote: &str,
@@ -101,7 +101,7 @@ impl Git {
     }
 
     /// Keeps what the push left here, unless its hook called Git LFS in a way of its own.
-    pub(super) fn tell_not_sent(&self, forgotten: Option<GitProblem>) {
+    pub(crate) fn tell_not_sent(&self, forgotten: Option<GitProblem>) {
         let progress = self.env.lfs_progress.as_ref();
         let sent = progress.and_then(|file| std::fs::read_to_string(file).ok());
         let is_sent = sent.is_some_and(|lines| lines.starts_with("upload "));

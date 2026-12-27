@@ -142,8 +142,12 @@ fn read_whole(only: CommitId, window: &Window, cx: &mut Context<RepoView>) -> Ta
             return;
         };
         let _ = this.update_in(cx, |view, window, cx| {
-            if let Some(Prompt::Name(prompt)) = &view.prompt
-                && let Some(squash) = &prompt.squash
+            let squash = match &view.prompt {
+                Some(Prompt::Name(prompt)) => prompt.squash.as_ref(),
+                Some(Prompt::Finish(prompt)) => prompt.squash.as_ref(),
+                _ => None,
+            };
+            if let Some(squash) = squash
                 && squash.body.read(cx).value().is_empty()
             {
                 let whole = Draft::from_message(&details.message);

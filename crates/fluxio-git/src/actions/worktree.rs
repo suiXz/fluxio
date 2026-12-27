@@ -90,6 +90,20 @@ impl Git {
     }
 
     /// The worktrees as git lists them.
+    /// Refuses a branch that another worktree has checked out: git could not move it here.
+    pub(crate) fn check_not_elsewhere(&self, branches: &[&str]) -> Result<(), GitFailure> {
+        let here = self.read(&["rev-parse", "--show-toplevel"]);
+        let here = PathBuf::from(here.unwrap_or_default());
+        let listed = self.listed_worktrees();
+        let mut others = listed.iter().filter(|w| !same_folder(&w.path, &here));
+        let holds =
+            |branch: &Option<String>| branch.as_deref().is_some_and(|b| branches.contains(&b));
+        match others.find(|worktree| holds(&worktree.branch)) {
+            Some(other) => Err(GitProblem::BranchInOtherWorktree(other.path.clone()).into()),
+            None => Ok(()),
+        }
+    }
+
     fn listed_worktrees(&self) -> Vec<ListedWorktree> {
         let said = self.read(&["worktree", "list", "--porcelain", "-z"]);
         parse_worktree_list(&said.unwrap_or_default())

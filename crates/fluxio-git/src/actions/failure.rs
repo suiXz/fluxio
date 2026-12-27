@@ -94,6 +94,10 @@ pub enum GitProblem {
     NotForMergeTool,
     /// There is no such branch, here or on a remote.
     NoBranch(String),
+    /// Changed files keep a branch of GitFlow from being finished.
+    ChangesFirst,
+    /// Commits were made since a branch was finished: nothing goes back.
+    FlowMoved,
     /// The branch to pull is not the current one any more.
     OtherBranch,
     /// Both the branch and the one it follows have commits of their own.

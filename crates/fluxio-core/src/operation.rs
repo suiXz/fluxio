@@ -1,4 +1,5 @@
 use crate::commit::CommitId;
+use crate::gitflow::FlowProgress;
 
 /// What git stopped in the middle of, for the user to resolve conflicts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,6 +12,8 @@ pub enum OperationKind {
     Revert,
     /// The commits of a patch, made one after the other.
     Patch,
+    /// The end of a branch of GitFlow, which takes several merges.
+    Flow,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +28,8 @@ pub struct Operation {
     pub series: Option<Series>,
     /// Why git stopped, when it is not for a conflict.
     pub stopped: Option<Stop>,
+    /// For the end of a branch of GitFlow: the step it is on.
+    pub flow: Option<FlowProgress>,
 }
 
 /// Commits around the one a series of cherry-picks or reverts is on.
@@ -41,7 +46,8 @@ pub struct Series {
 pub enum Stop {
     /// A rebase stopped on this commit for the user to change it.
     Edit(CommitId),
-    /// A series waits between two commits: the user made the last one by hand.
+    /// A series waits between two commits: the user made the last one by hand. Or the end of a
+    /// branch waits between two of its steps.
     Between,
     /// A series could not apply this commit, for a changed file in the way. Git would pass over
     /// it without a word when asked to go on.

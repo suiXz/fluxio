@@ -31,7 +31,7 @@ fn chosen(git_dir: &Path) -> Option<String> {
 
 impl Git {
     /// Gathers what `commit` brings, then commits it with `message`.
-    pub(super) fn squash(
+    pub(crate) fn squash(
         &self,
         action: &GitAction,
         commit: &CommitId,
@@ -63,7 +63,7 @@ impl Git {
     }
 
     /// Commits the changes gathered, with the message chosen when they were.
-    pub(super) fn end_squash(&self, cancelled: &AtomicBool) -> Result<(), GitFailure> {
+    pub(crate) fn end_squash(&self, cancelled: &AtomicBool) -> Result<(), GitFailure> {
         let git_dir = self.git_dir();
         let message = git_dir.as_deref().and_then(chosen);
         let mut command = self.command();
@@ -82,7 +82,7 @@ impl Git {
     }
 
     /// Puts everything back as it was before the changes were gathered.
-    pub(super) fn abort_squash(&self, cancelled: &AtomicBool) -> Result<(), GitFailure> {
+    pub(crate) fn abort_squash(&self, cancelled: &AtomicBool) -> Result<(), GitFailure> {
         let abort = GitAction::Abort(OperationKind::Squash);
         self.launch(self.command().args(abort.args()), None, cancelled)?;
         if let Some(git_dir) = self.git_dir() {
@@ -101,7 +101,7 @@ impl Git {
         self.read(&["diff", "--cached", "--quiet"]).is_none()
     }
 
-    fn git_dir(&self) -> Option<PathBuf> {
+    pub(crate) fn git_dir(&self) -> Option<PathBuf> {
         Some(PathBuf::from(
             self.read(&["rev-parse", "--absolute-git-dir"])?,
         ))

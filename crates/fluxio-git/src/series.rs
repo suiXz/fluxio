@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 use fluxio_core::{CommitId, OperationKind, Series, Stop};
 
 use crate::actions::{Git, GitAction, GitFailure, GitProblem};
+use crate::finish_flow;
 
 /// Commits looked at to count the ones already made.
 const MAX_DONE: usize = 10_000;
@@ -163,6 +164,19 @@ impl Git {
     /// What git has begun and not ended.
     pub(crate) fn under_way(&self) -> Option<OperationKind> {
         let folder = PathBuf::from(self.read(&["rev-parse", "--absolute-git-dir"])?);
+        let kind = self.started_by_git(&folder);
+        let is_ours = matches!(
+            kind,
+            None | Some(OperationKind::Merge | OperationKind::Squash)
+        );
+        match is_ours && finish_flow::is_waiting(&folder) {
+            true => Some(OperationKind::Flow),
+            false => kind,
+        }
+    }
+
+    /// The same without the end of a branch of GitFlow, which git knows nothing of.
+    pub(crate) fn started_by_git(&self, folder: &Path) -> Option<OperationKind> {
         [
             ("rebase-merge", OperationKind::Rebase),
             ("rebase-apply/applying", OperationKind::Patch),
@@ -174,7 +188,7 @@ impl Git {
         .into_iter()
         .find(|(name, _)| folder.join(name).symlink_metadata().is_ok())
         .map(|(_, kind)| kind)
-        .or_else(|| self.is_squashing(&folder).then_some(OperationKind::Squash))
+        .or_else(|| self.is_squashing(folder).then_some(OperationKind::Squash))
     }
 
     fn git_path(&self, name: &str) -> Option<PathBuf> {

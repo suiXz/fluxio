@@ -38,6 +38,7 @@ pub mod file_history;
 mod file_picks;
 mod file_tree;
 mod file_versions;
+pub mod finish_prompt;
 pub mod folders_prompt;
 mod form;
 pub mod gitflow;
