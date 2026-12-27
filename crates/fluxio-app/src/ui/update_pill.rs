@@ -1,5 +1,5 @@
-//! What says that a version is there without asking anything: a pill beside the tabs, and a message
-//! once it is installed.
+//! What says that a version is there without stopping the work: a pill beside the tabs, and a message
+//! in a corner, to restart once it is ready and to tell that it is installed.
 
 use fluxio_update::Version;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
@@ -16,7 +16,7 @@ use super::{icons, shell, zoomed};
 use crate::updates::{Step, last_check_text, page_of, updates};
 
 const HEIGHT: f32 = 26.0;
-const WIDTH: f32 = 300.0;
+const WIDTH: f32 = 340.0;
 
 /// Shown as long as there is a version to install.
 pub(super) fn pill(cx: &Context<Workspace>) -> Option<AnyElement> {
@@ -63,10 +63,48 @@ pub(super) fn pill(cx: &Context<Workspace>) -> Option<AnyElement> {
     Some(pill.into_any_element())
 }
 
-/// Says once that Fluxio has changed, with the way to what is new.
-pub(super) fn installed(cx: &Context<Workspace>) -> Option<AnyElement> {
-    let version = updates(cx)?.read(cx).installed()?;
-    let title = SharedString::from(t!("update.installed.title", version = version));
+/// Asks to restart once a version is ready, or says once that Fluxio has changed.
+pub(super) fn message(cx: &Context<Workspace>) -> Option<AnyElement> {
+    let updates = updates(cx)?.read(cx);
+    match updates.asks() {
+        Some(version) => Some(ask(version, cx)),
+        None => updates.installed().map(|version| installed(version, cx)),
+    }
+}
+
+/// Restart now, or later? It waits for an answer, without stopping the work.
+fn ask(version: Version, cx: &Context<Workspace>) -> AnyElement {
+    let later = button(
+        "update-ask-later",
+        t!("update.later"),
+        Look::Plain,
+        cx,
+        |_: &mut Workspace, _, cx| {
+            if let Some(updates) = updates(cx) {
+                updates.update(cx, |updates, cx| updates.stop_asking(cx));
+            }
+        },
+    );
+    let restart = button(
+        "update-ask-restart",
+        t!("update.ready.restart"),
+        Look::Main,
+        cx,
+        Workspace::restart_for_update,
+    );
+    let title = t!("update.ready.title", version = version);
+    let text = t!("update.ready.text");
+    card(
+        "update-ask",
+        title.into(),
+        text.into(),
+        [later, restart],
+        cx,
+    )
+}
+
+/// With the way to what is new.
+fn installed(version: Version, cx: &Context<Workspace>) -> AnyElement {
     let news = button(
         "update-installed-news",
         t!("update.news"),
@@ -84,9 +122,27 @@ pub(super) fn installed(cx: &Context<Workspace>) -> Option<AnyElement> {
         cx,
         |_: &mut Workspace, _, cx| forget(cx),
     );
+    let title = t!("update.installed.title", version = version);
+    let text = t!("update.installed.text");
+    card(
+        "update-installed",
+        title.into(),
+        text.into(),
+        [close, news],
+        cx,
+    )
+}
+
+fn card(
+    id: &'static str,
+    title: SharedString,
+    text: SharedString,
+    choices: [AnyElement; 2],
+    cx: &App,
+) -> AnyElement {
     let theme = cx.theme();
-    let card = div()
-        .id("update-installed")
+    div()
+        .id(id)
         .test_support()
         .aria_label(title.clone())
         .absolute()
@@ -105,13 +161,9 @@ pub(super) fn installed(cx: &Context<Workspace>) -> Option<AnyElement> {
         .text_sm()
         .occlude()
         .child(div().font_weight(FontWeight::MEDIUM).child(title))
-        .child(
-            div()
-                .text_color(theme.muted_foreground)
-                .child(t!("update.installed.text").into_owned()),
-        )
-        .child(buttons([close, news]));
-    Some(card.into_any_element())
+        .child(div().text_color(theme.muted_foreground).child(text))
+        .child(buttons(choices))
+        .into_any_element()
 }
 
 fn forget(cx: &mut App) {

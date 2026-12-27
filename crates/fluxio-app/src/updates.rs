@@ -126,6 +126,8 @@ pub enum Step {
 pub struct Updates {
     place: Place,
     step: Step,
+    /// A version has just become ready, and the user has not said when to restart.
+    asks: bool,
     /// Fluxio opens again once it has quit.
     reopens: bool,
     stop: Arc<AtomicBool>,
@@ -148,13 +150,23 @@ pub fn last_check_text(cx: &App) -> Option<String> {
     Some(t!("update.last_check", ago = ago).into_owned())
 }
 
+/// Before this version, `Tell` was the choice at first, and it is in the settings of everyone.
+const AUTOMATIC_SINCE: Version = Version(1, 1, 0);
+
 /// Remembers the version that runs, and says whether it has just taken the place of an older one.
 fn first_run(now: Version, cx: &mut App) -> bool {
-    let mut last = None;
-    let change = |settings: &mut Settings| last = settings.last_version.replace(now.to_string());
+    let mut is_new = false;
+    let change = |settings: &mut Settings| {
+        let last = settings.last_version.replace(now.to_string());
+        let last = last.and_then(|last| last.parse::<Version>().ok());
+        is_new = last.is_some_and(|last| last < now);
+        let was_told = last.is_some_and(|last| last < AUTOMATIC_SINCE);
+        if was_told && now >= AUTOMATIC_SINCE && settings.updates == UpdateMode::Tell {
+            settings.updates = UpdateMode::default();
+        }
+    };
     change_settings(&settings_dir(cx), change, cx);
-    let last = last.and_then(|last| last.parse::<Version>().ok());
-    last.is_some_and(|last| last < now)
+    is_new
 }
 
 struct Current(Entity<Updates>);
@@ -211,6 +223,7 @@ impl Updates {
             _daily: daily,
             place,
             step: Step::Idle,
+            asks: false,
             reopens: false,
             stop: Arc::default(),
             search: None,
@@ -234,7 +247,19 @@ impl Updates {
         }
     }
 
+    /// The version to ask about: restart now, or later?
+    pub fn asks(&self) -> Option<Version> {
+        self.ready().filter(|_| self.asks)
+    }
+
+    /// The question is not asked again; the version is installed when Fluxio quits.
+    pub fn stop_asking(&mut self, cx: &mut Context<Self>) {
+        self.asks = false;
+        cx.notify();
+    }
+
     fn go(&mut self, step: Step, cx: &mut Context<Self>) {
+        self.asks = matches!(step, Step::Ready(..));
         self.step = step;
         cx.notify();
     }
@@ -251,12 +276,9 @@ impl Updates {
         let found = self.find(source, cx);
         self.search = Some(cx.spawn(async move |this, cx| {
             let found = found.await;
-            let _ = this.update(cx, |updates, cx| {
-                if found.is_ok() {
-                    remember_search(cx);
-                }
-                let step = found.unwrap_or_else(|error| Step::Failed(error.into(), None));
-                updates.go(step, cx);
+            let _ = this.update(cx, |updates, cx| match found {
+                Ok(found) => updates.found(found, cx),
+                Err(error) => updates.go(Step::Failed(error.into(), None), cx),
             });
         }));
     }
@@ -288,21 +310,25 @@ impl Updates {
         }));
     }
 
-    /// Nobody asked for this version: it is told, or received when the user wants all of them.
+    /// Nobody asked for this version: one that the user skipped is not told.
     fn found_alone(&mut self, found: Step, cx: &mut Context<Self>) {
-        remember_search(cx);
-        let settings = Settings::load(&settings_dir(cx));
-        let is_skipped = |release: &Release| {
-            settings.update_skipped.as_deref() == Some(&release.version.to_string())
-        };
-        match &found {
-            Step::Found(release, _) if !is_skipped(release) => {
-                self.go(found, cx);
-                if settings.updates == UpdateMode::Automatic {
-                    self.download(cx);
-                }
+        match is_skipped(&found, cx) {
+            true => {
+                remember_search(cx);
+                self.go(Step::Idle, cx);
             }
-            _ => self.go(Step::Idle, cx),
+            false => self.found(found, cx),
+        }
+    }
+
+    /// Tells what was found, and receives it when the user wants all the versions.
+    fn found(&mut self, found: Step, cx: &mut Context<Self>) {
+        remember_search(cx);
+        let is_wanted = Settings::load(&settings_dir(cx)).updates == UpdateMode::Automatic
+            && !is_skipped(&found, cx);
+        self.go(found, cx);
+        if is_wanted {
+            self.download(cx);
         }
     }
 
@@ -456,6 +482,14 @@ impl Updates {
         if let Step::Ready(_, ready) = &self.step {
             let _ = ready.install(self.reopens);
         }
+    }
+}
+
+fn is_skipped(found: &Step, cx: &App) -> bool {
+    let skipped = Settings::load(&settings_dir(cx)).update_skipped;
+    match found {
+        Step::Found(release, _) => skipped == Some(release.version.to_string()),
+        _ => false,
     }
 }
 

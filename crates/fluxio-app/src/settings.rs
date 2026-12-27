@@ -175,10 +175,10 @@ impl Default for Settings {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum UpdateMode {
-    /// Looks once a day, and installs what it finds.
+    /// Looks once a day, receives what it finds, and asks to restart.
+    #[default]
     Automatic,
     /// Looks once a day, and tells.
-    #[default]
     Tell,
     /// Never connects by itself.
     Manual,

@@ -100,16 +100,16 @@ update, or a reset of the PC. **We do not advise doing that only for Fluxio.**
 
 ## New versions
 
-Fluxio looks for a new version on GitHub once a day, without sending anything about you, and tells you at the
-right of the tabs. Nothing is installed without your click. The new version takes the place of the old one when
-you quit, and your tabs and settings stay.
+Fluxio looks for a new version on GitHub once a day, without sending anything about you. It downloads it in the
+background, then asks whether to restart. If you choose *Later*, the new version takes the place of the old one
+when you quit. Your tabs and settings stay.
 
 *Settings › General* gives the choice:
 
 | Choice | What Fluxio does |
 |---|---|
-| *Automatic* | Downloads the new version in the background, and installs it when you quit |
-| *Notify Me* (at first) | Tells you, and waits for your click |
+| *Automatic* (at first) | Downloads the new version in the background, then asks to restart |
+| *Notify Me* | Tells you, and downloads nothing before your click |
 | *On Demand* | Never connects by itself |
 
 *Check for Updates…* in the menu looks at once.
