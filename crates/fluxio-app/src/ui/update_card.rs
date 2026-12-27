@@ -79,11 +79,25 @@ fn show_in(window: AnyWindowHandle, workspace: &Entity<Workspace>, cx: &mut App)
 
 impl Workspace {
     pub fn show_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(updates) = updates(cx) else {
-            return;
-        };
+        self.open_update_card(window, cx);
+    }
+
+    /// Restarts for the version that is ready; the card opens only if git works somewhere.
+    pub(super) fn restart_for_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(card) = self.open_update_card(window, cx) {
+            // Looking for git at work reads this workspace.
+            cx.defer(move |cx| card.update(cx, |card, cx| card.restart(cx)));
+        }
+    }
+
+    fn open_update_card(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<UpdateCard>> {
+        let updates = updates(cx)?;
         if self.setup.is_some() || self.dialog.is_some() {
-            return;
+            return None;
         }
         let card = cx.new(|cx| UpdateCard::new(updates, window, cx));
         let closed = cx.subscribe_in(&card, window, |workspace, _, _: &Closed, window, cx| {
@@ -92,8 +106,9 @@ impl Workspace {
             cx.notify();
         });
         self.palette = None;
-        self.dialog = Some((card.into(), closed));
+        self.dialog = Some((card.clone().into(), closed));
         cx.notify();
+        Some(card)
     }
 }
 
@@ -134,8 +149,10 @@ impl UpdateCard {
 
     /// Leaves the card; a download goes on.
     fn close(&mut self, cx: &mut Context<Self>) {
-        self.updates
-            .update(cx, |updates, cx| updates.stop_search(cx));
+        self.updates.update(cx, |updates, cx| {
+            updates.stop_search(cx);
+            updates.stop_asking(cx);
+        });
         cx.emit(Closed);
     }
 
@@ -313,7 +330,7 @@ impl UpdateCard {
     }
 
     fn ready_page(&self, release: &Release, cx: &Context<Self>) -> Page {
-        let on_quit = Self::close_button(t!("update.ready.on_quit"), cx);
+        let later = Self::close_button(t!("update.later"), cx);
         let Some(name) = &self.busy else {
             let now = Self::button(
                 "update-restart",
@@ -326,7 +343,7 @@ impl UpdateCard {
                 title: t!("update.ready.title", version = release.version).into(),
                 text: t!("update.ready.text").into(),
                 body: None,
-                buttons: vec![on_quit, now],
+                buttons: vec![later, now],
             };
         };
         let look = match self.waiting.is_some() {
@@ -344,7 +361,7 @@ impl UpdateCard {
             title: t!("update.busy.title").into(),
             text: t!("update.busy.text", name = name).into(),
             body: None,
-            buttons: vec![on_quit, wait],
+            buttons: vec![later, wait],
         }
     }
 

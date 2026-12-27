@@ -36,11 +36,20 @@ fn app_image(dir: &tempfile::TempDir) -> PathBuf {
     dir.path().join("Fluxio-1.0.0.AppImage")
 }
 
+/// Where each step waits for a click.
 fn open(cx: &mut TestAppContext, installed: bool) -> Fixture {
+    open_with(cx, installed, UpdateMode::Tell)
+}
+
+fn open_with(cx: &mut TestAppContext, installed: bool, updates: UpdateMode) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(app_image(&dir), "old").unwrap();
     let settings = dir.path().join("settings");
-    Settings::default().save(&settings).unwrap();
+    let chosen = Settings {
+        updates,
+        ..Settings::default()
+    };
+    chosen.save(&settings).unwrap();
     let server = FileServer::start();
     let key = PrivateKey::read(&PrivateKey::make().unwrap()).unwrap();
     let source = Source::new(server.address(), PublicKey::read(&key.public()).unwrap());
@@ -173,6 +182,7 @@ fn a_new_version_is_told_then_installed_when_fluxio_quits(cx: &mut TestAppContex
     );
     f.click(cx, "update-close");
     assert_eq!(f.title(cx), None);
+    assert_eq!(f.label(cx, "update-ask"), None, "the card has asked");
     assert!(f.installed().contains(&"Fluxio-1.0.0.AppImage".into()));
 
     cx.quit();
@@ -315,15 +325,17 @@ fn a_restart_waits_for_git(cx: &mut TestAppContext) {
         });
     });
     cx.run_until_parked();
-    f.check(cx);
-    f.click(cx, "update-start");
+    // As when Fluxio asks by itself: the card opens only to say that git works.
+    f.change_settings(|settings| settings.updates = UpdateMode::Automatic);
+    look_again(cx);
     f.in_window(cx, |window, cx| {
         let view = f.workspace.read(cx).active_repo().unwrap().clone();
         view.update(cx, |view, cx| {
             view.run_action(GitAction::PruneWorktrees, cx)
         });
-        window.click("update-restart", cx);
+        window.click("update-ask-restart", cx);
     });
+    cx.run_until_parked();
     assert_eq!(f.title(cx).unwrap(), "Git is still working");
     let reopens = |cx: &mut TestAppContext| cx.update(|cx| updates(cx).unwrap().read(cx).reopens());
     assert!(!reopens(cx));
@@ -336,7 +348,6 @@ fn a_restart_waits_for_git(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn fluxio_looks_once_a_day_and_only_tells(cx: &mut TestAppContext) {
     let f = open(cx, true);
-    assert_eq!(f.settings().updates, UpdateMode::Tell);
     wait(cx, 30);
     assert_eq!(f.server.asked(), [NEWS]);
     assert_eq!(f.title(cx), None, "no card opens by itself");
@@ -353,10 +364,28 @@ fn fluxio_looks_once_a_day_and_only_tells(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn an_automatic_update_waits_for_the_end_of_fluxio(cx: &mut TestAppContext) {
-    let f = open(cx, true);
-    f.change_settings(|settings| settings.updates = UpdateMode::Automatic);
+fn a_version_comes_by_itself_then_fluxio_asks_to_restart(cx: &mut TestAppContext) {
+    let f = open_with(cx, true, UpdateMode::default());
+    assert_eq!(f.settings().updates, UpdateMode::Automatic);
     wait(cx, 30);
+    assert_eq!(f.title(cx), None, "the question does not stop the work");
+    assert_eq!(f.label(cx, "update-ask").unwrap(), "Fluxio 1.1.0 is ready");
+    let reopens = |cx: &mut TestAppContext| cx.update(|cx| updates(cx).unwrap().read(cx).reopens());
+    assert!(!reopens(cx));
+    f.click(cx, "update-ask-restart");
+    assert!(reopens(cx));
+    assert_eq!(f.label(cx, "update-ask"), None);
+    assert_eq!(f.title(cx), None);
+}
+
+#[gpui_kit::test]
+fn an_update_put_off_waits_for_the_end_of_fluxio(cx: &mut TestAppContext) {
+    let f = open_with(cx, true, UpdateMode::Automatic);
+    wait(cx, 30);
+    f.click(cx, "update-ask-later");
+    assert_eq!(f.label(cx, "update-ask"), None);
+    look_again(cx);
+    assert_eq!(f.label(cx, "update-ask"), None, "it asks once");
     assert_eq!(f.label(cx, "update-pill").unwrap(), "Restart for 1.1.0");
     assert!(f.installed().contains(&"Fluxio-1.0.0.AppImage".into()));
     cx.quit();
@@ -446,6 +475,31 @@ fn the_settings_choose_who_looks(cx: &mut TestAppContext) {
     assert!(matches!(step(cx), Step::Ready(..)), "what was found comes");
 }
 
+#[gpui_kit::test]
+fn who_never_chose_gets_the_new_way(cx: &mut TestAppContext) {
+    let f = open(cx, true);
+    let place = |now| Place {
+        source: None,
+        installation: None,
+        system: SYSTEM.into(),
+        downloads: f.dir.path().join("downloads"),
+        now,
+    };
+    for (last, before, after) in [
+        ("1.0.0", UpdateMode::Tell, UpdateMode::Automatic),
+        ("1.0.0", UpdateMode::Manual, UpdateMode::Manual),
+        ("1.0.1", UpdateMode::Tell, UpdateMode::Automatic),
+        ("1.1.0", UpdateMode::Tell, UpdateMode::Tell),
+    ] {
+        f.change_settings(|settings| {
+            settings.last_version = Some(last.into());
+            settings.updates = before;
+        });
+        cx.update(|cx| update_card::start(place(Version(1, 2, 0)), cx));
+        assert_eq!(f.settings().updates, after, "{last} {before:?}");
+    }
+}
+
 /// The one that has just opened beside the tabs.
 fn other_window(cx: &mut TestAppContext, main: AnyWindowHandle) -> AnyWindowHandle {
     let windows = cx.update(|cx| cx.windows());
@@ -494,4 +548,11 @@ fn the_about_window_looks_for_a_version(cx: &mut TestAppContext) {
     f.click(cx, "about-update");
     f.window = main;
     assert_eq!(f.title(cx).unwrap(), "Fluxio 1.1.0 is available");
+}
+
+#[gpui_kit::test]
+fn a_version_asked_for_comes_too_when_all_are_wanted(cx: &mut TestAppContext) {
+    let f = open_with(cx, true, UpdateMode::Automatic);
+    f.check(cx);
+    assert_eq!(f.title(cx).unwrap(), "Fluxio 1.1.0 is ready");
 }

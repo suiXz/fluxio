@@ -717,6 +717,11 @@ impl Render for Workspace {
             .is_none()
             .then(|| update_pill::pill(cx))
             .flatten();
+        let message = self
+            .setup
+            .is_none()
+            .then(|| update_pill::message(cx))
+            .flatten();
         let tabs = match (tabs, pill) {
             (tabs, None) => tabs,
             (tabs, Some(pill)) => {
@@ -764,7 +769,7 @@ impl Render for Workspace {
             .children(strip)
             .children(unsaved)
             .child(div().flex_1().min_h_0().w_full().child(content))
-            .children(update_pill::installed(cx))
+            .children(message)
             .children(self.dialog.as_ref().map(|(dialog, _)| dialog.clone()))
             .children(self.palette.as_ref().map(|open| open.view.clone()))
             .child(wheel_zoom)
