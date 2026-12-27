@@ -48,6 +48,7 @@ use super::file_tree::FileFolders;
 use super::history_search::{self, LastSearch, SearchUi};
 use super::hooks_window::{HookRuns, OpenHooks};
 use super::image_diff::ImageView;
+use super::incomplete;
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
 use super::profile::RepoProfile;
@@ -1133,7 +1134,8 @@ impl RepoView {
     }
 
     pub(super) fn set_snapshot(&mut self, snapshot: RepoSnapshot) {
-        let rows = snapshot.commits.len() + usize::from(snapshot.has_working());
+        let around = usize::from(snapshot.has_working()) + incomplete::rows(&snapshot);
+        let rows = snapshot.commits.len() + around;
         self.row_sizes = row_sizes(rows, self.row_height());
         self.snapshot = Some(Arc::new(snapshot));
     }

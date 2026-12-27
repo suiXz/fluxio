@@ -183,6 +183,7 @@ impl UndoKind {
             | GitAction::SetRemoteAddress { .. }
             | GitAction::RemoveRemote { .. }
             | GitAction::Fetch { .. }
+            | GitAction::Deepen { .. }
             | GitAction::Pull { .. }
             | GitAction::Push { .. }
             | GitAction::ForcePush { .. }

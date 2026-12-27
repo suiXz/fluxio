@@ -203,6 +203,7 @@ fn failure_title(action: &GitAction) -> String {
         }
         GitAction::RemoveRemote { name } => t!("remote.failed.remove", name = name),
         GitAction::Fetch { .. } => t!("fetch.failed"),
+        GitAction::Deepen { .. } => t!("incomplete.failed"),
         GitAction::Pull { .. } => t!("pull.failed"),
         GitAction::Push { .. }
         | GitAction::ForcePush { .. }
@@ -970,7 +971,10 @@ impl RepoView {
                                 again = view.way_again(&asked, problem);
                             }
                             failure.message = view.explain(problem);
-                        } else if matches!(asked, GitAction::Fetch { remote: Some(_) }) {
+                        } else if matches!(
+                            asked,
+                            GitAction::Fetch { remote: Some(_) } | GitAction::Deepen { .. }
+                        ) {
                             again = Some(Again::Retry(asked.clone()));
                         }
                         view.queue.clear();
@@ -1125,6 +1129,7 @@ impl RepoView {
                 Some(remote) => t!("ask.for.fetch", remote = remote),
                 None => t!("ask.for.fetch_all"),
             },
+            GitAction::Deepen { remote, .. } => t!("ask.for.fetch", remote = remote),
             GitAction::Pull { branch, .. } => t!("ask.for.pull", branch = branch),
             GitAction::AddSubmodule { .. } | GitAction::UpdateSubmodules { .. } => {
                 t!("ask.for.submodules")

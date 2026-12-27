@@ -9,6 +9,7 @@ use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px,
 use rust_i18n::t;
 
 use super::detail_panel::status_mark;
+use super::incomplete;
 use super::repo_view::RepoView;
 use super::theme::{muted_on, selection, skin};
 use super::{PANEL_PADDING, scrolling, zoomed};
@@ -232,6 +233,7 @@ pub fn render(
                 .text_color(muted)
                 .child(summary),
         )
+        .children(incomplete::warning("history-incomplete", view, cx))
         .child(scrolling(
             "history-scroll",
             v_virtual_list(

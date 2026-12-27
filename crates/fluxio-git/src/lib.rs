@@ -211,6 +211,10 @@ impl RepositoryReader for GixRepository {
         walk::commits(&self.local())
     }
 
+    fn is_shallow(&self) -> bool {
+        self.local().is_shallow().unwrap_or_default()
+    }
+
     fn find_in_messages(
         &self,
         ids: &[CommitId],

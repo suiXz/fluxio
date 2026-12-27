@@ -18,6 +18,7 @@ use rust_i18n::t;
 
 use super::ask_card::{self, AskCard, Asks, asker, copyable, forget_key, large_file_text, reason};
 use super::branch_actions::{Look, button};
+use super::clone_scope::told;
 use super::notifications::home_path;
 use super::settings_window::open_connections;
 use super::theme::{code_font, skin};
@@ -470,7 +471,16 @@ impl Render for CloneView {
                                     .text_xs()
                                     .text_color(muted)
                                     .child(from),
-                            ),
+                            )
+                            .children(told(self.request.scope).map(|text| {
+                                div()
+                                    .id("clone-scope")
+                                    .test_support()
+                                    .aria_label(text.clone())
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(text)
+                            })),
                     )
                     .child(body),
             )

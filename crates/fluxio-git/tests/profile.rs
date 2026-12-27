@@ -194,6 +194,7 @@ fn a_clone_is_made_with_the_profile_and_keeps_it() {
         address: f.repo.display().to_string(),
         folder: f.base.join("copy"),
         submodules: false,
+        scope: Default::default(),
         profile: Some(work()),
     };
     let creator = Creator {
@@ -220,6 +221,7 @@ fn a_clone_reaches_the_server_with_the_key_of_the_profile() {
         address: "git@example.com:team/site.git".into(),
         folder: f.base.join("copy"),
         submodules: true,
+        scope: Default::default(),
         profile: Some(work()),
     };
     let creator = Creator {

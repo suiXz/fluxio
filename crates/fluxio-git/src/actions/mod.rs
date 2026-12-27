@@ -45,6 +45,9 @@ pub enum GitStage {
     Theirs,
 }
 
+/// How many older commits come at once.
+pub const DEEPER: &str = "50";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GitAction {
     // Branches.
@@ -167,6 +170,12 @@ pub enum GitAction {
     /// Reads one remote again, or all of them; the local branches and the files do not change.
     Fetch {
         remote: Option<String>,
+    },
+    /// Receives older commits from a remote, in a repository that has only the last ones: the next
+    /// `DEEPER`, or all of them.
+    Deepen {
+        remote: String,
+        whole: bool,
     },
     /// Fetches from the remote, then brings the commits of the followed branch to the current one.
     Pull {

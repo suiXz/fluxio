@@ -16,6 +16,7 @@ use super::branch_hover;
 use super::column_resize::{HANDLE, handle, measure, tracker};
 use super::graph_cell::{CellContent, NodeStyle, graph_cell};
 use super::icons;
+use super::incomplete;
 use super::notifications::home_path;
 use super::patch_export::commit_export;
 use super::picking::{PickEntry, pick_menu};
@@ -180,7 +181,8 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
                     let above = view.rows_above();
                     range
                         .map(|i| match i.checked_sub(above) {
-                            Some(row) => render_row(view, row, cx),
+                            Some(row) => incomplete::render_row(view, row, cx)
+                                .unwrap_or_else(|| render_row(view, row, cx)),
                             None => working::render_row(view, cx),
                         })
                         .collect()

@@ -2,7 +2,7 @@
 
 use fluxio_core::{CommitId, OperationKind, PushTarget};
 
-use super::{GitAction, GitStage, MergeMode, WorktreeTarget};
+use super::{DEEPER, GitAction, GitStage, MergeMode, WorktreeTarget};
 
 impl GitAction {
     pub(super) fn args(&self) -> Vec<&str> {
@@ -48,6 +48,11 @@ impl GitAction {
             GitAction::Fetch {
                 remote: Some(remote),
             } => vec!["fetch", "--", remote],
+            GitAction::Deepen {
+                remote,
+                whole: true,
+            } => vec!["fetch", "--unshallow", "--", remote],
+            GitAction::Deepen { remote, .. } => vec!["fetch", "--deepen", DEEPER, "--", remote],
             // Followed by the merge.
             GitAction::Pull { remote, .. } => vec!["fetch", remote],
             // Git has no `merge --abort` for it.

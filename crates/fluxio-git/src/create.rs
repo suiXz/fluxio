@@ -1,5 +1,6 @@
 //! Makes a repository that is not there yet: clones one, or starts an empty one.
 
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -27,8 +28,18 @@ pub struct CloneRequest {
     /// The folder to make, given in full.
     pub folder: PathBuf,
     pub submodules: bool,
+    pub scope: CloneScope,
     /// Who works in it, when it is not the user that git knows.
     pub profile: Option<ProfileConfig>,
+}
+
+/// What a clone receives.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CloneScope {
+    #[default]
+    Everything,
+    /// As many commits of every branch, from its last one.
+    LastCommits(NonZeroU32),
 }
 
 /// What git is doing during a clone.
@@ -97,6 +108,12 @@ impl Creator {
         command.env("LANGUAGE", "en").args(["clone", "--progress"]);
         if request.submodules {
             command.arg("--recurse-submodules");
+        }
+        if let CloneScope::LastCommits(count) = request.scope {
+            // With a single branch, the others would never come. Git copies the whole of a folder
+            // of this computer, unless it is read like a server.
+            command.args(["--no-single-branch", "--no-local", "--depth"]);
+            command.arg(count.to_string());
         }
         if let Some(profile) = &request.profile {
             let user = UserConfig {

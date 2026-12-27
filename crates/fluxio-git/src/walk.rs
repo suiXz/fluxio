@@ -16,6 +16,7 @@ pub fn commits(repo: &gix::Repository) -> Result<Vec<Commit>, ReadError> {
         tips.push(head.detach());
     }
 
+    let ends = ends(repo);
     let mut commits = Vec::new();
     let mut seen = HashSet::new();
     let mut stash_bases = Vec::new();
@@ -24,7 +25,7 @@ pub fn commits(repo: &gix::Repository) -> Result<Vec<Commit>, ReadError> {
             continue;
         };
         if seen.insert(id) {
-            let mut commit = read_commit(repo, id)?;
+            let mut commit = read(repo, id, &ends)?;
             commit.parents.truncate(1);
             if let Some(base) = commit.parents.first().and_then(object_id) {
                 stash_bases.push(base);
@@ -41,19 +42,35 @@ pub fn commits(repo: &gix::Repository) -> Result<Vec<Commit>, ReadError> {
         let info = info.map_err(backend)?;
         let id = info.id().detach();
         if seen.insert(id) {
-            commits.push(read_commit(repo, id)?);
+            commits.push(read(repo, id, &ends)?);
         }
     }
     Ok(commits)
 }
 
 pub fn read_commit(repo: &gix::Repository, id: gix::ObjectId) -> Result<Commit, ReadError> {
+    read(repo, id, &ends(repo))
+}
+
+/// The commits where a shallow history stops: their parents were not received.
+fn ends(repo: &gix::Repository) -> Vec<gix::ObjectId> {
+    let ends = repo.shallow_commits().ok().flatten();
+    ends.map_or_else(Vec::new, |ends| ends.iter().copied().collect())
+}
+
+/// Reads a commit as git does: a first one where the history stops.
+fn read(
+    repo: &gix::Repository,
+    id: gix::ObjectId,
+    ends: &[gix::ObjectId],
+) -> Result<Commit, ReadError> {
     let commit = repo.find_commit(id).map_err(backend)?;
     let decoded = commit.decode().map_err(backend)?;
     let summary = text(decoded.message_summary().as_ref());
+    let parents = decoded.parents().filter(|_| !ends.contains(&id));
     Ok(Commit {
         id: commit_id(id),
-        parents: decoded.parents().map(commit_id).collect(),
+        parents: parents.map(commit_id).collect(),
         author: signature(decoded.author().map_err(backend)?)?,
         committer: signature(decoded.committer().map_err(backend)?)?,
         summary,

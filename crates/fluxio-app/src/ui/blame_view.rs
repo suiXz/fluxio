@@ -16,6 +16,7 @@ use super::diff_view::{
     HEADER_HEIGHT, LINE_HEIGHT, MAX_HIGHLIGHTED_LINES, button, line_number, scroll_to_row,
 };
 use super::highlight::{LineHighlights, highlight_lines, language_for};
+use super::incomplete;
 use super::repo_view::RepoView;
 use super::theme::code_font;
 use super::{scrolling, zoomed};
@@ -283,6 +284,10 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .child(button("blame-close", "✕", cx, |view, _, cx| {
             view.close_blame(cx)
         }));
+    let incomplete = (!open.plain)
+        .then(|| incomplete::warning("blame-incomplete", view, cx))
+        .flatten()
+        .map(|line| div().flex_none().px(zoomed(12.)).pb_1().child(line));
     let message = |text: String| {
         div()
             .id("blame-message")
@@ -325,6 +330,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .font_family(code_font(cx))
         .text_sm()
         .child(header)
+        .children(incomplete)
         .child(body)
         .into_any_element()
 }
