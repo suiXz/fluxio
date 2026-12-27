@@ -1,15 +1,16 @@
 ---
-// Says that a feature came with the current version, and goes away with the next one.
+// Says which version brought a feature, until the next major one: in 2.1, only 2.0 and 2.1 show.
 import { version } from '../version';
 
 interface Props {
   in: string;
 }
+const major = (of: string) => of.split('.')[0];
 const french = Astro.currentLocale === 'fr';
 ---
 
-{Astro.props.in === version && (
-  <span class="new">{french ? `Nouveau dans la ${version}` : `New in ${version}`}</span>
+{major(Astro.props.in) === major(version) && (
+  <span class="new">{french ? `Nouveau dans la ${Astro.props.in}` : `New in ${Astro.props.in}`}</span>
 )}
 
 <style>

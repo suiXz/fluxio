@@ -35,5 +35,9 @@ for news in site/src/content/docs/whats-new.mdx site/src/content/docs/fr/whats-n
         echo "$news: nothing about version ${version%.*}" >&2
         exit 1
     fi
+    if old="$(grep -E '^## [0-9]' "$news" | grep -vE "^## ${version%%.*}\.")"; then
+        echo "$news: only the news of ${version%%.*}.x stay, remove:" $old >&2
+        exit 1
+    fi
 done
 echo "$version"
