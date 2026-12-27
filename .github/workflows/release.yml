@@ -56,11 +56,11 @@ jobs:
           ### Install
 
           - Mac with an Apple chip: the `.dmg`. macOS blocks the first launch: see
-            [Install on a Mac](https://github.com/suiXz/fluxio#install-on-a-mac).
+            [Install on a Mac](https://github.com/suiXz/fluxio#macos).
           - Linux with an Intel or AMD processor: the `.AppImage`, to make executable first: see
-            [Install on Linux](https://github.com/suiXz/fluxio#install-on-linux).
+            [Install on Linux](https://github.com/suiXz/fluxio#linux).
           - Windows with an Intel or AMD processor: the `-setup.exe`. Windows warns at the first launch:
-            see [Install on Windows](https://github.com/suiXz/fluxio#install-on-windows).
+            see [Install on Windows](https://github.com/suiXz/fluxio#windows).
           NOTES
 
       - uses: actions/upload-artifact@v7

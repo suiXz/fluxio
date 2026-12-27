@@ -1,7 +1,74 @@
 # Changelog
 
-All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org);
-while Fluxio is in 0.x, a minor version brings new features and a patch version only fixes.
+All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org):
+a minor version brings new features, and a patch version only fixes.
+
+## [1.0.0] - 2026-12-27
+
+### Added
+
+**Updates and git**
+
+- Fluxio updates itself. Once a day it looks for a new version and tells you; nothing is installed without
+  your click, unless you choose *Automatic* in *Settings › General*. *On Demand* never connects by itself.
+- The Mac app comes with its own git and Git LFS, used when none is installed or when you choose them in
+  *Settings*.
+- *Track with Git LFS…* on a file, and *Git LFS…* in the Repository menu, choose what Git LFS keeps. Large
+  files show their sizes instead of a diff.
+- Sign your commits and your tags with an SSH or a GPG key. The details of a commit say whether it is
+  signed, by whom, and whether the signature is good.
+- Create an SSH key in *Settings*, and see the ones you have.
+
+**Commits and files**
+
+- *Commit and Push* in one go, and messages that start from a template.
+- Discard a hunk or some lines. *Undo* now brings back what was discarded, new files included.
+- *Redo* after an undo, and a checkout can be undone.
+- The changed files can show in their folders, and all the files of a commit can be browsed.
+- Take only some files of a stash, and rename it.
+- *Git Hooks…* shows, adds, changes, tries and turns off the hooks of a repository, and shares them with
+  the team. Those that a repository brings never run until you turn them on. When a hook refuses, the
+  message names it; a slow one can be stopped, and the hooks can be passed over once.
+
+**Branches and graph**
+
+- Drag a branch onto another one to merge, rebase or push. Fluxio says first whether to expect a conflict.
+- Double click on a remote branch that you also have here: move yours forward, put it back, or create
+  another one.
+- Delete several branches at once, and delete a branch on its server. *Undo* brings them back.
+- Push any branch where you want, and choose the one it follows.
+- Join a branch as a single commit.
+- Rest the pointer on a branch to bring out its commits, and pin one to the left of the graph.
+- Lock a worktree, and delete its branch along with it.
+- GitFlow: set it up, start a feature, a release or a hotfix, and finish it step by step.
+
+**Diffs and patches**
+
+- Wrap long lines, show the whole file, and see images before and after.
+- Compare a commit, a branch or a stash with your uncommitted changes.
+- Export commits or changes as a patch, and apply one.
+- Open a diff or a conflict in another application.
+
+**Repositories**
+
+- Favorites stay above the recent repositories.
+- Profiles: a name, an e-mail and keys for each group of repositories.
+- Clone only the last commits, receive the old files on demand, or choose which folders are on the disk.
+
+**Terminal and editor**
+
+- A terminal under the graph (⌃`, or Ctrl+` on Linux and Windows), with several tabs.
+- Edit a file of the working folder beside its diff. The editor can be turned off in *Settings*.
+
+### Changed
+
+- The check boxes and the small signs of the buttons are drawn for each theme.
+- The author, date and SHA columns are resized from any row, not only from the headers.
+
+### Fixed
+
+- The shortcuts answer in a repository that has no commit yet.
+- A clone stopped just as it ends leaves nothing behind.
 
 ## [0.27.0] - 2026-12-26
 
@@ -560,6 +627,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[1.0.0]: https://github.com/suiXz/fluxio/compare/v0.27.0...v1.0.0
 [0.27.0]: https://github.com/suiXz/fluxio/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/suiXz/fluxio/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/suiXz/fluxio/compare/v0.24.0...v0.25.0
