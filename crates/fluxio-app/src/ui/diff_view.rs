@@ -21,6 +21,7 @@ use super::actions::{ToggleDiffWrap, ToggleWholeFile};
 use super::code_selection::{code_menu, code_text, code_view, starts_selection};
 use super::detail_panel::lfs_mark;
 use super::diff_wrap::{self, Wrapped};
+use super::file_editor::{changed_bar, edit_switch, file_name};
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::line_staging::{LinePosition, hunk_button, margin_button, selection_bar};
 use super::on_demand;
@@ -439,14 +440,8 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .flex()
         .items_center()
         .gap_2()
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_ellipsis_start()
-                .child(path.to_owned()),
-        )
+        .child(file_name(view, path, cx))
+        .children(edit_switch(view, cx))
         .when(is_lfs, |header| {
             header.child(lfs_mark("diff-lfs-mark".into(), cx))
         })
@@ -492,7 +487,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                 }))
         })
         .child(button("diff-close", "✕", cx, |view, _, cx| {
-            view.close_diff(cx)
+            view.leave_file(cx);
         }));
 
     let body = match view.diff_document() {
@@ -572,6 +567,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .font_family(code_font(cx))
         .text_sm()
         .child(header)
+        .children(changed_bar(view, cx))
         .child(body)
         .children(selection_bar(view, cx))
         .into_any_element()

@@ -520,3 +520,73 @@ fn the_menu_of_a_tab_changes_the_favorites_and_closes_it(cx: &mut TestAppContext
     choose(cx, "Close Tab");
     assert_eq!(tabs.names(cx), ["beta"]);
 }
+
+/// The tab shown, with something typed in "a.txt" and not saved.
+fn write_in_a_file(tabs: &Tabs, cx: &mut TestAppContext) {
+    let view = tabs
+        .workspace
+        .read_with(cx, |workspace, _| workspace.active_repo().cloned().unwrap());
+    std::fs::write(tabs.repos.last().unwrap().join("a.txt"), "a\n").unwrap();
+    cx.update_window(tabs.handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.edit_file("a.txt", window, cx));
+    })
+    .unwrap();
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update_window(tabs.handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    }
+    cx.update_window(tabs.handle, |_, window, cx| window.input("x", cx))
+        .unwrap();
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.edit_unsaved()));
+}
+
+fn answer(tabs: &Tabs, cx: &mut TestAppContext, id: &'static str) {
+    cx.update_window(tabs.handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(id, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_tab_with_a_text_not_saved_asks_before_closing(cx: &mut TestAppContext) {
+    let tabs = open_tabs(cx, &["one", "two"]);
+    write_in_a_file(&tabs, cx);
+    let count = |cx: &mut TestAppContext| tabs.workspace.read_with(cx, |w, _| w.loaded_tabs());
+    let close = |cx: &mut TestAppContext| {
+        cx.update_window(tabs.handle, |_, window, cx| {
+            tabs.workspace
+                .update(cx, |workspace, cx| workspace.close_tab(1, window, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    close(cx);
+    assert_eq!(count(cx), 2);
+    answer(&tabs, cx, "prompt-cancel");
+    assert_eq!(count(cx), 2);
+    close(cx);
+    answer(&tabs, cx, "prompt-confirm");
+    assert_eq!(count(cx), 1);
+    let saved = std::fs::read_to_string(tabs.repos[1].join("a.txt")).unwrap();
+    assert_eq!(saved, "xa\n");
+}
+
+#[gpui_kit::test]
+fn a_window_with_a_text_not_saved_asks_before_closing(cx: &mut TestAppContext) {
+    let tabs = open_tabs(cx, &["one"]);
+    write_in_a_file(&tabs, cx);
+    let may_close = cx
+        .update_window(tabs.handle, |_, window, cx| {
+            tabs.workspace
+                .update(cx, |workspace, cx| workspace.may_close_window(window, cx))
+        })
+        .unwrap();
+    assert!(!may_close);
+    cx.run_until_parked();
+    answer(&tabs, cx, "prompt-other");
+    assert!(cx.update_window(tabs.handle, |_, _, _| ()).is_err());
+}

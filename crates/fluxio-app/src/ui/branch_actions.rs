@@ -24,6 +24,7 @@ use super::ask_card::{self, AskCard, Asks, asker, reason};
 use super::branch_picks::{self, DeletePrompt};
 use super::commit_form::CommitPush;
 use super::discarding::{self, DiscardedPrompt};
+use super::file_editor::{Then, UnsavedPrompt, unsaved_card};
 use super::file_picks::StashFiles;
 use super::finish_prompt::{FinishPrompt, finish_card};
 use super::folders_prompt::{FoldersPrompt, folders_card};
@@ -89,6 +90,7 @@ pub enum Prompt {
     LockWorktree(LockPrompt),
     RemoveWorktree(RemoveWorktreePrompt),
     Folders(FoldersPrompt),
+    Unsaved(UnsavedPrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -547,6 +549,7 @@ impl RepoView {
             Prompt::Track(_)
             | Prompt::Patterns(_)
             | Prompt::Template(_)
+            | Prompt::Unsaved(_)
             | Prompt::Export(_)
             | Prompt::Apply(_) => None,
             Prompt::Folders(prompt) => self.prompted_folders(prompt),
@@ -602,6 +605,9 @@ impl RepoView {
     }
 
     pub fn confirm_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.prompt, Some(Prompt::Unsaved(_))) {
+            return self.answer_unsaved(true, window, cx);
+        }
         if self.confirm_tracking(window, cx)
             || self.confirm_template(cx)
             || self.save_patch(cx)
@@ -730,6 +736,11 @@ impl RepoView {
     }
 
     fn start_action(&mut self, action: GitAction, way: Way, cx: &mut Context<Self>) {
+        if action.checks_out().is_some() && !self.is_acting() && self.edit_unsaved() {
+            let then: Then = Box::new(move |view, _, cx| view.start_action(action, way, cx));
+            self.may_leave_edit(Some(then), cx);
+            return;
+        }
         if matches!(action, GitAction::Merge { .. }) && !self.is_acting() {
             self.last_merge = Some(action.clone());
         }
@@ -1229,6 +1240,7 @@ pub(super) fn render_prompt(
             | Prompt::Discarded(_)
             | Prompt::HookOutput(_)
             | Prompt::Folders(_)
+            | Prompt::Unsaved(_)
     ) || matches!(prompt, Prompt::Finish(prompt) if !prompt.is_typed());
     if needs_keyboard && !view.is_asking() && !view.prompt_focus.is_focused(window) {
         view.prompt_focus.focus(window, cx);
@@ -1236,7 +1248,9 @@ pub(super) fn render_prompt(
     let width = match prompt {
         Prompt::Confirm(confirm) if confirm.other.is_some() => WIDE_CARD,
         Prompt::Name(prompt) if prompt.twins().is_some() => WIDE_CARD,
-        Prompt::Discarded(_) | Prompt::HookOutput(_) | Prompt::Finish(_) => WIDE_CARD,
+        Prompt::Discarded(_) | Prompt::HookOutput(_) | Prompt::Finish(_) | Prompt::Unsaved(_) => {
+            WIDE_CARD
+        }
         _ => CARD_WIDTH,
     };
     let theme = cx.theme();
@@ -1316,6 +1330,7 @@ pub(super) fn render_prompt(
             worktree_prompts::remove_card(view, prompt, card, cx).into_any_element()
         }
         Prompt::Folders(prompt) => folders_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Unsaved(prompt) => unsaved_card(prompt, card, cx).into_any_element(),
         Prompt::HookOutput(output) => hook_cards::output_card(output, card, cx),
         Prompt::Patterns(prompt) => patterns_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card

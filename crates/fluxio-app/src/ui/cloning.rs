@@ -11,9 +11,10 @@ use rust_i18n::t;
 use super::actions::{CloneRepo, NewRepo};
 use super::clone_form::{CloneForm, CloneFormEvent};
 use super::clone_view::{CloneEvent, CloneView};
+use super::file_editor::Then;
 use super::init_form::{InitForm, InitFormEvent};
 use super::tab_bar::RepoTab;
-use super::workspace::Workspace;
+use super::workspace::{Closing, Workspace, quit};
 use crate::host::home;
 use crate::settings::Settings;
 
@@ -219,13 +220,27 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Whether the tab may close; one that still clones asks before.
+    /// Whether the tab may close; one that still clones asks before, and one with a text that is not
+    /// saved, which then goes on with `closing`.
     pub(super) fn may_close_tab(
         &mut self,
         index: usize,
+        closing: Closing,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Some(view) = self.tabs.get(index).and_then(|tab| tab.view.clone())
+            && view.read(cx).edit_unsaved()
+        {
+            self.show_tab(index, window, cx);
+            let this = cx.entity().downgrade();
+            let then: Then = Box::new(move |_, window, cx| {
+                window.defer(cx, move |window, cx| {
+                    let _ = this.update(cx, |workspace, cx| workspace.close(closing, window, cx));
+                });
+            });
+            return view.update(cx, |view, cx| view.may_leave_edit(Some(then), cx));
+        }
         let clone = self.tabs.get(index).and_then(|tab| tab.clone.clone());
         let Some(clone) = clone.filter(|clone| clone.read(cx).is_running()) else {
             return true;
@@ -235,8 +250,33 @@ impl Workspace {
         false
     }
 
-    /// Whether the window may close; the first clone under way asks before.
-    pub fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        (0..self.tabs.len()).all(|index| self.may_close_tab(index, window, cx))
+    /// Whether the window may close; the first tab that would lose something asks before.
+    pub(super) fn may_close(
+        &mut self,
+        closing: Closing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        (0..self.tabs.len()).all(|index| self.may_close_tab(index, closing.clone(), window, cx))
+    }
+
+    /// Whether the system may close the window.
+    pub fn may_close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.may_close(Closing::Window, window, cx)
+    }
+
+    /// Closes what was asked for, unless something would be lost.
+    pub(super) fn close(&mut self, closing: Closing, window: &mut Window, cx: &mut Context<Self>) {
+        if let Closing::Tab(path) = &closing {
+            return self.close_repo(path, window, cx);
+        }
+        let is_app = closing == Closing::App;
+        if !self.may_close(closing, window, cx) {
+            return;
+        }
+        match is_app {
+            true => cx.defer(quit),
+            false => window.remove_window(),
+        }
     }
 }

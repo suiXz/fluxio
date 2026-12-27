@@ -717,6 +717,9 @@ pub(super) fn change_row(
             let (blame_entity, blame_path) = (entity.clone(), menu_path.clone());
             let copied = menu_path.clone();
             let menu = receive_entry(menu, &entity, &menu_path, cx);
+            let (edit_entity, edit_path) = (entity.clone(), menu_path.clone());
+            let may_edit = edit_entity.read_with(cx, |view, cx| view.may_edit(&edit_path, cx));
+            let may_edit = may_edit.unwrap_or_default();
             let menu = match area {
                 Some(area) => match file_picks::menu(menu, &entity, area, &menu_path, window, cx) {
                     (menu, true) => return menu,
@@ -758,6 +761,14 @@ pub(super) fn change_row(
                     cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
                 },
             ))
+            .when(area.is_some() && may_edit, |menu| {
+                menu.item(PopupMenuItem::new(t!("edit.edit")).on_click(
+                    move |_, window, cx: &mut App| {
+                        let _ = edit_entity
+                            .update(cx, |view, cx| view.edit_file(&edit_path, window, cx));
+                    },
+                ))
+            })
             .map(|menu| open_entries(menu, &root, &menu_path, cx))
         })
         .into_any_element()

@@ -32,7 +32,9 @@ use crate::host::desktop_menu::desktop_menu;
 use crate::i18n::{change_language, current_language};
 use crate::model::skin::MAX_TRANSPARENCY;
 use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
-use crate::settings::{Appearance, Language, Settings, change_settings, settings_dir};
+use crate::settings::{
+    Appearance, Language, Settings, change_settings, set_edits_files, settings_dir,
+};
 use crate::tool_choice::{change_tool, current_tool, read_tools, tool_choices, tool_name};
 
 const SIDEBAR: f32 = 204.0;
@@ -625,10 +627,25 @@ fn app_row(kind: AppKind, id: &'static str, title: SharedString, cx: &App) -> An
     form::row(title, None, control, cx)
 }
 
+fn edits_files_row(cx: &App) -> AnyElement {
+    let on = Settings::load(&settings_dir(cx)).edits_files;
+    let control = form::switch("settings-edit", on, |on, _, cx| {
+        set_edits_files(on, cx);
+        change(cx, |settings| settings.edits_files = on)
+    });
+    form::row(
+        t!("settings.edit.label"),
+        note(t!("settings.edit.note")),
+        control,
+        cx,
+    )
+}
+
 fn app_rows(cx: &App) -> Vec<AnyElement> {
     let editor = t!("settings.apps.editor").into_owned().into();
     let terminal = t!("settings.apps.terminal").into_owned().into();
     vec![
+        edits_files_row(cx),
         app_row(AppKind::Editor, "settings-editor", editor, cx),
         app_row(AppKind::Terminal, "settings-terminal", terminal, cx),
     ]

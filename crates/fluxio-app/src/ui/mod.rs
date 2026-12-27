@@ -34,6 +34,7 @@ mod diff_wrap;
 mod discarding;
 pub mod favorites;
 pub mod file_commands;
+mod file_editor;
 pub mod file_history;
 mod file_picks;
 mod file_tree;

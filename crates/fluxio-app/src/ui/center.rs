@@ -5,6 +5,7 @@ use gpui_kit::{Context, Window};
 use super::actions::CloseOverlay;
 use super::blame_view::OpenBlame;
 use super::conflict_editor::OpenConflict;
+use super::file_editor::{OpenEdit, Then};
 use super::rebase_plan::OpenPlan;
 use super::repo_view::{OpenDiff, RepoView};
 
@@ -13,6 +14,8 @@ use super::repo_view::{OpenDiff, RepoView};
 pub(super) struct Center {
     plan: Option<OpenPlan>,
     file: Option<OpenFile>,
+    /// The file being edited, alone or with its diff.
+    edit: Option<OpenEdit>,
 }
 
 enum OpenFile {
@@ -30,10 +33,14 @@ pub(super) enum Shown<'a> {
     Diff,
     Blame,
     Conflict,
+    Edit,
 }
 
 impl Center {
     pub fn shown(&self) -> Shown<'_> {
+        if self.edit.as_ref().is_some_and(|edit| edit.shown) {
+            return Shown::Edit;
+        }
         match (&self.file, &self.plan) {
             (Some(OpenFile::Diff(_)), _) => Shown::Diff,
             (Some(OpenFile::Blame(..)), _) => Shown::Blame,
@@ -45,7 +52,7 @@ impl Center {
 
     /// Whether a file covers the list or the plan.
     pub fn has_file(&self) -> bool {
-        self.file.is_some()
+        self.file.is_some() || self.edit.is_some()
     }
 
     pub fn plan(&self) -> Option<&OpenPlan> {
@@ -101,22 +108,49 @@ impl Center {
         }
     }
 
+    pub fn edit(&self) -> Option<&OpenEdit> {
+        self.edit.as_ref()
+    }
+
+    pub fn edit_mut(&mut self) -> Option<&mut OpenEdit> {
+        self.edit.as_mut()
+    }
+
+    /// Shows a file being edited over its diff, if it is open.
+    pub fn show_edit(&mut self, edit: OpenEdit) {
+        self.edit = Some(edit);
+    }
+
+    /// Closes the diff behind the editor.
+    pub fn close_diff_only(&mut self) {
+        self.file = None;
+    }
+
     pub fn show_plan(&mut self, plan: OpenPlan) {
+        self.edit = None;
         self.file = None;
         self.plan = Some(plan);
     }
 
+    /// Shows a diff; the text typed in the same file stays behind it.
     pub fn show_diff(&mut self, diff: OpenDiff) {
+        let edit = self.edit.take();
+        self.edit = edit.filter(|edit| diff.may_hide(&edit.path));
+        if let Some(edit) = &mut self.edit {
+            edit.shown = false;
+        }
         self.file = Some(OpenFile::Diff(diff));
     }
 
     /// Shows a blame over the open diff, if there is one.
     pub fn show_blame(&mut self, blame: OpenBlame) {
         let under = self.take_diff();
+        self.edit = None;
         self.file = Some(OpenFile::Blame(blame, under));
     }
 
     pub fn show_conflict(&mut self, conflict: OpenConflict) {
+        self.edit = None;
         self.file = Some(OpenFile::Conflict(conflict));
     }
 
@@ -126,7 +160,8 @@ impl Center {
 
     /// Closes the open file; says whether there was one.
     pub fn close_file(&mut self) -> bool {
-        self.file.take().is_some()
+        let edit = self.edit.take();
+        self.file.take().is_some() || edit.is_some()
     }
 
     /// Closes the blame, back to the diff under it; says whether there was one.
@@ -162,16 +197,22 @@ impl RepoView {
         self.center.plan().is_none() && self.leave_file(cx)
     }
 
-    /// Closes the open file; `false` while a conflict not saved keeps its place.
+    /// Closes the open file; `false` while a text not saved keeps its place.
     pub(super) fn leave_file(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.may_leave_conflict(cx) {
+        if !self.may_leave_file(None, cx) {
             return false;
         }
         self.close_file(cx);
         true
     }
 
-    fn close_file(&mut self, cx: &mut Context<Self>) {
+    /// Whether nothing would be lost by closing the open file; `then` goes on once the user, asked
+    /// about a text being edited, has chosen.
+    pub(super) fn may_leave_file(&mut self, then: Option<Then>, cx: &mut Context<Self>) -> bool {
+        self.may_leave_conflict(cx) && self.may_leave_edit(then, cx)
+    }
+
+    pub(super) fn close_file(&mut self, cx: &mut Context<Self>) {
         if self.center.close_file() {
             self.code_selection.clear();
             self.refocus = true;
@@ -179,9 +220,14 @@ impl RepoView {
         }
     }
 
-    /// Closes the diff, and the blame opened over it; a conflict stays.
+    /// Closes the diff, and the blame opened over it; a conflict stays, and a text being edited.
     pub fn close_diff(&mut self, cx: &mut Context<Self>) {
-        if self.center.conflict().is_none() {
+        let is_unsaved = self.edit_unsaved();
+        if let Some(edit) = self.center.edit_mut().filter(|e| e.shown || is_unsaved) {
+            edit.shown = true;
+            self.center.close_diff_only();
+            cx.notify();
+        } else if self.center.conflict().is_none() {
             self.close_file(cx);
         }
     }
@@ -209,10 +255,13 @@ impl RepoView {
 
     /// Gives the keyboard to what stands in the middle.
     pub(super) fn focus_center(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus_editor(window, cx) {
+            return;
+        }
         let focus = match self.center.shown() {
             Shown::List => &self.list_focus,
             Shown::Plan(plan) => &plan.focus,
-            Shown::Diff | Shown::Blame | Shown::Conflict => &self.diff_focus,
+            Shown::Diff | Shown::Blame | Shown::Conflict | Shown::Edit => &self.diff_focus,
         };
         focus.focus(window, cx);
     }
@@ -238,7 +287,7 @@ impl RepoView {
             return hooks.close(cx);
         }
         match self.center.shown() {
-            Shown::Conflict => {
+            Shown::Conflict | Shown::Edit => {
                 self.leave_file(cx);
             }
             Shown::Diff | Shown::Blame if !self.code_selection.is_empty() => {
@@ -246,7 +295,9 @@ impl RepoView {
             }
             Shown::Blame => self.close_blame(cx),
             Shown::Diff if !self.line_selection.is_empty() => self.clear_line_selection(cx),
-            Shown::Diff => self.close_diff(cx),
+            Shown::Diff => {
+                self.leave_file(cx);
+            }
             Shown::Plan(_) => self.close_plan(cx),
             Shown::List if self.search.is_some() => self.close_search(cx),
             Shown::List => self.close_panel(cx),

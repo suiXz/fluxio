@@ -7,8 +7,8 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, Context, DispatchPhase, Entity, Global,
-    PathPromptOptions, ScrollEvent, Subscription, Task, Window, WindowOptions, canvas, div,
-    prelude::*, px,
+    PathPromptOptions, ScrollEvent, Subscription, Task, WeakEntity, Window, WindowOptions, canvas,
+    div, prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -127,6 +127,46 @@ pub struct Workspace {
     _subscriptions: Vec<Subscription>,
 }
 
+/// What is being closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Closing {
+    /// The tab of this repository.
+    Tab(PathBuf),
+    Window,
+    App,
+}
+
+/// Every window with tabs, as each may have something to lose when the app quits.
+#[derive(Default)]
+pub(super) struct OpenWorkspaces(Vec<WeakEntity<Workspace>>);
+
+impl Global for OpenWorkspaces {}
+
+/// Quits, unless a window has something to lose: it comes forward and asks.
+pub(super) fn quit(cx: &mut App) {
+    let all = &mut cx.default_global::<OpenWorkspaces>().0;
+    all.retain(|workspace| workspace.upgrade().is_some());
+    let may_quit = all.clone().into_iter().all(|workspace| {
+        let handle = workspace.read_with(cx, |workspace, _| workspace.window);
+        let asked = handle.and_then(|handle| {
+            handle.update(cx, |_, window, cx| {
+                let may_close = workspace.update(cx, |workspace, cx| {
+                    workspace.may_close(Closing::App, window, cx)
+                });
+                if let Ok(false) = may_close {
+                    window.activate_window();
+                }
+                may_close.unwrap_or(true)
+            })
+        });
+        // The window is closed already.
+        asked.unwrap_or(true)
+    });
+    if may_quit {
+        cx.quit();
+    }
+}
+
 /// Repositories opened while this is set are not watched: their changes show on the next read.
 pub struct Unwatched;
 
@@ -136,8 +176,9 @@ impl Workspace {
     pub fn new(settings_dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         window.set_window_title("Fluxio");
         let this = cx.entity().downgrade();
+        cx.default_global::<OpenWorkspaces>().0.push(this.clone());
         window.on_window_should_close(cx, move |window, cx| {
-            this.update(cx, |workspace, cx| workspace.may_close(window, cx))
+            this.update(cx, |workspace, cx| workspace.may_close_window(window, cx))
                 .unwrap_or(true)
         });
         let welcome_filter =
@@ -445,7 +486,11 @@ impl Workspace {
 
     /// Closes a repository; the last one closes the window, unless the welcome screen is shown.
     pub fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if index >= self.tabs.len() || !self.may_close_tab(index, window, cx) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        let closing = Closing::Tab(self.tabs[index].path.clone());
+        if !self.may_close_tab(index, closing, window, cx) {
             return;
         }
         if self.tabs.len() == 1 && !self.welcome {
@@ -580,15 +625,11 @@ impl Workspace {
     }
 
     fn on_close_window(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
-        if self.may_close(window, cx) {
-            window.remove_window();
-        }
+        self.close(Closing::Window, window, cx);
     }
 
     fn on_quit(&mut self, _: &Quit, window: &mut Window, cx: &mut Context<Self>) {
-        if self.may_close(window, cx) {
-            cx.quit();
-        }
+        self.close(Closing::App, window, cx);
     }
 }
 

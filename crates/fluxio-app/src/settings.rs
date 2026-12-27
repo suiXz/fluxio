@@ -43,6 +43,8 @@ pub struct Settings {
     /// `None` until the user picks one.
     pub diff_tool: Option<String>,
     pub merge_tool: Option<String>,
+    /// A file can be written in place of its diff.
+    pub edits_files: bool,
     /// Program that acts on repositories; `None` until the user picks one.
     pub git: Option<PathBuf>,
     /// The first launch screen was shown and left.
@@ -127,6 +129,7 @@ impl Default for Settings {
             terminal: None,
             diff_tool: None,
             merge_tool: None,
+            edits_files: true,
             git: None,
             welcomed: false,
             session: Session::default(),
@@ -466,6 +469,19 @@ impl Global for SettingsDir {}
 pub fn settings_dir(cx: &App) -> PathBuf {
     cx.try_global::<SettingsDir>()
         .map_or_else(config_dir, |dir| dir.0.clone())
+}
+
+/// Whether files are edited here, for the screens that ask at each frame.
+struct EditsFiles(bool);
+
+impl Global for EditsFiles {}
+
+pub fn edits_files(cx: &App) -> bool {
+    cx.try_global::<EditsFiles>().is_none_or(|edits| edits.0)
+}
+
+pub fn set_edits_files(edits: bool, cx: &mut App) {
+    cx.set_global(EditsFiles(edits));
 }
 
 /// Why the last change could not be saved; `None` as soon as one is.
