@@ -1,4 +1,4 @@
-.PHONY: check coverage linux demo perf graph app install licenses dmg appimage setup
+.PHONY: check coverage linux demo perf graph app install update-key licenses dmg appimage setup
 
 check:
 	cargo fmt --all --check
@@ -45,6 +45,12 @@ install: app
 	mv "$(INSTALLED).new" "$(INSTALLED)"
 	ln -sf "$(INSTALLED)/Contents/Resources/fluxio" "$(COMMAND)"
 	@case ":$$PATH:" in *":$(HOME)/.local/bin:"*) ;; *) echo "~/.local/bin n'est pas dans le PATH : ajoute-le dans ~/.zshrc pour utiliser la commande fluxio." ;; esac
+
+# Once: the private key goes to this file, then to the secret UPDATE_KEY and to a safe place.
+KEY := $(HOME)/fluxio-update-key
+
+update-key:
+	cargo run -q -p fluxio-update --example publish -- key "$(KEY)"
 
 # Needs cargo-about, for the licenses of the packages the app is made with on this system.
 TARGET := aarch64-apple-darwin

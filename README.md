@@ -32,8 +32,9 @@ resolves conflicts. The rest comes next, step by step; see the [roadmap](#roadma
   it and runs none of its programs.
 - **Live.** The graph and the uncommitted files refresh by themselves (a file saved or a commit
   made in your editor, a fetch or a checkout in your terminal).
-- **Private.** No account and no telemetry. Only the clone, fetch, pull or push you ask for
-  uses the network.
+- **Private.** No account and no telemetry. Only the clone, fetch, pull or push you ask for uses the
+  network, and one look a day on GitHub for a new version, which sends nothing about you and can be
+  turned off in *Settings › General*.
 - **Just Git.** No issue tracker, no hosting service, no AI features: a tool for Git itself.
 
 ## Features
@@ -170,8 +171,9 @@ to it in the release.
 
 *Fluxio › Install the fluxio Command…* adds the `fluxio` command to your terminal.
 
-Fluxio never looks for new versions by itself. *Fluxio › About Fluxio* shows yours and opens the list
-of versions; to update, replace the app with the new one, then allow it again as in step 3. Your
+Fluxio looks for a new version once a day and tells you at the right of the tabs; nothing is installed
+without your click. *Settings › General* can make it automatic, or stop it, and *Fluxio › Check for
+Updates…* looks at once. The new version takes the place of the old one when you quit. Your tabs and your
 settings stay.
 
 **Used `make install` before?** That app is in `~/Applications`: delete it, then install the command
@@ -194,8 +196,8 @@ terminal.
 To check the download first, run `sha256sum --check Fluxio-*.sha256` next to it, with the `.sha256` file
 of the release.
 
-Fluxio never looks for new versions by itself. To update, download the new file and open it: the menu
-and the command follow. Your settings stay.
+New versions come [as on a Mac](#install-on-a-mac): the new file takes the place of the old one, and the
+menu and the command follow.
 
 ## Install on Windows
 
@@ -213,7 +215,7 @@ For Windows 10 or 11 with an Intel or AMD processor, and
 To check the download first, compare the result of `certutil -hashfile Fluxio-x.y.z-x64-setup.exe SHA256`
 with the `.sha256` file next to it in the release.
 
-Fluxio never looks for new versions by itself. To update, open the new installer. To remove it, use
+New versions come [as on a Mac](#install-on-a-mac). To remove Fluxio, use
 *Settings › Apps* in Windows; your Fluxio settings stay.
 
 ## Install from source

@@ -34,6 +34,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Check that the app knows the key of its updates
+        if: github.ref == 'refs/heads/main'
+        run: |
+          if ! grep -q '[^[:space:]]' crates/fluxio-app/update-key.txt; then
+            echo "crates/fluxio-app/update-key.txt: no key, see make update-key" >&2
+            exit 1
+          fi
+
       - name: Check the version
         id: version
         run: |
@@ -41,6 +49,8 @@ jobs:
           version="$(scripts/check-release.sh target/dist/notes.md)"
           echo "version=$version" >>"$GITHUB_OUTPUT"
           echo "build=fluxio-$version-${GITHUB_SHA::7}" >>"$GITHUB_OUTPUT"
+          # What the versions installed show: they need no word on how to install.
+          cp target/dist/notes.md target/dist/changes.md
           cat >>target/dist/notes.md <<'NOTES'
 
           ### Install
@@ -161,13 +171,32 @@ jobs:
     needs: [version, mac, linux, windows]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Its secret, UPDATE_KEY, signs the updates: only main can read it.
+    environment: release
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      # Before the secret is there: nothing that is built sees it.
+      - name: Build what signs the updates
+        run: cargo build --locked -p fluxio-update --example publish
+
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
+
+      - name: Describe the update, and sign it
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          (cd dist && sha256sum --check ./*.sha256)
+          target/debug/examples/publish sign dist "$VERSION" dist/changes.md
 
       - name: Draft of the release
         env:
@@ -175,11 +204,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          (cd dist && sha256sum --check ./*.sha256)
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             echo "v$VERSION is already there, published or as a draft: delete the draft to start again" >&2
             exit 1
           fi
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Fluxio $VERSION" \
             --notes-file dist/notes.md dist/*.dmg dist/*.AppImage dist/*.exe dist/*.sha256 \
-            dist/*-source.tar.gz
+            dist/*-source.tar.gz dist/update.json
