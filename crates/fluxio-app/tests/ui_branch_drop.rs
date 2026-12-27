@@ -6,7 +6,9 @@ use std::sync::Arc;
 use common::{git, open_repo, resize, with_git};
 use fluxio_app::ui::repo_view::RepoView;
 use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
-use gpui_kit::{AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext};
+use gpui_kit::{
+    AnyWindowHandle, AppContext, ElementId, Entity, MouseButton, TestAppContext, point, px,
+};
 
 struct Fixture {
     _dir: tempfile::TempDir,
@@ -247,4 +249,28 @@ fn the_labels_of_the_graph_are_dragged_too(cx: &mut TestAppContext) {
         window.drag_to(("ref-label", row), "ref:main", cx)
     });
     assert!(f.has(cx, "Merge clash into main… — Expect a conflict in a.txt."));
+}
+
+#[gpui_kit::test]
+fn the_label_of_the_branch_follows_the_pointer(cx: &mut TestAppContext) {
+    let f = open(cx);
+    let from = f.window(cx, |window, _| {
+        window
+            .find(ElementId::Name("ref:clash".into()))
+            .bounds()
+            .center()
+    });
+    let away = from + point(px(120.), px(60.));
+    f.window(cx, |window, cx| {
+        window.pointer_move(from, None, cx);
+        window.pointer_down(from, MouseButton::Left, cx);
+        window.pointer_move(away, Some(MouseButton::Left), cx);
+    });
+    let label = f.window(cx, |window, _| window.find("dragged-branch").bounds());
+    assert!(label.left() - away.x < px(20.) && label.top() - away.y < px(20.));
+    f.window(cx, |window, cx| {
+        window.pointer_up(away, MouseButton::Left, cx)
+    });
+    let gone = f.window(cx, |window, _| window.try_find("dragged-branch").is_none());
+    assert!(gone, "the label goes away with the drag");
 }

@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::branch_drop;
+use super::branch_drop::{self, DragState, LabelColors};
 use super::branch_hover;
 use super::branch_picks;
 use super::commands::{RepoCommand, item_of};
@@ -61,7 +61,7 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
             let tip = |row: &PanelRow| tag_tip(view, row).or_else(|| busy_tip(view, row));
             let marks = |row: &PanelRow, cx: &Context<RepoView>| match row {
                 PanelRow::Leaf { git_ref, .. } => Marks {
-                    is_target: view.is_drop_target(git_ref, cx),
+                    drag: view.drag_state(git_ref, cx),
                     is_picked: view.is_picked(git_ref),
                     has_merged: false,
                 },
@@ -231,8 +231,8 @@ fn merged_button(cx: &mut Context<RepoView>) -> impl IntoElement {
 /// How a row stands out in the panel.
 #[derive(Clone, Copy, Default)]
 struct Marks {
-    /// It can receive the branch being dragged.
-    is_target: bool,
+    /// What the drag of a branch makes of it.
+    drag: DragState,
     is_picked: bool,
     /// Branches can be chosen from the title of the section.
     has_merged: bool,
@@ -254,7 +254,7 @@ fn render_row(
 ) -> AnyElement {
     let muted = shell::quiet_text(cx);
     let Marks {
-        is_target,
+        drag,
         is_picked,
         has_merged,
     } = marks;
@@ -363,6 +363,7 @@ fn render_row(
             let current = header.fill.unwrap_or(cx.theme().accent);
             // On a strong color, everything in the row takes its ink.
             let vivid = header.fill.filter(|_| *is_head).map(|_| header.ink);
+            let colors = LabelColors::of_lane(tint, *is_head, cx);
             let tint = vivid.unwrap_or(tint);
             let quiet = vivid.unwrap_or(muted);
             line(
@@ -397,7 +398,7 @@ fn render_row(
             .map(|row| {
                 let view = cx.entity().downgrade();
                 let row = branch_hover::hoverable(row, git_ref, view.clone());
-                branch_drop::draggable(row, git_ref, is_target, view, cx)
+                branch_drop::draggable(row, git_ref, colors, drag, view, cx)
             })
             .child(row_icon(icon, tint))
             .child(div().flex_1().min_w_0().truncate().child(name.clone()))

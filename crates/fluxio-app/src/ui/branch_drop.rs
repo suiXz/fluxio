@@ -5,8 +5,9 @@ use fluxio_git::actions::{Git, GitAction};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
-    AnyElement, App, Context, Entity, Focusable, Pixels, Point, Render, Subscription, Task,
-    WeakEntity, Window, anchored, deferred, div, prelude::*, px,
+    AnyElement, App, Context, Entity, Focusable, FontWeight, Hsla, Pixels, Point, Render,
+    Subscription, Task, TestSupportExt, WeakEntity, Window, anchored, deferred, div, prelude::*,
+    px,
 };
 use rust_i18n::t;
 
@@ -14,13 +15,51 @@ use super::icons;
 use super::picking::Pick;
 use super::ref_commands::is_branch;
 use super::repo_view::RepoView;
-use super::theme::{muted_on, selection};
+use super::theme::{muted_on, rgb_hex, selection, skin};
+use super::zoomed;
 use crate::git_choice::ready_git;
+use crate::model::skin::LabelStyle;
+
+const DRAGGED_HEIGHT: f32 = 24.0;
+
+/// The colors of the label of a branch.
+#[derive(Clone, Copy)]
+pub(super) struct LabelColors {
+    pub(super) fill: Hsla,
+    pub(super) ink: Hsla,
+    pub(super) line: Option<Hsla>,
+}
+
+impl LabelColors {
+    /// Those of the graph, for a branch on a lane of this color.
+    pub(super) fn of_lane(lane: Hsla, is_head: bool, cx: &App) -> Self {
+        let theme = cx.theme();
+        let outlined = skin(cx).labels == LabelStyle::Outlined;
+        let on_lane = skin(cx).lane_ink.map(rgb_hex);
+        let (fill, ink) = match (is_head, on_lane) {
+            // Where every label is colored, the current branch is the one that is not.
+            (true, _) if outlined || on_lane.is_some() => (theme.foreground, theme.background),
+            (true, _) => (lane, theme.background),
+            (false, Some(ink)) => (lane, ink),
+            (false, None) => (lane.opacity(skin(cx).label_opacity), theme.foreground),
+        };
+        let line = match is_head {
+            true => theme.foreground,
+            false => theme.input,
+        };
+        Self {
+            fill,
+            ink,
+            line: outlined.then_some(line),
+        }
+    }
+}
 
 /// The branch being moved with the mouse; also what follows the pointer.
 #[derive(Clone)]
 pub struct DraggedBranch {
     git_ref: GitRef,
+    colors: LabelColors,
     /// Where the pointer took it: it stays under the pointer, not over what is aimed at.
     grip: Point<Pixels>,
 }
@@ -28,30 +67,41 @@ pub struct DraggedBranch {
 impl Render for DraggedBranch {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let pill = div()
+        let LabelColors { fill, ink, line } = self.colors;
+        let radius = zoomed(skin(cx).label_radius);
+        let place = match self.git_ref.kind {
+            RefKind::RemoteBranch { .. } => icons::REMOTE,
+            _ => icons::LOCAL,
+        };
+        let label = div()
+            .id("dragged-branch")
+            .test_support()
+            .aria_label(self.git_ref.name.clone())
+            .h(zoomed(DRAGGED_HEIGHT))
+            .px(zoomed(10.))
             .flex()
             .items_center()
-            .gap_2()
-            .px_3()
-            .py_1()
-            .rounded_full()
+            .gap_1()
+            .rounded(radius)
+            .bg(fill)
             .border_1()
-            .border_color(theme.drag_border)
-            .bg(theme.popover)
-            .text_color(theme.popover_foreground)
-            .text_sm()
-            .shadow_lg()
-            .child(Icon::new(icons::BRANCH).xsmall())
+            .border_color(line.unwrap_or(theme.drag_border))
+            .text_color(ink)
+            .text_size(zoomed(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
             .child(self.git_ref.name.clone())
-            .child(
-                div()
-                    .text_color(theme.muted_foreground)
-                    .child(format!("· {}", t!("drop.hint"))),
-            );
+            .child(Icon::new(place).xsmall());
+        // The fill of a label can let what is under it show.
+        let backed = div()
+            .rounded(radius)
+            .bg(theme.background)
+            .shadow_lg()
+            .child(label);
         div()
-            .pl(self.grip.x + px(12.))
-            .pt(self.grip.y + px(16.))
-            .child(pill)
+            .pl(self.grip.x + px(6.))
+            .pt(self.grip.y + px(14.))
+            .child(backed)
     }
 }
 
@@ -100,11 +150,23 @@ pub(super) struct DropMenu {
     _foresee: Option<Task<()>>,
 }
 
+/// What a drag makes of a row or a label.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum DragState {
+    #[default]
+    Unmoved,
+    /// The one being dragged.
+    Moved,
+    /// Can receive the one being dragged.
+    Target,
+}
+
 /// Lets a row or a label that stands for a branch be dragged, and receive another one.
 pub(super) fn draggable<E>(
     row: E,
     git_ref: &GitRef,
-    is_target: bool,
+    colors: LabelColors,
+    drag: DragState,
     view: WeakEntity<RepoView>,
     cx: &App,
 ) -> E
@@ -115,11 +177,14 @@ where
         return row;
     }
     let (aimed, line) = (selection(cx), cx.theme().drag_border);
+    // Not a color of the lanes: it stands out around every label.
+    let around = cx.theme().warning;
     let (own, onto) = (git_ref.full_name.clone(), git_ref.clone());
     let started = view.clone();
     row.on_drag(
         DraggedBranch {
             git_ref: git_ref.clone(),
+            colors,
             grip: Point::default(),
         },
         move |dragged, grip, _, cx: &mut App| {
@@ -134,7 +199,10 @@ where
             })
         },
     )
-    .when(is_target, |row| row.border_1().border_color(line))
+    .when(drag == DragState::Moved, |row| row.opacity(0.4))
+    .when(drag == DragState::Target, |row| {
+        row.border_1().border_color(around)
+    })
     .can_drop(move |dragged, _, _| {
         let dragged = dragged.downcast_ref::<DraggedBranch>();
         dragged.is_some_and(|dragged| dragged.git_ref.full_name != own)
@@ -149,10 +217,18 @@ where
 }
 
 impl RepoView {
-    /// Whether this ref can receive the branch being dragged.
-    pub(super) fn is_drop_target(&self, git_ref: &GitRef, cx: &App) -> bool {
-        let dragged = self.dragged.as_ref().filter(|_| cx.has_active_drag());
-        is_branch(git_ref) && dragged.is_some_and(|dragged| *dragged != git_ref.full_name)
+    /// What the drag going on, if any, makes of this ref.
+    pub(super) fn drag_state(&self, git_ref: &GitRef, cx: &App) -> DragState {
+        match self.dragged.as_ref().filter(|_| cx.has_active_drag()) {
+            Some(dragged) if *dragged == git_ref.full_name => DragState::Moved,
+            Some(_) if is_branch(git_ref) => DragState::Target,
+            _ => DragState::Unmoved,
+        }
+    }
+
+    /// Whether a branch is being dragged.
+    pub(super) fn is_dragging(&self, cx: &App) -> bool {
+        self.dragged.is_some() && cx.has_active_drag()
     }
 
     pub fn has_drop_menu(&self) -> bool {
