@@ -36,6 +36,19 @@ fn drag(cx: &mut TestAppContext, handle: AnyWindowHandle, edge: &'static str, by
     cx.run_until_parked();
 }
 
+fn show_every_column(cx: &mut TestAppContext, view: &Entity<RepoView>) {
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            let shown = view.columns();
+            for column in [Column::Author, Column::Date, Column::Sha] {
+                if !shown.shows(column) {
+                    view.toggle_column(column, cx);
+                }
+            }
+        })
+    });
+}
+
 /// A repository with one lane for each of its `count` branches.
 fn open_wide(
     cx: &mut TestAppContext,
@@ -128,6 +141,54 @@ fn an_optional_column_grows_when_its_left_edge_goes_left(cx: &mut TestAppContext
     let cell = bounds(cx, handle, ("commit-date", 0usize));
     assert_eq!(cell.left(), after.left());
     assert_eq!(cell.size.width, after.size.width);
+}
+
+#[gpui_kit::test]
+fn every_optional_column_can_be_resized_from_a_row(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    show_every_column(cx, &view);
+    // Leaves room to the message, which would stop the edge.
+    common::resize(cx, handle, 1800., 800.);
+    cx.run_until_parked();
+    let selected = cx.update(|cx| view.read(cx).selected_row());
+    for (edge, header, cell) in [
+        ("resize-author", "header-author", "commit-author"),
+        ("resize-date", "header-date", "commit-date"),
+        ("resize-sha", "header-sha", "commit-sha"),
+    ] {
+        let row = bounds(cx, handle, ("commit-row", 5usize)).center().y;
+        let line = bounds(cx, handle, edge);
+        let before = bounds(cx, handle, header);
+        // In the middle of the gap before the column.
+        assert_eq!(line.center().x, before.left() - px(4.), "{edge}");
+        assert!(line.top() <= before.top() && line.bottom() > row, "{edge}");
+        let from = point(line.center().x, row);
+        cx.update_window(handle, |_, window, cx| {
+            window.drag(from, point(from.x - px(20.), from.y), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let after = bounds(cx, handle, header);
+        assert_eq!(after.size.width - before.size.width, px(20.), "{edge}");
+        let cell = bounds(cx, handle, (cell, 5usize));
+        assert_eq!(cell.left(), after.left(), "{edge}");
+    }
+    assert_eq!(cx.update(|cx| view.read(cx).selected_row()), selected);
+}
+
+#[gpui_kit::test]
+fn a_click_on_the_edge_of_the_author_still_chooses_the_commit(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    show_every_column(cx, &view);
+    let edge = bounds(cx, handle, "resize-author").center().x;
+    let row = bounds(cx, handle, ("commit-row", 4usize)).center().y;
+    cx.update_window(handle, |_, window, cx| {
+        window.pointer_move(point(edge, row), None, cx);
+        window.pointer_down(point(edge, row), MouseButton::Left, cx);
+        window.pointer_up(point(edge, row), MouseButton::Left, cx);
+    })
+    .unwrap();
+    assert_eq!(cx.update(|cx| view.read(cx).selected_row()), Some(4));
 }
 
 #[gpui_kit::test]
