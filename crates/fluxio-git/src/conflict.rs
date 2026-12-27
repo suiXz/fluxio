@@ -15,6 +15,11 @@ use crate::three_way::three_way;
 
 pub(crate) fn conflict(repo: &gix::Repository, path: &str) -> Result<ConflictFile, ReadError> {
     let index = repo.index_or_empty().map_err(backend)?;
+    let entries = [Stage::Base, Stage::Ours, Stage::Theirs]
+        .into_iter()
+        .filter_map(|stage| index.entry_by_path_and_stage(path.as_bytes().as_bstr(), stage));
+    let files = entries.filter(|entry| entry.mode != Mode::COMMIT);
+    crate::on_demand::need(repo, files.map(|entry| entry.id))?;
     // A link or a submodule is not text to merge, whatever its content.
     let mut whole_only = false;
     let mut blob = |stage| -> Result<Option<Vec<u8>>, ReadError> {
@@ -26,8 +31,7 @@ pub(crate) fn conflict(repo: &gix::Repository, path: &str) -> Result<ConflictFil
         if entry.mode == Mode::COMMIT {
             return Ok(Some(crate::diff::submodule_content(entry.id)));
         }
-        let object = repo.find_object(entry.id).map_err(backend)?;
-        Ok(Some(object.detach().data))
+        Ok(Some(crate::on_demand::blob(repo, entry.id)?))
     };
     let (base, ours, theirs) = (blob(Stage::Base)?, blob(Stage::Ours)?, blob(Stage::Theirs)?);
     let versions = [Stage::Base, Stage::Ours, Stage::Theirs].map(|stage| {

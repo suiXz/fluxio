@@ -63,6 +63,12 @@ impl Working {
         self.changes.is_empty()
     }
 
+    /// Whether the content of some of them is still on the server.
+    pub(super) fn has_missing(&self) -> bool {
+        let mut files = self.changes.unstaged.iter().chain(&self.changes.staged);
+        files.any(|change| change.is_missing)
+    }
+
     pub(super) fn deselect(&mut self) {
         self.selected = false;
         self.selection.clear();

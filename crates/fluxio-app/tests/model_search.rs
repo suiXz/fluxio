@@ -216,6 +216,7 @@ fn the_files_found_come_first() {
         deletions: 0,
         is_binary: false,
         lfs: None,
+        is_missing: false,
     };
     let changes = [
         change("a", None),

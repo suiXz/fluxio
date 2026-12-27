@@ -480,6 +480,7 @@ fn changes(said: &str, diff: &str) -> Vec<FileChange> {
                 deletions: deletions.parse().unwrap_or(0),
                 is_binary: additions == "-",
                 lfs: None,
+                is_missing: false,
             }
         })
         .collect()

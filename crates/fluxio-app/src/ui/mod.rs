@@ -56,6 +56,7 @@ mod lfs_prompts;
 pub mod line_staging;
 pub mod logo;
 pub mod notifications;
+mod on_demand;
 mod open_branch;
 pub mod operation_banner;
 mod outside;

@@ -261,6 +261,7 @@ impl RepoView {
             additions: 0,
             deletions: 0,
             is_binary: diff.is_binary,
+            is_missing: false,
             lfs: diff.lfs,
         });
         self.show_export(of_files(source, &[change]), window, cx);

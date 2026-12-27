@@ -221,7 +221,9 @@ impl RepoView {
             .collect();
         let sum = |count: fn(&FileChange) -> u32| changes.iter().map(|c| count(c)).sum::<u32>();
         // Fluxio does not list an ignored file.
-        let known = changes.first().filter(|change| !change.is_binary);
+        let known = changes
+            .first()
+            .filter(|change| !change.is_binary && !change.is_missing);
         let what = match known {
             Some(_) => t!(
                 "version.ask.changes",

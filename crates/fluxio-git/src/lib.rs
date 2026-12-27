@@ -25,6 +25,7 @@ mod lfs;
 pub mod lfs_track;
 pub mod message_template;
 mod now;
+pub mod on_demand;
 mod operation;
 mod partial_stash;
 pub mod patch;

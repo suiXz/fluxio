@@ -39,6 +39,8 @@ pub enum CloneEvent {
         missing: Option<String>,
         /// The large files that are not.
         left_out: Option<GitProblem>,
+        /// The old files came too: the server could not leave them out.
+        sent_all: bool,
     },
     /// Another address or folder is wanted.
     Edit,
@@ -211,13 +213,16 @@ impl CloneView {
     }
 
     fn end(&mut self, result: Result<(), GitFailure>, cx: &mut Context<Self>) {
+        let sent_all = matches!(&self.state, State::Running(progress) if progress.sends_all);
         match result {
             Ok(()) => cx.emit(CloneEvent::Done {
+                sent_all,
                 missing: None,
                 left_out: self.left_out.take(),
             }),
             Err(_) if self.cancelled.load(Ordering::Relaxed) => cx.emit(CloneEvent::Close),
             Err(failure) if failure.done => cx.emit(CloneEvent::Done {
+                sent_all,
                 missing: Some(failure.message),
                 left_out: self.left_out.take(),
             }),

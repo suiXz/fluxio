@@ -51,6 +51,7 @@ use super::image_diff::ImageView;
 use super::incomplete;
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
+use super::on_demand::{self, Receiving};
 use super::profile::RepoProfile;
 use super::reflog_panel::ReflogPanel;
 use super::stash_files::StashPicks;
@@ -268,6 +269,7 @@ pub struct RepoView {
     pub(super) _reflog_commit_load: Option<Task<()>>,
     /// Reads what a branch put back would change.
     pub(super) _reset_load: Option<Task<()>>,
+    pub(super) receiving: Receiving,
     _diff_load: Option<Task<()>>,
     /// What the open diff is being prepared for: the lines shown, a dark theme.
     pub(super) diff_wanted: Option<(Unfolded, bool)>,
@@ -317,6 +319,8 @@ pub(super) struct OpenDiff {
     current_find: usize,
     /// Images of any size are drawn: the user asked for it.
     any_size: bool,
+    /// Why it cannot be shown.
+    problem: Option<String>,
 }
 
 fn row_sizes(count: usize, height: f32) -> Rc<Vec<Size<Pixels>>> {
@@ -469,6 +473,7 @@ impl RepoView {
             _reflog_load: None,
             _reflog_commit_load: None,
             _reset_load: None,
+            receiving: Receiving::default(),
             _diff_load: None,
             diff_wanted: None,
             _diff_rebuild: None,
@@ -776,6 +781,7 @@ impl RepoView {
             searched,
             current_find: 0,
             any_size: false,
+            problem: None,
         });
         self.leave_folder();
         self.line_selection.clear();
@@ -788,17 +794,17 @@ impl RepoView {
 
     /// Reads the open diff in the background; the one on screen stays until then.
     pub(super) fn load_diff(&mut self, cx: &mut Context<Self>) {
-        let Some(open) = self.center.diff() else {
+        let Some(open) = self.center.diff_mut() else {
             return;
         };
+        open.problem = None;
         let (path, source) = (open.path.clone(), open.source.clone());
         let searched = open.searched.clone();
         let any_size = open.any_size;
         let known = open.document.as_ref().and_then(|doc| doc.pictures.clone());
-        let reader = self.reader.clone();
         let wanted = (path.clone(), source.clone());
         let dark = cx.theme().is_dark();
-        let mut unfolded = Unfolded {
+        let unfolded = Unfolded {
             whole: self.diff_whole_file,
             gaps: BTreeSet::new(),
         };
@@ -806,7 +812,7 @@ impl RepoView {
         let opened = open.document.as_ref();
         let opened = opened.filter(|shown| !shown.unfolded.gaps.is_empty());
         let opened = opened.map(|shown| (shown.diff.clone(), shown.unfolded.gaps.clone()));
-        let task = cx.background_spawn(async move {
+        let read = move |reader: &dyn RepositoryReader| {
             let diff = match &source {
                 DiffSource::Commit(id) => reader.file_diff(id, &path),
                 DiffSource::Between(base, target) => reader.compare_file_diff(base, target, &path),
@@ -816,15 +822,17 @@ impl RepoView {
                 DiffSource::Working(area) => reader.working_file_diff(*area, &path),
             };
             diff.map(|diff| {
-                if let Some((_, gaps)) = opened.filter(|(shown, _)| *shown == diff) {
-                    unfolded.gaps = gaps;
+                let mut unfolded = unfolded.clone();
+                if let Some((_, gaps)) = opened.as_ref().filter(|(shown, _)| *shown == diff) {
+                    unfolded.gaps = gaps.clone();
                 }
                 let document = DiffDocument::unfolded(diff, dark, unfolded);
                 let document = document.with_finds(searched.as_ref());
-                let document = document.with_submodule_log(reader.as_ref());
-                document.with_pictures(reader.as_ref(), &source, any_size, known)
+                let document = document.with_submodule_log(reader);
+                document.with_pictures(reader, &source, any_size, known.clone())
             })
-        });
+        };
+        let task = self.reading(read, cx);
         self._diff_load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |view, cx| {
@@ -852,6 +860,9 @@ impl RepoView {
                         }
                     }
                     Err(_) if covered => view.center.forget_diff(),
+                    Err(err @ ReadError::NotReceived { .. }) => {
+                        open.problem = on_demand::problem(&err);
+                    }
                     Err(error) => {
                         let is_asked = open.document.is_none();
                         view.close_diff(cx);
@@ -877,6 +888,11 @@ impl RepoView {
     /// Whether they were asked for, and are not ready yet.
     pub(super) fn is_drawing_huge(&self) -> bool {
         self.center.diff().is_some_and(|open| open.any_size)
+    }
+
+    /// Why the open diff cannot be shown.
+    pub(super) fn diff_problem(&self) -> Option<&str> {
+        self.center.diff()?.problem.as_deref()
     }
 
     /// File and versions of the open diff.
@@ -1525,7 +1541,7 @@ impl RepoView {
     }
 
     /// Loads the changed files in the background; an unreadable comparison is closed.
-    fn load_comparison(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn load_comparison(&mut self, cx: &mut Context<Self>) {
         let Some(source) = self.comparison.as_ref().and_then(Comparison::source) else {
             return;
         };

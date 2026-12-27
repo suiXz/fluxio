@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{git, open_repo, with_git};
+use common::{git, leave_old_files, open_repo, with_git};
 use fluxio_app::model::search::SearchMode;
 use fluxio_app::ui::history_search::SearchProgress;
 use fluxio_app::ui::repo_view::RepoView;
@@ -467,21 +467,16 @@ fn the_last_search_is_offered_again(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_partial_clone_is_not_searched_for_content(cx: &mut TestAppContext) {
-    let f = open(cx, |root| {
-        git(root, &["config", "remote.origin.url", "file:///nowhere"]);
-        git(root, &["config", "remote.origin.promisor", "true"]);
-    });
+fn old_files_left_on_the_server_come_only_once_asked_for(cx: &mut TestAppContext) {
+    let f = open(cx, |root| drop(leave_old_files(root)));
     f.ask(cx, "search-mode-content", "check_email");
-    cx.update(|cx| {
-        let progress = f.view.read(cx).search_progress();
-        assert_eq!(progress, Some(&SearchProgress::PartialClone));
-    });
-    assert!(
-        f.label(cx, "search-status")
-            .unwrap()
-            .contains("cloned without")
-    );
+    let progress = |cx: &mut TestAppContext| {
+        cx.update(|cx| f.view.read(cx).search_progress().cloned().unwrap())
+    };
+    assert_eq!(progress(cx), SearchProgress::PartialClone);
+    let status = f.label(cx, "search-status").unwrap();
+    assert!(status.contains("still on the server"), "{status}");
+    // The name of a file asks for nothing.
     f.act(cx, |view, window, cx| {
         view.search_for("x", window, cx);
         view.set_search_mode(SearchMode::File, window, cx);
@@ -490,6 +485,23 @@ fn a_partial_clone_is_not_searched_for_content(cx: &mut TestAppContext) {
     f.type_text(cx, "form.rs");
     f.press(cx, "enter");
     assert_eq!(f.found(cx).len(), 2);
+
+    f.ask(cx, "search-mode-content", "check_email");
+    f.click(cx, "search-receive");
+    assert_eq!(progress(cx), SearchProgress::Done);
+    assert_eq!(f.found(cx).len(), 3);
+}
+
+#[gpui_kit::test]
+fn a_search_says_why_the_old_files_do_not_come(cx: &mut TestAppContext) {
+    let f = open(cx, |root| {
+        let server = leave_old_files(root);
+        std::fs::rename(&server, server.with_file_name("gone")).unwrap();
+    });
+    f.ask(cx, "search-mode-content", "check_email");
+    f.click(cx, "search-receive");
+    let status = f.label(cx, "search-status").unwrap();
+    assert!(status.contains("does not appear to be a git"), "{status}");
 }
 
 #[gpui_kit::test]

@@ -6,8 +6,10 @@ use gix::ObjectId;
 use gix::diff::blob::InternedInput;
 use gix::diff::blob::sources::byte_lines;
 
-use crate::convert::{backend, text};
+use crate::convert::text;
 use crate::diff::{find_commit_id, is_binary, line_diff};
+use crate::history;
+use crate::on_demand;
 use crate::track::Tracker;
 use crate::walk::read_commit;
 
@@ -25,6 +27,10 @@ type Version = (ObjectId, String);
 pub fn blame(repo: &gix::Repository, id: &CommitId, path: &str) -> Result<FileBlame, ReadError> {
     let tracker = Tracker::new(repo)?;
     let oid = find_commit_id(repo, id)?;
+    if on_demand::promisor(repo).is_some() {
+        // One after the other, the versions would each take a trip to the server.
+        on_demand::need(repo, history::versions(&tracker, oid, path)?)?;
+    }
     let (start, content) =
         find_content(&tracker, oid, path)?.ok_or_else(|| ReadError::FileNotInCommit {
             commit: id.clone(),
@@ -96,7 +102,7 @@ fn find_content(
 }
 
 fn read_blob(tracker: &Tracker, id: ObjectId) -> Result<Vec<u8>, ReadError> {
-    Ok(tracker.repo.find_blob(id).map_err(backend)?.take_data())
+    on_demand::blob(&tracker.repo, id)
 }
 
 /// Versions to look at, newest first, with the lines each may have written.

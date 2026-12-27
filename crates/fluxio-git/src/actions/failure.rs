@@ -100,6 +100,8 @@ pub enum GitProblem {
     UpstreamGone,
     /// Changed files keep a rebase from starting.
     LocalChanges,
+    /// Old files that the clone left on the server are needed, and git could not get them.
+    FilesNotReceived,
     /// The remote has commits the pushed branch does not.
     PushRejected,
     /// The remote branch is not the one seen here any more: a force push would lose more.

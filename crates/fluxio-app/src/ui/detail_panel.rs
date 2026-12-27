@@ -23,6 +23,7 @@ use super::file_tree::{FilePlace, folder_row, indent, layout_switch};
 use super::file_versions::FileVersions;
 use super::folders_prompt::receive_entry;
 use super::icons;
+use super::on_demand;
 use super::outside::file_entry;
 use super::patch_export::entry;
 use super::reflog_panel;
@@ -696,14 +697,20 @@ pub(super) fn change_row(
             row.child(lfs_mark(id, cx))
                 .children(size.map(|size| div().text_xs().text_color(muted).child(size)))
         })
-        .when(!change.is_binary && !conflict, |row| {
-            row.child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(format!("+{} −{}", change.additions, change.deletions)),
-            )
+        .when(change.is_missing, |row| {
+            row.child(on_demand::mark(&change.path, cx))
         })
+        .when(
+            !change.is_binary && !change.is_missing && !conflict,
+            |row| {
+                row.child(
+                    div()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(format!("+{} −{}", change.additions, change.deletions)),
+                )
+            },
+        )
         .children(row.button)
         .context_menu(move |menu, window, cx| {
             let (entity, history_path) = (entity.clone(), menu_path.clone());

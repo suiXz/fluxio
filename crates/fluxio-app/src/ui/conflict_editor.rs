@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use fluxio_core::{
     ChangeArea, ChangeStatus, ChunkKind, CommitId, ConflictFile, ConflictShape, OperationKind,
-    ReadError,
+    ReadError, RepositoryReader,
 };
 use fluxio_git::actions::{GitAction, GitStage};
 use fluxio_git::external_tools::has_conflict_marks;
@@ -170,9 +170,8 @@ impl RepoView {
             return;
         };
         let (path, versions) = (open.path.clone(), shown.versions.clone());
-        let reader = self.reader.clone();
         let wanted = path.clone();
-        let task = cx.background_spawn(async move { reader.conflict(&wanted) });
+        let task = self.reading(move |reader| reader.conflict(&wanted), cx);
         cx.spawn(async move |this, cx| {
             let Ok(file) = task.await else {
                 return;
@@ -188,14 +187,18 @@ impl RepoView {
     }
 
     fn load_conflict(&mut self, path: String, cx: &mut Context<Self>) {
-        let reader = self.reader.clone();
         let wanted = path.clone();
         let file = self.path().join(&path);
-        let task = cx
-            .background_spawn(async move { (reader.conflict(&wanted), std::fs::read(file).ok()) });
+        let read = move |reader: &dyn RepositoryReader| {
+            Ok((reader.conflict(&wanted)?, std::fs::read(&file).ok()))
+        };
+        let task = self.reading(read, cx);
         let wanted = path.clone();
         let load = cx.spawn(async move |this, cx| {
-            let (file, disk) = task.await;
+            let (file, disk) = match task.await {
+                Ok((file, disk)) => (Ok(file), disk),
+                Err(err) => (Err(err), None),
+            };
             let _ = this.update(cx, |view, cx| {
                 let file = file.map(|file| view.named_sides(file));
                 let open = view.center.conflict_mut();

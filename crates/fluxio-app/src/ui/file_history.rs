@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use fluxio_core::{ChangeStatus, CommitId, DiffSource, FileRevision};
+use fluxio_core::{ChangeStatus, CommitId, DiffSource, FileRevision, ReadError};
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, v_virtual_list};
 use gpui_kit::{AnyElement, Context, TestSupportExt, Window, div, prelude::*, px, size};
@@ -10,6 +10,7 @@ use rust_i18n::t;
 
 use super::detail_panel::status_mark;
 use super::incomplete;
+use super::on_demand;
 use super::repo_view::RepoView;
 use super::theme::{muted_on, selection, skin};
 use super::{PANEL_PADDING, scrolling, zoomed};
@@ -24,6 +25,8 @@ pub struct FileHistory {
     path: String,
     /// `None` while loading.
     revisions: Option<Vec<FileRevision>>,
+    /// Why it cannot be read.
+    problem: Option<String>,
     /// Commit highlighted in the list.
     current: CommitId,
 }
@@ -103,6 +106,7 @@ impl RepoView {
             from,
             path,
             revisions: None,
+            problem: None,
         });
         self.load_history(cx);
     }
@@ -114,17 +118,20 @@ impl RepoView {
 
     /// Reads the history in the background; the list on screen stays until the new one is ready.
     pub(super) fn load_history(&mut self, cx: &mut Context<Self>) {
-        let Some(history) = &self.history else {
+        let Some(history) = &mut self.history else {
             return;
         };
+        history.problem = None;
         let (from, path) = (history.from.clone(), history.path.clone());
-        let reader = self.reader.clone();
-        let task = cx.background_spawn(async move { reader.file_history(&from, &path) });
+        let task = self.reading(move |reader| reader.file_history(&from, &path), cx);
         self._history_load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |view, cx| {
                 match (&mut view.history, result) {
                     (Some(history), Ok(revisions)) => history.revisions = Some(revisions),
+                    (Some(history), Err(err @ ReadError::NotReceived { .. })) => {
+                        history.problem = on_demand::problem(&err);
+                    }
                     (Some(history), Err(_)) if history.revisions.is_none() => view.history = None,
                     _ => {}
                 }
@@ -209,9 +216,9 @@ pub fn render(
         );
     let panel = panel.child(header);
     let Some(revisions) = &history.revisions else {
-        return panel
-            .child(div().text_color(muted).child("…"))
-            .into_any_element();
+        let problem = history.problem.as_deref();
+        let waiting = on_demand::waiting(view, problem, RepoView::load_history, cx);
+        return panel.child(waiting).into_any_element();
     };
     let summary = match revisions.len() {
         0 => t!("history.empty"),

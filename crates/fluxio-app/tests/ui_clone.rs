@@ -412,3 +412,22 @@ fn the_folders_of_a_clone_are_chosen_once_it_is_there(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!copy.join("app").exists() && copy.join("docs/file").exists());
 }
+
+#[gpui_kit::test]
+fn a_server_that_sends_the_old_files_too_is_told(cx: &mut TestAppContext) {
+    let f = open(cx);
+    git(
+        &f.root.join("lib"),
+        &["config", "uploadpack.allowFilter", "false"],
+    );
+    f.fill(cx, &f.path("lib"));
+    f.click(cx, "clone-on-demand");
+    f.press_button(cx, "prompt-confirm");
+    let told = f.label(cx, "clone-scope");
+    assert_eq!(told, "The old files will come on demand");
+    cx.run_until_parked();
+    let config = git(&f.root.join("new/lib"), &["config", "--list"]);
+    assert!(config.contains("partialclonefilter=blob:none"));
+    let said = f.label(cx, ("notification-title", 0usize));
+    assert!(said.contains("Everything was received"), "{said}");
+}

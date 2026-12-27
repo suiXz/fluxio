@@ -133,8 +133,18 @@ impl Workspace {
             return;
         };
         match event {
-            CloneEvent::Done { missing, left_out } => {
-                self.open_clone(index, missing.clone(), left_out.clone(), window, cx)
+            CloneEvent::Done {
+                missing,
+                left_out,
+                sent_all,
+            } => {
+                self.open_clone(index, missing.clone(), left_out.clone(), window, cx);
+                let view = self.tabs.get(index).and_then(|tab| tab.view.clone());
+                if let Some(view) = view.filter(|_| *sent_all) {
+                    let title = t!("clone.sent_all").into_owned();
+                    let text = t!("clone.sent_all_text").into_owned();
+                    view.update(cx, |view, cx| view.announce(title, text, cx));
+                }
             }
             CloneEvent::Close => self.drop_clone(index, window, cx),
             CloneEvent::Asks => self.on_ask_changed(window, cx),
