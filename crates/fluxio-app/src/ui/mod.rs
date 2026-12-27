@@ -101,6 +101,7 @@ pub mod theme_picker;
 pub mod toolbar;
 pub mod uncommit;
 pub mod undo;
+pub mod update_card;
 mod upstream_prompt;
 pub mod welcome;
 pub mod working;

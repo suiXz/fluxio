@@ -5,6 +5,7 @@ use rust_i18n::t;
 use super::shortcuts::shortcut;
 use crate::command_line::{Installed, command_line};
 use crate::settings::SkinName;
+use crate::updates::updates;
 
 actions!(
     fluxio,
@@ -40,6 +41,7 @@ actions!(
         ToggleShaColumn,
         OpenSettings,
         OpenAbout,
+        CheckForUpdates,
         InstallCommand,
         NextConflict,
         PreviousConflict,
@@ -206,6 +208,9 @@ pub fn register_app_actions(cx: &mut App) {
     cx.on_action(|_: &OpenSettings, cx: &mut App| super::settings_window::open_settings(cx));
     cx.on_action(|theme: &ChooseTheme, cx: &mut App| super::theme::change_skin(theme.0, cx));
     cx.on_action(|_: &OpenAbout, cx: &mut App| super::about_window::open_about(cx));
+    cx.on_action(|_: &CheckForUpdates, cx: &mut App| {
+        cx.defer(super::update_card::check_for_updates)
+    });
     cx.on_action(|_: &InstallCommand, cx: &mut App| super::command_window::open_command(cx));
     // Reached only when no workspace window handled it (the Settings window is in front).
     cx.on_action(|_: &OpenRepo, cx: &mut App| super::workspace::prompt_open_in_new_window(cx));
@@ -213,8 +218,14 @@ pub fn register_app_actions(cx: &mut App) {
 
 /// Application menus in the current language: Fluxio, File and View; called again on a language change.
 pub fn install_menus(cx: &mut App) {
+    let ready = updates(cx).and_then(|updates| updates.read(cx).ready());
+    let update = match ready {
+        Some(version) => t!("update.menu_ready", version = version),
+        None => t!("update.menu"),
+    };
     let mut app = vec![
         MenuItem::action(t!("about.title"), OpenAbout),
+        MenuItem::action(update, CheckForUpdates),
         MenuItem::separator(),
         MenuItem::action(t!("menu.app.settings"), OpenSettings),
     ];

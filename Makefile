@@ -54,8 +54,9 @@ licenses:
 	cargo about generate --locked --fail -c packaging/about.toml -m crates/fluxio-app/Cargo.toml \
 		--target $(TARGET) -o target/licenses.txt packaging/licenses.hbs
 
+# FLUXIO_RELEASE: the app replaces itself when a new version is out.
 dmg: licenses
-	cargo build --release -p fluxio-app
+	FLUXIO_RELEASE=1 cargo build --release -p fluxio-app
 	cat packaging/git-license.txt >>target/licenses.txt
 	scripts/get-git.sh macOS-$(shell uname -m) target/git
 	scripts/make-app.sh target/release/fluxio $(APP) target/licenses.txt target/git
@@ -71,5 +72,5 @@ appimage: licenses
 # In the shell of git, with the MSVC toolchain.
 setup: TARGET := x86_64-pc-windows-msvc
 setup: licenses
-	cargo build --release -p fluxio-app -p fluxio-command
+	FLUXIO_RELEASE=1 cargo build --release -p fluxio-app -p fluxio-command
 	bash scripts/make-setup.sh target/release target/dist target/licenses.txt

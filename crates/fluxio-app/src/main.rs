@@ -11,7 +11,8 @@ use fluxio_app::settings::{Settings, SettingsDir, config_dir};
 use fluxio_app::ui::ask_card::Asker;
 use fluxio_app::ui::repo_view::LAUNCHED_AT;
 use fluxio_app::ui::workspace::open_workspace_window;
-use fluxio_app::ui::{actions, theme};
+use fluxio_app::ui::{actions, theme, update_card};
+use fluxio_app::updates::Place;
 use fluxio_app::{app_image, host, i18n, vault};
 use gpui_kit::QuitMode;
 
@@ -53,6 +54,8 @@ fn main() -> ExitCode {
             if let (Some(file), Some(home)) = (&app_image, host::home()) {
                 app_image::start(file, &home, |name| std::env::var_os(name), cx);
             }
+            let place = Place::here(app_image.clone(), config_dir().join("updates"));
+            update_card::start(place, cx);
             actions::install_menus(cx);
             let opening = open_workspace_window(config_dir(), repo.clone(), cx);
             cx.spawn(async move |_| {

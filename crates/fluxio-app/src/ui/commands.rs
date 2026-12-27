@@ -7,10 +7,10 @@ use gpui_kit::{Action, App, Context, WeakEntity, Window};
 use rust_i18n::t;
 
 use super::actions::{
-    ChooseTheme, CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout, OpenPatch, OpenRepo,
-    OpenSettings, Quit, RedoLast, ShowFlow, ShowFolders, ShowHooks, ShowReflog, ShowTemplate,
-    ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, ToggleTerminal,
-    UndoLast, ZoomIn, ZoomOut, ZoomReset,
+    CheckForUpdates, ChooseTheme, CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout,
+    OpenPatch, OpenRepo, OpenSettings, Quit, RedoLast, ShowFlow, ShowFolders, ShowHooks,
+    ShowReflog, ShowTemplate, ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel,
+    ToggleShaColumn, ToggleTerminal, UndoLast, ZoomIn, ZoomOut, ZoomReset,
 };
 use super::favorites::FavoriteCommand;
 use super::file_commands::FileAction;
@@ -36,6 +36,7 @@ pub enum AppCommand {
     ZoomOut,
     ZoomReset,
     About,
+    Updates,
     Settings,
     Theme(SkinName),
     Quit,
@@ -124,7 +125,7 @@ pub struct Command {
 }
 
 impl AppCommand {
-    const ALL: [AppCommand; 12] = [
+    const ALL: [AppCommand; 13] = [
         AppCommand::OpenRepo,
         AppCommand::CloneRepo,
         AppCommand::NewRepo,
@@ -135,6 +136,7 @@ impl AppCommand {
         AppCommand::ZoomOut,
         AppCommand::ZoomReset,
         AppCommand::About,
+        AppCommand::Updates,
         AppCommand::Settings,
         AppCommand::Quit,
     ];
@@ -151,6 +153,7 @@ impl AppCommand {
             AppCommand::ZoomOut => Box::new(ZoomOut),
             AppCommand::ZoomReset => Box::new(ZoomReset),
             AppCommand::About => Box::new(OpenAbout),
+            AppCommand::Updates => Box::new(CheckForUpdates),
             AppCommand::Settings => Box::new(OpenSettings),
             AppCommand::Theme(name) => Box::new(ChooseTheme(name)),
             AppCommand::Quit => Box::new(Quit),
@@ -169,6 +172,7 @@ impl AppCommand {
             AppCommand::ZoomOut => t!("menu.view.zoom_out", locale = language),
             AppCommand::ZoomReset => t!("menu.view.actual_size", locale = language),
             AppCommand::About => t!("about.title", locale = language),
+            AppCommand::Updates => t!("update.menu", locale = language),
             AppCommand::Settings => t!("menu.app.settings", locale = language),
             AppCommand::Theme(name) => {
                 t!("command.theme", name = name.skin().name, locale = language)

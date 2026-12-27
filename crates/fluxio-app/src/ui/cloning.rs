@@ -14,7 +14,7 @@ use super::clone_view::{CloneEvent, CloneView};
 use super::file_editor::Then;
 use super::init_form::{InitForm, InitFormEvent};
 use super::tab_bar::RepoTab;
-use super::workspace::{Closing, Workspace, quit};
+use super::workspace::{Closing, Workspace, quit, restart};
 use crate::host::home;
 use crate::settings::Settings;
 
@@ -276,13 +276,13 @@ impl Workspace {
         if let Closing::Tab(path) = &closing {
             return self.close_repo(path, window, cx);
         }
-        let is_app = closing == Closing::App;
-        if !self.may_close(closing, window, cx) {
+        if !self.may_close(closing.clone(), window, cx) {
             return;
         }
-        match is_app {
-            true => cx.defer(quit),
-            false => window.remove_window(),
+        match closing {
+            Closing::App => cx.defer(quit),
+            Closing::Restart => cx.defer(restart),
+            Closing::Tab(_) | Closing::Window => window.remove_window(),
         }
     }
 }

@@ -2022,6 +2022,7 @@ dependencies = [
  "fluxio-git",
  "fluxio-terminal",
  "fluxio-testkit",
+ "fluxio-update",
  "futures",
  "gpui-kit",
  "image",
