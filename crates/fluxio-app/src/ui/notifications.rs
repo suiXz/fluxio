@@ -25,6 +25,7 @@ use super::hooks_window::Shown;
 use super::profile::ProfileOffer;
 use super::repo_view::RepoView;
 use super::settings_window::{open_connections, open_git_settings};
+use super::signs::{Sign, sign_button};
 use super::stash_files::taken_message;
 use super::theme::{code_font, skin};
 use super::zoomed;
@@ -810,19 +811,18 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
     let id = item.id;
     let (mark, color) = match item.body {
         Body::Text(_) if matches!(item.profile, Some(ProfileOffer::Commit(..))) => {
-            ("!", theme.warning)
+            (Sign::Alert, theme.warning)
         }
-        Body::Text(_) if item.hooks.is_some() || item.profile.is_some() => ("i", theme.link),
-        Body::Text(_) if item.reopen.is_some() => ("!", theme.danger),
-        Body::Text(_) => ("✓", theme.success),
-        Body::Failure(_) => ("!", theme.danger),
+        Body::Text(_) if item.hooks.is_some() || item.profile.is_some() => (Sign::Info, theme.link),
+        Body::Text(_) if item.reopen.is_some() => (Sign::Alert, theme.danger),
+        Body::Text(_) => (Sign::Check, theme.success),
+        Body::Failure(_) => (Sign::Alert, theme.danger),
     };
-    let hover = theme.list_hover;
     let heading = div()
         .flex()
         .items_start()
         .gap_2()
-        .child(div().flex_none().text_color(color).child(mark))
+        .child(div().flex_none().text_color(color).child(mark.leading()))
         .child(
             div()
                 .id(("notification-title", id))
@@ -834,17 +834,13 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
                 .child(item.title.clone()),
         )
         .child(
-            div()
-                .id(("notification-close", id))
-                .test_support()
-                .aria_label(t!("branch.close"))
-                .flex_none()
-                .px_1()
-                .rounded(zoomed(skin(cx).row_radius))
-                .cursor_pointer()
-                .hover(move |d| d.bg(hover))
-                .on_click(cx.listener(move |view, _, _, cx| view.close_notification(id, cx)))
-                .child("✕"),
+            sign_button(
+                ("notification-close", id),
+                Sign::Close,
+                t!("branch.close"),
+                cx,
+            )
+            .on_click(cx.listener(move |view, _, _, cx| view.close_notification(id, cx))),
         );
     let left = item
         .left

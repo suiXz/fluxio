@@ -24,6 +24,8 @@ pub struct Skin {
     pub label_radius: f32,
     pub labels: LabelStyle,
     pub actions: ActionStyle,
+    /// Folder of its own drawings of the small signs, in `assets/signs`.
+    pub signs: &'static str,
     /// Size of the name of the branch, before the actions.
     pub place_text: f32,
     /// Size of the text of the lists.
@@ -161,6 +163,7 @@ pub static LAGON: Skin = Skin {
     label_radius: PILL,
     labels: LabelStyle::Tinted,
     actions: ActionStyle::Capsules,
+    signs: "lagon",
     place_text: 15.0,
     text: 13.0,
     tab_bar_height: 46.0,
@@ -208,6 +211,7 @@ pub static GALET: Skin = Skin {
     label_radius: 5.0,
     labels: LabelStyle::Outlined,
     actions: ActionStyle::Flat,
+    signs: "galet",
     place_text: 14.0,
     text: 13.0,
     tab_bar_height: 42.0,
@@ -255,6 +259,7 @@ pub static RECIF: Skin = Skin {
     label_radius: 7.0,
     labels: LabelStyle::Tinted,
     actions: ActionStyle::Blocks,
+    signs: "recif",
     place_text: 28.0,
     text: 13.0,
     tab_bar_height: 46.0,

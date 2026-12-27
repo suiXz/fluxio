@@ -1,6 +1,6 @@
 //! The terminals of a repository, in a panel under the graph.
 
-use gpui_kit::component::{ActiveTheme, Icon, Sizable};
+use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
     AnyElement, App, Context, CursorStyle, DispatchPhase, Entity, EntityId, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, SharedString, Subscription,
@@ -13,10 +13,11 @@ use super::branch_actions::{Look, Prompt, button as card_button, buttons, title}
 use super::file_editor::Then;
 use super::repo_view::RepoView;
 use super::search_bar::tip;
+use super::signs::Sign;
 use super::terminal_drawing::paper;
 use super::terminal_view::{Ended, TerminalView};
 use super::theme::skin;
-use super::{icons, zoomed};
+use super::zoomed;
 use crate::open_with::{AppKind, current_app};
 use crate::settings::Settings;
 
@@ -320,7 +321,7 @@ fn tab(
                         cx.stop_propagation();
                         view.end_terminal(id, window, cx);
                     }))
-                    .child(Icon::new(icons::CLOSE).xsmall()),
+                    .child(Sign::Close),
             )
         })
 }
@@ -362,7 +363,7 @@ fn bar(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement + use<> 
                 .justify_center()
                 .tooltip(tip(t!("terminal.new").into_owned().into()))
                 .on_click(cx.listener(|view, _, window, cx| view.add_terminal(window, cx)))
-                .child(Icon::new(icons::NEW_TAB).xsmall()),
+                .child(Sign::Add),
         )
         .child(div().flex_1())
         .children(external)
@@ -372,7 +373,7 @@ fn bar(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement + use<> 
                 .justify_center()
                 .tooltip(tip(t!("terminal.close").into_owned().into()))
                 .on_click(cx.listener(|view, _, _, cx| view.close_terminal(cx)))
-                .child(Icon::new(icons::CLOSE).xsmall()),
+                .child(Sign::Close),
         )
 }
 

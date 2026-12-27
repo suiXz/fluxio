@@ -5,12 +5,11 @@ use std::time::Duration;
 
 use fluxio_core::FileContent;
 use fluxio_git::edit_file::{EditedFile, NotEditable, changed_lines, replace_file, text_diff};
-use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{
     Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEditsEvent, Rope,
     RopeExt, TabSize,
 };
-use gpui_kit::component::{ActiveTheme, Icon};
 use gpui_kit::{
     AnyElement, App, Context, Entity, Hsla, SharedString, Subscription, Task, TestSupportExt,
     Window, div, prelude::*,
@@ -19,10 +18,11 @@ use rust_i18n::t;
 
 use super::actions::{FILE_EDITOR, SaveFile};
 use super::branch_actions::{Look, Prompt, button as card_button, buttons, title};
-use super::diff_view::{BUTTON_HEIGHT, BUTTON_TEXT, HEADER_HEIGHT, button};
+use super::diff_view::{BUTTON_HEIGHT, BUTTON_TEXT, HEADER_HEIGHT, button, header_sign};
 use super::highlight::language_for;
 use super::repo_view::RepoView;
 use super::shortcuts::written;
+use super::signs::Sign;
 use super::switch::switch;
 use super::theme::{code_font, skin};
 use super::zoomed;
@@ -559,8 +559,8 @@ pub(super) fn file_name(view: &RepoView, path: &str, cx: &App) -> impl IntoEleme
                 .child(state("edit-unsaved", t!("edit.unsaved")))
         })
         .when(is_saved, |row| {
-            let check = Icon::new(IconName::Check).size(zoomed(12.));
-            row.child(check.flex_none().text_color(muted))
+            let check = Sign::Check;
+            row.child(div().flex_none().text_color(muted).child(check))
                 .child(state("edit-saved", t!("edit.saved")))
         })
 }
@@ -678,9 +678,15 @@ pub(super) fn render(
                     view.find_in_file(window, cx)
                 }))
         })
-        .child(button("edit-close", "✕", cx, |view, _, cx| {
-            view.leave_file(cx);
-        }));
+        .child(header_sign(
+            "edit-close",
+            Sign::Close,
+            t!("branch.close"),
+            cx,
+            |view, _, cx| {
+                view.leave_file(cx);
+            },
+        ));
     let body = match (&edit.file, &edit.typing) {
         (Some(Err(why)), _) => refusal(*why, &edit.path, view, cx),
         (_, Some(typing)) => Editor::new(&typing.editor)

@@ -26,6 +26,7 @@ use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::line_staging::{LinePosition, hunk_button, margin_button, selection_bar};
 use super::on_demand;
 use super::repo_view::RepoView;
+use super::signs::Sign;
 use super::switch::switch;
 use super::theme::{code_font, rgb_hex, skin};
 use super::{diff_display, image_diff, scrolling, zoomed};
@@ -45,6 +46,7 @@ pub(super) const LINE_HEIGHT: f32 = 20.0;
 pub(super) const HEADER_HEIGHT: f32 = 48.0;
 pub(super) const BUTTON_HEIGHT: f32 = 26.0;
 pub(super) const BUTTON_TEXT: f32 = 12.0;
+const SIGN_BUTTON_WIDTH: f32 = 32.0;
 /// Right of the list that its scrollbar covers, in pixels at any zoom.
 pub(super) const SCROLLBAR: f32 = 16.0;
 pub(super) const NUMBER_WIDTH: f32 = 44.0;
@@ -479,16 +481,30 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                         .child(text)
                 }))
                 .child(diff_display::menu_button(view, cx))
-                .child(button("diff-prev-hunk", "↑", cx, |view, _, cx| {
-                    view.step_hunk(-1, cx)
-                }))
-                .child(button("diff-next-hunk", "↓", cx, |view, _, cx| {
-                    view.step_hunk(1, cx)
-                }))
+                .child(header_sign(
+                    "diff-prev-hunk",
+                    Sign::Up,
+                    t!("diff.previous_hunk"),
+                    cx,
+                    |view, _, cx| view.step_hunk(-1, cx),
+                ))
+                .child(header_sign(
+                    "diff-next-hunk",
+                    Sign::Down,
+                    t!("diff.next_hunk"),
+                    cx,
+                    |view, _, cx| view.step_hunk(1, cx),
+                ))
         })
-        .child(button("diff-close", "✕", cx, |view, _, cx| {
-            view.leave_file(cx);
-        }));
+        .child(header_sign(
+            "diff-close",
+            Sign::Close,
+            t!("branch.close"),
+            cx,
+            |view, _, cx| {
+                view.leave_file(cx);
+            },
+        ));
 
     let body = match view.diff_document() {
         None => on_demand::waiting(view, view.diff_problem(), RepoView::load_diff, cx),
@@ -714,22 +730,45 @@ pub(super) fn button(
     cx: &mut Context<RepoView>,
     action: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
 ) -> impl IntoElement {
+    header_button(id, cx, action)
+        .px(zoomed(10.))
+        .child(text.into())
+}
+
+/// A button of the header that only has a sign; its label says what it does.
+pub(super) fn header_sign(
+    id: &'static str,
+    sign: Sign,
+    label: impl Into<SharedString>,
+    cx: &mut Context<RepoView>,
+    action: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
+) -> impl IntoElement {
+    header_button(id, cx, action)
+        .aria_label(label.into())
+        .w(zoomed(SIGN_BUTTON_WIDTH))
+        .child(sign)
+}
+
+fn header_button(
+    id: &'static str,
+    cx: &mut Context<RepoView>,
+    action: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
+) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement {
     let (idle, hover) = (cx.theme().muted, cx.theme().accent);
     div()
         .id(id)
         .test_support()
         .flex_none()
         .h(zoomed(BUTTON_HEIGHT))
-        .px(zoomed(10.))
         .flex()
         .items_center()
+        .justify_center()
         .rounded(zoomed(skin(cx).button_radius))
         .bg(idle)
         .text_size(zoomed(BUTTON_TEXT))
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .on_click(cx.listener(move |view, _, window, cx| action(view, window, cx)))
-        .child(text.into())
 }
 
 /// Bar above a hunk: its place, what can be done with it, and the way to see the lines before it.

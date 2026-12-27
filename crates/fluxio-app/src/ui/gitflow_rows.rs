@@ -1,9 +1,9 @@
 //! The section of GitFlow in the left panel.
 
 use fluxio_core::{FlowKind, GitRef};
+use gpui_kit::component::Sizable;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, Sizable};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, FontWeight, TestSupportExt, WeakEntity, div, prelude::*,
 };
@@ -11,8 +11,9 @@ use rust_i18n::t;
 
 use super::commands::{RepoCommand, item_of};
 use super::repo_view::RepoView;
+use super::signs::Sign;
 use super::theme::skin;
-use super::{icons, shell, zoomed};
+use super::{shell, zoomed};
 use crate::model::ref_tree::{SectionKind, section_label};
 
 /// The name of the section, and the button that starts a branch.
@@ -38,9 +39,7 @@ pub(super) fn header(collapsed: bool, cx: &mut Context<RepoView>) -> AnyElement 
         .text_color(shell::quiet_text(cx))
         .on_click(cx.listener(|view, _, _, cx| view.toggle_section(SectionKind::Flow, cx)))
         .child(label)
-        .when(collapsed, |title| {
-            title.child(Icon::new(icons::FOLDED).xsmall())
-        });
+        .when(collapsed, |title| title.child(Sign::Folded));
     div()
         .h(zoomed(skin(cx).ref_row))
         .w_full()

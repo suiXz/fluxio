@@ -19,6 +19,7 @@ use super::identity_form::IdentityForm;
 use super::notifications::home_path;
 use super::profile::{color, label};
 use super::signing_form::short_id;
+use super::signs::{Sign, sign_button};
 use super::theme::skin;
 use super::zoomed;
 use crate::git_choice::ready_git;
@@ -565,15 +566,9 @@ fn folders_row(profile: &Profile, cx: &mut Context<ProfilesPage>) -> AnyElement 
                     .child(name),
             )
             .child(
-                div()
-                    .id(("profile-detach", i))
-                    .test_support()
-                    .aria_label(remove)
-                    .px_1()
+                sign_button(("profile-detach", i), Sign::Close, remove, cx)
                     .text_color(muted)
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |page, _, _, cx| page.detach(&folder, cx)))
-                    .child("✕"),
+                    .on_click(cx.listener(move |page, _, _, cx| page.detach(&folder, cx))),
             )
     });
     let folders: Vec<_> = folders.collect();

@@ -10,6 +10,7 @@ use rust_i18n::t;
 use super::history_search::{SearchProgress, SearchUi, typed_day};
 use super::incomplete;
 use super::repo_view::RepoView;
+use super::signs::{Sign, sign_button};
 use super::theme::skin;
 use super::zoomed;
 use crate::i18n::edit_menu;
@@ -131,12 +132,18 @@ fn fields(view: &RepoView, search: &SearchUi, cx: &mut Context<RepoView>) -> imp
                 )
                 .child(step(
                     "search-prev",
-                    "↑",
+                    Sign::Up,
                     t!("search.previous").into(),
                     -1,
                     cx,
                 ))
-                .child(step("search-next", "↓", t!("search.next").into(), 1, cx)),
+                .child(step(
+                    "search-next",
+                    Sign::Down,
+                    t!("search.next").into(),
+                    1,
+                    cx,
+                )),
         )
         .child(toggle(
             "search-filters",
@@ -147,7 +154,7 @@ fn fields(view: &RepoView, search: &SearchUi, cx: &mut Context<RepoView>) -> imp
             |view, window, cx| view.toggle_search_filters(window, cx),
         ))
         .child(
-            icon_button("search-close", "✕", t!("search.close").into(), cx)
+            icon_button("search-close", Sign::Close, t!("search.close").into(), cx)
                 .on_click(cx.listener(|view, _, _, cx| view.close_search(cx))),
         )
 }
@@ -419,32 +426,21 @@ pub(super) fn tip(
 
 fn icon_button(
     id: &'static str,
-    text: &'static str,
+    sign: Sign,
     label: SharedString,
     cx: &Context<RepoView>,
 ) -> impl StatefulInteractiveElement + IntoElement + use<> {
-    let hover = cx.theme().list_hover;
-    div()
-        .id(id)
-        .test_support()
-        .aria_label(label.clone())
-        .flex_none()
-        .px_1p5()
-        .rounded(zoomed(skin(cx).row_radius))
-        .cursor_pointer()
-        .hover(move |d| d.bg(hover))
-        .tooltip(tip(label))
-        .child(text)
+    sign_button(id, sign, label.clone(), cx).tooltip(tip(label))
 }
 
 fn step(
     id: &'static str,
-    text: &'static str,
+    sign: Sign,
     label: SharedString,
     delta: isize,
     cx: &Context<RepoView>,
 ) -> impl IntoElement {
-    icon_button(id, text, label, cx)
+    icon_button(id, sign, label, cx)
         .on_click(cx.listener(move |view, _, _, cx| view.step_search(delta, cx)))
 }
 

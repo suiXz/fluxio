@@ -9,10 +9,10 @@ use fluxio_core::{HOOK_NAMES, Hook, HookPlace, HookSet, HookSource, Timestamp};
 use fluxio_git::actions::GitProblem;
 use fluxio_git::hook_run::{FailedHook, HookRun, HookTrouble};
 use fluxio_git::hooks::Room;
+use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Editor;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{ActiveTheme, Icon};
 use gpui_kit::{
     AnyElement, App, Context, FontWeight, SharedString, TestSupportExt, Window, div, prelude::*,
 };
@@ -20,8 +20,9 @@ use rust_i18n::t;
 
 use super::branch_actions::{Look, backdrop, button, buttons, title};
 use super::hooks_window::{HooksEvent, HooksWindow, Key, NewHook, Shown, Try, USUAL};
+use super::signs::Sign;
 use super::theme::{code_font, skin};
-use super::{form, icons, zoomed};
+use super::{form, zoomed};
 use crate::i18n::explain_git_problem;
 use crate::model::format::{lasted, now_seconds, relative_date};
 use crate::model::hook_templates::Template;
@@ -159,7 +160,7 @@ impl HooksWindow {
                     .cursor_pointer()
                     .text_color(muted)
                     .on_click(cx.listener(|page, _, _, cx| page.close(cx)))
-                    .child(Icon::new(icons::CLOSE)),
+                    .child(Sign::Close.sized(14.)),
             )
             .into_any_element()
     }

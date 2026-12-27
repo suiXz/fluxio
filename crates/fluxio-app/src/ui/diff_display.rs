@@ -13,6 +13,7 @@ use super::diff_view::{BUTTON_HEIGHT, BUTTON_TEXT, DiffDocument, DiffItem, Split
 use super::outside::diff_entry;
 use super::patch_export::entry;
 use super::repo_view::RepoView;
+use super::signs::Sign;
 use super::theme::skin;
 use super::{icons, zoomed};
 use crate::settings::DiffLayout;
@@ -236,7 +237,7 @@ pub(super) fn unfold_button(
         .cursor_pointer()
         .hover(|button| button.underline())
         .on_click(cx.listener(move |view, _, _, cx| view.unfold(gap, cx)))
-        .child(Icon::new(icons::UNFOLD).size(zoomed(12.)))
+        .child(Sign::Add)
         .child(text);
     Some(button.into_any_element())
 }

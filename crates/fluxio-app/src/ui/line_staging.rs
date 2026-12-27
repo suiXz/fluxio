@@ -12,6 +12,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::repo_view::RepoView;
+use super::signs::Sign;
 use super::theme::skin;
 use super::working::small_button;
 use super::zoomed;
@@ -200,8 +201,8 @@ pub(super) fn margin_button(
         .splittable_area()
         .filter(|_| kind != LineKind::Context)?;
     let (sign, label) = match area {
-        ChangeArea::Unstaged => ("+", t!("lines.stage_line")),
-        ChangeArea::Staged => ("−", t!("lines.unstage_line")),
+        ChangeArea::Unstaged => (Sign::Add, t!("lines.stage_line")),
+        ChangeArea::Staged => (Sign::Remove, t!("lines.unstage_line")),
     };
     let theme = cx.theme();
     Some(
@@ -227,7 +228,7 @@ pub(super) fn margin_button(
                 cx.stop_propagation();
                 view.take_line(position, cx)
             }))
-            .child(sign)
+            .child(sign.sized(10.))
             .into_any_element(),
     )
 }

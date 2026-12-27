@@ -13,13 +13,15 @@ use rust_i18n::t;
 
 use super::code_selection::{code_menu, code_text, code_view, starts_selection};
 use super::diff_view::{
-    HEADER_HEIGHT, LINE_HEIGHT, MAX_HIGHLIGHTED_LINES, button, line_number, scroll_to_row,
+    HEADER_HEIGHT, LINE_HEIGHT, MAX_HIGHLIGHTED_LINES, button, header_sign, line_number,
+    scroll_to_row,
 };
 use super::file_editor::Then;
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::incomplete;
 use super::on_demand;
 use super::repo_view::RepoView;
+use super::signs::Sign;
 use super::theme::code_font;
 use super::{scrolling, zoomed};
 use crate::i18n::explain_read_error;
@@ -294,9 +296,13 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                     move |view, window, cx| view.open_blame(&blamed, window, cx),
                 ))
         })
-        .child(button("blame-close", "✕", cx, |view, _, cx| {
-            view.close_blame(cx)
-        }));
+        .child(header_sign(
+            "blame-close",
+            Sign::Close,
+            t!("branch.close"),
+            cx,
+            |view, _, cx| view.close_blame(cx),
+        ));
     let incomplete = (!open.plain)
         .then(|| incomplete::warning("blame-incomplete", view, cx))
         .flatten()

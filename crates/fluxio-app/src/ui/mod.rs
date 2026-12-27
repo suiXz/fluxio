@@ -86,6 +86,7 @@ pub mod setup;
 pub mod shell;
 pub mod shortcuts;
 mod signing_form;
+pub mod signs;
 pub mod squash_prompt;
 mod stash_files;
 mod submodule_actions;
