@@ -1,0 +1,74 @@
+---
+title: Merge et conflits
+description: Merger une branche, et régler un conflit en trois colonnes.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Keys from '../../../components/Keys.astro';
+import New from '../../../components/New.astro';
+
+Un merge amène les commits d’une autre branche dans la tienne. Quand les deux ont changé les mêmes lignes, Fluxio t’aide
+à choisir.
+
+## Merger une branche
+
+Va sur la branche qui reçoit, puis clic droit sur l’autre et choisis **Merge … dans …**. Fluxio dit combien de commits
+arrivent, et te laisse choisir la façon :
+
+- **Fast-forward si possible** n’ajoute aucun commit quand ta branche est seulement en retard.
+- **Toujours un commit de merge** garde la trace de la branche.
+- **Fast-forward seulement** ne change rien si les branches ont divergé.
+- **Un seul commit (squash)** réunit tous les changements. Git ne verra pas la branche comme mergée.
+
+**Annuler** défait le merge.
+
+## Régler un conflit
+
+Un bandeau dit combien de fichiers sont en conflit. C’est pareil pour un merge, un rebase ou un cherry-pick.
+
+![Un conflit : ta version à gauche, l’autre à droite, le résultat au milieu](../../../assets/shots/fr/conflict.webp)
+
+<Steps>
+
+1. ### Ouvre les fichiers
+
+   Clique sur **Résoudre dans Fluxio**. Ton côté est à gauche, l’autre à droite, le résultat au milieu.
+
+2. ### Choisis
+
+   Les flèches prennent un bloc à gauche ou à droite, ou les deux, l’un après l’autre. Tu peux aussi écrire dans le
+   résultat.
+
+3. ### Enregistre
+
+   **Enregistrer et marquer résolu**, puis passe au suivant avec **Fichier suivant**.
+
+4. ### Termine
+
+   Quand il ne reste plus de conflit, clique sur **Continuer**.
+
+</Steps>
+
+## Renoncer
+
+**Abort**, dans le bandeau, remet tout comme avant le merge.
+
+## Une image, ou un fichier supprimé
+
+Il n’y a pas de lignes à choisir : garde une version entière, ou supprime le fichier.
+
+## Passer par un autre outil
+
+<New in="1.0" />
+
+Choisis un **Outil de merge** dans **Réglages › Applications**. Le bandeau propose alors de l’ouvrir. Quand tu y
+enregistres un résultat sans marques de conflit, Fluxio marque le fichier comme résolu.
+
+## Raccourcis
+
+<Keys rows={[
+  ['⌥↑ / ⌥↓', 'Conflit précédent ou suivant'],
+  ['⌥⌘← / ⌥⌘→', 'Prendre le côté gauche, le côté droit'],
+  ['⌥⌘B', 'Prendre les deux'],
+  ['⌘S', 'Enregistrer'],
+]} />

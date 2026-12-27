@@ -1,0 +1,28 @@
+---
+title: Patchs
+description: Envoyer des changements dans un fichier, sans serveur, et appliquer ceux que tu reçois.
+---
+
+import New from '../../../components/New.astro';
+
+<New in="1.0" />
+
+Un patch est un petit fichier qui contient des changements. Il sert à en envoyer par e-mail, ou à quelqu’un qui ne peut pas
+pousser.
+
+## Exporter
+
+Clic droit sur un commit, sur plusieurs commits sélectionnés, sur un stash ou sur des fichiers modifiés, puis **Exporter en
+patch…** Copie-le, ou enregistre-le dans un fichier.
+
+Un patch de commits contient leurs messages, leurs auteurs et l’adresse e-mail des auteurs.
+
+## Appliquer
+
+Choisis **Dépôt › Appliquer un patch…** (☰ sous Linux et Windows), puis le fichier. Fluxio dit d’abord s’il faut s’attendre
+à un conflit. Si le patch contient des commits, tu choisis :
+
+- **Créer le commit**, avec son message, son auteur et sa date.
+- **Changer seulement les fichiers**, pour commiter toi-même.
+
+**Annuler** défait le patch.

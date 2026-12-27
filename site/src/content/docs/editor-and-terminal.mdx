@@ -1,0 +1,44 @@
+---
+title: Editor and terminal
+description: Fix a file and run a command in Fluxio, or open your own applications.
+---
+
+import Keys from '../../components/Keys.astro';
+import New from '../../components/New.astro';
+
+You can fix a line or run a command in Fluxio, or go to your usual applications.
+
+## Edit a file
+
+<New in="1.0" />
+
+Open a changed file, then click on **Edit**, beside **Diff**. The lines not committed yet are marked in the margin.
+
+![A file open in the editor, with its changed lines marked](../../assets/shots/en/editor.webp)
+
+If the file changes elsewhere while you write, Fluxio asks which version to keep. A file over 5 MB opens in another
+application.
+
+You do not want it? Turn off **Built-in editor** in **Settings › Applications**.
+
+## Use the terminal
+
+<New in="1.0" />
+
+Click on **Terminal** in the top bar. It opens under the graph, in the folder of the repository, and can have several
+tabs. The graph follows what you do there.
+
+![The terminal under the graph, after git status](../../assets/shots/en/terminal.webp)
+
+## Your own applications
+
+In **Settings › Applications**, choose your editor, your terminal, and the tools to compare or to settle a conflict.
+Fluxio lists those it finds. A right click on a file then offers to open it there.
+
+## Shortcuts
+
+<Keys rows={[
+  ['⌃`', 'Open the terminal, go to it, close it'],
+  ['⌘S', 'Save the file'],
+  ['⌘F', 'Find in the file'],
+]} />

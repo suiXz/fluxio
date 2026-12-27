@@ -1,0 +1,38 @@
+---
+title: Submodules
+description: Add a repository inside another one, and keep it up to date.
+---
+
+A submodule is a repository inside yours, held on a precise commit. The left panel lists them under **Submodules**, and
+says which ones are not up to date.
+
+## Receive the content
+
+After a clone, a submodule may be **not initialized**: its folder is empty. Right click on it, then **Initialize**.
+
+## Keep them up to date
+
+After a pull, your repository may expect another commit. Fluxio tells you, and **Update** puts the submodule on it.
+**Update All Submodules**, on the title of the section, does them all.
+
+To do it without a click, turn on **Settings › Git › Update submodules automatically**. A submodule that holds changes of
+its own is left as it is.
+
+## Work in a submodule
+
+Double click on it to open it in a tab, like any repository. Commit and push there first. Then commit in the parent: the
+submodule shows among its changes, with the commits ahead or behind.
+
+## Add one
+
+Right click on the title **Submodules**, then **Add Submodule…** Give the address, the folder, and a branch to follow if
+you want one. Commit the result: the others receive it with their next pull.
+
+## Its address has changed
+
+**Synchronize URLs** takes the new addresses from `.gitmodules`.
+
+## Remove one
+
+Right click on it, then **Remove Submodule…** Fluxio first says which files and commits exist nowhere else. Until you
+commit the removal, **Undo** brings it back.

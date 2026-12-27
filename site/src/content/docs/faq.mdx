@@ -1,0 +1,44 @@
+---
+title: Frequent questions
+description: Short answers about Fluxio, its price, your data and your computer.
+---
+
+## Is Fluxio free?
+
+Yes, for any use, and its [code is open](https://github.com/suiXz/fluxio).
+
+## Do I need an account? What does Fluxio send?
+
+No account, and nothing about you is sent. Fluxio connects to your servers when you ask, and to GitHub once a day to look
+for a new version. **On Demand**, in **Settings › General**, stops that too.
+
+## Why does my system warn me?
+
+Because Fluxio is not signed with a paid certificate. [What to do on each system](/fluxio/install/#why-your-system-warns-you).
+
+## Can I still use the terminal?
+
+Yes. Fluxio works on an ordinary git repository and adds nothing to it by itself. What you do in a terminal shows in the
+graph at once.
+
+## Which servers does it work with?
+
+Any git server, over `https` or `ssh`: GitHub, GitLab, Bitbucket, or your own.
+
+## The server refuses my password
+
+Most sites no longer accept the password of your account. Create a token on the site and type it instead, or
+[use an SSH key](/fluxio/profiles/#create-an-ssh-key).
+
+## My push is refused
+
+Someone pushed before you: pull, then push again. If you rewrote commits already sent, see
+[force push](/fluxio/pull-and-push/#force-push).
+
+## I lost a commit
+
+[The reflog](/fluxio/undo/#find-a-lost-commit) finds it for 30 days.
+
+## Why is an entry of a menu gray?
+
+It cannot apply here, and the reason is written beside it.

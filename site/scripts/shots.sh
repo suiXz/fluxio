@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Takes every picture of the guide again, in each language, on the demo repository: shots.sh [language].
+# Takes the pictures of the guide again, on demo repositories: shots.sh [language] [everyday|further].
 # On Linux, after `cargo build -p fluxio-app`. Needs xvfb, weston, xdotool, x11-utils, imagemagick and webp.
 # The places to click are those of a window of 1400 × 848, in Lagon dark: look at the pictures afterwards.
 set -euo pipefail
@@ -19,6 +19,7 @@ export HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" XDG_RUNTIME_DIR="$
 mkdir -p "$XDG_CONFIG_HOME/fluxio" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 printf '[user]\n\tname = Alice Martin\n\temail = alice@example.test\n' >"$HOME/.gitconfig"
+echo "PS1='\w \$ '" >"$HOME/.bashrc"
 printf '[core]\nidle-time=0\n[shell]\npanel-position=top\nlocking=false\n' >"$work/weston.ini"
 
 # The demo repository, with work in progress.
@@ -31,10 +32,12 @@ printf '<?php\nfunction check(string $user, string $password): bool\n{\n    retu
 printf '# Notes\n\n- dates in full\n- check the password\n' >>"$demo/NOTES.md"
 git -C "$demo" add NOTES.md
 
+settings="" # More of them, for the next start.
+
 # start <language> <welcomed> [repository]
 start() {
     stop
-    printf '{"language": "%s", "welcomed": %s, "appearance": "dark", "theme": "lagon"}' "$1" "$2" \
+    printf '{"language": "%s", "welcomed": %s, "appearance": "dark", "theme": "lagon"%s}' "$1" "$2" "$settings" \
         >"$XDG_CONFIG_HOME/fluxio/settings.json"
     Xvfb $display -screen 0 2800x1760x24 >/dev/null 2>&1 &
     running+=($!)
@@ -66,9 +69,26 @@ shot() {
     echo "$folder/$1.webp"
 }
 
-for language in ${1:-en fr}; do
-    folder="$root/site/src/assets/shots/$language"
-    mkdir -p "$folder"
+# action <words>: runs an action of the palette.
+action() { key ctrl+p; write "$1"; key Return; sleep 1; }
+
+# fresh: another demo repository, clean, in the home folder.
+fresh() {
+    stop
+    rm -rf "$HOME/Projects"
+    scripts/make-demo-repo.sh "$HOME/Projects" >/dev/null 2>&1
+    demo="$HOME/Projects/demo"
+    git -C "$demo" branch -q -u origin/main main
+}
+
+# write_dates <format> <time zone> <message>: a commit that another one will be in conflict with.
+write_dates() {
+    sed -i "s/^\$format = .*/\$format = '$1';/" "$demo/src/app.php"
+    printf 'timezone: %s\n' "$2" >>"$demo/config/settings.yaml"
+    git -C "$demo" commit -qam "$3"
+}
+
+everyday() {
     start "$language" false
     click 1328 846
     shot first-launch
@@ -89,6 +109,8 @@ for language in ${1:-en fr}; do
     click 1100 248
     click 841 155
     shot diff
+    click 540 155
+    shot editor
     key Escape
     key Escape
     menu 660 387
@@ -101,4 +123,93 @@ for language in ${1:-en fr}; do
     key ctrl+f
     write report
     shot search
+}
+
+further() {
+    local tag="tag on head" folders="folders" job="Work"
+    if [ "$language" = fr ]; then tag="tag sur head" folders="dossiers" job="Travail"; fi
+
+    # A merge in conflict.
+    fresh
+    git -C "$demo" checkout -q -b feature/dates v1.0
+    write_dates 'd M Y' UTC "Write dates in short"
+    git -C "$demo" checkout -q main
+    write_dates 'j F Y' Europe/Paris "Write dates in full"
+    git -C "$demo" merge -q feature/dates >/dev/null 2>&1 || true
+    start "$language" true "$demo"
+    click 1170 151
+    click 343 309
+    shot conflict 0 80 1400 400
+
+    # A branch without any merge, to rebase.
+    fresh
+    git -C "$demo" checkout -q feature/report
+    start "$language" true "$demo"
+    menu 660 685
+    click 830 535
+    click 600 246
+    key f
+    click 600 210
+    key r
+    shot rebase 0 80 1400 330
+    key Escape
+    key Escape
+    key ctrl+y
+    shot reflog
+    key Escape
+    action "$tag"
+    shot tag 460 300 480 360
+    key Escape
+    action "$folders"
+    shot folders 460 330 480 300
+
+    # GitFlow, a hook, a worktree and a submodule.
+    fresh
+    git -C "$demo" checkout -q -b develop
+    git -C "$demo" checkout -q -b feature/export-pdf
+    printf '<?php\n// pdf\n' >"$demo/src/pdf.php"
+    git -C "$demo" add src/pdf.php
+    git -C "$demo" commit -qm "Export to PDF"
+    for pair in branch.master=main branch.develop=develop prefix.feature=feature/ prefix.release=release/ \
+        prefix.hotfix=hotfix/ prefix.versiontag=v; do
+        git -C "$demo" config "gitflow.${pair%%=*}" "${pair#*=}"
+    done
+    git -C "$demo" worktree add -q "$HOME/Projects/demo-login" feature/login
+    git -C "$demo" -c protocol.file.allow=always submodule add -q "$HOME/Projects/origin.git" libs/dates 2>/dev/null
+    git -C "$demo" commit -qm "Add the dates library"
+    printf '#!/bin/sh\n# Refuses the commit when this command fails.\nphp -l src/app.php\n' >"$demo/.git/hooks/pre-commit"
+    chmod +x "$demo/.git/hooks/pre-commit"
+    start "$language" true "$demo"
+    click 231 267
+    sleep 1
+    shot gitflow 400 290 600 380
+    key Escape
+    action "git hooks"
+    shot hooks 195 150 1010 660
+    key Escape
+    action worktree
+    write "feature/csv"
+    shot worktree 440 270 530 420
+    key Escape
+    key ctrl+grave
+    sleep 1
+    write "git status"
+    key Return
+    shot terminal
+
+    # The settings are a window of their own.
+    settings=', "profiles": [{"id": 1, "label": "'$job'", "name": "Alice Martin", "email": "alice@company.test", "folders": ["'$HOME'/Projects"]}]'
+    start "$language" true "$demo"
+    settings=""
+    key ctrl+comma
+    click 381 276
+    shot settings 318 168 836 520
+    click 381 352
+    shot profiles 318 168 836 520
+}
+
+for language in ${1:-en fr}; do
+    folder="$root/site/src/assets/shots/$language"
+    mkdir -p "$folder"
+    for part in ${2:-everyday further}; do $part; done
 done

@@ -48,10 +48,37 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Going further',
+          translations: { fr: 'Aller plus loin' },
+          items: [
+            page('merge', 'Merge and conflicts', 'Merge et conflits'),
+            page('rebase', 'Rebase and cherry-pick', 'Rebase et cherry-pick'),
+            page('undo', 'Undo and go back', 'Annuler et revenir en arrière'),
+            page('tags', 'Tags', 'Tags'),
+            page('worktrees', 'Worktrees', 'Worktrees'),
+            page('submodules', 'Submodules', 'Sous-modules'),
+            page('hooks', 'Git hooks', 'Git hooks'),
+            page('gitflow', 'GitFlow', 'GitFlow'),
+            page('patches', 'Patches', 'Patchs'),
+            page('large-repositories', 'Large files and repositories', 'Gros fichiers et gros dépôts'),
+          ],
+        },
+        {
+          label: 'Customize',
+          translations: { fr: 'Personnaliser' },
+          items: [
+            page('settings', 'Settings and themes', 'Réglages et thèmes'),
+            page('profiles', 'Profiles, keys and signatures', 'Profils, clés et signatures'),
+            page('editor-and-terminal', 'Editor and terminal', 'Éditeur et terminal'),
+            page('shortcuts', 'Keyboard shortcuts', 'Raccourcis clavier'),
+          ],
+        },
+        {
           label: 'Help',
           translations: { fr: 'Aide' },
           items: [
-            page('shortcuts', 'Keyboard shortcuts', 'Raccourcis clavier'),
+            page('faq', 'Frequent questions', 'Questions fréquentes'),
+            page('report', 'Report a problem', 'Signaler un problème'),
             page('whats-new', 'What’s new', 'Nouveautés'),
           ],
         },

@@ -1,0 +1,50 @@
+---
+title: Worktrees
+description: Travailler sur deux branches à la fois, chacune dans son dossier.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import New from '../../../components/New.astro';
+
+Un worktree est un second dossier pour le même dépôt, sur une autre branche. Il permet de corriger une urgence sans
+toucher à ton travail en cours.
+
+## Créer un worktree
+
+<Steps>
+
+1. ### Choisis d’où il part
+
+   Clic droit sur une branche, puis **Nouveau worktree pour …**, ou sur un commit, puis **Nouveau worktree ici…**
+
+2. ### Nomme la branche et le dossier
+
+   Fluxio propose un dossier à côté du dépôt. **Sans branche (HEAD détaché)** sert à seulement regarder un commit.
+
+3. ### Crée-le
+
+   Avec **Ouvrir dans un onglet**, il s’ouvre dès qu’il est prêt.
+
+</Steps>
+
+![La fenêtre d’un nouveau worktree, avec sa branche et son dossier](../../../assets/shots/fr/worktree.webp)
+
+## Passer de l’un à l’autre
+
+Le panneau de gauche les liste sous **Worktrees**. Double clic sur l’un d’eux pour l’ouvrir dans un onglet.
+
+Une branche ne peut être que dans un worktree à la fois. Un double clic sur une branche prise ailleurs t’amène à son
+worktree.
+
+## Supprimer un worktree
+
+Clic droit dessus, puis **Supprimer le worktree…** Son dossier quitte le disque, et sa branche reste, sauf si tu choisis
+de la supprimer aussi. Fluxio nomme d’abord les fichiers qui seraient perdus.
+
+Si tu as supprimé le dossier toi-même, **Nettoyer les worktrees introuvables** le retire de la liste.
+
+## Verrouiller un worktree
+
+<New in="1.0" />
+
+**Verrouiller…** empêche git de le supprimer, même si son dossier est introuvable. C’est utile sur un disque externe.

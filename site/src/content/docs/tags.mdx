@@ -1,0 +1,31 @@
+---
+title: Tags
+description: Name a commit, such as a version, and send that name to the server.
+---
+
+A tag gives a lasting name to a commit, most often a version such as `v1.0`.
+
+## Create a tag
+
+Right click on a commit, then **Create a Tag Here…**
+
+![The window for a new tag, with its name, its kind and its message](../../assets/shots/en/tag.webp)
+
+- **Annotated** keeps the author, the date and a message. Choose it for a version.
+- **Lightweight** is only a name on the commit.
+
+Check **Push to origin** to send it right away.
+
+## Send tags
+
+A normal push leaves the tags behind. Right click on a tag, in the left panel or in the graph, then **Push … to origin**.
+**Push All Tags to origin** sends them all.
+
+## Go to a tag
+
+Right click on it, then **Checkout …** You are then on no branch: create one to keep the commits you make.
+
+## Delete a tag
+
+Right click on it, then **Delete …** Fluxio asks whether to delete it here only, or on the server too. **Undo** brings it
+back here.

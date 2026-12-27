@@ -1,0 +1,52 @@
+---
+title: Git hooks
+description: Lancer un script avant un commit ou un push, l’essayer, et le partager avec l’équipe.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import New from '../../../components/New.astro';
+
+<New in="1.0" />
+
+Un hook est un script que git lance tout seul, par exemple avant un commit ou un push. Il peut vérifier ton code, et
+refuser ce qui ne passe pas.
+
+## Voir les hooks
+
+Choisis **Dépôt › Git hooks…** (☰ sous Linux et Windows), ou la flèche à côté de **Commit**.
+
+![Les hooks d’un dépôt : la liste à gauche, le script à droite](../../../assets/shots/fr/hooks.webp)
+
+Chacun dit quand il se lance, et ce qui se passe s’il échoue. L’interrupteur le coupe sans le supprimer.
+
+## Ajouter un hook
+
+<Steps>
+
+1. ### Choisis le moment
+
+   Clique sur **Ajouter un hook…**, puis choisis avant un commit, avant un push, etc.
+
+2. ### Pars d’un modèle
+
+   Lancer une commande, lancer les tests, protéger des branches, vérifier le titre du message…
+
+3. ### Essaie-le
+
+   **Essayer** le lance tout de suite, sans commit ni push.
+
+</Steps>
+
+## Quand un hook refuse
+
+Fluxio nomme le hook et montre ce qu’il a répondu. Corrige le problème, ou passe outre une fois avec **Commit quand même**.
+Tu peux aussi arrêter un hook trop long.
+
+## Les partager avec l’équipe
+
+**Partager…** les met dans `.githooks`, un dossier du dépôt, et ils partent avec ton prochain commit.
+
+## Les hooks apportés par un dépôt
+
+Ils ne se lancent jamais avant que tu cliques sur **Activer**. Lis-les d’abord : ce sont des programmes qui tourneront sur
+ton ordinateur. Si un pull les change, Fluxio te le dit.
