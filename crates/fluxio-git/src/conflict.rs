@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use fluxio_core::{
-    ChunkKind, ConflictFile, ConflictShape, GitRef, Head, OperationKind, ReadError, SideLabel,
-    ThreeWay,
+    ChunkKind, ConflictFile, ConflictShape, Conflicts, GitRef, Head, OperationKind, ReadError,
+    SideLabel, ThreeWay,
 };
 use gix::bstr::ByteSlice;
 use gix::index::entry::{Mode, Stage};
@@ -13,8 +13,70 @@ use crate::convert::backend;
 use crate::diff::is_binary;
 use crate::three_way::three_way;
 
+/// Who the two columns come from, the same for every file of an operation.
+struct Sides {
+    left: SideLabel,
+    right: SideLabel,
+    left_is_ours: bool,
+}
+
+fn sides(repo: &gix::Repository) -> Result<Sides, ReadError> {
+    let rebasing = crate::operation::operation(repo).map(|o| o.kind) == Some(OperationKind::Rebase);
+    let (left, right) = labels(repo, rebasing)?;
+    Ok(Sides {
+        left,
+        right,
+        left_is_ours: !rebasing,
+    })
+}
+
 pub(crate) fn conflict(repo: &gix::Repository, path: &str) -> Result<ConflictFile, ReadError> {
     let index = repo.index_or_empty().map_err(backend)?;
+    read_file(repo, &index, path, || sides(repo))
+}
+
+/// Every file in conflict, with its sides read once.
+pub(crate) fn conflicts(repo: &gix::Repository) -> Result<Conflicts, ReadError> {
+    let index = repo.index_or_empty().map_err(backend)?;
+    let unmerged = index.entries().iter();
+    let unmerged = unmerged.filter(|entry| entry.stage() != Stage::Unconflicted);
+    let files = unmerged.clone().filter(|entry| entry.mode != Mode::COMMIT);
+    // Asked to the server together, not one file after the other.
+    crate::on_demand::need(repo, files.map(|entry| entry.id))?;
+    let mut paths: Vec<_> = unmerged.map(|entry| entry.path(&index)).collect();
+    paths.dedup();
+    let sides = sides(repo)?;
+    let mut files = Vec::new();
+    for path in paths {
+        let same = || {
+            Ok(Sides {
+                left: sides.left.clone(),
+                right: sides.right.clone(),
+                ..sides
+            })
+        };
+        // Git says by itself what Fluxio cannot name.
+        let Ok(path) = path.to_str() else { continue };
+        match read_file(repo, &index, path, same) {
+            // Deleted by both sides: there is nothing to keep.
+            Err(ReadError::NotInConflict(_)) => {}
+            file => files.push(file?),
+        }
+    }
+    Ok(Conflicts {
+        left: sides.left,
+        right: sides.right,
+        left_is_ours: sides.left_is_ours,
+        files,
+    })
+}
+
+fn read_file(
+    repo: &gix::Repository,
+    index: &gix::index::State,
+    path: &str,
+    sides: impl FnOnce() -> Result<Sides, ReadError>,
+) -> Result<ConflictFile, ReadError> {
     let entries = [Stage::Base, Stage::Ours, Stage::Theirs]
         .into_iter()
         .filter_map(|stage| index.entry_by_path_and_stage(path.as_bytes().as_bstr(), stage));
@@ -41,9 +103,11 @@ pub(crate) fn conflict(repo: &gix::Repository, path: &str) -> Result<ConflictFil
     if ours.is_none() && theirs.is_none() {
         return Err(ReadError::NotInConflict(path.to_owned()));
     }
-    let rebasing = crate::operation::operation(repo).map(|o| o.kind) == Some(OperationKind::Rebase);
-    let (left, right) = labels(repo, rebasing)?;
-    let left_is_ours = !rebasing;
+    let Sides {
+        left,
+        right,
+        left_is_ours,
+    } = sides()?;
     let shape = match (&ours, &theirs) {
         (None, _) => ConflictShape::Deleted {
             by_left: left_is_ours,

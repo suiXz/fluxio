@@ -24,7 +24,7 @@ pub use address::{
     HIDDEN_SECRET, folder_of_address, has_password, is_token, safe_to_copy, without_secrets,
 };
 pub use commit::{Commit, CommitDetails, CommitId, Signature, SigningKind, Timestamp};
-pub use conflict::{Chunk, ChunkKind, ConflictFile, ConflictShape, SideLabel, ThreeWay};
+pub use conflict::{Chunk, ChunkKind, ConflictFile, ConflictShape, Conflicts, SideLabel, ThreeWay};
 pub use diff::{
     BlameOrigin, BlamedLine, ChangeArea, ChangeStatus, DiffLine, FileBlame, FileChange, FileDiff,
     FileRevision, Gap, Hunk, LfsSizes, LineEnding, LineKind, WithoutLines, WorkingChanges,

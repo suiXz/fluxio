@@ -200,14 +200,10 @@ impl Git {
             GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. } => {
                 self.rebase(action, cancelled)
             }
-            GitAction::ResolveWhole {
-                path,
-                keep: Some(_),
-            } => {
-                first()?;
-                let stage = ["--literal-pathspecs", "add", "--", path];
-                self.launch(self.command().args(stage), None, cancelled)
+            GitAction::ResolveWhole { keep, delete, .. } => {
+                self.resolve_whole(action, keep, delete, cancelled)
             }
+            GitAction::Unresolve { paths } => self.unresolve(action, paths, cancelled),
             GitAction::RestoreBranch {
                 branch, upstream, ..
             } => {
@@ -289,7 +285,6 @@ impl Git {
             | GitAction::CherryPick { .. }
             | GitAction::Revert { .. }
             | GitAction::Merge { .. }
-            | GitAction::ResolveWhole { .. }
             | GitAction::Continue(_)
             | GitAction::SkipCommit(_)
             | GitAction::KeepEmpty

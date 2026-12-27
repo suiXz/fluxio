@@ -122,9 +122,9 @@ fn a_file_in_conflict_opens_in_three_columns(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_banner_opens_the_first_file(cx: &mut TestAppContext) {
+fn a_file_says_its_place_among_the_others(cx: &mut TestAppContext) {
     let f = open(cx, &["README.md", "NOTES.md"]);
-    f.click(cx, "operation-resolve");
+    f.click(cx, ("unstaged-file", 0usize));
     let header = f.label(cx, "conflict-file").unwrap();
     assert!(header.starts_with("NOTES.md — "), "{header}");
     assert!(header.contains("file 1 of 2"), "{header}");
@@ -233,7 +233,7 @@ fn save_is_off_while_a_block_is_open(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn save_writes_stages_and_goes_to_the_next_file(cx: &mut TestAppContext) {
     let f = open(cx, &["README.md", "NOTES.md"]);
-    f.click(cx, "operation-resolve");
+    f.click(cx, ("unstaged-file", 0usize));
     f.click(cx, ("conflict-take-right", 0usize));
     f.click(cx, "conflict-save");
     assert_eq!(f.on_disk("NOTES.md"), "a\ntheirs\nc\n");
@@ -572,7 +572,7 @@ fn escape_asks_before_dropping_choices(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn another_file_asks_before_dropping_choices(cx: &mut TestAppContext) {
     let f = open(cx, &["README.md", "NOTES.md"]);
-    f.click(cx, "operation-resolve");
+    f.click(cx, ("unstaged-file", 0usize));
     f.click(cx, ("conflict-take-left", 0usize));
     f.click(cx, "conflict-next-file");
     let header = f.label(cx, "conflict-file").unwrap();
@@ -789,7 +789,7 @@ fn a_new_choice_asks_again_before_overwriting(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_double_click_on_next_file_steps_once(cx: &mut TestAppContext) {
     let f = open(cx, &["README.md", "NOTES.md", "TODO.md"]);
-    f.click(cx, "operation-resolve");
+    f.click(cx, ("unstaged-file", 0usize));
     let first = f.label(cx, "conflict-file").unwrap();
     assert!(first.contains("file 1 of 3"), "{first}");
     f.double_click(cx, "conflict-next-file");

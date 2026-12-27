@@ -84,6 +84,8 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
 - The wand resolves the simple conflicts, where both sides change different words. The words each side
   brings are highlighted, and nothing is saved before you have read the result.
 - *Take All* gives a side for every conflict left, or the whole file as this side has it.
+- Every file in conflict in one list: take a side for a whole file, or for several at once. A resolved
+  file can be put back in conflict until the merge is committed.
 
 ## Undo
 

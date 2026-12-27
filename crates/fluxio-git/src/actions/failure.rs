@@ -62,6 +62,8 @@ pub enum GitProblem {
     /// Files added without their content: git cannot put them aside.
     IntentToAdd(Vec<String>),
     StashGone,
+    /// Git has no version left of this file, resolved before or never in conflict.
+    ConflictForgotten(String),
     /// The files to put aside have no change any more.
     NothingToStash,
     /// Files to put aside whose changes a stash would lose: they are only staged, or in conflict.

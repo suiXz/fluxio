@@ -61,7 +61,7 @@ use super::theme::skin;
 use super::undo::{LastAction, MessageMove, Undone};
 use super::working::Working;
 use super::{
-    BASE_REM, blame_view, commit_list, conflict_editor, detail_panel, file_editor,
+    BASE_REM, blame_view, commit_list, conflict_editor, conflict_list, detail_panel, file_editor,
     operation_banner, rebase_plan, refs_panel, search_bar, shell, toolbar, zoomed,
 };
 use crate::git_choice::ready_git;
@@ -239,6 +239,10 @@ pub struct RepoView {
     pub(super) diff_wrap: bool,
     /// The files in conflict that are open in another application.
     pub(super) merging_outside: BTreeSet<String>,
+    /// The file being saved from the conflict editor, to say that it is resolved.
+    pub(super) saving_conflict: Option<String>,
+    /// The user was told that putting this file back in conflict drops their result.
+    pub(super) unresolve_asked: Option<String>,
     pub(super) diff_whole_file: bool,
     pub(super) folders: FileFolders,
     pub(super) commit_files: CommitFiles,
@@ -405,6 +409,8 @@ impl RepoView {
             images: ImageView::new(cx),
             diff_wrap: settings.diff_wrap,
             merging_outside: BTreeSet::new(),
+            saving_conflict: None,
+            unresolve_asked: None,
             diff_whole_file: settings.diff_whole_file,
             folders: FileFolders::new(settings.file_layout),
             commit_files: CommitFiles::new(window, cx),
@@ -1362,6 +1368,7 @@ impl RepoView {
                 // Only once the history is read again: the old one says that nothing has moved.
                 self.settle_undoable();
                 self.recheck_conflict(cx);
+                self.read_conflict_list(cx);
                 self.place_search(found);
                 self.search_new_commits(head_moved, cx);
                 self.state = LoadState::Ready;
@@ -1670,6 +1677,7 @@ impl RepoView {
         if !self.leave_file(cx) {
             return;
         }
+        self.close_conflict_list(cx);
         // The field takes the keyboard, not what was behind the file.
         self.refocus = false;
         self.refs_visible = true;
@@ -1786,11 +1794,12 @@ impl Render for RepoView {
                 if self.ask.is_none() && std::mem::take(&mut self.refocus) {
                     self.focus_center(window, cx);
                 }
-                let file_open = self.center.has_file();
+                let file_open = self.center.is_covered();
                 let center = match self.center.shown() {
                     Shown::Plan(_) => rebase_plan::render(self, window, cx),
                     Shown::Edit => file_editor::render(self, window, cx),
                     Shown::Conflict => conflict_editor::render(self, window, cx),
+                    Shown::Conflicts => conflict_list::render(self, cx),
                     Shown::Blame => blame_view::render(self, window, cx),
                     Shown::Diff => diff_view::render(self, window, cx),
                     Shown::List => div()

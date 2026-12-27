@@ -198,6 +198,7 @@ impl RepoView {
             self.working.selection = chosen;
         }
         self.follow_disk(cx);
+        self.read_conflict_list(cx);
         self.show_working_row(cx);
     }
 

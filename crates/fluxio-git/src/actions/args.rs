@@ -6,7 +6,7 @@ use super::{DEEPER, GitAction, GitStage, MergeMode, WorktreeTarget};
 use crate::sparse;
 
 impl GitAction {
-    pub(super) fn args(&self) -> Vec<&str> {
+    pub(crate) fn args(&self) -> Vec<&str> {
         match self {
             GitAction::Switch { branch } => vec!["switch", "--no-guess", branch],
             GitAction::Track { branch, remote_ref } => {
@@ -165,20 +165,22 @@ impl GitAction {
                 }
                 args
             }
-            GitAction::ResolveWhole { path, keep: None } => {
-                vec!["--literal-pathspecs", "rm", "--quiet", "--", path]
-            }
-            // Followed by the staging of the version kept.
-            GitAction::ResolveWhole {
-                path,
-                keep: Some(side),
-            } => {
-                let side = match side {
+            // Followed by the staging of the versions kept, and by the deletions.
+            GitAction::ResolveWhole { stage, .. } => {
+                let side = match stage {
                     GitStage::Ours => "--ours",
                     GitStage::Theirs => "--theirs",
                 };
-                vec!["--literal-pathspecs", "checkout", side, "--", path]
+                vec![
+                    "--literal-pathspecs",
+                    "checkout",
+                    side,
+                    "--pathspec-from-file=-",
+                    "--pathspec-file-nul",
+                ]
             }
+            // Followed by the files on the disk.
+            GitAction::Unresolve { .. } => vec!["update-index", "-z", "--index-info"],
             // Followed by the lease, the remote and what to send.
             GitAction::Push { target, .. } | GitAction::ForcePush { target, .. } => {
                 let mut args = vec!["push", "--porcelain"];
