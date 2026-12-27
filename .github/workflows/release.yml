@@ -60,7 +60,7 @@ jobs:
           if-no-files-found: error
 
   mac:
-    name: Build the disk image
+    name: Mac (.dmg)
     needs: version
     if: contains(fromJSON('["all", "mac"]'), inputs.system)
     runs-on: macos-latest
@@ -91,7 +91,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    name: Build the AppImage
+    name: Linux (.AppImage)
     needs: version
     if: contains(fromJSON('["all", "linux"]'), inputs.system)
     runs-on: ubuntu-latest
@@ -123,7 +123,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    name: Build the installer
+    name: Windows (-setup.exe)
     needs: version
     if: contains(fromJSON('["all", "windows"]'), inputs.system)
     runs-on: windows-latest
