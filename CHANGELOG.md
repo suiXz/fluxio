@@ -3,6 +3,35 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org):
 a minor version brings new features, and a patch version only fixes.
 
+## [1.1.0] - 2026-12-27
+
+### Added
+
+**Conflicts**
+
+- A list of the files in conflict: take one side for one or several files, and put a resolved file back in
+  conflict.
+- *Take All* takes one side for all the conflicts left in a file.
+- A wand resolves the conflicts where both sides changed different words, and shows what it took from each.
+
+**First launch**
+
+- One more step, *Fluxio on your computer*: how Fluxio gets its updates, the editor and the terminal it opens,
+  the `fluxio` command, and the applications menu on Linux.
+
+### Changed
+
+- Fluxio downloads a new version by itself, then asks whether to restart. This is the choice at first, and it
+  replaces *Notify Me* once in the settings of 1.0; *On Demand* stays as it was.
+- At the first launch, Fluxio does not look for a new version before you are done with the steps.
+- In the conflict editor, the buttons stand between the columns, bands link each block, and what was merged by
+  itself can be taken out.
+
+### Fixed
+
+- *Check* in the settings and *Check for Updates…* in the About window start a search, and the settings say what
+  it found.
+
 ## [1.0.1] - 2026-12-27
 
 ### Changed
@@ -634,6 +663,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[1.1.0]: https://github.com/suiXz/fluxio/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/suiXz/fluxio/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/suiXz/fluxio/compare/v0.27.0...v1.0.0
 [0.27.0]: https://github.com/suiXz/fluxio/compare/v0.26.0...v0.27.0
