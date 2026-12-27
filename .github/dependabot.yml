@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # On the versions of GPUI and its kit: the colors of C# only match their grammar, and the registry of
+    # Windows would be built twice. To raise with them.
+    ignore:
+      - dependency-name: tree-sitter-c-sharp
+      - dependency-name: windows-registry
   - package-ecosystem: github-actions
     directory: /
     schedule:
