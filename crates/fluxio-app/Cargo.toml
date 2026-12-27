@@ -1,6 +1,6 @@
 [package]
 name = "fluxio-app"
-version = "1.0.1"
+version = "1.1.0"
 description = "Fluxio desktop app: a fast, visual Git GUI built with GPUI."
 edition.workspace = true
 rust-version.workspace = true
