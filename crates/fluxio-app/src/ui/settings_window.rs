@@ -454,11 +454,10 @@ fn change_updates(mode: UpdateMode, cx: &mut App) {
     }
 }
 
-/// Nothing in a window that is not told about the versions, as in most tests.
-fn update_rows(cx: &App) -> Vec<AnyElement> {
-    let Some(updates) = updates(cx) else {
-        return Vec::new();
-    };
+/// What Fluxio does by itself about its next version; nothing in a window that is not told about the
+/// versions, as in most tests.
+pub(super) fn update_mode_row(cx: &App) -> Option<AnyElement> {
+    updates(cx)?;
     let current = Settings::load(&settings_dir(cx)).updates;
     let modes = UpdateMode::ALL.map(|mode| Choice {
         id: ("settings-updates", mode as usize).into(),
@@ -477,6 +476,19 @@ fn update_rows(cx: &App) -> Vec<AnyElement> {
         UpdateMode::Automatic => t!("settings.updates.automatic_note"),
         UpdateMode::Tell => t!("settings.updates.tell_note"),
         UpdateMode::Manual => t!("settings.updates.manual_note"),
+    };
+    let control = form::choices(modes, cx);
+    Some(form::row(
+        t!("settings.updates.label"),
+        note(about),
+        control,
+        cx,
+    ))
+}
+
+fn update_rows(cx: &App) -> Vec<AnyElement> {
+    let (Some(updates), Some(mode)) = (updates(cx), update_mode_row(cx)) else {
+        return Vec::new();
     };
     let is_known = matches!(
         updates.read(cx).step(),
@@ -500,12 +512,7 @@ fn update_rows(cx: &App) -> Vec<AnyElement> {
     };
     let version = update_pill::name_of(updates.read(cx).now());
     vec![
-        form::row(
-            t!("settings.updates.label"),
-            note(about),
-            form::choices(modes, cx),
-            cx,
-        ),
+        mode,
         form::row(version, update_pill::last_search(cx), check, cx),
     ]
 }
@@ -678,7 +685,13 @@ fn worktree_row(cx: &App) -> AnyElement {
     )
 }
 
-fn app_row(kind: AppKind, id: &'static str, title: SharedString, cx: &App) -> AnyElement {
+pub(super) fn app_row(
+    kind: AppKind,
+    id: &'static str,
+    title: SharedString,
+    note: Option<SharedString>,
+    cx: &App,
+) -> AnyElement {
     let current = current_app(kind, cx).map(|app| app.name);
     let current = current.unwrap_or_else(|| t!("settings.apps.none").into_owned());
     let entries = app_choices(kind, cx).into_iter().map(|app| Entry {
@@ -690,7 +703,7 @@ fn app_row(kind: AppKind, id: &'static str, title: SharedString, cx: &App) -> An
         OTHER => pick_app(kind, cx),
         key => change_app(kind, key, cx),
     });
-    form::row(title, None, control, cx)
+    form::row(title, note, control, cx)
 }
 
 fn edits_files_row(cx: &App) -> AnyElement {
@@ -712,8 +725,8 @@ fn app_rows(cx: &App) -> Vec<AnyElement> {
     let terminal = t!("settings.apps.terminal").into_owned().into();
     vec![
         edits_files_row(cx),
-        app_row(AppKind::Editor, "settings-editor", editor, cx),
-        app_row(AppKind::Terminal, "settings-terminal", terminal, cx),
+        app_row(AppKind::Editor, "settings-editor", editor, None, cx),
+        app_row(AppKind::Terminal, "settings-terminal", terminal, None, cx),
     ]
 }
 

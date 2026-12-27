@@ -1,17 +1,21 @@
 mod common;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use common::{as_if_on, choose_in_menu, make_demo, set_up};
-use fluxio_app::git_choice::{GitSearch, current_git};
+use fluxio_app::command_line::{CommandLine, Installed};
+use fluxio_app::git_choice::{GitSearch, current_git, search_again};
+use fluxio_app::host::desktop_menu::DesktopMenu;
 use fluxio_app::i18n::{apply_language, current_language};
 use fluxio_app::settings::{Appearance, Language, Settings, SettingsDir, SkinName};
+use fluxio_app::ui::command_window::PROFILE_LINE;
 use fluxio_app::ui::connections::SshFolder;
 use fluxio_app::ui::settings_window::open_settings;
 use fluxio_app::ui::workspace::open_workspace_window;
 use fluxio_app::ui::{actions, theme};
-use fluxio_git::programs::{GitLfs, GitProgram, GitPrograms};
+use fluxio_git::programs::{GitLfs, GitProgram, GitPrograms, TerminalEnv};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, ElementId, OperatingSystem, TestAppContext};
 
@@ -24,6 +28,8 @@ struct Fixture {
     handle: AnyWindowHandle,
     /// Programs the next search finds; the first one is the terminal's.
     installed: Arc<Mutex<Vec<&'static str>>>,
+    /// Where the terminal looks for its commands, once it was asked.
+    terminal_path: Arc<Mutex<Option<OsString>>>,
 }
 
 fn program(path: &Path) -> GitProgram {
@@ -47,6 +53,8 @@ fn launch(
     settings.save(&settings_dir).unwrap();
     let installed = Arc::new(Mutex::new(installed.to_vec()));
     let gits = installed.clone();
+    let terminal_path = Arc::new(Mutex::new(None));
+    let path = terminal_path.clone();
     let opening = cx.update(|cx| {
         set_up(cx);
         cx.set_global(SettingsDir(settings_dir.clone()));
@@ -66,7 +74,10 @@ fn launch(
                         .map(|path| program(&path))
                         .collect(),
                     terminal: gits.first().map(PathBuf::from),
-                    env: Default::default(),
+                    env: TerminalEnv {
+                        path: path.lock().unwrap().clone(),
+                        ..Default::default()
+                    },
                 }
             }),
             check: Arc::new(|path| path.ends_with("git").then(|| program(path))),
@@ -83,6 +94,7 @@ fn launch(
         dir,
         handle,
         installed,
+        terminal_path,
     }
 }
 
@@ -100,7 +112,13 @@ impl Fixture {
     fn go_to_git(&self, cx: &mut TestAppContext) {
         self.click(cx, "setup-next");
         self.click(cx, "setup-next");
-        assert_eq!(self.step(cx), "Step 3 of 4");
+        assert_eq!(self.step(cx), "Step 3 of 5");
+    }
+
+    fn go_to_computer(&self, cx: &mut TestAppContext) {
+        self.click(cx, "setup-skip");
+        self.click(cx, "setup-back");
+        assert_eq!(self.step(cx), "Step 4 of 5");
     }
 
     /// Leaves without choosing anything.
@@ -200,19 +218,19 @@ fn config(git: &(tempfile::TempDir, &'static str)) -> String {
 const SIGNED: &str = "[user]\n\tname = Alice Martin\n\temail = alice@example.com\n";
 
 #[gpui_kit::test]
-fn the_first_launch_goes_through_four_steps(cx: &mut TestAppContext) {
+fn the_first_launch_goes_through_five_steps(cx: &mut TestAppContext) {
     // The transparency is offered on a Mac only.
     as_if_on(cx, OperatingSystem::Mac);
     let git = git_with(SIGNED);
     let fixture = launch(cx, &[git.1, APPLE], |_, _| {});
-    assert_eq!(fixture.step(cx), "Step 1 of 4");
+    assert_eq!(fixture.step(cx), "Step 1 of 5");
     assert_eq!(fixture.label(cx, "welcome"), None);
     assert_eq!(fixture.label(cx, "setup-back"), None);
     fixture.click(cx, ("setup-language", Language::Fr as usize));
     assert_eq!(current_language(), Language::Fr);
 
     fixture.click(cx, "setup-next");
-    assert_eq!(fixture.step(cx), "Étape 2 sur 4");
+    assert_eq!(fixture.step(cx), "Étape 2 sur 5");
     assert!(fixture.label(cx, "settings-transparency").is_some());
     fixture.click(cx, ("settings-appearance", Appearance::Light as usize));
     assert_eq!(fixture.settings().appearance, Appearance::Light);
@@ -233,7 +251,10 @@ fn the_first_launch_goes_through_four_steps(cx: &mut TestAppContext) {
     assert!(chosen(&fixture, cx, 1));
 
     fixture.click(cx, "setup-next");
-    assert_eq!(fixture.step(cx), "Étape 4 sur 4");
+    assert_eq!(fixture.step(cx), "Étape 4 sur 5");
+    assert!(fixture.label(cx, "settings-editor").is_some());
+    fixture.click(cx, "setup-next");
+    assert_eq!(fixture.step(cx), "Étape 5 sur 5");
     assert_eq!(fixture.label(cx, "setup-skip"), None);
     assert!(!fixture.settings().welcomed, "the steps were not left yet");
     fixture.click(cx, "setup-later");
@@ -252,14 +273,16 @@ fn every_step_can_be_seen_again(cx: &mut TestAppContext) {
     let git = git_with(SIGNED);
     let fixture = launch(cx, &[git.1], |_, _| {});
     fixture.click(cx, "setup-skip");
-    for step in ["Step 4 of 4", "Step 3 of 4", "Step 2 of 4", "Step 1 of 4"] {
+    let steps = [5, 4, 3, 2, 1].map(|step| format!("Step {step} of 5"));
+    for step in steps {
         assert_eq!(fixture.step(cx), step);
-        if step != "Step 1 of 4" {
+        if step != "Step 1 of 5" {
             fixture.click(cx, "setup-back");
         }
     }
     // Return goes on, and leaves the last step alone.
-    for step in ["Step 2 of 4", "Step 3 of 4", "Step 4 of 4", "Step 4 of 4"] {
+    let steps = [2, 3, 4, 5, 5].map(|step| format!("Step {step} of 5"));
+    for step in steps {
         Shown(fixture.handle).press(cx, "enter");
         assert_eq!(fixture.step(cx), step);
     }
@@ -290,7 +313,7 @@ fn a_git_that_signs_nothing_is_given_a_name(cx: &mut TestAppContext) {
     assert_eq!(config(&git), "");
     fixture.click(cx, "setup-next");
     fixture.click(cx, "setup-next");
-    assert_eq!(fixture.step(cx), "Step 4 of 4");
+    assert_eq!(fixture.step(cx), "Step 4 of 5");
     assert_eq!(config(&git), SIGNED);
     fixture.click(cx, "setup-back");
     assert_eq!(fixture.label(cx, "setup-identity"), None);
@@ -302,7 +325,7 @@ fn the_name_can_be_left_for_later(cx: &mut TestAppContext) {
     let fixture = launch(cx, &[git.1], |_, _| {});
     fixture.go_to_git(cx);
     fixture.click(cx, "setup-next");
-    assert_eq!(fixture.step(cx), "Step 4 of 4");
+    assert_eq!(fixture.step(cx), "Step 4 of 5");
     fixture.click(cx, "setup-back");
     Shown(fixture.handle).type_in(cx, "identity-name", "Alice Martin");
     fixture.click(cx, "setup-skip");
@@ -320,7 +343,7 @@ fn a_name_git_cannot_save_keeps_the_step(cx: &mut TestAppContext) {
     std::fs::create_dir(&file).unwrap();
     Shown(fixture.handle).type_in(cx, "identity-name", "Alice Martin");
     Shown(fixture.handle).press(cx, "enter");
-    assert_eq!(fixture.step(cx), "Step 3 of 4");
+    assert_eq!(fixture.step(cx), "Step 3 of 5");
     let failure = fixture.label(cx, "identity-failure").unwrap();
     assert!(failure.starts_with("Git could not save them:"), "{failure}");
 }
@@ -362,7 +385,7 @@ fn the_steps_shown_again_keep_the_tabs(cx: &mut TestAppContext) {
     settings.click(cx, "settings-setup");
     // Asking twice changes nothing.
     settings.click(cx, "settings-setup");
-    assert_eq!(fixture.step(cx), "Step 1 of 4");
+    assert_eq!(fixture.step(cx), "Step 1 of 5");
     assert_eq!(fixture.label(cx, "commit-list"), None);
     fixture.skip(cx);
     assert!(fixture.label(cx, "commit-list").is_some());
@@ -381,7 +404,7 @@ fn the_steps_open_a_window_when_there_is_none(cx: &mut TestAppContext) {
     let windows = cx.update(|cx| cx.windows());
     let opened = windows.into_iter().find(|window| *window != settings.0);
     let opened = Shown(opened.expect("a new window"));
-    assert_eq!(opened.label(cx, "setup-step").unwrap(), "Step 1 of 4");
+    assert_eq!(opened.label(cx, "setup-step").unwrap(), "Step 1 of 5");
 }
 
 #[gpui_kit::test]
@@ -604,4 +627,126 @@ fn commits_are_signed_with_the_key_chosen_in_settings(cx: &mut TestAppContext) {
     settings.click(cx, choice(0));
     assert!(config(&git).contains("gpgSign = false"));
     assert_eq!(settings.label(cx, "settings-signing-copy"), None);
+}
+
+/// The command of an AppImage in the folder of the test, never the one of this computer.
+fn put_command(fixture: &Fixture, cx: &mut TestAppContext) -> CommandLine {
+    let home = fixture.dir.path();
+    let command = CommandLine::of_app_image(&home.join("Fluxio-1.1.0.AppImage"), home).unwrap();
+    cx.update(|cx| cx.set_global(command.clone()));
+    command
+}
+
+#[gpui_kit::test]
+fn nothing_that_this_computer_cannot_have_is_offered(cx: &mut TestAppContext) {
+    let fixture = launch(cx, &[BREW], |_, _| {});
+    fixture.go_to_computer(cx);
+    for id in ["setup-menu", "setup-command"] {
+        assert_eq!(fixture.label(cx, id), None, "{id}");
+    }
+    assert_eq!(
+        fixture.label(cx, "settings-editor").as_deref(),
+        Some("None found")
+    );
+}
+
+#[gpui_kit::test]
+fn fluxio_enters_the_menu_only_when_asked(cx: &mut TestAppContext) {
+    let fixture = launch(cx, &[BREW], |_, _| {});
+    let data = fixture.dir.path().join("data");
+    // A file has the place of the folder.
+    std::fs::write(&data, "").unwrap();
+    let menu = DesktopMenu::new(Path::new("/Fluxio.AppImage"), &data);
+    cx.update(|cx| cx.set_global(menu.clone()));
+    fixture.go_to_computer(cx);
+    fixture.click(cx, "setup-menu");
+    let reason = fixture.label(cx, "setup-menu-failed");
+    assert!(reason.is_some_and(|reason| !reason.is_empty()));
+    std::fs::remove_file(&data).unwrap();
+    assert!(!menu.is_installed());
+    fixture.click(cx, "setup-menu");
+    assert!(menu.is_installed());
+    assert_eq!(fixture.label(cx, "setup-menu-failed"), None);
+    assert_eq!(fixture.label(cx, "setup-menu-added").unwrap(), "Added");
+}
+
+#[gpui_kit::test]
+fn skipping_installs_nothing(cx: &mut TestAppContext) {
+    let fixture = launch(cx, &[BREW], |_, _| {});
+    let command = put_command(&fixture, cx);
+    let menu = DesktopMenu::new(Path::new("/Fluxio.AppImage"), &fixture.dir.path().join("d"));
+    cx.update(|cx| cx.set_global(menu.clone()));
+    fixture.skip(cx);
+    assert_eq!(command.installed(), Installed::Nothing);
+    assert!(!menu.is_installed());
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_command_is_installed_in_place(cx: &mut TestAppContext) {
+    let fixture = launch(cx, &[BREW], |_, _| {});
+    let command = put_command(&fixture, cx);
+    fixture.go_to_computer(cx);
+    let windows = cx.update(|cx| cx.windows().len());
+    fixture.click(cx, "setup-command");
+    assert_eq!(command.installed(), Installed::ThisApp);
+    let done = |cx: &mut TestAppContext| fixture.label(cx, "setup-command-done");
+    assert_eq!(done(cx).unwrap(), "Installed");
+    assert_eq!(fixture.label(cx, "setup-command"), None);
+    assert_eq!(fixture.label(cx, "setup-command-copy"), None);
+    assert_eq!(cx.update(|cx| cx.windows().len()), windows);
+
+    // A terminal that looks elsewhere needs a line more.
+    *fixture.terminal_path.lock().unwrap() = Some("/usr/bin".into());
+    cx.update(search_again);
+    cx.run_until_parked();
+    assert_eq!(done(cx).unwrap(), "Installed");
+    fixture.click(cx, "setup-command-copy");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some(PROFILE_LINE));
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_name_already_taken_is_never_replaced(cx: &mut TestAppContext) {
+    let fixture = launch(cx, &[BREW], |_, _| {});
+    let command = put_command(&fixture, cx);
+    std::fs::create_dir_all(command.folder()).unwrap();
+    std::fs::write(command.link(), "something else").unwrap();
+    fixture.go_to_computer(cx);
+    fixture.click(cx, "setup-command-again");
+    assert_eq!(fixture.label(cx, "setup-command"), None);
+    assert_eq!(command.installed(), Installed::Foreign);
+    std::fs::remove_file(command.link()).unwrap();
+    fixture.click(cx, "setup-command");
+    assert_eq!(command.installed(), Installed::ThisApp);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_command_that_cannot_be_written_says_why(cx: &mut TestAppContext) {
+    let fixture = launch(cx, &[BREW], |_, _| {});
+    let command = put_command(&fixture, cx);
+    // A file has the place of the folder.
+    std::fs::write(fixture.dir.path().join(".local"), "").unwrap();
+    fixture.go_to_computer(cx);
+    fixture.click(cx, "setup-command");
+    let reason = fixture.label(cx, "setup-command-failed");
+    assert!(reason.is_some_and(|reason| !reason.is_empty()));
+    assert_eq!(command.installed(), Installed::Nothing);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn an_app_that_will_not_stay_there_installs_no_command(cx: &mut TestAppContext) {
+    let fixture = launch(cx, &[BREW], |_, _| {});
+    let home = fixture.dir.path();
+    let image = Path::new("/Volumes/Fluxio/Fluxio.AppImage");
+    let command = CommandLine::of_app_image(image, home).unwrap();
+    cx.update(|cx| cx.set_global(command.clone()));
+    fixture.go_to_computer(cx);
+    assert!(fixture.label(cx, "settings-editor").is_some());
+    for id in ["setup-command", "setup-command-done"] {
+        assert_eq!(fixture.label(cx, id), None, "{id}");
+    }
 }
