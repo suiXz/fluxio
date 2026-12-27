@@ -1,5 +1,6 @@
 //! What the tests share, on every system.
 
+mod file_server;
 mod web_server;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -8,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
+pub use file_server::FileServer;
 pub use web_server::WebServer;
 
 const DEMO: &str = concat!(
