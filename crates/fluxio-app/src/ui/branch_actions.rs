@@ -26,6 +26,7 @@ use super::commit_form::CommitPush;
 use super::discarding::{self, DiscardedPrompt};
 use super::file_picks::StashFiles;
 use super::folders_prompt::{FoldersPrompt, folders_card};
+use super::gitflow::{FlowPrompt, StartPrompt, flow_card, start_card};
 use super::hook_cards::{self, HookOutput, late_title, refusal_title, stopped_message};
 use super::lfs_prompts::{PatternsPrompt, TrackPrompt, patterns_card, track_card};
 use super::notifications::{Again, Failure};
@@ -73,6 +74,8 @@ pub enum Prompt {
     Destination(DestinationPrompt),
     PushTo(PushToPrompt),
     Upstream(UpstreamPrompt),
+    Flow(FlowPrompt),
+    StartFlow(StartPrompt),
     Track(TrackPrompt),
     Patterns(PatternsPrompt),
     Discarded(DiscardedPrompt),
@@ -192,6 +195,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Rename { from, .. } => t!("branch.failed.rename", name = from),
         GitAction::Delete { branch, .. } => t!("branch.failed.delete", name = branch),
         GitAction::SetUpstream { .. } => t!("upstream.failed"),
+        GitAction::PrepareFlow { .. } => t!("flow.failed.prepare"),
         GitAction::DeleteRemoteBranch { name, remote, .. } => {
             t!("branch.failed.delete", name = format!("{remote}/{name}"))
         }
@@ -546,6 +550,8 @@ impl RepoView {
             Prompt::Discarded(_) | Prompt::HookOutput(_) => None,
             Prompt::PushTo(prompt) => self.prompted_push(prompt, cx),
             Prompt::Upstream(prompt) => self.prompted_upstream(prompt),
+            Prompt::Flow(prompt) => self.prompted_flow(prompt, cx),
+            Prompt::StartFlow(prompt) => self.prompted_start(prompt, cx),
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
             Prompt::Worktree(prompt) => self.prompted_worktree(prompt, cx),
             Prompt::Submodule(prompt) => self.prompted_submodule(prompt, cx),
@@ -1256,6 +1262,8 @@ pub(super) fn render_prompt(
                             | Prompt::Remote(_)
                             | Prompt::PushTo(_)
                             | Prompt::Upstream(_)
+                            | Prompt::Flow(_)
+                            | Prompt::StartFlow(_)
                             | Prompt::Template(_)
                     )
                 );
@@ -1281,6 +1289,8 @@ pub(super) fn render_prompt(
         Prompt::Destination(prompt) => destination_card(view, prompt, card, cx).into_any_element(),
         Prompt::PushTo(prompt) => push_to_card(view, prompt, card, cx).into_any_element(),
         Prompt::Upstream(prompt) => upstream_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Flow(prompt) => flow_card(view, prompt, card, cx).into_any_element(),
+        Prompt::StartFlow(prompt) => start_card(view, prompt, card, cx).into_any_element(),
         Prompt::Track(prompt) => track_card(view, prompt, card, cx).into_any_element(),
         Prompt::Discarded(prompt) => {
             discarding::discarded_card(prompt, card, cx).into_any_element()

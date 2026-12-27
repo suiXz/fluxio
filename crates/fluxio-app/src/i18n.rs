@@ -102,6 +102,7 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::NothingToStash => t!("stash.files.nothing"),
         GitProblem::CannotStash(_) => t!("stash.files.refused"),
         GitProblem::StashedButStaged => t!("stash.files.still_staged"),
+        GitProblem::NoBranch(name) => t!("flow.prepare.no_branch", name = name),
         GitProblem::OtherBranch => t!("pull.other_branch"),
         GitProblem::Diverged => t!("pull.diverged"),
         GitProblem::UpstreamGone => t!("pull.upstream_gone"),

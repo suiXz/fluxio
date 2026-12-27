@@ -19,7 +19,7 @@ mod worktree;
 
 use std::path::PathBuf;
 
-use fluxio_core::{CommitId, OperationKind, PushTarget, RebasePlan, WithoutLines};
+use fluxio_core::{CommitId, GitFlow, OperationKind, PushTarget, RebasePlan, WithoutLines};
 
 pub use checks::is_branch_name;
 pub(crate) use checks::{check_id, check_names};
@@ -203,6 +203,12 @@ pub enum GitAction {
         branch: String,
         target: PushTarget,
         expected: Option<CommitId>,
+    },
+
+    // GitFlow.
+    /// Writes the settings of GitFlow in this repository, and makes its branches if needed.
+    PrepareFlow {
+        flow: GitFlow,
     },
 
     // Files and commits.

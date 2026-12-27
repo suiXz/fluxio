@@ -326,6 +326,15 @@ impl RepoView {
         if matches!(action, GitAction::DeleteBranches { .. }) {
             return self.branches_deleted();
         }
+        if let GitAction::Create {
+            branch,
+            at,
+            switch: true,
+        } = action
+            && let Some(started) = self.started_message(branch, at)
+        {
+            return Some(started);
+        }
         let (title, text) = done_message(action)?;
         if let (GitAction::Delete { .. }, Some(remote)) = (action, self.deleted_on()) {
             let title = t!("branch.remote.done_both", remote = remote).into_owned();
@@ -566,6 +575,10 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::Create { branch, .. } => (t!("branch.done.create"), branch.clone()),
         GitAction::Rename { from, to } => (t!("branch.done.rename"), format!("{from} → {to}")),
         GitAction::Delete { branch, .. } => (t!("branch.done.delete"), branch.clone()),
+        GitAction::PrepareFlow { .. } => (
+            t!("flow.done.prepare"),
+            t!("flow.done.prepare_text").into_owned(),
+        ),
         GitAction::SetUpstream { branch, upstream } => {
             let name = |name: &String| name.trim_start_matches("refs/remotes/").to_owned();
             let text = match upstream.as_ref().map(name) {

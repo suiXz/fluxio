@@ -28,7 +28,7 @@ use super::remote_actions::change_entries;
 use super::repo_view::RepoView;
 use super::shell;
 use super::theme::{lane_hsla, selection, skin};
-use super::{roomy, scrolling, toolbar, zoomed};
+use super::{gitflow_rows, roomy, scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::format::{remote_summary, tag_summary};
 use crate::model::ref_tree::{
@@ -259,6 +259,12 @@ fn render_row(
         has_merged,
     } = marks;
     match row {
+        PanelRow::Section {
+            kind: SectionKind::Flow,
+            collapsed,
+            ..
+        } => gitflow_rows::header(*collapsed, cx),
+        PanelRow::FlowGroup(kind, is_empty) => gitflow_rows::group(*kind, *is_empty, cx),
         PanelRow::Section {
             kind,
             count,

@@ -159,6 +159,7 @@ impl Git {
             GitAction::TakeFromStash { stash, paths } => {
                 self.take_from_stash(action, stash, paths, cancelled)
             }
+            GitAction::PrepareFlow { flow } => self.prepare_flow(flow, cancelled),
             GitAction::BringBack { files } => self.bring_back(files, cancelled),
             GitAction::StashPush { message, paths } if !paths.is_empty() => {
                 self.stash_files(message, paths, cancelled)

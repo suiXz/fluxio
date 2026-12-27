@@ -40,6 +40,8 @@ mod file_tree;
 mod file_versions;
 pub mod folders_prompt;
 mod form;
+pub mod gitflow;
+mod gitflow_rows;
 pub mod graph_cell;
 pub mod highlight;
 pub mod history_search;
