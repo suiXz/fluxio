@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 root="$PWD"
 work="$(mktemp -d)"
+: >"$work/Fluxio.AppImage" # Fluxio offers the command and the menu entry to an AppImage only.
 display=":${SHOTS_DISPLAY:-77}" # Another one lets two languages run at once.
 running=()
 stop() {
@@ -46,7 +47,7 @@ start() {
         --socket=fluxio >/dev/null 2>&1 &
     running+=($!)
     sleep 2
-    env -u DISPLAY WAYLAND_DISPLAY=fluxio target/debug/fluxio ${3:+"$3"} >/dev/null 2>&1 &
+    env -u DISPLAY WAYLAND_DISPLAY=fluxio target/debug/fluxio --app-image "$work/Fluxio.AppImage" ${3:+"$3"} >/dev/null 2>&1 &
     running+=($!)
     sleep 4
     double 700 120 # Fills the screen.
@@ -81,17 +82,23 @@ fresh() {
     git -C "$demo" branch -q -u origin/main main
 }
 
-# write_dates <format> <time zone> <message>: a commit that another one will be in conflict with.
-write_dates() {
-    sed -i "s/^\$format = .*/\$format = '$1';/" "$demo/src/app.php"
-    printf 'timezone: %s\n' "$2" >>"$demo/config/settings.yaml"
-    git -C "$demo" commit -qam "$3"
+# write_files <title> <total> <due> <time zone> <description> <message>: a commit that another one will be in conflict with.
+write_files() {
+    printf '%s\n' '<?php' '' 'function title(int $n): string' '{' "    return $1;" '}' '' 'function total(array $lines): float' '{' \
+        "    return $2;" '}' '' 'function due(DateTime $day): string' '{' "    return $3;" '}' >"$demo/src/invoice.php"
+    printf 'name: demo\ntimezone: %s\n' "$4" >"$demo/config/settings.yaml"
+    printf '# Demo\n\n%s\n' "$5" >"$demo/README.md"
+    git -C "$demo" add -A
+    git -C "$demo" commit -qm "$6"
 }
 
 everyday() {
     start "$language" false
     click 1328 846
     shot first-launch
+    click 1328 846
+    click 1328 846
+    shot setup-computer
 
     start "$language" true "$demo"
     shot push 0 80 1400 250
@@ -131,15 +138,18 @@ further() {
 
     # A merge in conflict.
     fresh
-    git -C "$demo" checkout -q -b feature/dates v1.0
-    write_dates 'd M Y' UTC "Write dates in short"
+    write_files "'Invoice ' . \$n" 'sum($lines)' '$day' UTC "A demo." "Add invoices"
+    git -C "$demo" checkout -q -b feature/shipping
+    write_files "'Invoice no. ' . \$n" 'sum($lines) + SHIPPING' '$day->modify("+30 days")' Europe/Paris "A demo with invoices." "Add the shipping"
     git -C "$demo" checkout -q main
-    write_dates 'j F Y' Europe/Paris "Write dates in full"
-    git -C "$demo" merge -q feature/dates >/dev/null 2>&1 || true
+    write_files "'Invoice ' . \$n . ' (copy)'" 'round(sum($lines), 2)' '$day->format("j F Y")' Europe/London "A small demo." "Round the total"
+    git -C "$demo" merge -q feature/shipping >/dev/null 2>&1 || true
     start "$language" true "$demo"
     click 1170 151
-    click 343 309
-    shot conflict 0 80 1400 400
+    shot conflicts 0 80 1400 400
+    click 985 415
+    sleep 1
+    shot conflict 0 80 1400 680
 
     # A branch without any merge, to rebase.
     fresh

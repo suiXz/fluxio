@@ -1,5 +1,6 @@
 ---
 import Default from '@astrojs/starlight/components/SiteTitle.astro';
+import Versions from './Versions.astro';
 
 const french = Astro.currentLocale === 'fr';
 const root = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${french ? 'fr/' : ''}`;
@@ -9,6 +10,7 @@ const links = french
 ---
 
 <Default />
+<Versions />
 <nav aria-label="Site">
   {links.map(([slug, label]) => <a href={`${root}${slug}/`}>{label}</a>)}
 </nav>

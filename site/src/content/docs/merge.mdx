@@ -31,22 +31,57 @@ A banner says how many files are in conflict. It is the same for a merge, a reba
 
 1. ### Open the files
 
-   Click on **Resolve in Fluxio**. Your side is on the left, the other one on the right, the result in the middle.
+   Click on **Resolve in Fluxio**. With several files, choose one in the list.
 
 2. ### Choose
 
-   The arrows take a block from the left or from the right, or both, one after the other. You can also write in the
-   result.
+   Your side is on the left, the other one on the right, the result in the middle. The arrows between the columns take a
+   block from one side, or both, one after the other. You can also write in the result.
 
 3. ### Save
 
-   **Save and Mark Resolved**, then go on with **Next File**.
+   Read the result, then choose **Save and Mark Resolved**.
 
 4. ### Finish
 
    When no conflict is left, click on **Continue**.
 
 </Steps>
+
+## Let Fluxio settle the simple ones
+
+<New in="1.1" />
+
+A conflict is simple when both sides changed different words of the same lines. The wand keeps both changes, and
+highlights the words taken from each side. It never saves by itself: read the result first.
+
+**Resolve the … Simple Ones** does all those of the file at once.
+
+## Take a whole side
+
+<New in="1.1" />
+
+**Take All**, above a column, has two choices:
+
+- **Remaining Conflicts** takes this side wherever a choice is left. What you have already settled stays.
+- **Whole File** takes exactly the file of this side. The changes of the other one leave the result.
+
+## See every file in conflict
+
+<New in="1.1" />
+
+The list says what is left in each file. **Take** keeps one side for a whole file, or for all those you have selected.
+
+![The list of the files in conflict, with a button to take each side](../../assets/shots/en/conflicts.webp)
+
+You chose too fast? **Put Back in Conflict** gives the file its conflicts back, until the merge is finished.
+
+## Correct what was merged by itself
+
+<New in="1.1" />
+
+Git merges alone what only one side changed. These blocks are colored too: the ✕ beside them takes the change out of the
+result, or puts it back.
 
 ## Give up
 
@@ -69,5 +104,6 @@ conflict markers, Fluxio marks the file as resolved.
   ['⌥↑ / ⌥↓', 'Previous or next conflict'],
   ['⌥⌘← / ⌥⌘→', 'Take the left side, the right side'],
   ['⌥⌘B', 'Take both'],
+  ['⌥⌘R', 'Settle a simple conflict'],
   ['⌘S', 'Save'],
 ]} />

@@ -29,7 +29,7 @@
   repositories (measured on a Mac).
 - **Safe.** It asks before anything is lost for good, and *Undo* takes back most actions.
 - **Live.** Save a file or commit from your terminal: the graph follows by itself.
-- **Private.** No account and no telemetry. One look a day for a new version sends nothing about you, and can
+- **Private.** No account and no telemetry. The daily look for a new version sends nothing about you, and can
   be turned off.
 - **Just Git.** No issue tracker, no hosting service, no AI features.
 
@@ -72,7 +72,7 @@ missing, install the `fuse3` package.
 If there is no *Run anyway* and Windows speaks of *Smart App Control*, see
 [what you can do](docs/install.md#smart-app-control).
 
-Fluxio tells you when a new version is out, and installs it when you say so.
+Fluxio then updates itself: it downloads each new version, and asks before it restarts. You can turn that off.
 
 **More in the [installation guide](docs/install.md):** update, uninstall, the `fluxio` command, building
 from source, and what to do when something goes wrong.
@@ -83,7 +83,7 @@ from source, and what to do when something goes wrong.
 - **Commit with care**: stage files, hunks or single lines, sign, amend, commit and push in one go.
 - **Move branches around**: drag one onto another to merge or rebase, cherry-pick, revert, worktrees, GitFlow.
 - **Rewrite with confidence**: an interactive rebase you order by dragging, with *Undo*.
-- **Solve conflicts**: your work, the result and what comes in, side by side.
+- **Solve conflicts**: your work, the result and what comes in, side by side, and a wand for the simple ones.
 - **Stay in one window**: tabs, a terminal, a file editor, and a command palette (⌘P or Ctrl+P).
 
 <p align="center">
@@ -92,7 +92,7 @@ from source, and what to do when something goes wrong.
 </p>
 
 <p align="center">
-  <img src="docs/images/conflicts.webp" width="100%" alt="The conflict editor, in Galet: the current branch on the left, the result in the middle, the other branch on the right, with an arrow to take each side">
+  <img src="docs/images/conflicts.webp" width="100%" alt="The conflict editor, in Galet: the current branch on the left, the result in the middle, the other branch on the right, with an arrow to take each side and a wand for the simple conflict">
   <br><em>A conflict being solved: your work, the result, and what comes in.</em>
 </p>
 
