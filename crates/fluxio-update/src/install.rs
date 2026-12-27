@@ -5,6 +5,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use crate::{UpdateError, Version};
 
@@ -244,23 +245,34 @@ fn unpack(image: &Path, app: &Path) -> Result<(), UpdateError> {
     let mut attach = Command::new("/usr/bin/hdiutil");
     attach.args([
         "attach",
-        "-quiet",
         "-nobrowse",
         "-readonly",
         "-noautoopen",
         "-mountpoint",
     ]);
-    run(attach.arg(&volume).arg(image)).inspect_err(|_| forget(&volume))?;
+    insist(attach.arg(&volume).arg(image)).inspect_err(|_| forget(&volume))?;
     let copied = run(Command::new("/usr/bin/ditto")
         .arg(volume.join("Fluxio.app"))
         .arg(app));
     let mut detach = Command::new("/usr/bin/hdiutil");
-    let detached = run(detach.args(["detach", "-quiet", "-force"]).arg(&volume));
-    copied.and(detached)?;
+    // The app is out: an image that stays open does not stop the update.
+    let _ = insist(detach.args(["detach", "-force"]).arg(&volume));
     let _ = std::fs::remove_dir(&volume);
+    copied?;
     let mut verify = Command::new("/usr/bin/codesign");
     run(verify.args(["--verify", "--strict"]).arg(app))
         .map_err(|_| UpdateError::NotGenuine("the signature of the app"))
+}
+
+/// Runs a program again when it fails: macOS may say that a disk image is busy for a moment.
+fn insist(command: &mut Command) -> Result<(), UpdateError> {
+    for pause in [500, 1500] {
+        if run(command).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(pause));
+    }
+    run(command)
 }
 
 fn run(command: &mut Command) -> Result<(), UpdateError> {
@@ -445,6 +457,27 @@ mod tests {
         assert!(error.to_string().contains("no room left"), "{error}");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_is_busy_is_run_again() {
+        let dir = folder();
+        let tries = dir.path().join("tries");
+        let sh = |enough: usize| {
+            let script = "echo x >>\"$0\"; test $(wc -l <\"$0\") -ge $1";
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", script]).arg(&tries);
+            insist(command.arg(enough.to_string()))
+        };
+        assert!(sh(2).is_ok());
+        assert_eq!(read(&tries).lines().count(), 2, "no more than needed");
+        assert!(sh(9).is_err());
+        assert_eq!(
+            read(&tries).lines().count(),
+            5,
+            "it does not insist for ever"
+        );
+    }
+
     #[test]
     fn the_installer_asks_nothing() {
         let installation = Installation::Windows("/apps/Fluxio".into());
@@ -509,7 +542,7 @@ mod tests {
             create
                 .args(["create", "-quiet", "-srcfolder"])
                 .arg(content.path());
-            run(create.arg(&image)).unwrap();
+            insist(create.arg(&image)).unwrap();
             image
         };
         let installation = Installation::Mac(app.clone());
