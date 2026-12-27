@@ -92,3 +92,13 @@ fn refuses_a_version_that_the_site_does_not_tell_in_both_languages() {
         assert!(refusal(dir.path()).contains("nothing about version 1.2"));
     }
 }
+
+#[test]
+fn keeps_only_the_news_of_the_major_version_on_the_site() {
+    let dir = repository();
+    let tell = |news_of: &str| fs::write(news(dir.path(), "fr"), news_of).unwrap();
+    tell("## 1.2\n\nNew.\n\n## 1.0\n\nOld.\n");
+    assert!(check(dir.path()).status.success());
+    tell("## 1.2\n\nNew.\n\n## 0.27\n\nOlder.\n");
+    assert!(refusal(dir.path()).contains("only the news of 1.x stay"));
+}
