@@ -121,6 +121,8 @@ The shortcuts are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥ is A
   again at the next launch.
 - File history, following renames, and blame: who last changed each line, and in which commit.
 - Open a changed file in your editor, or its folder in your terminal (right click).
+- A terminal under the graph (⌃`), with your shell, in the folder of the repository: the graph follows
+  what you do there, and a command goes on while the panel is closed.
 - Search the history: by message, author or hash as you type, by a text the commits add or remove,
   or by file. Filters on author, dates, folder and current branch add up. Results come while the
   search runs, the other commits are dimmed, and the text is highlighted in the diff.
@@ -254,6 +256,7 @@ Ctrl+P there, and Fluxio shows its shortcuts that way.
 | ⌘⌥F | Filter branches and tags |
 | ⌘J | Show or hide the branch panel |
 | ⌘Y | Reflog |
+| ⌃` | Open the terminal, go to it, close it |
 | ⌘O | Open a repository in a tab |
 | ⇧⌘O | Clone a repository |
 | ⌘N | Start an empty repository |
@@ -299,6 +302,7 @@ drawings that are right.
 | `fluxio-git` | Reads repositories with [gitoxide](https://github.com/GitoxideLabs/gitoxide), watches them for changes, and acts on them with the user's `git`. |
 | `fluxio-app` | The desktop app, built with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) and [GPUI Kit](https://github.com/longbridge/gpui-kit). |
 | `fluxio-command` | The `fluxio` command of the Windows installer, which opens the app from a terminal. |
+| `fluxio-terminal` | A shell and its screen: runs it, sends it keys and reads what it shows. Knows nothing about the UI. |
 | `fluxio-testkit` | What the tests share: repositories, scripts used as programs and paths that work on every system. |
 
 What macOS, Linux and Windows do differently is in the `host` module of `fluxio-git` and of `fluxio-app`. The

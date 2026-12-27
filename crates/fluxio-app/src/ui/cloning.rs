@@ -221,7 +221,7 @@ impl Workspace {
     }
 
     /// Whether the tab may close; one that still clones asks before, and one with a text that is not
-    /// saved, which then goes on with `closing`.
+    /// saved or a command that runs, which then goes on with `closing`.
     pub(super) fn may_close_tab(
         &mut self,
         index: usize,
@@ -230,7 +230,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> bool {
         if let Some(view) = self.tabs.get(index).and_then(|tab| tab.view.clone())
-            && view.read(cx).edit_unsaved()
+            && (view.read(cx).edit_unsaved() || view.read(cx).runs_a_command(cx))
         {
             self.show_tab(index, window, cx);
             let this = cx.entity().downgrade();
@@ -239,7 +239,13 @@ impl Workspace {
                     let _ = this.update(cx, |workspace, cx| workspace.close(closing, window, cx));
                 });
             });
-            return view.update(cx, |view, cx| view.may_leave_edit(Some(then), cx));
+            view.update(cx, |view, cx| match view.edit_unsaved() {
+                true => {
+                    view.may_leave_edit(Some(then), cx);
+                }
+                false => view.ask_stop_command(then, cx),
+            });
+            return false;
         }
         let clone = self.tabs.get(index).and_then(|tab| tab.clone.clone());
         let Some(clone) = clone.filter(|clone| clone.read(cx).is_running()) else {

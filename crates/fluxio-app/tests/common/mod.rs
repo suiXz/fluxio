@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 pub use fluxio_testkit::{git, make_demo};
 use gpui_kit::base::Root;
+use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext, Decorations, Entity, OperatingSystem, PlatformInfo,
     PlatformTarget, Render, TestAppContext, Tiling, Window, px, size,
@@ -186,4 +187,34 @@ pub fn leave_old_files(root: &Path) -> PathBuf {
     let args = ["clone", "-q", "--no-local", "--filter=blob:none", from, to];
     git(&server, &args);
     server
+}
+
+/// Terminals run a plain shell, which reads no file of this computer.
+pub fn with_plain_shell(cx: &mut App) {
+    let command: &[&str] = match cfg!(windows) {
+        true => &["cmd.exe", "/D", "/K", "prompt $$ "],
+        false => &["/bin/sh"],
+    };
+    let env = [("PS1", "$ "), ("LC_ALL", "C.UTF-8")];
+    cx.set_global(fluxio_app::ui::terminal_view::TestShell {
+        command: command.iter().map(Into::into).collect(),
+        env: env.map(|(name, value)| (name.into(), value.into())).into(),
+    });
+}
+
+/// Draws the window until something is true: a shell takes the time it needs.
+pub fn wait_for(cx: &mut TestAppContext, handle: AnyWindowHandle, is_there: impl Fn(&App) -> bool) {
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        if cx.update(|cx| is_there(cx)) {
+            return;
+        }
+        assert!(std::time::Instant::now() < limit, "it never came");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }

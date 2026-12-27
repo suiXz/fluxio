@@ -590,3 +590,47 @@ fn a_window_with_a_text_not_saved_asks_before_closing(cx: &mut TestAppContext) {
     answer(&tabs, cx, "prompt-other");
     assert!(cx.update_window(tabs.handle, |_, _, _| ()).is_err());
 }
+
+#[gpui_kit::test]
+fn a_tab_that_runs_a_command_asks_before_closing(cx: &mut TestAppContext) {
+    let tabs = open_tabs(cx, &["one", "two"]);
+    cx.update(common::with_plain_shell);
+    let count = |cx: &mut TestAppContext| tabs.workspace.read_with(cx, |w, _| w.loaded_tabs());
+    let close = |cx: &mut TestAppContext| {
+        cx.update_window(tabs.handle, |_, window, cx| {
+            tabs.workspace
+                .update(cx, |workspace, cx| workspace.close_tab(1, window, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let view = tabs
+        .workspace
+        .read_with(cx, |workspace, _| workspace.active_repo().cloned())
+        .unwrap();
+    answer(&tabs, cx, "terminal-toggle");
+    common::wait_for(cx, tabs.handle, |cx| {
+        let terminal = view.read(cx).shown_terminal();
+        let screen = terminal.and_then(|t| Some(t.read(cx).terminal()?.screen()));
+        screen.is_some_and(|screen| screen.text()[0].starts_with('$'))
+    });
+    let sleep = if cfg!(windows) {
+        "ping -n 30 127.0.0.1"
+    } else {
+        "sleep 30"
+    };
+    cx.update_window(tabs.handle, |_, window, cx| {
+        window.input(sleep, cx);
+        window.press("enter", cx);
+    })
+    .unwrap();
+    common::wait_for(cx, tabs.handle, |cx| view.read(cx).runs_a_command(cx));
+
+    close(cx);
+    answer(&tabs, cx, "prompt-cancel");
+    assert_eq!(count(cx), 2);
+    assert!(view.read_with(cx, |view, cx| view.runs_a_command(cx)));
+    close(cx);
+    answer(&tabs, cx, "prompt-confirm");
+    assert_eq!(count(cx), 1);
+}

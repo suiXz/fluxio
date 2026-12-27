@@ -284,6 +284,11 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
         .child(div().id("pull-menu").test_support().child(menu))
         .child(item("push", icons::PUSH, RepoCommand::Push))
         .child(div().id("push-menu").test_support().child(push_menu));
+    let terminal = group(cx).child(item(
+        "terminal-toggle",
+        icons::TERMINAL,
+        RepoCommand::Terminal,
+    ));
     let local = group(cx)
         .child(item("new-branch", icons::BRANCH, RepoCommand::NewBranch))
         .child(item("stash-push", icons::STASH_PUSH, RepoCommand::Stash))
@@ -294,6 +299,7 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
         .items_center()
         .gap_2()
         .child(sync)
+        .child(terminal)
         .child(local)
 }
 
@@ -346,10 +352,14 @@ fn button(
         false => (theme.primary, theme.primary_foreground),
     };
     let (hover, pressed) = (header.hover, header.active);
-    let stands_out = actions != ActionStyle::Capsules && matches!(command, RepoCommand::Push);
+    let is_terminal = matches!(command, RepoCommand::Terminal);
+    let is_open = is_terminal && view.shown_terminal().is_some();
+    let is_main = actions != ActionStyle::Capsules && matches!(command, RepoCommand::Push);
+    let stands_out = is_main || is_open;
     // Not `Command::reason`: a short action must not make the toolbar blink.
     let ready = view.snapshot().is_some() && view.command_reason(&command).is_none();
-    let usable = ready && !view.acting_slowly;
+    // It does not wait for git.
+    let usable = ready && (is_terminal || !view.acting_slowly);
     let name = view.command(command.clone()).label;
     // Two buttons are too narrow for the whole name.
     let (text, label) = match command {

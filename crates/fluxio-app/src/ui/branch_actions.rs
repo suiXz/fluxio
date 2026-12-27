@@ -43,6 +43,7 @@ use super::squash_prompt::{Gathered, SquashMessage};
 use super::submodule_actions::{SubmodulePrompt, submodule_card};
 use super::tag_actions::{TagPrompt, is_reported, tag_card, tag_push_message};
 use super::template_prompt::{TemplatePrompt, template_card};
+use super::terminal_panel::{RunningPrompt, running_card};
 use super::theme::{code_font, skin};
 use super::undo::MessageMove;
 use super::upstream_prompt::{UpstreamPrompt, upstream_card};
@@ -91,6 +92,7 @@ pub enum Prompt {
     RemoveWorktree(RemoveWorktreePrompt),
     Folders(FoldersPrompt),
     Unsaved(UnsavedPrompt),
+    Running(RunningPrompt),
 }
 
 /// Asks before something that is hard to undo.
@@ -555,6 +557,8 @@ impl RepoView {
             Prompt::Folders(prompt) => self.prompted_folders(prompt),
             // Only shown.
             Prompt::Discarded(_) | Prompt::HookOutput(_) => None,
+            // It stops a command, not git.
+            Prompt::Running(_) => None,
             Prompt::PushTo(prompt) => self.prompted_push(prompt, cx),
             Prompt::Upstream(prompt) => self.prompted_upstream(prompt),
             Prompt::Flow(prompt) => self.prompted_flow(prompt, cx),
@@ -607,6 +611,9 @@ impl RepoView {
     pub fn confirm_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.prompt, Some(Prompt::Unsaved(_))) {
             return self.answer_unsaved(true, window, cx);
+        }
+        if matches!(self.prompt, Some(Prompt::Running(_))) {
+            return self.stop_command(window, cx);
         }
         if self.confirm_tracking(window, cx)
             || self.confirm_template(cx)
@@ -1241,6 +1248,7 @@ pub(super) fn render_prompt(
             | Prompt::HookOutput(_)
             | Prompt::Folders(_)
             | Prompt::Unsaved(_)
+            | Prompt::Running(_)
     ) || matches!(prompt, Prompt::Finish(prompt) if !prompt.is_typed());
     if needs_keyboard && !view.is_asking() && !view.prompt_focus.is_focused(window) {
         view.prompt_focus.focus(window, cx);
@@ -1331,6 +1339,7 @@ pub(super) fn render_prompt(
         }
         Prompt::Folders(prompt) => folders_card(view, prompt, card, cx).into_any_element(),
         Prompt::Unsaved(prompt) => unsaved_card(prompt, card, cx).into_any_element(),
+        Prompt::Running(_) => running_card(card, cx).into_any_element(),
         Prompt::HookOutput(output) => hook_cards::output_card(output, card, cx),
         Prompt::Patterns(prompt) => patterns_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card
