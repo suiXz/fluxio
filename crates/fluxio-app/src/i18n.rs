@@ -87,6 +87,7 @@ pub fn explain_git_problem(problem: &GitProblem) -> String {
         GitProblem::InvalidName(_) => t!("branch.invalid_name"),
         GitProblem::HeadMoved => t!("commit.amend.head_moved"),
         GitProblem::StashGone => t!("stash.gone"),
+        GitProblem::ConflictForgotten(path) => t!("conflict.forgotten", path = path),
         GitProblem::ChangedHere(_) => t!("version.changed"),
         GitProblem::NotInCommit(_) => t!("version.not_in_commit"),
         GitProblem::AlreadyThere(_) => t!("stash.take.already_there"),

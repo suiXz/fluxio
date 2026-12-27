@@ -5,14 +5,18 @@ use gpui_kit::{Context, Window};
 use super::actions::CloseOverlay;
 use super::blame_view::OpenBlame;
 use super::conflict_editor::OpenConflict;
+use super::conflict_list::OpenList;
 use super::file_editor::{OpenEdit, Then};
 use super::rebase_plan::OpenPlan;
 use super::repo_view::{OpenDiff, RepoView};
 
-/// The commit list or the plan of a rebase, and the file open over it: there is one at most.
+/// The commit list, the plan of a rebase or the files in conflict, and the file open over it: there
+/// is one at most.
 #[derive(Default)]
 pub(super) struct Center {
     plan: Option<OpenPlan>,
+    /// Every file in conflict: it shows again once the one opened from it is closed.
+    conflicts: Option<OpenList>,
     file: Option<OpenFile>,
     /// The file being edited, alone or with its diff.
     edit: Option<OpenEdit>,
@@ -33,6 +37,7 @@ pub(super) enum Shown<'a> {
     Diff,
     Blame,
     Conflict,
+    Conflicts,
     Edit,
 }
 
@@ -45,14 +50,35 @@ impl Center {
             (Some(OpenFile::Diff(_)), _) => Shown::Diff,
             (Some(OpenFile::Blame(..)), _) => Shown::Blame,
             (Some(OpenFile::Conflict(_)), _) => Shown::Conflict,
+            (None, _) if self.conflicts.is_some() => Shown::Conflicts,
             (None, Some(plan)) => Shown::Plan(plan),
             (None, None) => Shown::List,
         }
     }
 
-    /// Whether a file covers the list or the plan.
-    pub fn has_file(&self) -> bool {
-        self.file.is_some() || self.edit.is_some()
+    /// Whether a file, or the files in conflict, cover the commit list or the plan.
+    pub fn is_covered(&self) -> bool {
+        self.file.is_some() || self.edit.is_some() || self.conflicts.is_some()
+    }
+
+    pub fn conflicts(&self) -> Option<&OpenList> {
+        self.conflicts.as_ref()
+    }
+
+    pub fn conflicts_mut(&mut self) -> Option<&mut OpenList> {
+        self.conflicts.as_mut()
+    }
+
+    /// Shows the files in conflict, in place of the open file.
+    pub fn show_conflicts(&mut self, list: OpenList) {
+        self.edit = None;
+        self.file = None;
+        self.conflicts = Some(list);
+    }
+
+    /// Closes the files in conflict; says whether they were open.
+    pub fn close_conflicts(&mut self) -> bool {
+        self.conflicts.take().is_some()
     }
 
     pub fn plan(&self) -> Option<&OpenPlan> {
@@ -129,6 +155,7 @@ impl Center {
     pub fn show_plan(&mut self, plan: OpenPlan) {
         self.edit = None;
         self.file = None;
+        self.conflicts = None;
         self.plan = Some(plan);
     }
 
@@ -194,7 +221,11 @@ impl RepoView {
     /// Closes the file that covers the graph; `false` while a plan, or a conflict not saved, keeps
     /// its place.
     pub(super) fn free_graph(&mut self, cx: &mut Context<Self>) -> bool {
-        self.center.plan().is_none() && self.leave_file(cx)
+        let is_free = self.center.plan().is_none() && self.leave_file(cx);
+        if is_free {
+            self.close_conflict_list(cx);
+        }
+        is_free
     }
 
     /// Closes the open file; `false` while a text not saved keeps its place.
@@ -261,7 +292,9 @@ impl RepoView {
         let focus = match self.center.shown() {
             Shown::List => &self.list_focus,
             Shown::Plan(plan) => &plan.focus,
-            Shown::Diff | Shown::Blame | Shown::Conflict | Shown::Edit => &self.diff_focus,
+            Shown::Diff | Shown::Blame | Shown::Conflict | Shown::Conflicts | Shown::Edit => {
+                &self.diff_focus
+            }
         };
         focus.focus(window, cx);
     }
@@ -298,6 +331,7 @@ impl RepoView {
             Shown::Diff => {
                 self.leave_file(cx);
             }
+            Shown::Conflicts => self.leave_conflict_list(cx),
             Shown::Plan(_) => self.close_plan(cx),
             Shown::List if self.search.is_some() => self.close_search(cx),
             Shown::List => self.close_panel(cx),

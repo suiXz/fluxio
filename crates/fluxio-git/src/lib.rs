@@ -58,6 +58,7 @@ pub mod three_way;
 mod track;
 mod tracking;
 pub mod try_hook;
+pub mod unresolve;
 mod versions;
 mod walk;
 mod watched_folders;
@@ -75,11 +76,11 @@ pub use submodule::is_submodule_folder;
 pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
-    ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, DiffLine, DiffSource, FileBlame,
-    FileChange, FileContent, FileDiff, FileRevision, FileVersions, GitFlow, GitRef, Head, HookSet,
-    MessageTemplate, Operation, ReadError, RebasePlan, ReflogEntry, Remote, RepositoryReader,
-    SparseTree, Submodule, SubmoduleLog, TagInfo, Tracking, TreeEntry, WithoutLines,
-    WorkingChanges, Worktree,
+    ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, Conflicts, DiffLine, DiffSource,
+    FileBlame, FileChange, FileContent, FileDiff, FileRevision, FileVersions, GitFlow, GitRef,
+    Head, HookSet, MessageTemplate, Operation, ReadError, RebasePlan, ReflogEntry, Remote,
+    RepositoryReader, SparseTree, Submodule, SubmoduleLog, TagInfo, Tracking, TreeEntry,
+    WithoutLines, WorkingChanges, Worktree,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -211,6 +212,10 @@ impl RepositoryReader for GixRepository {
 
     fn conflict(&self, path: &str) -> Result<ConflictFile, ReadError> {
         conflict::conflict(&self.local(), path)
+    }
+
+    fn conflicts(&self) -> Result<Conflicts, ReadError> {
+        conflict::conflicts(&self.local())
     }
 
     fn operation(&self) -> Result<Option<Operation>, ReadError> {

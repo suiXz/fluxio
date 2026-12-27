@@ -1,6 +1,6 @@
 //! Taking a side for every conflict left, or for the whole file, from the title of its column.
 
-use fluxio_core::ConflictFile;
+use fluxio_core::{ConflictFile, SideLabel};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Sizable};
@@ -45,10 +45,13 @@ impl RepoView {
 
 /// The name of a side, without the title of its commit.
 fn name_of(file: &ConflictFile, side: Side) -> String {
-    let label = match side {
-        Side::Left => &file.left,
-        Side::Right => &file.right,
-    };
+    match side {
+        Side::Left => short_name(&file.left),
+        Side::Right => short_name(&file.right),
+    }
+}
+
+pub(super) fn short_name(label: &SideLabel) -> String {
     match label.name.is_empty() {
         true => t!("conflict.other_version").into_owned(),
         false => label.name.clone(),

@@ -251,7 +251,13 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Continue(_) | GitAction::SkipCommit(_) | GitAction::KeepEmpty => {
             t!("operation.continue_failed")
         }
-        GitAction::ResolveWhole { path, .. } => t!("conflict.whole_failed", path = path),
+        GitAction::ResolveWhole { keep, delete, .. } => {
+            match keep.iter().chain(delete).collect::<Vec<_>>().as_slice() {
+                [path] => t!("conflict.whole_failed", path = path),
+                _ => t!("conflict.list.take_failed"),
+            }
+        }
+        GitAction::Unresolve { .. } => t!("conflict.unresolve_failed"),
         GitAction::CherryPick { .. } => t!("pick.cherry_pick_failed"),
         GitAction::Revert { .. } => t!("pick.revert_failed"),
         GitAction::Merge { .. } => t!("merge.failed"),
@@ -965,10 +971,15 @@ impl RepoView {
                             if force {
                                 view.offer_force_push_on_last(cx);
                             }
+                            if let GitAction::ResolveWhole { keep, delete, .. } = &asked {
+                                let paths = [keep.as_slice(), delete].concat();
+                                view.offer_unresolve_on_last(paths, false);
+                            }
                         }
                         if matches!(asked, GitAction::DownloadLargeFile { .. }) {
                             view.load_diff(cx);
                         }
+                        view.tell_conflict_saved(&asked, cx);
                         view.commit_made();
                         if let GitAction::AddWorktree { path, .. } = &asked
                             && view.open_added.as_ref() == Some(path)

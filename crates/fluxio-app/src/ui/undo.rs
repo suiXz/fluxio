@@ -199,6 +199,7 @@ impl UndoKind {
             | GitAction::Unstage { .. }
             | GitAction::Patch { .. }
             | GitAction::ResolveWhole { .. }
+            | GitAction::Unresolve { .. }
             | GitAction::TakeVersion { .. }
             | GitAction::StashPush { .. }
             | GitAction::StashApply { .. }

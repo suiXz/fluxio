@@ -52,6 +52,28 @@ pub struct SideLabel {
     pub summary: String,
 }
 
+/// Every file in conflict, and who their columns come from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conflicts {
+    pub left: SideLabel,
+    pub right: SideLabel,
+    /// The same as in each file; also known when no file is left.
+    pub left_is_ours: bool,
+    /// By path; a file deleted by both sides is not there.
+    pub files: Vec<ConflictFile>,
+}
+
+impl Default for Conflicts {
+    fn default() -> Self {
+        Self {
+            left: SideLabel::default(),
+            right: SideLabel::default(),
+            left_is_ours: true,
+            files: Vec::new(),
+        }
+    }
+}
+
 /// A file in conflict. Left is your own work, right is what comes in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConflictFile {

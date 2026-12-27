@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicBool;
 
 use crate::commit::{Commit, CommitDetails, CommitId};
-use crate::conflict::ConflictFile;
+use crate::conflict::{ConflictFile, Conflicts};
 use crate::diff::{
     ChangeArea, DiffLine, FileBlame, FileChange, FileDiff, FileRevision, WithoutLines,
     WorkingChanges,
@@ -100,6 +100,10 @@ pub trait RepositoryReader: Send + Sync {
     }
     /// The versions of a file a merge or a rebase left in conflict.
     fn conflict(&self, path: &str) -> Result<ConflictFile, ReadError>;
+    /// Every file in conflict at once; their sides are told even when none is left.
+    fn conflicts(&self) -> Result<Conflicts, ReadError> {
+        Ok(Conflicts::default())
+    }
     /// The merge or rebase waiting for the user, if any.
     fn operation(&self) -> Result<Option<Operation>, ReadError>;
     /// Unordered; each commit once.

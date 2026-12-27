@@ -357,10 +357,15 @@ pub enum GitAction {
         branches: Vec<(String, CommitId)>,
         autostash: bool,
     },
-    /// Resolves a file in conflict with one whole version, or by deleting it.
+    /// Resolves files in conflict: `keep` with one whole version, `delete` by deleting them.
     ResolveWhole {
-        path: String,
-        keep: Option<GitStage>,
+        stage: GitStage,
+        keep: Vec<String>,
+        delete: Vec<String>,
+    },
+    /// Puts resolved files back as the merge had left them, as long as git remembers it.
+    Unresolve {
+        paths: Vec<String>,
     },
     /// Goes on with an operation once its conflicts are resolved and staged.
     Continue(OperationKind),

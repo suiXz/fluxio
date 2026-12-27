@@ -325,7 +325,12 @@ impl GitAction {
                 part: _,
             }
             | GitAction::BringBack { files: _ }
-            | GitAction::ResolveWhole { path: _, keep: _ } => Facts::default(),
+            | GitAction::ResolveWhole {
+                stage: _,
+                keep: _,
+                delete: _,
+            }
+            | GitAction::Unresolve { paths: _ } => Facts::default(),
             GitAction::Commit { message: _ }
             | GitAction::StashPush {
                 message: _,

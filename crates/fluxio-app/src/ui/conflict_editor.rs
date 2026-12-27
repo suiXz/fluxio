@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use fluxio_core::{
     ChangeArea, ChangeStatus, ChunkKind, CommitId, ConflictFile, ConflictShape, OperationKind,
-    ReadError, RepositoryReader, ThreeWay,
+    ReadError, RepositoryReader, SideLabel, ThreeWay,
 };
 use fluxio_git::actions::{GitAction, GitStage};
 use fluxio_git::external_tools::has_conflict_marks;
@@ -252,10 +252,13 @@ impl RepoView {
         cx.notify();
     }
 
-    /// Opens the first file in conflict.
+    /// Opens the file in conflict, or the list of them when there are several.
     pub fn resolve_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(path) = self.conflicted_paths().into_iter().next() {
-            self.open_conflict(path, window, cx);
+        let mut paths = self.conflicted_paths();
+        match paths.len() {
+            0 => {}
+            1 => self.open_conflict(paths.remove(0), window, cx),
+            _ => self.show_conflict_list(window, cx),
         }
     }
 
@@ -319,6 +322,7 @@ impl RepoView {
             })
         });
         let opened = result.text().to_owned();
+        let path = open.path.clone();
         open.result = Some(result);
         open.columns = Some(Columns {
             left,
@@ -335,6 +339,16 @@ impl RepoView {
             _edits: edits,
             _observed: observed,
         });
+        if self.is_prepared(&path) {
+            self.choose_many(|result, _| result.merge_every_simple(), window, cx);
+            // Read before the save, but not a choice that leaving would drop.
+            let open = self.center.conflict_mut();
+            if let Some((Some(columns), Some(result))) =
+                open.map(|open| (open.columns.as_mut(), open.result.as_ref()))
+            {
+                columns.opened = result.text().to_owned();
+            }
+        }
         self.paint_blocks(cx);
     }
 
@@ -594,6 +608,7 @@ impl RepoView {
             self.show_failure(title, err.to_string(), cx);
             return;
         }
+        self.saving_conflict = Some(path.clone());
         self.run_action(
             GitAction::Stage {
                 paths: vec![path.clone()],
@@ -645,10 +660,7 @@ impl RepoView {
                 path: path.clone(),
                 commit,
             },
-            None => GitAction::ResolveWhole {
-                path: path.clone(),
-                keep,
-            },
+            None => resolve_with(keep, vec![path.clone()]),
         };
         self.run_action(action, cx);
         let next = self.conflicted_paths().into_iter().find(|p| *p != path);
@@ -659,7 +671,7 @@ impl RepoView {
     }
 
     /// Git runs one action at a time: nothing is written while another one is running.
-    fn say_busy(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn say_busy(&mut self, cx: &mut Context<Self>) {
         let title = t!("conflict.busy.title").into_owned();
         self.show_failure(title, t!("conflict.busy.text").into_owned(), cx);
     }
@@ -773,6 +785,21 @@ impl RepoView {
     }
 }
 
+/// What the operation does, with the names of its two sides.
+pub(super) fn operation_text(view: &RepoView, left: &SideLabel, right: &SideLabel) -> String {
+    let operation = view.snapshot().and_then(|s| s.operation.as_ref());
+    let (left, right) = (&left.name, &right.name);
+    let text = match operation.map(|operation| operation.kind) {
+        Some(OperationKind::Rebase) => t!("conflict.rebase_of", left = left, right = right),
+        Some(OperationKind::CherryPick) => {
+            t!("conflict.cherry_pick_of", left = left, right = right)
+        }
+        Some(OperationKind::Revert) => t!("conflict.revert_on", left = left),
+        _ => t!("conflict.merge_of", left = left, right = right),
+    };
+    text.into_owned()
+}
+
 /// Where the merge is, how far, and what is left.
 fn header_details(view: &RepoView, open: &OpenConflict, file: &ConflictFile) -> String {
     let paths = view.conflicted_paths();
@@ -780,32 +807,7 @@ fn header_details(view: &RepoView, open: &OpenConflict, file: &ConflictFile) -> 
         .iter()
         .position(|p| *p == open.path)
         .map_or(1, |i| i + 1);
-    let operation = view
-        .snapshot()
-        .and_then(|s| s.operation.as_ref())
-        .map(|o| o.kind);
-    let what = match operation {
-        Some(OperationKind::Rebase) => {
-            t!(
-                "conflict.rebase_of",
-                left = file.left.name,
-                right = file.right.name
-            )
-        }
-        Some(OperationKind::CherryPick) => {
-            t!(
-                "conflict.cherry_pick_of",
-                left = file.left.name,
-                right = file.right.name
-            )
-        }
-        Some(OperationKind::Revert) => t!("conflict.revert_on", left = file.left.name),
-        _ => t!(
-            "conflict.merge_of",
-            left = file.left.name,
-            right = file.right.name
-        ),
-    };
+    let what = operation_text(view, &file.left, &file.right);
     let left = open.result.as_ref().map_or(0, MergeResult::open_count);
     let count = match left {
         1 => t!("conflict.left.one", count = left),
@@ -816,7 +818,7 @@ fn header_details(view: &RepoView, open: &OpenConflict, file: &ConflictFile) -> 
         index = position,
         total = paths.len().max(position)
     );
-    [what.into_owned(), place.into_owned(), count.into_owned()].join(" — ")
+    [what, place.into_owned(), count.into_owned()].join(" — ")
 }
 
 /// The path, then where the merge is, as one line for the readers of the screen.
@@ -825,21 +827,41 @@ fn header_text(view: &RepoView, open: &OpenConflict, file: &ConflictFile) -> Str
 }
 
 impl RepoView {
+    fn named_sides(&self, file: ConflictFile) -> ConflictFile {
+        ConflictFile {
+            right: self.named_right(file.right),
+            ..file
+        }
+    }
+
     /// A revert brings the opposite of a commit: its column says so.
-    fn named_sides(&self, mut file: ConflictFile) -> ConflictFile {
+    pub(super) fn named_right(&self, mut right: SideLabel) -> SideLabel {
         let operation = self.snapshot().and_then(|s| s.operation.as_ref());
         if let Some(operation) = operation.filter(|o| o.kind == OperationKind::Revert) {
             let sha = operation.commit.as_ref().map_or("", |id| id.short());
-            file.right.name = t!("conflict.revert_of", sha = sha).into_owned();
+            right.name = t!("conflict.revert_of", sha = sha).into_owned();
         }
         if operation.is_some_and(|o| o.kind == OperationKind::Patch) {
-            file.right.name = t!("conflict.patch").into_owned();
+            right.name = t!("conflict.patch").into_owned();
         }
-        file
+        right
     }
 }
 
-pub(super) fn side_title(label: &fluxio_core::SideLabel) -> String {
+/// Keeps a version of these files, or deletes them.
+fn resolve_with(keep: Option<GitStage>, paths: Vec<String>) -> GitAction {
+    let (stage, keep, delete) = match keep {
+        Some(stage) => (stage, paths, Vec::new()),
+        None => (GitStage::Ours, Vec::new(), paths),
+    };
+    GitAction::ResolveWhole {
+        stage,
+        keep,
+        delete,
+    }
+}
+
+pub(super) fn side_title(label: &SideLabel) -> String {
     let name = match label.name.is_empty() {
         true => t!("conflict.other_version").into_owned(),
         false => label.name.clone(),
@@ -1060,6 +1082,13 @@ fn actions(view: &RepoView, open: &OpenConflict, cx: &Context<RepoView>) -> AnyE
         .items_center()
         .gap_2()
         .text_xs()
+        .child(button(
+            "conflict-all-files",
+            t!("conflict.all_files"),
+            Look::Plain,
+            cx,
+            |view, window, cx| view.show_conflict_list(window, cx),
+        ))
         .child(step(
             "conflict-previous-file",
             t!("conflict.previous"),

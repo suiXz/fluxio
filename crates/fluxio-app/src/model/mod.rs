@@ -2,6 +2,7 @@
 
 pub mod branch_state;
 pub mod column_widths;
+pub mod conflict_list;
 pub mod diff_rows;
 pub mod file_selection;
 pub mod file_tree;

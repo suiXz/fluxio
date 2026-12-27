@@ -60,6 +60,8 @@ struct Notification {
     rule: Option<(RuleChange, RuleKind)>,
     /// Offers to open this file, still in conflict, in the merge tool again.
     reopen: Option<String>,
+    /// Offers to put these files back in conflict; whether that drops work of the user.
+    unresolve: Option<(Vec<String>, bool)>,
     /// Offers to show the hooks of the repository.
     hooks: Option<Shown>,
     /// Offers to delete this local branch, still on this commit.
@@ -162,6 +164,7 @@ impl Notifications {
             pop: None,
             rule: None,
             reopen: None,
+            unresolve: None,
             hooks: None,
             joined: None,
             profile: None,
@@ -258,6 +261,13 @@ impl RepoView {
             item.left = None;
         }
         cx.notify();
+    }
+
+    /// Adds a button that puts files back in conflict to the last message.
+    pub(super) fn offer_unresolve_on_last(&mut self, paths: Vec<String>, is_own: bool) {
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.unresolve = Some((paths, is_own));
+        }
     }
 
     /// Adds a button that does again what was just undone to the last message.
@@ -651,8 +661,17 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
             ..
         } => (t!("operation.squash.done"), first_line(message)),
         GitAction::Merge { message, .. } => (t!("merge.done"), first_line(message)),
-        GitAction::ResolveWhole { path, keep: None } => (t!("conflict.deleted"), path.clone()),
-        GitAction::ResolveWhole { path, .. } => (t!("conflict.kept"), path.clone()),
+        GitAction::ResolveWhole { keep, delete, .. } => {
+            match (keep.as_slice(), delete.as_slice()) {
+                ([path], []) => (t!("conflict.kept"), path.clone()),
+                ([], [path]) => (t!("conflict.deleted"), path.clone()),
+                _ => (
+                    t!("conflict.list.taken", count = keep.len() + delete.len()),
+                    String::new(),
+                ),
+            }
+        }
+        GitAction::Unresolve { paths } => (t!("conflict.unresolved"), paths.join("\n")),
         GitAction::CreateTag { name, .. } => (t!("tag.done.create"), name.clone()),
         GitAction::DeleteTag { name, .. } => (t!("tag.done.delete"), name.clone()),
         GitAction::RestoreTag { name, .. } => (t!("tag.done.restore"), name.clone()),
@@ -921,6 +940,19 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
                 move |view, _, cx| {
                     view.close_notification(id, cx);
                     view.open_merge_outside(&path, cx);
+                },
+            ))
+        }))
+        .children(item.unresolve.clone().map(|(paths, is_own)| {
+            button_row(button(
+                ("notification-unresolve", id),
+                t!("conflict.unresolve"),
+                Look::Plain,
+                cx,
+                move |view, _, cx| {
+                    if view.put_back_in_conflict(paths.clone(), is_own, cx) {
+                        view.close_notification(id, cx);
+                    }
                 },
             ))
         }))
