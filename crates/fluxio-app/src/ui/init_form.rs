@@ -191,7 +191,7 @@ impl InitForm {
 }
 
 impl Render for InitForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (danger, muted) = (cx.theme().danger, cx.theme().muted_foreground);
         let label = |text: std::borrow::Cow<'static, str>| {
             div().text_xs().text_color(muted).child(text.into_owned())
@@ -267,7 +267,7 @@ impl Render for InitForm {
                     |form: &mut Self, _, cx| form.confirm(cx),
                 ),
             ]));
-        dialog(card, cx)
+        dialog(card, window, cx)
             .key_context(DIALOG)
             .on_action(cx.listener(|_, _: &CloseOverlay, _, cx| {
                 cx.emit(InitFormEvent::Cancelled);

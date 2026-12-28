@@ -18,8 +18,9 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::branch_actions::{Look, backdrop, button, buttons, title};
+use super::branch_actions::{Look, backdrop, button, buttons, fixed_title};
 use super::hooks_window::{HooksEvent, HooksWindow, Key, NewHook, Shown, Try, USUAL};
+use super::movable::{grip, movable};
 use super::signs::Sign;
 use super::theme::{code_font, skin};
 use super::{form, zoomed};
@@ -113,7 +114,7 @@ impl HooksWindow {
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
-                div()
+                grip(div().id("hooks-handle"))
                     .flex_1()
                     .min_w_0()
                     .child(
@@ -928,7 +929,7 @@ impl HooksWindow {
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().popover)
-            .child(title(t!("hook.share.title")))
+            .child(fixed_title(t!("hook.share.title")))
             .child(
                 div()
                     .text_color(muted)
@@ -1067,6 +1068,6 @@ impl Render for HooksWindow {
                     .map(|names| self.share_card(names, cx)),
             )
             .children(self.is_leaving.then(|| self.leaving(cx)));
-        over(sheet, cx)
+        movable("hooks-backdrop", (), sheet, window, cx)
     }
 }

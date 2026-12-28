@@ -794,7 +794,9 @@ impl Render for SettingsView {
             .filter(|_| self.page == Page::General)
             .map(|error| failure_line("settings-menu-failed", error, cx));
         let sidebar = self.sidebar(window, cx);
-        let overlay = self.connections.update(cx, |page, cx| page.overlay(cx));
+        let overlay = self
+            .connections
+            .update(cx, |page, cx| page.overlay(window, cx));
         div()
             .id("settings-window")
             .relative()

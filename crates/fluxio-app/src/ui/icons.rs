@@ -101,6 +101,7 @@ pub const REMOTE: IconName = IconName::Cloud;
 pub const LOCAL: IconName = IconName::Laptop;
 pub const CURRENT: IconName = IconName::Check;
 pub const FOLDER: IconName = IconName::Folder;
+pub const FOLDER_OPEN: IconName = IconName::FolderOpen;
 pub const NEW_TAB: IconName = IconName::Plus;
 pub const CLOSE: IconName = IconName::X;
 pub const GENERAL: IconName = IconName::Settings;
@@ -121,7 +122,7 @@ pub const NOT_FAVORITE: IconName = IconName::Star;
 pub const OUTSIDE: IconName = IconName::ExternalLink;
 
 /// Every icon the app draws; each must be in `AppAssets`.
-pub const ALL: [IconName; 35] = [
+pub const ALL: [IconName; 36] = [
     PROFILES,
     STASH,
     COLUMNS_MENU,
@@ -143,6 +144,7 @@ pub const ALL: [IconName; 35] = [
     LOCAL,
     CURRENT,
     FOLDER,
+    FOLDER_OPEN,
     NEW_TAB,
     CLOSE,
     GENERAL,

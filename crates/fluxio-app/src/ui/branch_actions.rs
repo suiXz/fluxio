@@ -34,6 +34,7 @@ use super::gitflow::{FlowPrompt, StartPrompt, flow_card, start_card};
 use super::hook_cards::{self, HookOutput, late_title, refusal_title, stopped_message};
 use super::lfs_prompts::{PatternsPrompt, TrackPrompt, patterns_card, track_card};
 use super::marks::Mark;
+use super::movable::{handle, movable};
 use super::notifications::{Again, Failure};
 use super::open_branch::{Twins, twins_buttons, twins_text};
 use super::patch_apply::{ApplyPrompt, apply_card};
@@ -1463,53 +1464,30 @@ pub(super) fn render_prompt(
             ))
             .into_any_element(),
     };
-    Some(
-        div()
-            .id("prompt-backdrop")
-            .absolute()
-            .size_full()
-            .top_0()
-            .left_0()
-            .occlude()
-            .p_4()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(backdrop(cx))
-            .child(card)
-            .into_any_element(),
-    )
+    let question = std::mem::discriminant(prompt);
+    Some(movable("prompt-backdrop", question, card, window, cx).into_any_element())
 }
 
-/// A card over the whole window.
-pub(super) fn dialog(content: impl IntoElement, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+/// A card over the whole window, that its title moves.
+pub(super) fn dialog(
+    content: impl IntoElement,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let theme = cx.theme();
-    div()
-        .id("dialog-backdrop")
-        .absolute()
-        .size_full()
-        .top_0()
-        .left_0()
-        .occlude()
+    let card = div()
+        .id("dialog")
+        .test_support()
+        .w(zoomed(CARD_WIDTH))
+        .max_h_full()
         .p_4()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(backdrop(cx))
-        .child(
-            div()
-                .id("dialog")
-                .test_support()
-                .w(zoomed(CARD_WIDTH))
-                .max_h_full()
-                .p_4()
-                .rounded(zoomed(skin(cx).card_radius))
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.popover)
-                .text_sm()
-                .child(content),
-        )
+        .rounded(zoomed(skin(cx).card_radius))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.popover)
+        .text_sm()
+        .child(content);
+    movable("dialog-backdrop", (), card, window, cx)
 }
 
 /// Color over what a window hides.
@@ -1517,7 +1495,13 @@ pub(super) fn backdrop(cx: &App) -> gpui_kit::Hsla {
     gpui_kit::black().opacity(if cx.theme().is_dark() { 0.5 } else { 0.25 })
 }
 
+/// The title of a card, which moves it.
 pub(super) fn title(text: impl Into<SharedString>) -> impl IntoElement {
+    handle("prompt-handle", fixed_title(text))
+}
+
+/// The title of a card that stays where it is.
+pub(super) fn fixed_title(text: impl Into<SharedString>) -> impl IntoElement {
     let text = text.into();
     div()
         .id("prompt-title")
