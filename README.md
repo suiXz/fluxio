@@ -89,7 +89,7 @@ from source, and what to do when something goes wrong.
   (⌘P or Ctrl+P).
 
 <p align="center">
-  <img src="docs/images/rebase.webp" width="100%" alt="The plan of an interactive rebase, in Lagon: six commits to reorder by dragging, one of them set to fixup">
+  <img src="docs/images/rebase.webp" width="100%" alt="The plan of an interactive rebase, in Lagon: five commits to reorder by dragging, one of them set to fixup">
   <br><em>An interactive rebase: drag the commits, and choose what to do with each one.</em>
 </p>
 
