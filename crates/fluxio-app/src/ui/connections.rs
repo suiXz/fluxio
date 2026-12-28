@@ -302,10 +302,10 @@ impl ConnectionsPage {
     }
 
     /// The card over the window, if one is open.
-    pub fn overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub fn overlay(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let card = match self.card.as_ref()? {
-            Card::Form(form) => dialog(render_form(form, cx), cx),
-            Card::Ready(key, focus) => dialog(self.render_ready(key, cx), cx)
+            Card::Form(form) => dialog(render_form(form, cx), window, cx),
+            Card::Ready(key, focus) => dialog(self.render_ready(key, cx), window, cx)
                 .track_focus(focus)
                 .on_key_down(cx.listener(|page, event: &KeyDownEvent, window, cx| {
                     if event.keystroke.key == "enter" {

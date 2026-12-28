@@ -31,6 +31,7 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
   fixup or drop them in one go, copy their SHAs, or compare two of them.
 - Commit details: author, parents, signature, changed files, or all the files of the commit.
 - Reflog: where HEAD or a branch has been, with the commits no branch holds any more, and how to get them back.
+- Windows over the graph, such as reset or merge, move by their title to show the commits behind.
 - Optional Author, Date and SHA columns, resized by dragging their edge.
 
 ## Commit

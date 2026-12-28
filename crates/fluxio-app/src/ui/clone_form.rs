@@ -285,7 +285,7 @@ pub(super) fn choose_folder<V: 'static>(
 }
 
 impl Render for CloneForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ready = self.request(cx).is_some();
         let (danger, muted) = (cx.theme().danger, cx.theme().muted_foreground);
         let label = |text: std::borrow::Cow<'static, str>| {
@@ -385,7 +385,7 @@ impl Render for CloneForm {
                     |form: &mut Self, _, cx| form.confirm(cx),
                 ),
             ]));
-        dialog(card, cx)
+        dialog(card, window, cx)
             .key_context(DIALOG)
             .on_action(cx.listener(|_, _: &CloseOverlay, _, cx| {
                 cx.emit(CloneFormEvent::Cancelled);
