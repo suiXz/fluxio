@@ -13,6 +13,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::{CheckForUpdates, CloseTab, CloseWindow};
+use super::auto_fetch;
 use super::command_window::open_command;
 use super::connections::ConnectionsPage;
 use super::form::{self, Choice, Entry};
@@ -33,7 +34,8 @@ use crate::i18n::{change_language, current_language};
 use crate::model::skin::MAX_TRANSPARENCY;
 use crate::open_with::{AppKind, app_choices, change_app, current_app, pick_app};
 use crate::settings::{
-    Appearance, Language, Settings, UpdateMode, change_settings, set_edits_files, settings_dir,
+    Appearance, AutoFetch, Language, Settings, UpdateMode, change_settings, set_edits_files,
+    settings_dir,
 };
 use crate::tool_choice::{change_tool, current_tool, read_tools, tool_choices, tool_name};
 use crate::updates::{Step, updates};
@@ -378,7 +380,7 @@ impl SettingsView {
                     .chain([lfs_row(cx)])
                     .collect(),
                 self.signing_form.update(cx, |form, cx| form.rows(cx)),
-                vec![submodules_row(cx), worktree_row(cx)],
+                vec![auto_fetch_row(cx), submodules_row(cx), worktree_row(cx)],
             ],
             Page::Profiles => {
                 let identity = self.identity_row(cx).into_iter();
@@ -661,6 +663,16 @@ fn lfs_row(cx: &App) -> AnyElement {
         .child(shown);
     let note = Some(note.into_owned().into());
     form::row(t!("settings.lfs.label"), note, shown, cx)
+}
+
+fn auto_fetch_row(cx: &App) -> AnyElement {
+    let current = Settings::load(&settings_dir(cx)).auto_fetch;
+    let choose = |i: usize, _: &mut Window, cx: &mut App| {
+        auto_fetch::change_auto_fetch(AutoFetch::ALL[i], cx)
+    };
+    let control = auto_fetch::choices(current, Rc::new(choose), cx);
+    let about = note(t!("auto_fetch.note"));
+    form::row(t!("auto_fetch.label"), about, control, cx)
 }
 
 fn submodules_row(cx: &App) -> AnyElement {

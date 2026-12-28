@@ -464,3 +464,28 @@ fn a_favorite_never_leaves_alone() {
     settings.remove_favorite(&kept);
     assert_eq!(settings.recent[1], kept, "nothing to do, nothing moved");
 }
+
+#[test]
+fn nothing_is_fetched_by_itself_until_it_is_chosen() {
+    use fluxio_app::settings::AutoFetch;
+    // As 1.1 wrote it.
+    let old = Settings::load(folder_with(r#"{"welcomed": true}"#).path());
+    assert_eq!(old.auto_fetch, AutoFetch::Off);
+    assert!(!old.auto_fetch_told);
+    let text = r#"{"auto_fetch": "7 min", "welcomed": true}"#;
+    let unknown = Settings::load(folder_with(text).path());
+    assert_eq!(unknown.auto_fetch, AutoFetch::Off);
+    assert!(unknown.welcomed);
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = Settings {
+        auto_fetch: AutoFetch::Ten,
+        ..Default::default()
+    };
+    settings.auto_fetch_off.insert("/a".into());
+    settings.save(dir.path()).unwrap();
+    let mut again = Settings::load(dir.path());
+    assert_eq!(again, settings);
+    again.forget(std::path::Path::new("/a"));
+    assert!(again.auto_fetch_off.is_empty());
+}

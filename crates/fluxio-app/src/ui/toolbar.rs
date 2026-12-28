@@ -18,7 +18,7 @@ use super::commands::{RepoCommand, item_of, pull_mode_name};
 use super::repo_view::RepoView;
 use super::shell;
 use super::theme::skin;
-use super::{folders_prompt, icons, zoomed};
+use super::{auto_fetch, folders_prompt, icons, zoomed};
 use crate::i18n::current_language;
 use crate::model::branch_state::BranchState;
 use crate::model::skin::ActionStyle;
@@ -191,6 +191,7 @@ fn place(view: &RepoView, cx: &Context<RepoView>) -> impl IntoElement {
                 .text_color(muted)
                 .child(text)
         }))
+        .children(auto_fetch::status(view, cx))
         .children(folders_prompt::pill(view, cx))
 }
 
@@ -240,7 +241,12 @@ fn buttons(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
         .xsmall()
         .dropdown_menu(move |menu, _, cx| {
             let fetch = item_of(&entity, RepoCommand::Fetch, cx);
-            let menu = menu.when_some(fetch, |menu, item| menu.item(item).separator());
+            let menu = menu.when_some(fetch, |menu, item| menu.item(item));
+            let by_itself = entity
+                .upgrade()
+                .and_then(|view| auto_fetch::menu_item(&view, cx));
+            let menu = menu.when_some(by_itself, |menu, item| menu.item(item));
+            let menu = menu.separator();
             let language = current_language().code();
             PullMode::ALL.into_iter().fold(menu, |menu, mode| {
                 let entity = entity.clone();

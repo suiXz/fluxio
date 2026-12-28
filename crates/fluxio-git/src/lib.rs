@@ -37,6 +37,7 @@ pub mod patch_apply;
 mod process;
 pub mod profile;
 pub mod programs;
+pub mod quiet_fetch;
 mod rebase;
 mod reflog;
 mod refs;

@@ -26,6 +26,8 @@ pub struct JournalEntry {
     pub id: usize,
     pub name: String,
     pub end: ActionEnd,
+    /// Fluxio did it without being asked.
+    pub is_automatic: bool,
     /// Never empty.
     pub commands: Vec<RanCommand>,
 }
@@ -94,6 +96,7 @@ impl GitJournal {
         &mut self,
         name: String,
         end: ActionEnd,
+        is_automatic: bool,
         commands: Vec<RanCommand>,
     ) -> Option<usize> {
         if commands.is_empty() {
@@ -105,6 +108,7 @@ impl GitJournal {
             id,
             name,
             end,
+            is_automatic,
             commands,
         });
         self.entries.truncate(MOST_ENTRIES);

@@ -68,6 +68,8 @@ struct Notification {
     joined: Option<(String, CommitId)>,
     /// Offers another profile than the one said.
     profile: Option<ProfileOffer>,
+    /// Offers to fetch by itself.
+    auto_fetch: bool,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -170,6 +172,7 @@ impl Notifications {
             hooks: None,
             joined: None,
             profile: None,
+            auto_fetch: false,
             left,
             hovered: false,
         });
@@ -290,6 +293,21 @@ impl RepoView {
         self.notifications.push(title, Body::Text(text));
         if let Some(item) = self.notifications.items.last_mut() {
             item.profile = Some(offer);
+            item.left = None;
+        }
+        cx.notify();
+    }
+
+    /// Offers the automatic fetch, until it is answered.
+    pub(super) fn announce_auto_fetch(
+        &mut self,
+        title: String,
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.notifications.push(title, Body::Text(text));
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.auto_fetch = true;
             item.left = None;
         }
         cx.notify();
@@ -834,7 +852,9 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
         Body::Text(_) if matches!(item.profile, Some(ProfileOffer::Commit(..))) => {
             (Sign::Alert, theme.warning)
         }
-        Body::Text(_) if item.hooks.is_some() || item.profile.is_some() => (Sign::Info, theme.link),
+        Body::Text(_) if item.hooks.is_some() || item.profile.is_some() || item.auto_fetch => {
+            (Sign::Info, theme.link)
+        }
         Body::Text(_) if item.reopen.is_some() => (Sign::Alert, theme.danger),
         Body::Text(_) => (Sign::Check, theme.success),
         Body::Failure(_) => (Sign::Alert, theme.danger),
@@ -896,6 +916,7 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
         })
         .children(first_answers(item, cx))
         .children(profile_answers(item, view, cx))
+        .children(item.auto_fetch.then(|| auto_fetch_answers(id, cx)))
         .children(item.force_push.then(|| {
             button_row(button(
                 ("notification-force-push", id),
@@ -1056,6 +1077,28 @@ fn profile_answers(
     };
     let row = div().flex().flex_wrap().gap_2().text_xs();
     Some(row.children(answers).into_any_element())
+}
+
+fn auto_fetch_answers(id: usize, cx: &Context<RepoView>) -> AnyElement {
+    let refuse = button(
+        ("notification-auto-fetch-no", id),
+        t!("auto_fetch.offer.no"),
+        Look::Plain,
+        cx,
+        move |view: &mut RepoView, _, cx| view.close_notification(id, cx),
+    );
+    let accept = button(
+        ("notification-auto-fetch-yes", id),
+        t!("auto_fetch.offer.yes"),
+        Look::Main,
+        cx,
+        move |view: &mut RepoView, _, cx| {
+            view.close_notification(id, cx);
+            view.accept_auto_fetch(cx);
+        },
+    );
+    let row = div().flex().flex_wrap().gap_2().text_xs();
+    row.children([refuse, accept]).into_any_element()
 }
 
 /// Undoes what the message says, and deletes the branch it leaves of no use.

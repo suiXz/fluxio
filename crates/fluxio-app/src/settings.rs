@@ -80,6 +80,12 @@ pub struct Settings {
     pub keeps_logins: bool,
     /// Submodules follow the parent after a checkout, a pull, a merge or a rebase.
     pub update_submodules_automatically: bool,
+    /// How often the repository on screen is fetched by itself.
+    pub auto_fetch: AutoFetch,
+    /// Repositories where it never is.
+    pub auto_fetch_off: BTreeSet<PathBuf>,
+    /// The user knows that Fluxio can do it.
+    pub auto_fetch_told: bool,
     /// The scripts of the hooks that each repository brings, as they were last told of.
     pub known_hooks: BTreeMap<PathBuf, BTreeMap<String, String>>,
     /// The profile that is what git has everywhere: only its label and its folders are used.
@@ -158,6 +164,9 @@ impl Default for Settings {
             keeps_logins: true,
             known_hooks: BTreeMap::new(),
             update_submodules_automatically: false,
+            auto_fetch: AutoFetch::default(),
+            auto_fetch_off: BTreeSet::new(),
+            auto_fetch_told: false,
             default_profile: Profile::default(),
             profiles: Vec::new(),
             repo_profiles: BTreeMap::new(),
@@ -186,6 +195,44 @@ pub enum UpdateMode {
 
 impl UpdateMode {
     pub const ALL: [UpdateMode; 3] = [UpdateMode::Automatic, UpdateMode::Tell, UpdateMode::Manual];
+}
+
+/// How often Fluxio fetches by itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum AutoFetch {
+    #[default]
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "5 min")]
+    Five,
+    #[serde(rename = "10 min")]
+    Ten,
+    #[serde(rename = "30 min")]
+    Thirty,
+    #[serde(rename = "60 min")]
+    Hour,
+}
+
+impl AutoFetch {
+    pub const ALL: [AutoFetch; 5] = [
+        AutoFetch::Off,
+        AutoFetch::Five,
+        AutoFetch::Ten,
+        AutoFetch::Thirty,
+        AutoFetch::Hour,
+    ];
+    /// What the first launch suggests.
+    pub const PROPOSED: AutoFetch = AutoFetch::Ten;
+
+    pub fn minutes(self) -> Option<i64> {
+        match self {
+            AutoFetch::Off => None,
+            AutoFetch::Five => Some(5),
+            AutoFetch::Ten => Some(10),
+            AutoFetch::Thirty => Some(30),
+            AutoFetch::Hour => Some(60),
+        }
+    }
 }
 
 /// Interface language; English unless the user picks another one.
@@ -352,6 +399,7 @@ impl Settings {
         self.push_destinations.remove(repo);
         self.pinned_branches.remove(repo);
         self.tag_pushes.remove(repo);
+        self.auto_fetch_off.remove(repo);
         self.repo_profiles.remove(repo);
         self.profile_confirmed.remove(repo);
     }

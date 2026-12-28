@@ -83,11 +83,12 @@ impl RepoView {
         &mut self,
         name: String,
         end: ActionEnd,
+        is_automatic: bool,
         commands: Vec<RanCommand>,
     ) -> Option<usize> {
         let panel = &mut self.journal;
         let before = panel.shown().count();
-        let id = panel.journal.add(name, end, commands)?;
+        let id = panel.journal.add(name, end, is_automatic, commands)?;
         if panel.only_failures && end != ActionEnd::Failed {
             // One that left by its age may have been a failure.
             let after = panel.shown().count();
@@ -206,6 +207,10 @@ fn render_entry(entry: &JournalEntry, is_open: bool, cx: &Context<RepoView>) -> 
         ActionEnd::Stopped => (Sign::Close, muted),
     };
     let summary = entry.summary();
+    let name = match entry.is_automatic {
+        true => format!("{} ({})", entry.name, t!("journal.auto")),
+        false => entry.name.clone(),
+    };
     let end = match entry.end {
         ActionEnd::Done => t!("journal.done"),
         ActionEnd::Failed => t!("journal.failed"),
@@ -214,7 +219,7 @@ fn render_entry(entry: &JournalEntry, is_open: bool, cx: &Context<RepoView>) -> 
     let row = div()
         .id(("journal-entry", id))
         .test_support()
-        .aria_label(format!("{}, {end}, {summary}", entry.name))
+        .aria_label(format!("{name}, {end}, {summary}"))
         .aria_expanded(is_open)
         .h(zoomed(ROW))
         .px_2()
@@ -254,6 +259,10 @@ fn render_entry(entry: &JournalEntry, is_open: bool, cx: &Context<RepoView>) -> 
                 .text_color(muted)
                 .child(summary),
         )
+        .when(entry.is_automatic, |row| {
+            let auto = t!("journal.auto").into_owned();
+            row.child(div().flex_none().text_color(muted).child(auto))
+        })
         .child(
             div()
                 .flex_none()

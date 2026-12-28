@@ -6,7 +6,7 @@ use fluxio_git::{GixRepository, OpenError, RepositoryWatcher};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AnyView, AnyWindowHandle, App, Context, DispatchPhase, Entity, Global,
+    AnyElement, AnyView, AnyWindowHandle, App, Context, DispatchPhase, Entity, EntityId, Global,
     PathPromptOptions, ScrollEvent, Subscription, Task, WeakEntity, Window, WindowOptions, canvas,
     div, prelude::*, px,
 };
@@ -164,6 +164,19 @@ pub(super) fn git_at_work(cx: &mut App) -> Option<String> {
         };
         let index = workspace.tabs.iter().position(is_busy)?;
         workspace.tab_names().into_iter().nth(index)
+    })
+}
+
+/// Whether this repository is in a window that shows something else.
+pub(super) fn is_out_of_sight(view: EntityId, cx: &mut App) -> bool {
+    let open = cx.default_global::<OpenWorkspaces>().all();
+    let mut open = open.iter().filter_map(WeakEntity::upgrade);
+    open.any(|workspace| {
+        let workspace = workspace.read(cx);
+        let is_it = |shown: &Entity<RepoView>| shown.entity_id() == view;
+        let is_here = |tab: &RepoTab| tab.view.as_ref().is_some_and(is_it);
+        let is_shown = workspace.active_repo().is_some_and(is_it) && workspace.setup.is_none();
+        workspace.tabs.iter().any(is_here) && !is_shown
     })
 }
 

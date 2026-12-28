@@ -1,6 +1,7 @@
 //! First launch: language, style, git, this computer and a first repository, one step at a time.
 
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use fluxio_git::programs::is_bundled;
 use gpui_kit::assets::IconName;
@@ -13,6 +14,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::auto_fetch;
 use super::computer_step::ComputerStep;
 use super::form;
 use super::identity_form::{IdentityForm, IdentityTyped};
@@ -27,7 +29,7 @@ use crate::git_choice::{
     KnownGits, change_git, current_git, find_gits, known_gits, pick_git, search_again,
 };
 use crate::i18n::{change_language, current_language};
-use crate::settings::{Language, settings_dir};
+use crate::settings::{AutoFetch, Language, Settings, settings_dir};
 use crate::updates::updates;
 
 const WIDTH: f32 = 640.0;
@@ -82,6 +84,8 @@ pub struct SetupView {
     slider: Entity<SliderState>,
     identity: Entity<IdentityForm>,
     computer: Entity<ComputerStep>,
+    /// The choice for the automatic fetch, kept once the steps are over.
+    auto_fetch: AutoFetch,
     /// Git is writing the name and the email address.
     saving: bool,
 }
@@ -158,7 +162,18 @@ impl Workspace {
         if let Some(git) = current_git(cx).filter(|git| !is_bundled(&git.path)) {
             change_git(&git.path, cx);
         }
-        self.change_settings(|settings| settings.welcomed = true, cx);
+        let chosen = self
+            .setup
+            .as_ref()
+            .map(|(view, _)| view.read(cx).auto_fetch);
+        self.change_settings(
+            |settings| {
+                settings.welcomed = true;
+                settings.auto_fetch = chosen.unwrap_or(settings.auto_fetch);
+                settings.auto_fetch_told = true;
+            },
+            cx,
+        );
         self.setup = None;
         // Nothing was looked for before the user could choose.
         if let Some(updates) = updates(cx) {
@@ -176,6 +191,7 @@ impl SetupView {
         find_gits(cx);
         let identity = cx.new(|cx| IdentityForm::new(window, cx));
         cx.observe(&identity, |_, _, cx| cx.notify()).detach();
+        let settings = Settings::load(&settings_dir(cx));
         cx.subscribe_in(
             &identity,
             window,
@@ -188,6 +204,10 @@ impl SetupView {
             slider: transparency_slider(cx),
             identity,
             computer: cx.new(|_| ComputerStep::default()),
+            auto_fetch: match settings.welcomed {
+                true => settings.auto_fetch,
+                false => AutoFetch::PROPOSED,
+            },
             saving: false,
         }
     }
@@ -258,6 +278,7 @@ impl SetupView {
                     .flex_col()
                     .gap_6()
                     .child(git_choices(cx))
+                    .child(form::rows(vec![self.auto_fetch_row(cx)], cx))
                     .when(signs, |step| {
                         step.child(
                             div()
@@ -300,6 +321,19 @@ impl SetupView {
                     .into_any_element()
             }
         }
+    }
+
+    fn auto_fetch_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.entity().downgrade();
+        let choose = move |i: usize, _: &mut Window, cx: &mut App| {
+            let _ = view.update(cx, |view, cx| {
+                view.auto_fetch = AutoFetch::ALL[i];
+                cx.notify();
+            });
+        };
+        let control = auto_fetch::choices(self.auto_fetch, Rc::new(choose), cx);
+        let note = t!("auto_fetch.note").into_owned().into();
+        form::row(t!("auto_fetch.label"), Some(note), control, cx)
     }
 
     fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
