@@ -38,7 +38,7 @@ settings="" # More of them, for the next start.
 # start <language> <welcomed> [repository]
 start() {
     stop
-    printf '{"language": "%s", "welcomed": %s, "appearance": "dark", "theme": "lagon"%s}' "$1" "$2" "$settings" \
+    printf '{"language": "%s", "welcomed": %s, "appearance": "dark", "theme": "lagon", "auto_fetch_told": true%s}' "$1" "$2" "$settings" \
         >"$XDG_CONFIG_HOME/fluxio/settings.json"
     Xvfb $display -screen 0 2800x1760x24 >/dev/null 2>&1 &
     running+=($!)
@@ -124,6 +124,9 @@ everyday() {
     click 750 473
     shot reset 380 160 640 640
     key Escape
+    double 660 541
+    shot checkout-commit 380 300 660 360
+    key Escape
     key ctrl+shift+o
     shot clone 400 130 600 650
     key Escape
@@ -133,8 +136,8 @@ everyday() {
 }
 
 further() {
-    local tag="tag on head" folders="folders" job="Work"
-    if [ "$language" = fr ]; then tag="tag sur head" folders="dossiers" job="Travail"; fi
+    local tag="tag on head" folders="folders" job="Work" journal="git journal" other
+    if [ "$language" = fr ]; then tag="tag sur head" folders="dossiers" job="Travail" journal="journal git"; fi
 
     # A merge in conflict.
     fresh
@@ -150,6 +153,25 @@ further() {
     click 985 415
     sleep 1
     shot conflict 0 80 1400 680
+
+    # A push refused, because the remote branch went further, and what git answered.
+    fresh
+    git -C "$demo" remote set-url origin ../origin.git
+    other="$(git -C "$demo" commit-tree -p origin/main -m "Fix the export" 'origin/main^{tree}')"
+    git -C "$demo" push -q origin "$other:refs/heads/main"
+    git -C "$demo" update-ref refs/remotes/origin/main "$other~1"
+    start "$language" true "$demo"
+    double 318 391
+    sleep 1.5
+    double 318 236
+    sleep 1.5
+    click 985 107
+    sleep 1.5
+    key Escape
+    action "$journal"
+    click 400 655
+    sleep 6 # The notice of the checkout goes away.
+    shot journal
 
     # A branch without any merge, to rebase.
     fresh
