@@ -616,12 +616,14 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         summary: summary.to_string(),
         refs: snapshot.labels[row]
             .iter()
+            .filter(|l| l.kind != LabelKind::Head)
             .map(|l| l.text.clone())
             .collect(),
     };
     let id = commit.id.clone();
     let is_head = snapshot.head.target() == Some(&commit.id);
     let is_merge = commit.parents.len() > 1;
+    let opened = (!snapshot.is_stash(row)).then(|| commit.id.clone());
     let mut stashes = snapshot.refs.iter().filter(|r| r.kind == RefKind::Stash);
     let stash = stashes.find(|r| r.target == commit.id).cloned();
     let columns = view.columns();
@@ -655,6 +657,11 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         })
         .children(lane_band(view, row, lane, selected, cx).filter(|_| !view.is_faded(row)))
         .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
+            // With a key held, the clicks only select.
+            let is_double = event.click_count() == 2 && !event.modifiers().modified();
+            if let Some(id) = opened.clone().filter(|_| is_double) {
+                return view.ask_checkout(id, window, cx);
+            }
             view.list_focus.focus(window, cx);
             view.click_row(row, event.modifiers(), cx);
         }))
@@ -784,6 +791,7 @@ fn busy_label(view: &RepoView, labels: &[RefLabel]) -> Option<String> {
 /// Where a ref is, as icons after its name: on this computer, on a remote, or both.
 fn places(kind: &LabelKind) -> Vec<(&'static str, IconName)> {
     match kind {
+        LabelKind::Head => Vec::new(),
         LabelKind::Tag => vec![("label-tag", icons::TAG)],
         LabelKind::Branch { local, remote, .. } => {
             let here = local.then_some(("label-local", icons::LOCAL));
@@ -795,6 +803,9 @@ fn places(kind: &LabelKind) -> Vec<(&'static str, IconName)> {
 
 /// The same in words, with the full name that the label may cut.
 fn branch_tip(label: &RefLabel) -> Option<String> {
+    if label.kind == LabelKind::Head {
+        return Some(format!("{}\n{}", label.text, t!("commit.checkout.none")));
+    }
     let LabelKind::Branch {
         local,
         remote,
@@ -839,7 +850,10 @@ fn refs_cell(
         1 => first.text.clone(),
         n => format!("{} +{}", first.text, n - 1),
     };
-    let is_head = matches!(first.kind, LabelKind::Branch { head: true, .. });
+    let is_head = matches!(
+        first.kind,
+        LabelKind::Head | LabelKind::Branch { head: true, .. }
+    );
     let icon = |(id, icon): (&'static str, IconName)| {
         div()
             .id((id, row))

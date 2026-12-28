@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock};
 
 use fluxio_core::{
     Commit, CommitId, GitFlow, GitRef, GraphBuilder, GraphRow, Head, Operation, ReadError, RefKind,
-    Remote, RepositoryReader, SparseTree, Submodule, TagInfo, Worktree, order_commits,
+    Remote, RepositoryReader, SparseTree, Submodule, TagInfo, Worktree, last_branch, order_commits,
 };
 
 use super::branch_state::{BranchState, History, branch_states};
@@ -20,6 +20,8 @@ pub enum LabelKind {
         head: bool,
     },
     Tag,
+    /// HEAD itself, only while it is on no branch.
+    Head,
 }
 
 /// A ref name shown next to a commit; remote branches lose their remote prefix.
@@ -54,6 +56,8 @@ pub struct RepoSnapshot {
     pub sparse: Option<Arc<SparseTree>>,
     /// The settings of GitFlow, once the repository has some.
     pub flow: Option<Arc<GitFlow>>,
+    /// The branch left by a HEAD that is on none now.
+    last_branch: Option<String>,
     index: HashMap<CommitId, usize>,
     stash_rows: HashSet<usize>,
     /// Lanes carrying a stash link in each row, below the stash itself.
@@ -113,7 +117,26 @@ impl RepoSnapshot {
         // Remotes that cannot be read only show through their branches.
         snapshot.remotes = Arc::new(reader.remotes().unwrap_or_default());
         snapshot.flow = reader.git_flow().map(Arc::new);
+        snapshot.last_branch = snapshot.branch_left(reader);
         Ok(snapshot)
+    }
+
+    /// The branch to go back to while HEAD is on none.
+    pub fn last_branch(&self) -> Option<&str> {
+        self.last_branch.as_deref()
+    }
+
+    /// The branch HEAD was on before it left every branch, if it still exists.
+    fn branch_left(&self, reader: &dyn RepositoryReader) -> Option<String> {
+        if !matches!(self.head, Head::Detached { .. }) {
+            return None;
+        }
+        // A reflog that cannot be read only leaves out the way back.
+        let entries = reader.reflog("HEAD").unwrap_or_default()?;
+        let name = last_branch(&entries)?;
+        let mut refs = self.refs.iter();
+        refs.any(|r| r.kind == RefKind::LocalBranch && r.name == name)
+            .then(|| name.to_owned())
     }
 
     /// The same history without the commits that only hidden refs reach.
@@ -157,6 +180,7 @@ impl RepoSnapshot {
         snapshot.submodules = self.submodules.clone();
         snapshot.remotes = self.remotes.clone();
         snapshot.flow = self.flow.clone();
+        snapshot.last_branch = self.last_branch.clone();
         snapshot
     }
 
@@ -379,6 +403,7 @@ impl RepoSnapshot {
             is_shallow: false,
             sparse: None,
             flow: None,
+            last_branch: None,
             index,
             stash_rows,
             stash_links,
@@ -442,6 +467,16 @@ impl RepoSnapshot {
             kept.push(target);
         }
         self.only_reached(&tips, &kept)
+    }
+
+    /// Commits that only a HEAD on no branch keeps, newest first: a stash does not count.
+    pub fn on_no_branch(&self) -> Vec<&Commit> {
+        let Head::Detached { target } = &self.head else {
+            return Vec::new();
+        };
+        let refs = self.refs.iter().filter(|r| r.kind != RefKind::Stash);
+        let kept: Vec<&CommitId> = refs.map(|r| &r.target).collect();
+        self.only_reached(&[target], &kept)
     }
 
     /// Commits `theirs` has and `ours` does not, newest first.
@@ -729,10 +764,16 @@ fn labels_by_row(
         }
     }
 
+    let detached = match head {
+        Head::Detached { target } => index.get(target).copied(),
+        _ => None,
+    };
+
     branches
         .into_iter()
         .zip(tags)
-        .map(|(mut branches, mut tags)| {
+        .enumerate()
+        .map(|(row, (mut branches, mut tags))| {
             branches.sort_by(|a, b| {
                 let is_head = |l: &RefLabel| matches!(l.kind, LabelKind::Branch { head: true, .. });
                 is_head(b)
@@ -740,8 +781,11 @@ fn labels_by_row(
                     .then_with(|| a.text.cmp(&b.text))
             });
             tags.sort_by(|a, b| newest_first(&a.text, &b.text));
-            branches.extend(tags);
-            branches
+            let head = (detached == Some(row)).then(|| RefLabel {
+                text: "HEAD".to_owned(),
+                kind: LabelKind::Head,
+            });
+            head.into_iter().chain(branches).chain(tags).collect()
         })
         .collect()
 }

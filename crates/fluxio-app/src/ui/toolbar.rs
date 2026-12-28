@@ -18,7 +18,7 @@ use super::commands::{RepoCommand, item_of, pull_mode_name};
 use super::repo_view::RepoView;
 use super::shell;
 use super::theme::skin;
-use super::{auto_fetch, folders_prompt, icons, zoomed};
+use super::{auto_fetch, folders_prompt, icons, open_commit, zoomed};
 use crate::i18n::current_language;
 use crate::model::branch_state::BranchState;
 use crate::model::skin::ActionStyle;
@@ -191,6 +191,7 @@ fn place(view: &RepoView, cx: &Context<RepoView>) -> impl IntoElement {
                 .text_color(muted)
                 .child(text)
         }))
+        .children(open_commit::no_branch(view, cx))
         .children(auto_fetch::status(view, cx))
         .children(folders_prompt::pill(view, cx))
 }

@@ -118,6 +118,16 @@ impl ReflogAction {
     }
 }
 
+/// The last branch that a checkout left, from the reflog of HEAD, newest first; it may be gone.
+pub fn last_branch(entries: &[ReflogEntry]) -> Option<&str> {
+    // Git writes the whole id of the commit when HEAD was on no branch.
+    let is_id = |name: &str| name.len() >= 40 && name.bytes().all(|b| b.is_ascii_hexdigit());
+    entries.iter().find_map(|entry| match &entry.action {
+        ReflogAction::Checkout { from, .. } if !is_id(from) => Some(from.as_str()),
+        _ => None,
+    })
+}
+
 /// `moving from a to b`, as `(a, b)`.
 fn moving(rest: &str) -> Option<(String, String)> {
     let names = rest.strip_prefix("moving from ")?;
@@ -229,6 +239,31 @@ mod tests {
             step: step.into(),
             pull: false,
         }
+    }
+
+    #[test]
+    fn the_last_branch_is_the_newest_one_left() {
+        let left = |message: &str| ReflogEntry {
+            selector: "HEAD@{0}".into(),
+            old: None,
+            new: CommitId::new("a".repeat(40)),
+            time: Timestamp {
+                seconds: 0,
+                offset_minutes: 0,
+            },
+            action: parse(message).0,
+            text: String::new(),
+            message: message.into(),
+        };
+        let id = "1a2b3c4d".repeat(5);
+        let entries = [
+            left("commit: On no branch"),
+            left(&format!("checkout: moving from {id} to 5d6e7f8")),
+            left("checkout: moving from topic to 1a2b3c4"),
+            left("checkout: moving from main to topic"),
+        ];
+        assert_eq!(last_branch(&entries), Some("topic"));
+        assert_eq!(last_branch(&entries[..2]), None);
     }
 
     #[test]
