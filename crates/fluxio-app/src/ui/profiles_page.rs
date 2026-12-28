@@ -286,8 +286,8 @@ impl ProfilesPage {
         self.choose(DEFAULT, window, cx);
     }
 
-    /// The profiles, then the chosen one; `identity` tells who the default one is.
-    pub fn content(&self, identity: Option<AnyElement>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// The profiles, then the chosen one; `of_git` are the rows of the default one, which is git's.
+    pub fn content(&self, of_git: Vec<AnyElement>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let settings = Settings::load(&settings_dir(cx));
         let Some(profile) = settings.profile(self.chosen) else {
             return Vec::new();
@@ -304,7 +304,7 @@ impl ProfilesPage {
 
         let mut rows = vec![self.fields(profile, cx)];
         if profile.is_default() {
-            rows.extend(identity);
+            rows.extend(of_git);
         } else {
             rows.push(self.ssh_row(profile, cx));
             rows.push(self.signing_row(profile, cx));
