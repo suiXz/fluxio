@@ -129,7 +129,7 @@ fn a_double_click_asks_and_moves_nothing(cx: &mut TestAppContext) {
     let title = fixture.label(cx, "prompt-title");
     assert_eq!(title, Some(format!("Checkout {}?", &sha[..7])));
     assert_eq!(fixture.label(cx, "landing-commit").as_deref(), Some(PLAIN));
-    assert_eq!(fixture.label(cx, ("landing-branch", 0usize)), None);
+    assert_eq!(fixture.label(cx, "landing-checkout"), None);
     // No branch is there and no name is typed: Enter has nothing to do.
     fixture.press(cx, "enter");
     assert!(fixture.label(cx, "prompt").is_some());
@@ -217,7 +217,7 @@ fn no_way_back_to_a_deleted_branch(cx: &mut TestAppContext) {
 fn a_branch_on_the_commit_comes_first(cx: &mut TestAppContext) {
     let fixture = open(cx);
     fixture.double_click(cx, "Report polish");
-    let branch = fixture.label(cx, ("landing-branch", 0usize));
+    let branch = fixture.label(cx, "landing-checkout");
     assert_eq!(branch.as_deref(), Some("Checkout feature/report"));
     fixture.press(cx, "enter");
     assert_eq!(current(&fixture.demo), "feature/report");
@@ -238,9 +238,9 @@ fn a_remote_branch_without_a_local_one_is_followed(cx: &mut TestAppContext) {
     git(&fixture.demo, &["branch", "-qD", "feature/export"]);
     fixture.reload(cx);
     fixture.double_click(cx, "Tweak export on remote");
-    let branch = fixture.label(cx, ("landing-branch", 0usize));
+    let branch = fixture.label(cx, "landing-checkout");
     assert_eq!(branch.as_deref(), Some("Checkout origin/feature/export"));
-    fixture.click(cx, ("landing-branch", 0usize));
+    fixture.click(cx, "landing-checkout");
     assert_eq!(current(&fixture.demo), "feature/export");
 }
 
@@ -270,7 +270,7 @@ fn the_commit_of_head_has_nothing_to_look_at(cx: &mut TestAppContext) {
     let text = fixture.label(cx, "prompt-text").unwrap();
     assert!(text.starts_with("You are on this commit"), "{text}");
     assert_eq!(fixture.label(cx, "landing-look"), None);
-    assert_eq!(fixture.label(cx, ("landing-branch", 0usize)), None);
+    assert_eq!(fixture.label(cx, "landing-checkout"), None);
 }
 
 #[gpui_kit::test]
@@ -296,7 +296,7 @@ fn nothing_is_checked_out_during_a_merge(cx: &mut TestAppContext) {
     fixture.double_click(cx, "Report polish");
     let text = fixture.label(cx, "prompt-text").unwrap();
     assert!(text.starts_with("An operation is in progress"), "{text}");
-    fixture.click(cx, ("landing-branch", 0usize));
+    fixture.click(cx, "landing-checkout");
     fixture.click(cx, "landing-look");
     fixture.type_name(cx, "mine");
     fixture.press(cx, "enter");
@@ -319,4 +319,66 @@ fn a_double_click_on_a_stash_asks_nothing(cx: &mut TestAppContext) {
         window.double_click(("commit-message", row), cx)
     });
     assert_eq!(fixture.label(cx, "prompt"), None);
+}
+
+#[gpui_kit::test]
+fn the_answers_are_on_one_line(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    let long = "feature/a-very-long-name-that-no-button-has-the-room-to-show-whole";
+    git(&fixture.demo, &["branch", "-qm", "feature/report", long]);
+    fixture.reload(cx);
+    fixture.double_click(cx, "Report polish");
+    fixture.on_window(cx, |window, _| {
+        let ids = ["prompt-cancel", "landing-look", "prompt-confirm"];
+        let checkout = window.find("landing-checkout").bounds();
+        for id in ids {
+            let other = window.find(id).bounds();
+            assert_eq!(other.top(), checkout.top(), "{id}");
+            assert_eq!(other.size.height, checkout.size.height, "{id}");
+            assert!(other.right() <= checkout.left(), "{id}");
+        }
+        assert!(checkout.right() <= window.find("prompt").bounds().right());
+    });
+    assert_eq!(fixture.label(cx, ("landing-branch", 0usize)), None);
+}
+
+#[gpui_kit::test]
+fn one_of_several_branches_is_chosen(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    git(&fixture.demo, &["branch", "second", "feature/report"]);
+    fixture.reload(cx);
+    fixture.double_click(cx, "Report polish");
+    let choice = |cx: &mut TestAppContext, index: usize| {
+        fixture.label(cx, ("landing-branch", index)).unwrap()
+    };
+    assert_eq!(choice(cx, 0), "◉ feature/report");
+    assert_eq!(choice(cx, 1), "○ second");
+    fixture.click(cx, ("landing-branch", 1usize));
+    assert_eq!(choice(cx, 1), "◉ second");
+    let button = fixture.label(cx, "landing-checkout");
+    assert_eq!(button.as_deref(), Some("Checkout second"));
+    assert_eq!(current(&fixture.demo), "main");
+    // The keyboard is still in the question.
+    fixture.press(cx, "enter");
+    assert_eq!(current(&fixture.demo), "second");
+}
+
+#[gpui_kit::test]
+fn a_name_stays_on_the_commit_of_head(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    git(&fixture.demo, &["tag", "v9.0", &fixture.sha(cx, PLAIN)]);
+    fixture.reload(cx);
+    fixture.look_at(cx, PLAIN);
+    let row = fixture.row_of(cx, PLAIN);
+    let label = fixture.label(cx, ("ref-label", row));
+    assert_eq!(label.as_deref(), Some("v9.0"));
+    assert!(fixture.label(cx, ("label-current", row)).is_some());
+    assert!(fixture.label(cx, ("label-tag", row)).is_some());
+    // A branch comes before the tag, and only the names are counted.
+    git(&fixture.demo, &["branch", "kept"]);
+    fixture.reload(cx);
+    let label = fixture.label(cx, ("ref-label", row));
+    assert_eq!(label.as_deref(), Some("kept +1"));
+    fixture.on_window(cx, |window, cx| window.double_click(("ref-label", row), cx));
+    assert_eq!(current(&fixture.demo), "kept");
 }

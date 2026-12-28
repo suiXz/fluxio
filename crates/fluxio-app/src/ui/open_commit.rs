@@ -2,6 +2,7 @@
 
 use fluxio_core::{CommitId, GitRef, Head, RefKind};
 use fluxio_git::actions::GitAction;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
     AnyElement, Context, FontWeight, SharedString, TestSupportExt, Window, div, prelude::*,
@@ -10,9 +11,14 @@ use rust_i18n::t;
 
 use super::branch_actions::{Confirm, Look, button, listed};
 use super::delete_branch::name_there;
+use super::marks::Mark;
 use super::picking::{Pick, PickEntry};
 use super::repo_view::RepoView;
+use super::theme::skin;
 use super::{icons, shell, zoomed};
+
+/// Widest button of a branch, so that the four answers stay on one line.
+const BUTTON_ROOM: f32 = 280.;
 
 /// A commit to go on, and the branches that are there.
 #[derive(Clone)]
@@ -20,7 +26,23 @@ pub(super) struct Landing {
     pub(super) at: CommitId,
     summary: String,
     /// The local ones first; the current one is left out.
-    pub(super) branches: Vec<GitRef>,
+    branches: Vec<GitRef>,
+    /// The one that the button checks out.
+    chosen: usize,
+}
+
+impl Landing {
+    pub(super) fn branch(&self) -> Option<&GitRef> {
+        self.branches.get(self.chosen)
+    }
+
+    pub(super) fn choose(&mut self, index: usize) {
+        self.chosen = index;
+    }
+
+    pub(super) fn has_branches(&self) -> bool {
+        !self.branches.is_empty()
+    }
 }
 
 impl RepoView {
@@ -33,6 +55,7 @@ impl RepoView {
         let landing = Landing {
             summary: summary.unwrap_or_default(),
             branches: self.branches_on(&at),
+            chosen: 0,
             at,
         };
         self.ask_landing(landing, window, cx);
@@ -157,43 +180,69 @@ pub(super) fn landing_text(
         )
 }
 
-/// A button for each branch on the commit; the first is the main answer until a name is typed.
-pub(super) fn landing_branches(
-    view: &RepoView,
+/// The branches on the commit, to choose the one of the button; nothing to choose with only one.
+pub(super) fn landing_choice(
     landing: &Landing,
-    has_name: bool,
     cx: &Context<RepoView>,
 ) -> Option<impl IntoElement + use<>> {
-    let is_busy = view.operation().is_some();
-    let branches = landing.branches.iter().enumerate().map(|(index, branch)| {
-        let look = match index {
-            _ if is_busy => Look::Off,
-            0 if !has_name => Look::Main,
-            _ => Look::Plain,
-        };
-        let (text, branch) = (
-            t!("branch.twin.checkout", name = branch.name),
-            branch.clone(),
-        );
-        button(
-            ("landing-branch", index),
-            text,
-            look,
-            cx,
-            move |view: &mut RepoView, window, cx| view.land_on(&branch, window, cx),
-        )
+    let hover = cx.theme().list_hover;
+    let choices = landing.branches.iter().enumerate().map(|(index, branch)| {
+        let mark = Mark::choice(index == landing.chosen);
+        div()
+            .id(("landing-branch", index))
+            .test_support()
+            .aria_label(format!("{mark} {}", branch.name))
+            .flex()
+            .gap_2()
+            .px_2()
+            .py_1()
+            .rounded(zoomed(skin(cx).row_radius))
+            .cursor_pointer()
+            .hover(move |choice| choice.bg(hover))
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.choose_landing(index, window, cx);
+            }))
+            .child(mark)
+            .child(div().min_w_0().truncate().child(branch.name.clone()))
     });
-    let branches: Vec<AnyElement> = branches.collect();
-    (!branches.is_empty()).then(|| {
+    let choices: Vec<_> = choices.collect();
+    (choices.len() > 1).then(|| {
         div()
             .id("landing-branches")
             .max_h(zoomed(180.))
             .overflow_y_scroll()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .children(branches)
+            .children(choices)
     })
+}
+
+/// Checks out the branch on the commit; the main answer until a name is typed.
+pub(super) fn branch_button(
+    view: &RepoView,
+    landing: &Landing,
+    has_name: bool,
+    cx: &Context<RepoView>,
+) -> Option<AnyElement> {
+    let branch = landing.branch()?.clone();
+    let look = match has_name {
+        _ if view.operation().is_some() => Look::Off,
+        false => Look::Main,
+        true => Look::Plain,
+    };
+    let text = SharedString::from(t!("branch.twin.checkout", name = branch.name).into_owned());
+    let button = button(
+        "landing-checkout",
+        text.clone(),
+        look,
+        cx,
+        move |view: &mut RepoView, window, cx| view.land_on(&branch, window, cx),
+    );
+    // A long name is cut: the bubble has it whole.
+    let button = div()
+        .id("landing-checkout-room")
+        .max_w(zoomed(BUTTON_ROOM))
+        .tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
+        .child(button);
+    Some(button.into_any_element())
 }
 
 /// Goes on the commit without any branch; nothing when HEAD is there already.
