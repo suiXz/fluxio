@@ -137,3 +137,49 @@ fn cmd_alt_f_shows_the_panel_and_types_in_its_filter(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn a_closed_folder_says_how_many_branches_it_holds(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, _view) = open_demo(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("count:Local:topic").label(), Some("3"));
+        window.click("folder:Local:topic", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("count:Local:topic").is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_section_stands_apart_from_the_one_above(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, _view) = open_demo(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let bounds = |id: &'static str| window.find(id).bounds();
+        // Two rows of a section touch.
+        let between_rows = bounds("ref:v0.1").top() - bounds("ref:v1.0").bottom();
+        let above_section = bounds("section:Tags").top() - bounds("section:Stashes").bottom();
+        // The two stashes are between both titles.
+        let two_rows = bounds("ref:v1.0").size.height * 2.;
+        assert!(between_rows < gpui_kit::px(1.), "{between_rows:?}");
+        assert!(
+            above_section > two_rows + gpui_kit::px(8.),
+            "{above_section:?}"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_number_of_local_branches_stays_beside_the_button(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, _view) = open_demo(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        // The number stays beside the button that chooses the merged branches.
+        let button = window.find("pick-merged").bounds();
+        let section = window.find("section:Local").bounds();
+        assert!(button.right() < section.right() - gpui_kit::px(24.));
+    })
+    .unwrap();
+}

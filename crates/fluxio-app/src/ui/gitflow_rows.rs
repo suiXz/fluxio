@@ -4,14 +4,12 @@ use fluxio_core::{FlowKind, GitRef};
 use gpui_kit::component::Sizable;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
-use gpui_kit::{
-    AnyElement, App, Context, ElementId, FontWeight, TestSupportExt, WeakEntity, div, prelude::*,
-};
+use gpui_kit::{AnyElement, App, Context, ElementId, TestSupportExt, WeakEntity, div, prelude::*};
 use rust_i18n::t;
 
 use super::commands::{RepoCommand, item_of};
+use super::refs_panel::{TITLE_INSET, section_title};
 use super::repo_view::RepoView;
-use super::signs::Sign;
 use super::theme::skin;
 use super::{shell, zoomed};
 use crate::model::ref_tree::{SectionKind, section_label};
@@ -33,17 +31,12 @@ pub(super) fn header(collapsed: bool, cx: &mut Context<RepoView>) -> AnyElement 
         .h_full()
         .flex()
         .items_center()
-        .gap_1()
-        .text_xs()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(shell::quiet_text(cx))
         .on_click(cx.listener(|view, _, _, cx| view.toggle_section(SectionKind::Flow, cx)))
-        .child(label)
-        .when(collapsed, |title| title.child(Sign::Folded));
+        .child(section_title(label, collapsed, cx));
     div()
         .h(zoomed(skin(cx).ref_row))
         .w_full()
-        .pl(zoomed(20.))
+        .pl(zoomed(TITLE_INSET))
         .pr(zoomed(12.))
         .flex()
         .items_center()

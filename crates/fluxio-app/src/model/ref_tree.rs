@@ -20,6 +20,21 @@ pub enum SectionKind {
     Submodules,
 }
 
+impl SectionKind {
+    /// The lane of the graph that lends its color to the icons of the section.
+    pub fn lane(self) -> usize {
+        match self {
+            // Local branches, whichever of the two sections they are in.
+            SectionKind::Flow | SectionKind::Local => 0,
+            SectionKind::Tags => 2,
+            SectionKind::Stashes => 4,
+            SectionKind::Remote => 5,
+            SectionKind::Worktrees => 6,
+            SectionKind::Submodules => 7,
+        }
+    }
+}
+
 /// A folder groups refs sharing a `prefix/`; `path` is the folder's full prefix.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RefNode {
@@ -348,12 +363,7 @@ pub enum PanelRow {
         count: usize,
         collapsed: bool,
     },
-    Folder {
-        key: String,
-        name: String,
-        depth: usize,
-        expanded: bool,
-    },
+    Folder(FolderRow),
     Leaf {
         git_ref: GitRef,
         name: String,
@@ -369,6 +379,24 @@ pub enum PanelRow {
     FlowGroup(FlowKind, bool),
     /// A remote without any branch here.
     Remote(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderRow {
+    pub section: SectionKind,
+    pub key: String,
+    pub name: String,
+    pub depth: usize,
+    pub expanded: bool,
+    /// How many refs it holds, those of its own folders too.
+    pub count: usize,
+}
+
+impl FolderRow {
+    /// The first folders of the remote section are the remotes.
+    pub fn is_remote(&self) -> bool {
+        self.section == SectionKind::Remote && self.depth == 1
+    }
 }
 
 /// Stable name of a section, used in element ids and folder keys.
@@ -438,6 +466,14 @@ pub fn panel_rows(
     rows
 }
 
+fn leaf_count(nodes: &[RefNode]) -> usize {
+    let count = |node: &RefNode| match node {
+        RefNode::Folder { children, .. } => leaf_count(children),
+        _ => 1,
+    };
+    nodes.iter().map(count).sum()
+}
+
 fn push_rows(
     rows: &mut Vec<PanelRow>,
     kind: SectionKind,
@@ -459,12 +495,14 @@ fn push_rows(
             } => {
                 let key = folder_key(kind, path);
                 let open = filtering || expanded.contains(&key);
-                rows.push(PanelRow::Folder {
+                rows.push(PanelRow::Folder(FolderRow {
+                    section: kind,
                     key,
                     name: name.clone(),
                     depth,
                     expanded: open,
-                });
+                    count: leaf_count(children),
+                }));
                 if open {
                     push_rows(rows, kind, children, depth + 1, expanded, filtering);
                 }
