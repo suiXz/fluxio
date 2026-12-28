@@ -3,6 +3,7 @@ mod common;
 use common::{git, make_demo};
 use fluxio_app::model::geometry::Dotted;
 use fluxio_app::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
+use fluxio_core::RefKind;
 use fluxio_git::GixRepository;
 
 fn snapshot_of(path: &std::path::Path) -> RepoSnapshot {
@@ -257,4 +258,47 @@ fn the_history_of_a_commit_goes_through_hidden_branches_too() {
     assert!(history.contains(main) && history.contains(&topic));
     assert!(!history.contains(&export));
     assert!(filtered.history_of(&export).contains(&id("Initial commit")));
+}
+
+/// Each branch counted at once has what `only_on` finds for it alone.
+fn assert_counts_agree(s: &RepoSnapshot) {
+    for git_ref in s.refs.iter().filter(|r| r.kind != RefKind::Stash) {
+        let name = git_ref.full_name.as_str();
+        assert_eq!(s.count_only_on(name), s.only_on(&[name]).len(), "{name}");
+    }
+}
+
+#[test]
+fn the_commits_of_each_branch_alone_are_counted_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let demo = make_demo(dir.path());
+    let commit = |text: &str| git(&demo, &["commit", "-q", "--allow-empty", "-m", text]);
+    git(&demo, &["switch", "-q", "-c", "alone", "main"]);
+    commit("Alone");
+    commit("Alone too");
+    // Two names on one commit: neither keeps it alone.
+    git(&demo, &["switch", "-q", "-c", "twin", "main"]);
+    commit("Twice");
+    git(&demo, &["branch", "-q", "other-twin"]);
+    // A branch that starts from another one keeps only what it adds.
+    git(&demo, &["switch", "-q", "-c", "above", "alone"]);
+    commit("Above");
+    git(&demo, &["switch", "-q", "main"]);
+
+    let s = snapshot_of(&demo);
+    let count = |name: &str| s.count_only_on(&format!("refs/heads/{name}"));
+    assert_eq!((count("alone"), count("above"), count("twin")), (0, 1, 0));
+    assert_eq!(s.count_only_on("refs/heads/nowhere"), 0);
+    assert_counts_agree(&s);
+    // Hidden branches keep their commits all the same.
+    assert_counts_agree(&s.filtered(&s.all_ref_names_except("main")));
+
+    git(&demo, &["branch", "-q", "-D", "above"]);
+    let s = snapshot_of(&demo);
+    assert_eq!(s.count_only_on("refs/heads/alone"), 2);
+    // A HEAD on no branch keeps them too.
+    git(&demo, &["switch", "-q", "--detach", "alone"]);
+    let s = snapshot_of(&demo);
+    assert_eq!(s.count_only_on("refs/heads/alone"), 0);
+    assert_counts_agree(&s);
 }

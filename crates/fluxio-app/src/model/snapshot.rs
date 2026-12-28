@@ -70,6 +70,8 @@ pub struct RepoSnapshot {
     branches: Arc<HashMap<String, BranchState>>,
     /// Commits of HEAD's history, found the first time they are asked for.
     in_head: OnceLock<HashSet<CommitId>>,
+    /// How many commits each ref alone keeps, by full name, counted the first time they are asked for.
+    lone: OnceLock<HashMap<String, usize>>,
     /// Row of the uncommitted changes, above the first commit; `rows` does not count it.
     working: Option<GraphRow>,
     /// Full name of the branch that keeps the first column.
@@ -84,6 +86,23 @@ struct Shown {
     all: Option<Arc<Vec<Commit>>>,
     working: bool,
     pinned: Option<String>,
+}
+
+/// What keeps a commit in the history.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keeper {
+    /// Only the ref at this place.
+    Ref(usize),
+    /// Several refs, or a HEAD on no branch.
+    Several,
+}
+
+/// Adds a keeper to those of a commit.
+fn keep<'a>(keepers: &mut HashMap<&'a CommitId, Keeper>, id: &'a CommitId, keeper: Keeper) {
+    let kept = keepers.entry(id).or_insert(keeper);
+    if *kept != keeper {
+        *kept = Keeper::Several;
+    }
 }
 
 /// The commits of a branch on its own line of the graph, down to where it meets another one.
@@ -411,6 +430,7 @@ impl RepoSnapshot {
             hidden,
             all,
             in_head: OnceLock::new(),
+            lone: OnceLock::new(),
             working,
             pinned,
         }
@@ -467,6 +487,38 @@ impl RepoSnapshot {
             kept.push(target);
         }
         self.only_reached(&tips, &kept)
+    }
+
+    /// How many commits only this ref keeps, by full name: as `only_on`, but counted for all at once.
+    pub fn count_only_on(&self, full_name: &str) -> usize {
+        let lone = self.lone.get_or_init(|| self.lone_commits());
+        lone.get(full_name).copied().unwrap_or_default()
+    }
+
+    /// Goes once through the history, where children come first, and hands the keeper of each
+    /// commit to its parents.
+    fn lone_commits(&self) -> HashMap<String, usize> {
+        let mut keepers: HashMap<&CommitId, Keeper> = HashMap::new();
+        if let Head::Detached { target } = &self.head {
+            keep(&mut keepers, target, Keeper::Several);
+        }
+        let refs = self.refs.iter().enumerate();
+        for (i, git_ref) in refs.filter(|(_, r)| r.kind != RefKind::Stash) {
+            keep(&mut keepers, &git_ref.target, Keeper::Ref(i));
+        }
+        let mut counts = HashMap::new();
+        for commit in self.all_commits() {
+            let Some(keeper) = keepers.get(&commit.id).copied() else {
+                continue;
+            };
+            for parent in &commit.parents {
+                keep(&mut keepers, parent, keeper);
+            }
+            if let Keeper::Ref(i) = keeper {
+                *counts.entry(self.refs[i].full_name.clone()).or_default() += 1;
+            }
+        }
+        counts
     }
 
     /// Commits that only a HEAD on no branch keeps, newest first: a stash does not count.
