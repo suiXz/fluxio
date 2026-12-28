@@ -1,15 +1,16 @@
 mod common;
 
 use common::make_demo;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use fluxio_app::model::ref_tree::{
-    RefNode, SectionKind, add_bare_remotes, flow_section, ref_tree, submodule_section,
-    worktree_label, worktree_section,
+    PanelRow, RefNode, RefSection, SectionKind, add_bare_remotes, flow_section, panel_rows,
+    ref_tree, submodule_section, worktree_label, worktree_section,
 };
 use fluxio_core::{
-    CommitId, GitFlow, GitRef, Head, Remote, RepositoryReader, Submodule, Worktree, WorktreeHead,
+    CommitId, GitFlow, GitRef, Head, RefKind, Remote, RepositoryReader, Submodule, Worktree,
+    WorktreeHead,
 };
 use fluxio_git::GixRepository;
 
@@ -261,4 +262,44 @@ fn the_branches_of_gitflow_are_named_without_their_prefix() {
     let filtered = flow_section(&flow, &refs, &head, "feature/").unwrap();
     assert_eq!((filtered.count, filtered.nodes.len()), (section.count, 1));
     assert!(flow_section(&flow, &refs, &head, "nothing like it").is_none());
+}
+
+#[test]
+fn each_section_of_refs_has_its_color() {
+    use SectionKind::{Flow, Local, Remote, Stashes, Tags};
+    let lanes: HashSet<usize> = [Local, Remote, Stashes, Tags].map(SectionKind::lane).into();
+    assert_eq!(lanes.len(), 4);
+    // The branches of GitFlow are local ones.
+    assert_eq!(Flow.lane(), Local.lane());
+}
+
+#[test]
+fn a_folder_counts_the_refs_of_its_own_folders_too() {
+    let leaf = |name: &str| RefNode::Leaf {
+        name: name.into(),
+        git_ref: GitRef {
+            name: name.into(),
+            full_name: format!("refs/tags/{name}"),
+            kind: RefKind::Tag,
+            target: CommitId::new("a".repeat(40)),
+        },
+        is_head: false,
+    };
+    let folder = |name: &str, path: &str, children| RefNode::Folder {
+        name: name.into(),
+        path: path.into(),
+        children,
+    };
+    let inner = folder("b", "a/b", vec![leaf("x"), leaf("y")]);
+    let section = RefSection {
+        kind: SectionKind::Tags,
+        count: 3,
+        nodes: vec![folder("a", "a", vec![inner, leaf("z")])],
+    };
+    let rows = panel_rows(&[section], &HashSet::new(), &HashSet::new(), false);
+    let PanelRow::Folder(folder) = &rows[1] else {
+        panic!("{rows:?}");
+    };
+    assert_eq!((folder.section, folder.count), (SectionKind::Tags, 3));
+    assert!(!folder.is_remote());
 }
