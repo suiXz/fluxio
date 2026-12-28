@@ -3,6 +3,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use fluxio_core::{Remote, Signature, TagInfo, Timestamp, without_secrets};
 use rust_i18n::t;
 
+use super::snapshot::{LabelKind, RefLabel};
+
 const MINUTE: i64 = 60;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
@@ -132,6 +134,31 @@ pub fn tag_summary(tag: &TagInfo) -> String {
     lines.extend(annotation.tagger.as_ref().map(tagged_by));
     lines.extend(annotation.message.lines().next().map(str::to_owned));
     lines.join("\n")
+}
+
+/// What a label of the graph names, and where that is, on one line.
+pub fn label_line(label: &RefLabel) -> String {
+    let said = match &label.kind {
+        LabelKind::Head => t!("commit.checkout.none").into_owned(),
+        LabelKind::Tag => t!("label.tag").into_owned(),
+        LabelKind::Branch {
+            local,
+            remote,
+            head,
+        } => {
+            let kind = match head {
+                true => t!("label.current"),
+                false => t!("label.branch"),
+            };
+            let here = local.then(|| t!("label.local"));
+            let there = remote
+                .as_ref()
+                .map(|remote| t!("label.remote", remote = remote));
+            let said = [Some(kind), here, there].into_iter().flatten();
+            said.collect::<Vec<_>>().join(", ")
+        }
+    };
+    format!("{} · {said}", label.text)
 }
 
 /// Where a remote is, and where pushes go when it is elsewhere; passwords are hidden.

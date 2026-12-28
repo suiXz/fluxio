@@ -1,7 +1,8 @@
 use fluxio_app::model::format::{
-    display_summary, full_date, initials, relative_date, remote_summary, short_tag_message,
-    size_text, tag_summary,
+    display_summary, full_date, initials, label_line, relative_date, remote_summary,
+    short_tag_message, size_text, tag_summary,
 };
+use fluxio_app::model::snapshot::{LabelKind, RefLabel};
 use fluxio_core::{Annotation, CommitId, Remote, Signature, TagInfo, Timestamp};
 
 const T: i64 = 1_767_600_000; // 2026-01-05 08:00 UTC
@@ -115,4 +116,27 @@ fn a_remote_shows_its_addresses_without_their_password() {
     remote.push_addresses = vec!["git@b.test:x.git".into()];
     let summary = remote_summary(&remote);
     assert_eq!(summary.lines().last(), Some("Push: git@b.test:x.git"));
+}
+
+#[test]
+fn a_label_says_what_it_names() {
+    let line = |text: &str, kind| {
+        let text = text.to_owned();
+        label_line(&RefLabel { text, kind })
+    };
+    let branch = |local, remote: Option<&str>, head| LabelKind::Branch {
+        local,
+        remote: remote.map(str::to_owned),
+        head,
+    };
+    assert_eq!(line("HEAD", LabelKind::Head), "HEAD · on no branch");
+    assert_eq!(line("v1.0", LabelKind::Tag), "v1.0 · tag");
+    assert_eq!(
+        line("main", branch(true, Some("origin"), true)),
+        "main · current branch, on this computer, on origin"
+    );
+    assert_eq!(
+        line("fix", branch(false, Some("origin"), false)),
+        "fix · branch, on origin"
+    );
 }
