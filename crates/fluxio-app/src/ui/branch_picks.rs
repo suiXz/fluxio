@@ -205,8 +205,11 @@ impl RepoView {
         let Some(snapshot) = self.snapshot() else {
             return Fate::Elsewhere;
         };
-        match snapshot.only_on(&[&git_ref.full_name]).len() {
-            _ if snapshot.is_in_head(&git_ref.target) => Fate::Merged,
+        if snapshot.is_in_head(&git_ref.target) {
+            return Fate::Merged;
+        }
+        // Asked for every branch chosen, each time the window is drawn.
+        match snapshot.count_only_on(&git_ref.full_name) {
             0 => Fate::Elsewhere,
             count => Fate::Lost(count),
         }
@@ -250,8 +253,17 @@ impl RepoView {
         let there = prompt.there.iter().filter(|_| prompt.with_remote);
         let names: Vec<String> = prompt.here.iter().chain(there).map(full_name).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        self.snapshot()
-            .map_or_else(Vec::new, |snapshot| snapshot.only_on(&names))
+        let Some(snapshot) = self.snapshot() else {
+            return Vec::new();
+        };
+        let mut chosen = snapshot.refs.iter();
+        // The current branch, which stays, has them all: no need to go through the history.
+        let is_kept =
+            |r: &GitRef| !names.contains(&r.full_name.as_str()) || snapshot.is_in_head(&r.target);
+        match chosen.all(is_kept) {
+            true => Vec::new(),
+            false => snapshot.only_on(&names),
+        }
     }
 
     /// What was deleted, and which branches could not be.
