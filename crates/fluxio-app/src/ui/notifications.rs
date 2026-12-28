@@ -91,6 +91,8 @@ pub(super) struct Failure {
     pub pushed: Option<(String, PushTarget)>,
     /// Git's words are shown too.
     pub details: bool,
+    /// Its place in the journal.
+    pub journal: Option<usize>,
 }
 
 /// What a rule was changed for.
@@ -1112,6 +1114,18 @@ pub(super) fn plain_text(id: usize, text: SharedString, cx: &Context<RepoView>) 
         .into_any_element()
 }
 
+/// Shows the commands of what failed.
+fn journal_button(id: usize, body: &Failure, cx: &Context<RepoView>) -> Option<AnyElement> {
+    let entry = body.journal?;
+    Some(button(
+        ("notification-journal", id),
+        t!("journal.see"),
+        Look::Plain,
+        cx,
+        move |view: &mut RepoView, _, cx| view.show_in_journal(entry, cx),
+    ))
+}
+
 fn failure_body(
     id: usize,
     body: &Failure,
@@ -1134,7 +1148,8 @@ fn failure_body(
     };
     if let Some(problem @ GitProblem::Hook(hook)) = &failure.problem {
         let again = body.again.clone().map(|again| again_button(id, again, cx));
-        return hook_cards::failure_body(id, hook, problem, again, cx);
+        let more = again.into_iter().chain(journal_button(id, body, cx));
+        return hook_cards::failure_body(id, hook, problem, more.collect(), cx);
     }
     let (mut shown, mut buttons) = (vec![], vec![]);
     if let Some(problem) = &failure.problem {
@@ -1248,6 +1263,7 @@ fn failure_body(
             },
         ));
     }
+    buttons.extend(journal_button(id, body, cx));
     if !buttons.is_empty() {
         let row = div().flex().flex_wrap().gap_2().text_xs();
         shown.push(row.children(buttons).into_any_element());

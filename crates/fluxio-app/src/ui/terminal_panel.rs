@@ -1,4 +1,4 @@
-//! The terminals of a repository, in a panel under the graph.
+//! The terminals of a repository and the journal of its git commands, in a panel under the graph.
 
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
@@ -8,9 +8,10 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::actions::ToggleTerminal;
+use super::actions::{ShowJournal, ToggleTerminal};
 use super::branch_actions::{Look, Prompt, button as card_button, buttons, title};
 use super::file_editor::Then;
+use super::journal_panel;
 use super::repo_view::RepoView;
 use super::search_bar::tip;
 use super::signs::Sign;
@@ -26,7 +27,7 @@ const MIN_HEIGHT: f32 = 90.0;
 /// The most it takes of the window: the graph stays in view.
 const MOST: f32 = 0.7;
 const BAR: f32 = 36.0;
-const TAB: f32 = 26.0;
+pub(super) const TAB: f32 = 26.0;
 /// Height that takes the mouse, around the edge.
 const HANDLE: f32 = 8.0;
 const LINE: f32 = 2.0;
@@ -37,6 +38,8 @@ pub(super) struct TerminalPanel {
     terminals: Vec<OpenTerminal>,
     /// The position of the one on screen.
     active: usize,
+    /// The journal is there in place of a terminal.
+    on_journal: bool,
     shown: bool,
     /// At 100 % zoom.
     height: f32,
@@ -75,10 +78,15 @@ impl TerminalPanel {
         Self {
             terminals: Vec::new(),
             active: 0,
+            on_journal: false,
             shown: false,
             height: settings.terminal_height.unwrap_or(FIRST_HEIGHT),
             drag: None,
         }
+    }
+
+    pub fn shows_journal(&self) -> bool {
+        self.shown && self.on_journal
     }
 
     fn position(&self, id: EntityId) -> Option<usize> {
@@ -97,7 +105,8 @@ impl RepoView {
     pub fn shown_terminal(&self) -> Option<&Entity<TerminalView>> {
         let panel = &self.terminal;
         let terminal = panel.terminals.get(panel.active);
-        terminal.filter(|_| panel.shown).map(|t| &t.view)
+        let is_shown = panel.shown && !panel.on_journal;
+        terminal.filter(|_| is_shown).map(|t| &t.view)
     }
 
     /// Whether closing this repository would stop a command.
@@ -108,10 +117,38 @@ impl RepoView {
 
     /// Opens the panel, and its shell the first time, or closes the panel.
     pub fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.terminal.shown {
+        match self.shown_terminal().is_some() {
             true => self.close_terminal(cx),
             false => self.open_terminal(window, cx),
         }
+    }
+
+    pub(super) fn on_show_journal(
+        &mut self,
+        _: &ShowJournal,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_journal(cx);
+    }
+
+    /// Opens the panel on the journal, or closes the panel.
+    pub fn toggle_journal(&mut self, cx: &mut Context<Self>) {
+        match self.terminal.shows_journal() {
+            true => self.close_terminal(cx),
+            false => self.show_journal(cx),
+        }
+    }
+
+    pub(super) fn show_journal(&mut self, cx: &mut Context<Self>) {
+        if self.is_blank() {
+            return;
+        }
+        // The terminal that had the keyboard is not there any more.
+        self.refocus |= self.shown_terminal().is_some();
+        self.terminal.on_journal = true;
+        self.terminal.shown = true;
+        cx.notify();
     }
 
     /// The shortcut also brings the keyboard to an open terminal.
@@ -157,6 +194,7 @@ impl RepoView {
 
     fn show_terminal(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.terminal.active = index;
+        self.terminal.on_journal = false;
         self.terminal.shown = true;
         self.refocus = false;
         if let Some(terminal) = self.shown_terminal() {
@@ -177,6 +215,9 @@ impl RepoView {
             panel.active = panel.active.saturating_sub(1);
         }
         cx.notify();
+        if panel.on_journal {
+            return;
+        }
         if panel.terminals.is_empty() {
             return self.close_terminal(cx);
         }
@@ -223,6 +264,7 @@ impl RepoView {
             Stops::One(id) => self.remove_terminal(id, window, cx),
             Stops::All(then) => {
                 self.terminal.terminals.clear();
+                self.terminal.active = 0;
                 self.close_terminal(cx);
                 then(self, window, cx);
             }
@@ -251,7 +293,10 @@ impl RepoView {
 
 /// The panel, when it is open.
 pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyElement> {
-    let terminal = view.shown_terminal()?.clone();
+    let content = match view.terminal.shows_journal() {
+        true => journal_panel::render(view, cx),
+        false => view.shown_terminal()?.clone().into_any_element(),
+    };
     let panel = div()
         .id("terminal-panel")
         .test_support()
@@ -265,7 +310,7 @@ pub(super) fn render(view: &RepoView, cx: &mut Context<RepoView>) -> Option<AnyE
         .border_color(cx.theme().border)
         .bg(paper(cx))
         .child(bar(view, cx))
-        .child(div().flex_1().min_h_0().child(terminal))
+        .child(div().flex_1().min_h_0().child(content))
         .child(edge(view, cx))
         .children(tracker(view, cx));
     Some(panel.into_any_element())
@@ -280,7 +325,7 @@ fn tab(
 ) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let (hover, muted) = (theme.list_hover, theme.muted_foreground);
-    let is_active = index == view.terminal.active;
+    let is_active = index == view.terminal.active && !view.terminal.on_journal;
     let is_alone = view.terminal.terminals.len() == 1;
     let id = open.view.entity_id();
     let shell = open.view.read(cx).name();
@@ -331,7 +376,10 @@ fn bar(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement + use<> 
     let tabs: Vec<_> = terminals
         .map(|(index, open)| tab(view, index, open, cx))
         .collect();
-    let external = current_app(AppKind::Terminal, cx).map(|app| {
+    let on_journal = view.terminal.on_journal;
+    let filters = on_journal.then(|| journal_panel::filters(view, cx));
+    let external = current_app(AppKind::Terminal, cx).filter(|_| !on_journal);
+    let external = external.map(|app| {
         let label = t!("file_menu.open_in", name = app.name).into_owned();
         let folder = view.path().to_owned();
         bar_button("terminal-external", label.clone(), cx)
@@ -365,7 +413,17 @@ fn bar(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement + use<> 
                 .on_click(cx.listener(|view, _, window, cx| view.add_terminal(window, cx)))
                 .child(Sign::Add),
         )
+        .child(
+            div()
+                .flex_none()
+                .w(px(1.))
+                .h(zoomed(16.))
+                .mx_1()
+                .bg(cx.theme().border),
+        )
+        .child(journal_tab(on_journal, cx))
         .child(div().flex_1())
+        .children(filters.into_iter().flatten())
         .children(external)
         .child(
             bar_button("terminal-close", t!("terminal.close").into_owned(), cx)
@@ -375,6 +433,18 @@ fn bar(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement + use<> 
                 .on_click(cx.listener(|view, _, _, cx| view.close_terminal(cx)))
                 .child(Sign::Close),
         )
+}
+
+fn journal_tab(is_active: bool, cx: &Context<RepoView>) -> impl IntoElement + use<> {
+    bar_button("journal-tab", t!("journal.title").into_owned(), cx)
+        .aria_selected(is_active)
+        .px(zoomed(10.))
+        .when(is_active, |tab| {
+            let theme = cx.theme();
+            tab.bg(theme.accent).text_color(theme.foreground)
+        })
+        .on_click(cx.listener(|view, _, _, cx| view.show_journal(cx)))
+        .child(t!("journal.title").into_owned())
 }
 
 fn bar_button(

@@ -147,7 +147,7 @@ pub(super) fn failure_body(
     id: usize,
     hook: &FailedHook,
     problem: &GitProblem,
-    again: Option<AnyElement>,
+    more: Vec<AnyElement>,
     cx: &Context<RepoView>,
 ) -> Vec<AnyElement> {
     let mut shown = Vec::new();
@@ -200,7 +200,7 @@ pub(super) fn failure_body(
             ));
         }
     }
-    row.extend(again);
+    row.extend(more);
     if !row.is_empty() {
         let row = div().flex().flex_wrap().gap_2().text_xs().children(row);
         shown.push(row.into_any_element());
