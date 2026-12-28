@@ -349,3 +349,51 @@ fn a_shape_made_of_refs_that_are_gone_asks_for_nothing() {
     assert!(s.has_shape(&gone));
     assert_eq!(drawn(&s.shaped(&gone)), drawn(&s));
 }
+
+/// Every pair of refs compared as git does, whatever the graph shows.
+fn assert_as_git(demo: &std::path::Path, s: &RepoSnapshot) {
+    let list = |args: &[&str]| -> std::collections::BTreeSet<String> {
+        let args = [&["rev-list"], args].concat();
+        git(demo, &args).lines().map(str::to_owned).collect()
+    };
+    let refs = || s.refs.iter().filter(|r| r.kind != RefKind::Stash);
+    for theirs in refs() {
+        let id = theirs.target.as_str();
+        for ours in refs() {
+            let found = s.only_in(&theirs.target, &ours.target);
+            let ids = found.iter().map(|c| c.id.to_string()).collect();
+            let expected = list(&[id, &format!("^{}", ours.target)]);
+            assert_eq!(expected, ids, "{} without {}", theirs.name, ours.name);
+        }
+        let left = list(&["-1", id, "--not", "--remotes"]);
+        assert_eq!(s.is_pushed(&theirs.target), !left.contains(id), "{id}");
+        let left = list(&["-1", id, "--not", "HEAD"]);
+        assert_eq!(s.is_in_head(&theirs.target), !left.contains(id), "{id}");
+    }
+}
+
+#[test]
+fn histories_are_compared_as_git_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let demo = make_demo(dir.path());
+    let commit = |text: &str| git(&demo, &["commit", "-q", "--allow-empty", "-m", text]);
+    let merge = |name: &str| git(&demo, &["merge", "-q", "--no-ff", "-m", "Merge", name]);
+    // Two branches that merged each other, then a history of its own.
+    git(&demo, &["switch", "-q", "-c", "left", "main"]);
+    commit("Left");
+    git(&demo, &["switch", "-q", "-c", "right", "main~1"]);
+    commit("Right");
+    merge("left~1");
+    git(&demo, &["branch", "-q", "right-before"]);
+    git(&demo, &["switch", "-q", "left"]);
+    merge("right");
+    git(&demo, &["switch", "-q", "right"]);
+    merge("left~1");
+    git(&demo, &["switch", "-q", "--orphan", "apart"]);
+    commit("Apart");
+    git(&demo, &["switch", "-q", "main"]);
+
+    let s = snapshot_of(&demo);
+    assert_as_git(&demo, &s);
+    assert_as_git(&demo, &s.filtered(&s.all_ref_names_except("main")));
+}

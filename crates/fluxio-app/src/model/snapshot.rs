@@ -6,7 +6,7 @@ use fluxio_core::{
     Remote, RepositoryReader, SparseTree, Submodule, TagInfo, Worktree, last_branch, order_commits,
 };
 
-use super::branch_state::{BranchState, History, branch_states};
+use super::branch_state::{BranchState, History, branch_states, own_rows};
 use super::format::display_summary;
 use super::geometry::Dotted;
 use super::version_order::newest_first;
@@ -59,6 +59,8 @@ pub struct RepoSnapshot {
     /// The branch left by a HEAD that is on none now.
     last_branch: Option<String>,
     index: HashMap<CommitId, usize>,
+    /// The same in the whole history, found the first time it is asked for while some is hidden.
+    whole_index: OnceLock<HashMap<CommitId, usize>>,
     stash_rows: HashSet<usize>,
     /// Lanes carrying a stash link in each row, below the stash itself.
     stash_links: HashMap<usize, Vec<usize>>,
@@ -68,8 +70,8 @@ pub struct RepoSnapshot {
     all: Option<Arc<Vec<Commit>>>,
     /// Local branches compared with the remote ones, by name.
     branches: Arc<HashMap<String, BranchState>>,
-    /// Commits of HEAD's history, found the first time they are asked for.
-    in_head: OnceLock<HashSet<CommitId>>,
+    /// The places in HEAD's history, found the first time they are asked for.
+    in_head: OnceLock<Vec<bool>>,
     /// How many commits each ref alone keeps, by full name, counted the first time they are asked for.
     lone: OnceLock<HashMap<String, usize>>,
     /// Row of the uncommitted changes, above the first commit; `rows` does not count it.
@@ -296,23 +298,33 @@ impl RepoSnapshot {
         })
     }
 
+    /// Place of a commit in the whole history, hidden or not.
+    fn place(&self, id: &CommitId) -> Option<usize> {
+        let index = match &self.all {
+            Some(all) => self.whole_index.get_or_init(|| index_of(all)),
+            None => &self.index,
+        };
+        index.get(id).copied()
+    }
+
     /// Whether a remote branch has this commit.
     pub fn is_pushed(&self, id: &CommitId) -> bool {
-        let commits = self.all.as_deref().unwrap_or(&self.commits);
-        let parents: HashMap<&CommitId, &[CommitId]> = commits
-            .iter()
-            .map(|commit| (&commit.id, commit.parents.as_slice()))
-            .collect();
+        let Some(wanted) = self.place(id) else {
+            return false;
+        };
+        let commits = self.all_commits();
+        // Children come first: nothing under the commit leads to it.
+        let above = |id: &CommitId| self.place(id).filter(|place| *place <= wanted);
         let remotes = self.refs.iter();
         let remotes = remotes.filter(|r| matches!(r.kind, RefKind::RemoteBranch { .. }));
-        let mut stack: Vec<&CommitId> = remotes.map(|r| &r.target).collect();
-        let mut seen = HashSet::new();
-        while let Some(commit) = stack.pop() {
-            if commit == id {
+        let mut stack: Vec<usize> = remotes.filter_map(|r| above(&r.target)).collect();
+        let mut seen = vec![false; wanted + 1];
+        while let Some(place) = stack.pop() {
+            if place == wanted {
                 return true;
             }
-            if seen.insert(commit) {
-                stack.extend(parents.get(commit).copied().unwrap_or_default());
+            if !std::mem::replace(&mut seen[place], true) {
+                stack.extend(commits[place].parents.iter().filter_map(above));
             }
         }
         false
@@ -411,11 +423,7 @@ impl RepoSnapshot {
             .iter()
             .map(|c| graph.push(&c.id, &c.parents))
             .collect();
-        let index: HashMap<CommitId, usize> = commits
-            .iter()
-            .enumerate()
-            .map(|(row, c)| (c.id.clone(), row))
-            .collect();
+        let index = index_of(&commits);
         let stash_rows: HashSet<usize> = visible
             .iter()
             .filter(|r| r.kind == RefKind::Stash)
@@ -442,6 +450,7 @@ impl RepoSnapshot {
             flow: None,
             last_branch: None,
             index,
+            whole_index: OnceLock::new(),
             stash_rows,
             stash_links,
             branches,
@@ -555,42 +564,30 @@ impl RepoSnapshot {
     }
 
     fn only_reached(&self, theirs: &[&CommitId], ours: &[&CommitId]) -> Vec<&Commit> {
-        let commits = self.all.as_deref().unwrap_or(&self.commits);
-        let index: HashMap<&CommitId, usize> = commits
-            .iter()
-            .enumerate()
-            .map(|(i, c)| (&c.id, i))
-            .collect();
-        let reach = |from: &[&CommitId]| {
-            let mut seen = HashSet::new();
-            let mut stack: Vec<usize> = from
-                .iter()
-                .filter_map(|id| index.get(id).copied())
-                .collect();
-            while let Some(row) = stack.pop() {
-                if seen.insert(row) {
-                    let parents = commits[row].parents.iter();
-                    stack.extend(parents.filter_map(|p| index.get(p).copied()));
-                }
-            }
-            seen
-        };
-        let kept = reach(ours);
-        let mut rows: Vec<usize> = reach(theirs).difference(&kept).copied().collect();
-        rows.sort_unstable();
-        rows.into_iter().map(|row| &commits[row]).collect()
+        let commits = self.all_commits();
+        let rows = own_rows(commits, |id| self.place(id), theirs, ours).into_iter();
+        rows.map(|row| &commits[row]).collect()
     }
 
     /// The commits `id` comes from, with itself; the ones of hidden refs too.
     pub fn history_of(&self, id: &CommitId) -> HashSet<&CommitId> {
-        let commits = self.all.as_deref().unwrap_or(&self.commits);
-        let index: HashMap<&CommitId, &Commit> = commits.iter().map(|c| (&c.id, c)).collect();
-        let mut seen = HashSet::new();
-        let mut stack: Vec<&Commit> = index.get(id).copied().into_iter().collect();
-        while let Some(commit) = stack.pop() {
-            if seen.insert(&commit.id) {
-                let parents = commit.parents.iter();
-                stack.extend(parents.filter_map(|p| index.get(p).copied()));
+        let places = self.places_from(Some(id)).into_iter();
+        let commits = self.all_commits().iter().zip(places);
+        commits
+            .filter(|(_, is_in)| *is_in)
+            .map(|(c, _)| &c.id)
+            .collect()
+    }
+
+    /// For each place of the whole history, whether the commit there is `id` or an ancestor of it.
+    fn places_from(&self, id: Option<&CommitId>) -> Vec<bool> {
+        let commits = self.all_commits();
+        let mut seen = vec![false; commits.len()];
+        let mut stack: Vec<usize> = id.and_then(|id| self.place(id)).into_iter().collect();
+        while let Some(place) = stack.pop() {
+            if !std::mem::replace(&mut seen[place], true) {
+                let parents = commits[place].parents.iter();
+                stack.extend(parents.filter_map(|p| self.place(p)));
             }
         }
         seen
@@ -622,7 +619,6 @@ impl RepoSnapshot {
         tags
     }
 
-    /// Whether a ref reaches the commit, hidden from the graph or not.
     /// Every commit read, the hidden branches' included.
     pub fn all_commits(&self) -> &[Commit] {
         self.all
@@ -632,31 +628,14 @@ impl RepoSnapshot {
 
     /// Whether HEAD has the commit in its history.
     pub fn is_in_head(&self, id: &CommitId) -> bool {
-        self.in_head
-            .get_or_init(|| self.head_history())
-            .contains(id)
+        let read = || self.places_from(self.head.target());
+        let is_there = |place: usize| self.in_head.get_or_init(read)[place];
+        self.place(id).is_some_and(is_there)
     }
 
-    fn head_history(&self) -> HashSet<CommitId> {
-        let commits = self.all_commits().iter();
-        let parents: HashMap<&CommitId, &[CommitId]> =
-            commits.map(|c| (&c.id, c.parents.as_slice())).collect();
-        let mut stack: Vec<&CommitId> = self.head.target().into_iter().collect();
-        let mut seen = HashSet::new();
-        while let Some(id) = stack.pop() {
-            if !seen.contains(id) {
-                seen.insert(id.clone());
-                stack.extend(parents.get(id).copied().unwrap_or_default());
-            }
-        }
-        seen
-    }
-
+    /// Whether a ref reaches the commit, hidden from the graph or not.
     pub fn knows(&self, id: &CommitId) -> bool {
-        match &self.all {
-            Some(all) => all.iter().any(|commit| &commit.id == id),
-            None => self.index.contains_key(id),
-        }
+        self.place(id).is_some()
     }
 
     /// The names given to the stashes; those without any are left out.
@@ -692,6 +671,12 @@ impl RepoSnapshot {
             lanes,
         }
     }
+}
+
+/// Place of each commit.
+fn index_of(commits: &[Commit]) -> HashMap<CommitId, usize> {
+    let places = commits.iter().enumerate();
+    places.map(|(place, c)| (c.id.clone(), place)).collect()
 }
 
 /// A ref's name, or the commit of a stash: git renumbers stashes.
