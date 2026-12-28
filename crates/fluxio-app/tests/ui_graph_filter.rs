@@ -165,3 +165,56 @@ fn a_hidden_stash_stays_hidden_when_git_renumbers_it(cx: &mut TestAppContext) {
     assert!(!stash(cx, &view, "WIP readme tweak"));
     assert_eq!(hidden_count(cx, &view), 1);
 }
+
+#[gpui_kit::test]
+fn branches_hidden_one_after_the_other_all_go(cx: &mut TestAppContext) {
+    let (_dir, _demo, _handle, view) = open_demo(cx);
+    // The second one comes before the graph without the first.
+    view.update(cx, |view, cx| {
+        view.hide_ref("gh-pages", cx);
+        view.hide_ref("feature/report", cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(hidden_count(cx, &view), 2);
+    assert!(!shown(cx, &view, "Publish docs") && !shown(cx, &view, "Report polish"));
+    view.update(cx, |view, cx| {
+        view.show_all_refs(cx);
+        view.hide_ref("gh-pages", cx);
+    });
+    cx.run_until_parked();
+    assert!(!shown(cx, &view, "Publish docs") && shown(cx, &view, "Report polish"));
+}
+
+#[gpui_kit::test]
+fn a_hidden_branch_shown_again_can_be_reached_at_once(cx: &mut TestAppContext) {
+    let (_dir, _demo, handle, view) = open_demo(cx);
+    choose(cx, handle, "gh-pages", "Hide");
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let refs = &view.snapshot().unwrap().refs;
+            let pages = refs.iter().find(|r| r.name == "gh-pages").unwrap().clone();
+            view.show_ref("gh-pages", cx);
+            view.reveal_ref(&pages, window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let selected = cx.update(|cx| {
+        let view = view.read(cx);
+        let commits = &view.snapshot().unwrap().commits;
+        view.selected_row().map(|row| commits[row].summary.clone())
+    });
+    assert_eq!(selected.as_deref(), Some("Publish docs"));
+}
+
+#[gpui_kit::test]
+fn a_branch_hidden_while_the_repository_is_read_stays_hidden(cx: &mut TestAppContext) {
+    let (_dir, _demo, _handle, view) = open_demo(cx);
+    view.update(cx, |view, cx| {
+        view.reload(cx);
+        view.hide_ref("gh-pages", cx);
+        view.reload(cx);
+    });
+    cx.run_until_parked();
+    assert!(!shown(cx, &view, "Publish docs"));
+}

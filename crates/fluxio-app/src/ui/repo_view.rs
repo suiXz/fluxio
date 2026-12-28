@@ -76,7 +76,7 @@ use crate::model::ref_tree::{
 };
 use crate::model::search::found_first;
 use crate::model::selection::Selection;
-use crate::model::snapshot::RepoSnapshot;
+use crate::model::snapshot::{RepoSnapshot, Shape};
 use crate::settings::{
     Column, Columns, DiffLayout, Draft, Settings, change_settings, set_edits_files,
 };
@@ -264,6 +264,10 @@ pub struct RepoView {
     pub(super) last_search: LastSearch,
     timing_reported: bool,
     _load: Option<Task<()>>,
+    /// The graph is being laid out again, as it is to be shown now.
+    _reshape: Option<Task<()>>,
+    /// The ref to select once the graph shows it.
+    reveal_next: Option<GitRef>,
     _detail_load: Option<Task<()>>,
     /// Commit whose details were last asked for.
     detail_wanted: Option<CommitId>,
@@ -358,6 +362,11 @@ impl OpenDiff {
     pub fn may_hide(&self, path: &str) -> bool {
         self.path == path && (self.is_working() || self.is_unsaved())
     }
+}
+
+/// Frees a history away from the window: a long one takes time.
+fn free(history: impl Send + 'static, cx: &App) {
+    cx.background_spawn(async move { drop(history) }).detach();
 }
 
 fn row_sizes(count: usize, height: f32) -> Rc<Vec<Size<Pixels>>> {
@@ -505,6 +514,8 @@ impl RepoView {
             last_search: LastSearch::default(),
             timing_reported: false,
             _load: None,
+            _reshape: None,
+            reveal_next: None,
             _detail_load: None,
             detail_wanted: None,
             _settling: None,
@@ -1073,12 +1084,18 @@ impl RepoView {
 
     /// Selects the commit a ref points to.
     pub fn reveal_ref(&mut self, git_ref: &GitRef, window: &mut Window, cx: &mut Context<Self>) {
-        let row = self
-            .snapshot
-            .as_ref()
-            .and_then(|s| s.row_of(&git_ref.target));
-        if let Some(row) = row {
+        if self.snapshot().is_some_and(|s| s.knows(&git_ref.target)) {
             self.focus_center(window, cx);
+        }
+        // A ref that was hidden comes with the next graph.
+        match self.wanted_shape() {
+            Some(_) => self.reveal_next = Some(git_ref.clone()),
+            None => self.select_ref(git_ref, cx),
+        }
+    }
+
+    fn select_ref(&mut self, git_ref: &GitRef, cx: &mut Context<Self>) {
+        if let Some(row) = self.snapshot().and_then(|s| s.row_of(&git_ref.target)) {
             self.select_row(row, cx);
         }
     }
@@ -1210,6 +1227,7 @@ impl RepoView {
         if row >= snapshot.commits.len() {
             return false;
         }
+        self.reveal_next = None;
         let changed = self.selected != Some(row);
         self.selected = Some(row);
         self.selection.clear();
@@ -1234,38 +1252,132 @@ impl RepoView {
         self.scroll.scroll_to_item(item, ScrollStrategy::Nearest);
     }
 
-    /// Takes the snapshot out if it must be replaced.
-    pub(super) fn take_snapshot_if(
-        &mut self,
-        replace: impl FnOnce(&RepoSnapshot) -> bool,
-    ) -> Option<RepoSnapshot> {
-        let snapshot = self.snapshot.take_if(|snapshot| replace(snapshot))?;
-        Some(Arc::unwrap_or_clone(snapshot))
-    }
-
-    pub(super) fn set_snapshot(&mut self, snapshot: RepoSnapshot) {
+    fn set_snapshot(&mut self, snapshot: RepoSnapshot, cx: &mut Context<Self>) {
         let around = usize::from(snapshot.has_working()) + incomplete::rows(&snapshot);
         let rows = snapshot.commits.len() + around;
         self.row_sizes = row_sizes(rows, self.row_height());
-        self.snapshot = Some(Arc::new(snapshot));
+        let old = self.snapshot.replace(Arc::new(snapshot));
+        free(old, cx);
     }
 
     /// Reads the repository again in the background, keeping the selected commit when it still exists.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.files_changed(cx);
         let reader = self.reader.clone();
-        let hidden = self.hidden_keys.clone();
-        let pinned = self.pinned.clone();
-        let working = self.snapshot().is_some_and(|s| s.has_working());
-        let task = cx.background_spawn(async move {
-            let snapshot = RepoSnapshot::load(reader.as_ref())?;
-            let snapshot = snapshot.with_hidden_keys(&hidden).with_working(working);
-            Ok(snapshot.with_pinned(pinned.as_deref()))
-        });
+        let shape = self.shape();
+        let mut task =
+            cx.background_spawn(async move { RepoSnapshot::load_shaped(reader.as_ref(), &shape) });
         self._load = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |view, cx| view.apply(result, cx));
+            loop {
+                let result = task.await;
+                let left = this.update(cx, |view, cx| view.apply_shaped(result, cx));
+                // What is to be shown changed during the reading.
+                let Ok(Some((snapshot, shape))) = left else {
+                    return;
+                };
+                task = cx.background_spawn(async move { Ok(snapshot.shaped(&shape)) });
+            }
         }));
+    }
+
+    /// What the graph is to show now.
+    fn shape(&self) -> Shape {
+        Shape {
+            hidden: self.hidden_keys.clone(),
+            working: !self.working.is_empty(),
+            pinned: self.pinned.clone(),
+        }
+    }
+
+    /// Applies what was read, or gives it back with the shape it lacks.
+    fn apply_shaped(
+        &mut self,
+        result: Result<RepoSnapshot, ReadError>,
+        cx: &mut Context<Self>,
+    ) -> Option<(RepoSnapshot, Shape)> {
+        let shape = self.shape();
+        match result {
+            Ok(snapshot) if !snapshot.has_shape(&shape) => Some((snapshot, shape)),
+            result => {
+                self.apply(result, cx);
+                None
+            }
+        }
+    }
+
+    /// Lays the graph out again in the background when it is to show something else; the one on
+    /// screen stays until then.
+    pub(super) fn reshape(&mut self, cx: &mut Context<Self>) {
+        if self._reshape.is_some() || self.wanted_shape().is_none() {
+            return;
+        }
+        self._reshape = Some(cx.spawn(async move |this, cx| {
+            loop {
+                let wanted = this.update(cx, |view, cx| {
+                    let wanted = view.wanted_shape();
+                    if wanted.is_none() {
+                        view._reshape = None;
+                        if let Some(git_ref) = view.reveal_next.take() {
+                            view.select_ref(&git_ref, cx);
+                        }
+                    }
+                    wanted
+                });
+                let Ok(Some((base, shape))) = wanted else {
+                    return;
+                };
+                let from = base.clone();
+                let shaped = cx
+                    .background_spawn(async move { from.shaped(&shape) })
+                    .await;
+                let _ = this.update(cx, |view, cx| {
+                    view.show_shaped(&base, shaped, cx);
+                    free(base, cx);
+                });
+            }
+        }));
+    }
+
+    /// The graph on screen and what it is to show, unless it does already.
+    fn wanted_shape(&self) -> Option<(Arc<RepoSnapshot>, Shape)> {
+        let (snapshot, shape) = (self.snapshot.as_ref()?, self.shape());
+        (!snapshot.has_shape(&shape)).then(|| (snapshot.clone(), shape))
+    }
+
+    /// Replaces `base` on screen, keeping the selected commit when it stays.
+    fn show_shaped(
+        &mut self,
+        base: &Arc<RepoSnapshot>,
+        shaped: RepoSnapshot,
+        cx: &mut Context<Self>,
+    ) {
+        // The repository was read again meanwhile.
+        if !self.snapshot.as_ref().is_some_and(|s| Arc::ptr_eq(s, base)) {
+            return free(shaped, cx);
+        }
+        cx.notify();
+        let refs_changed = base.hidden_names() != shaped.hidden_names();
+        let previous = self.selected_commit_id();
+        let row = self.row_kept(&shaped, previous.as_ref());
+        self.selection.retain_shown(&shaped);
+        self.stop_hover(cx);
+        let found = self.found_commit();
+        self.set_snapshot(shaped, cx);
+        self.place_search(found);
+        self.follow_working_row(base.has_working());
+        // A commit may be moving HEAD.
+        self.leave_empty_panel(cx);
+        if self.on_working() || !refs_changed {
+            return;
+        }
+        self.selected = row;
+        if self.selected_commit_id() != previous {
+            self.close_diff(cx);
+            self.load_detail(cx);
+        }
+        if let Some(row) = row {
+            self.scroll_to_row(row);
+        }
     }
 
     /// Hides `name` from the graph; the side panel still lists it.
@@ -1293,38 +1405,20 @@ impl RepoView {
         self.set_hidden_refs(HashSet::new(), cx);
     }
 
+    /// The refs to hide, even when the graph still shows them.
     fn hidden_refs(&self) -> HashSet<String> {
-        self.snapshot
-            .as_ref()
-            .map(|s| s.hidden_names().clone())
-            .unwrap_or_default()
+        let snapshot = self.snapshot.as_ref();
+        snapshot.map_or_else(HashSet::new, |s| s.names_of(&self.hidden_keys))
     }
 
-    /// Rebuilds the graph without the hidden refs, keeping the selected commit when it stays.
+    /// Asks for the graph without the hidden refs.
     fn set_hidden_refs(&mut self, hidden: HashSet<String>, cx: &mut Context<Self>) {
         let Some(snapshot) = &self.snapshot else {
             return;
         };
-        let previous = self.selected_commit_id();
-        let filtered = snapshot.filtered(&hidden);
-        let row = self.row_kept(&filtered, previous.as_ref());
-        self.selection.retain_shown(&filtered);
-        self.keep_hidden_keys(filtered.hidden_keys(), cx);
-        let found = self.found_commit();
-        self.set_snapshot(filtered);
-        self.place_search(found);
-        if self.on_working() {
-            cx.notify();
-            return;
-        }
-        self.selected = row;
-        if self.selected_commit_id() != previous {
-            self.close_diff(cx);
-            self.load_detail(cx);
-        }
-        if let Some(row) = row {
-            self.scroll_to_row(row);
-        }
+        let keys = snapshot.keys_of(&hidden);
+        self.keep_hidden_keys(keys, cx);
+        self.reshape(cx);
         cx.notify();
     }
 
@@ -1352,11 +1446,7 @@ impl RepoView {
     fn apply(&mut self, result: Result<RepoSnapshot, ReadError>, cx: &mut Context<Self>) {
         match result {
             Ok(snapshot) => {
-                // The filter may have changed during the reading; refs gone from git leave it.
-                let snapshot = snapshot
-                    .with_hidden_keys(&self.hidden_keys)
-                    .with_working(!self.working.is_empty())
-                    .with_pinned(self.pinned.as_deref());
+                // Refs gone from git leave the filter.
                 self.keep_hidden_keys(snapshot.hidden_keys(), cx);
                 // A branch gone from git takes its pin along.
                 self.keep_pinned(snapshot.pinned().map(str::to_owned), cx);
@@ -1366,6 +1456,7 @@ impl RepoView {
                     .as_ref()
                     .is_some_and(|old| old.head.target() != snapshot.head.target());
                 let is_first = self.snapshot.is_none();
+                let had_row = self.snapshot().is_some_and(|old| old.has_working());
                 let follows_head = head_moved && std::mem::take(&mut self.follow_head);
                 let previous = self.selected_commit_id().filter(|_| !follows_head);
                 let row = self.row_kept(&snapshot, previous.as_ref());
@@ -1374,7 +1465,8 @@ impl RepoView {
                     self.expand_head_folder(&snapshot.head);
                 }
                 let found = self.found_commit();
-                self.set_snapshot(snapshot);
+                self.set_snapshot(snapshot, cx);
+                self.follow_working_row(had_row);
                 // Only once the history is read again: the old one says that nothing has moved.
                 self.settle_undoable();
                 self.recheck_conflict(cx);
@@ -1405,6 +1497,10 @@ impl RepoView {
                 }
                 if self.on_working() {
                     self.selected = None;
+                    // A conflict opens the panel before its files are read.
+                    if had_row {
+                        self.leave_empty_panel(cx);
+                    }
                 } else if previous.is_none() {
                     self.selected = None;
                     if let Some(row) = row {

@@ -2,7 +2,7 @@ mod common;
 
 use common::{git, make_demo};
 use fluxio_app::model::geometry::Dotted;
-use fluxio_app::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
+use fluxio_app::model::snapshot::{LabelKind, RefLabel, RepoSnapshot, Shape};
 use fluxio_core::RefKind;
 use fluxio_git::GixRepository;
 
@@ -301,4 +301,51 @@ fn the_commits_of_each_branch_alone_are_counted_at_once() {
     let s = snapshot_of(&demo);
     assert_eq!(s.count_only_on("refs/heads/alone"), 0);
     assert_counts_agree(&s);
+}
+
+/// What the graph draws of a snapshot.
+fn drawn(s: &RepoSnapshot) -> impl PartialEq + std::fmt::Debug + use<> {
+    (
+        s.commits.clone(),
+        s.rows.clone(),
+        s.labels.clone(),
+        s.working_row().cloned(),
+        s.hidden_keys(),
+        s.pinned().map(str::to_owned),
+    )
+}
+
+#[test]
+fn a_graph_is_the_same_read_with_its_shape_or_given_it_later() {
+    let (dir, plain) = demo_snapshot();
+    let reader = GixRepository::open(&dir.path().join("fixture/demo")).unwrap();
+    let stash = plain.refs.iter().find(|r| r.kind == RefKind::Stash);
+    let shape = Shape {
+        hidden: plain.keys_of(&names(&[
+            "gh-pages",
+            "topic/a",
+            stash.unwrap().name.as_str(),
+        ])),
+        working: true,
+        pinned: Some("refs/heads/feature/export".into()),
+    };
+    let read = RepoSnapshot::load_shaped(&reader, &shape).unwrap();
+    assert_eq!(read.hidden_count(), 3);
+    assert!(read.has_working() && read.pinned() == shape.pinned.as_deref());
+    assert_eq!(drawn(&read), drawn(&plain.shaped(&shape)));
+    assert!(read.has_shape(&shape) && !plain.has_shape(&shape));
+    // And back.
+    assert_eq!(drawn(&read.shaped(&Shape::default())), drawn(&plain));
+}
+
+#[test]
+fn a_shape_made_of_refs_that_are_gone_asks_for_nothing() {
+    let (_dir, s) = demo_snapshot();
+    let gone = Shape {
+        hidden: ["nowhere".to_owned()].into(),
+        working: false,
+        pinned: Some("refs/heads/nowhere".into()),
+    };
+    assert!(s.has_shape(&gone));
+    assert_eq!(drawn(&s.shaped(&gone)), drawn(&s));
 }

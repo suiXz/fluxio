@@ -1,14 +1,15 @@
 use std::fmt;
+use std::sync::Arc;
 
 use crate::diff::FileChange;
 
-/// Hexadecimal object id of a commit.
+/// Hexadecimal object id of a commit; shared, as a history holds each one several times.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct CommitId(String);
+pub struct CommitId(Arc<str>);
 
 impl CommitId {
     pub fn new(hex: impl Into<String>) -> Self {
-        Self(hex.into())
+        Self(hex.into().into())
     }
 
     pub fn as_str(&self) -> &str {
