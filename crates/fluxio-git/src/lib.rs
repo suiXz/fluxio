@@ -23,6 +23,7 @@ mod host;
 pub mod identity;
 pub mod ignore;
 mod ignored;
+pub mod journal;
 pub mod large_files;
 mod lfs;
 pub mod lfs_track;

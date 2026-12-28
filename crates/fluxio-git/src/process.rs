@@ -2,12 +2,13 @@
 
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::actions::{GitFailure, GitProblem};
+use crate::journal::{CommandEnd, Recorder};
 use crate::programs::{Lfs, TerminalEnv, bundled_env};
 use crate::{ask, hook_run, host, large_files, lfs};
 
@@ -38,6 +39,13 @@ pub enum Stop {
 pub struct Piece {
     pub text: Vec<u8>,
     pub at: SystemTime,
+    pub from: Stream,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stream {
+    Errors,
+    Output,
 }
 
 /// The user's git, about to run in `folder`; what it asks goes to the asker of `env`, or fails.
@@ -97,16 +105,29 @@ pub fn git(program: &Path, env: &TerminalEnv, folder: &Path) -> Command {
 
 /// Runs a command until its end, or until `cancelled` is set: the failure is then empty.
 ///
-/// `heard` gets the errors as they come. They are given back, then the normal output, when `keep`
-/// is set.
+/// `heard` gets what it writes as it comes. The errors are given back, then the normal output,
+/// when `keep` is set.
 pub fn run(
     command: &mut Command,
     input: Option<Vec<u8>>,
     cancelled: &AtomicBool,
     keep: bool,
     stop: Stop,
-    mut heard: impl FnMut(&Piece),
+    heard: impl FnMut(&Piece),
 ) -> Result<[String; 2], GitFailure> {
+    let (_, result) = run_to_end(command, input, cancelled, keep, stop, heard)?;
+    result
+}
+
+/// Like `run`, and tells how the command ended. The outer failure is of one that did not end.
+fn run_to_end(
+    command: &mut Command,
+    input: Option<Vec<u8>>,
+    cancelled: &AtomicBool,
+    keep: bool,
+    stop: Stop,
+    mut heard: impl FnMut(&Piece),
+) -> Result<(ExitStatus, Result<[String; 2], GitFailure>), GitFailure> {
     let program = command.get_program().to_string_lossy().into_owned();
     let unusable = |err: std::io::Error| {
         GitFailure::from(GitProblem::CannotRun(program.clone(), err.to_string()))
@@ -126,8 +147,8 @@ pub fn run(
     // Read apart: git would wait for ever once a pipe nobody reads is full.
     let (pieces, news) = mpsc::channel();
     let said = [
-        read(child.stderr.take(), Some(pieces)),
-        read(child.stdout.take(), None),
+        read(child.stderr.take(), Stream::Errors, pieces.clone()),
+        read(child.stdout.take(), Stream::Output, pieces),
     ];
     let status = loop {
         news.try_iter().for_each(|piece: Piece| heard(&piece));
@@ -147,17 +168,18 @@ pub fn run(
         heard(&piece);
     }
     if status.success() && !keep {
-        return Ok(Default::default());
+        return Ok((status, Ok(Default::default())));
     }
     // A program started by a hook may keep the pipe open after git has ended.
     let said = said.map(|text| text.recv_timeout(LAST_WORDS).unwrap_or_default());
-    match status.success() {
+    let result = match status.success() {
         true => Ok(said),
         false => Err(failure(&said)),
-    }
+    };
+    Ok((status, result))
 }
 
-/// Like `run`, and keeps the large files that git went on without.
+/// Like `run`, and keeps the large files that git went on without. `heard` gets the errors only.
 pub fn run_whole(
     command: &mut Command,
     env: &TerminalEnv,
@@ -168,19 +190,36 @@ pub fn run_whole(
     mut heard: impl FnMut(&[u8]),
 ) -> Result<[String; 2], GitFailure> {
     let mut errors = Vec::new();
-    let go = |command: &mut Command, cancelled: &AtomicBool, also: &dyn Fn(&Piece)| {
-        run(command, input, cancelled, keep, stop, |piece| {
+    let mut recorder = env.journal.as_ref().map(|it| Recorder::new(it, command));
+    let mut end = CommandEnd::NotStarted;
+    let go = |command: &mut Command, kill: &AtomicBool, also: &dyn Fn(&Piece)| {
+        let ran = run_to_end(command, input, kill, keep, stop, |piece| {
+            if let Some(recorder) = &mut recorder {
+                recorder.hear(&piece.text);
+            }
+            if piece.from == Stream::Output {
+                return;
+            }
             if env.left_out.is_some() {
                 errors.extend_from_slice(&piece.text);
             }
             also(piece);
             heard(&piece.text);
-        })
+        });
+        end = match &ran {
+            Ok((status, _)) => status.code().map_or(CommandEnd::Stopped, CommandEnd::Code),
+            Err(_) if kill.load(Ordering::Relaxed) => CommandEnd::Stopped,
+            Err(_) => CommandEnd::NotStarted,
+        };
+        ran.and_then(|(_, result)| result)
     };
     let result = match &env.hooks {
         Some(watch) => hook_run::followed(command, watch, cancelled, go),
         None => go(command, cancelled, &|_| {}),
     };
+    if let Some(recorder) = recorder {
+        recorder.end(end);
+    }
     if let Some(left_out) = &env.left_out {
         left_out.read(&String::from_utf8_lossy(&errors));
     }
@@ -208,10 +247,11 @@ fn end(child: &mut Child, stop: Stop) {
     let _ = child.wait();
 }
 
-/// Reads a pipe to its end; `pieces` gets each part as it comes.
+/// Reads a pipe to its end; `pieces` gets each part as it comes, said to be `from` it.
 fn read(
     pipe: Option<impl Read + Send + 'static>,
-    pieces: Option<mpsc::Sender<Piece>>,
+    from: Stream,
+    pieces: mpsc::Sender<Piece>,
 ) -> mpsc::Receiver<String> {
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
@@ -223,12 +263,11 @@ fn read(
                     Ok(0) => break,
                     Ok(size) => {
                         said.extend_from_slice(&buffer[..size]);
-                        if let Some(pieces) = &pieces {
-                            let _ = pieces.send(Piece {
-                                text: buffer[..size].to_vec(),
-                                at: SystemTime::now(),
-                            });
-                        }
+                        let _ = pieces.send(Piece {
+                            text: buffer[..size].to_vec(),
+                            at: SystemTime::now(),
+                            from,
+                        });
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
                     Err(_) => break,

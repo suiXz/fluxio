@@ -9,6 +9,7 @@ pub mod file_tree;
 pub mod folder_choice;
 pub mod format;
 pub mod geometry;
+pub mod git_journal;
 pub mod graph_column;
 pub mod hook_templates;
 pub mod indentation;

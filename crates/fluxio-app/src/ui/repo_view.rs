@@ -50,6 +50,7 @@ use super::history_search::{self, LastSearch, SearchUi};
 use super::hooks_window::{HookRuns, OpenHooks};
 use super::image_diff::ImageView;
 use super::incomplete;
+use super::journal_panel::JournalPanel;
 use super::line_staging::LineSelection;
 use super::notifications::{self, News, Notifications};
 use super::on_demand::{self, Receiving};
@@ -274,6 +275,7 @@ pub struct RepoView {
     pub(super) _history_load: Option<Task<()>>,
     pub(super) reflog: Option<ReflogPanel>,
     pub(super) terminal: TerminalPanel,
+    pub(super) journal: JournalPanel,
     pub(super) _reflog_load: Option<Task<()>>,
     pub(super) _reflog_commit_load: Option<Task<()>>,
     /// Reads what a branch put back would change.
@@ -403,6 +405,7 @@ impl RepoView {
             columns: settings.columns,
             column_widths: settings.column_widths,
             terminal: TerminalPanel::new(&settings),
+            journal: JournalPanel::default(),
             resizing: None,
             list_width: None,
             diff_layout: settings.diff_layout,
@@ -1953,6 +1956,7 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_unfold_folder))
                     .on_action(cx.listener(Self::on_show_reflog))
                     .on_action(cx.listener(Self::on_toggle_terminal))
+                    .on_action(cx.listener(Self::on_show_journal))
                     .on_action(cx.listener(Self::on_show_hooks))
                     .on_action(cx.listener(Self::on_show_flow))
                     .on_action(cx.listener(Self::on_show_template))

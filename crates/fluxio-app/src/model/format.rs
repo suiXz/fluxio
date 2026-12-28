@@ -160,8 +160,11 @@ pub fn short_tag_message(message: &str) -> String {
     }
 }
 
-/// How long something took, such as "2.4 s" or "3 min 5 s".
+/// How long something took, such as "40 ms", "2.4 s" or "3 min 5 s".
 pub fn lasted(time: Duration) -> String {
+    if time < Duration::from_millis(100) {
+        return t!("time.milliseconds", count = time.as_millis()).into_owned();
+    }
     let seconds = time.as_secs();
     match seconds {
         0..10 => {

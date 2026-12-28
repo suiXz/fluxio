@@ -9,6 +9,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::hook_run::HookWatch;
+use crate::journal::Journal;
 use crate::large_files::LeftOuts;
 use crate::{host, process};
 
@@ -71,6 +72,8 @@ pub struct TerminalEnv {
     pub left_out: Option<LeftOuts>,
     /// Follows the hooks that git runs.
     pub hooks: Option<HookWatch>,
+    /// Keeps the commands that act.
+    pub journal: Option<Journal>,
 }
 
 /// Whether git can use Git LFS.

@@ -62,6 +62,7 @@ actions!(
         ShowTemplate,
         OpenPatch,
         ToggleTerminal,
+        ShowJournal,
         TogglePalette,
         ToggleMenu
     ]
@@ -279,6 +280,7 @@ pub fn install_menus(cx: &mut App) {
             MenuItem::action(t!("menu.repo.redo"), RedoLast),
             MenuItem::separator(),
             MenuItem::action(t!("reflog.menu"), ShowReflog),
+            MenuItem::action(t!("journal.title"), ShowJournal),
             MenuItem::action(t!("hook.window.menu"), ShowHooks),
             MenuItem::action(t!("flow.prepare.menu"), ShowFlow),
             MenuItem::action(t!("template.menu"), ShowTemplate),

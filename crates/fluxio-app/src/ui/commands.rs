@@ -9,7 +9,7 @@ use rust_i18n::t;
 use super::actions::{
     CheckForUpdates, ChooseTheme, CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout,
     OpenPatch, OpenRepo, OpenSettings, Quit, RedoLast, ShowFlow, ShowFolders, ShowHooks,
-    ShowReflog, ShowTemplate, ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel,
+    ShowJournal, ShowReflog, ShowTemplate, ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel,
     ToggleShaColumn, ToggleTerminal, UndoLast, ZoomIn, ZoomOut, ZoomReset,
 };
 use super::favorites::FavoriteCommand;
@@ -91,6 +91,7 @@ pub enum RepoCommand {
     ApplyPatch,
     /// Shows the terminal, or closes it.
     Terminal,
+    Journal,
     RefsPanel,
     Column(Column),
     ShowAllRefs,
@@ -223,6 +224,7 @@ impl RepoCommand {
             RepoCommand::Folders => Box::new(ShowFolders),
             RepoCommand::ApplyPatch => Box::new(OpenPatch),
             RepoCommand::Terminal => Box::new(ToggleTerminal),
+            RepoCommand::Journal => Box::new(ShowJournal),
             RepoCommand::RefsPanel => Box::new(ToggleRefsPanel),
             RepoCommand::Column(Column::Author) => Box::new(ToggleAuthorColumn),
             RepoCommand::Column(Column::Date) => Box::new(ToggleDateColumn),
@@ -256,6 +258,7 @@ impl RepoCommand {
                 | RepoCommand::AddRemote
                 | RepoCommand::AddSubmodule
                 | RepoCommand::Terminal
+                | RepoCommand::Journal
                 | RepoCommand::RefsPanel
                 | RepoCommand::Column(_)
                 | RepoCommand::ShowAllRefs
@@ -370,6 +373,7 @@ impl RepoView {
             RepoCommand::Folders,
             RepoCommand::ApplyPatch,
             RepoCommand::Terminal,
+            RepoCommand::Journal,
             RepoCommand::RefsPanel,
             RepoCommand::Column(Column::Author),
             RepoCommand::Column(Column::Date),
@@ -523,6 +527,7 @@ impl RepoView {
             RepoCommand::Folders => t!("folders.menu", locale = language),
             RepoCommand::ApplyPatch => t!("patch.apply.menu", locale = language),
             RepoCommand::Terminal => t!("terminal.menu", locale = language),
+            RepoCommand::Journal => t!("journal.title", locale = language),
             RepoCommand::RefsPanel => t!("palette.refs_panel", locale = language),
             RepoCommand::Column(Column::Author) => t!("menu.view.author_column", locale = language),
             RepoCommand::Column(Column::Date) => t!("menu.view.date_column", locale = language),
@@ -665,6 +670,7 @@ impl RepoView {
             RepoCommand::Folders => self.ask_folders(cx),
             RepoCommand::ApplyPatch => self.ask_patch(window, cx),
             RepoCommand::Terminal => self.toggle_terminal(window, cx),
+            RepoCommand::Journal => self.toggle_journal(cx),
             RepoCommand::RefsPanel => self.toggle_refs_panel(cx),
             RepoCommand::Column(column) => self.toggle_column(*column, cx),
             RepoCommand::ShowAllRefs => self.show_all_refs(cx),

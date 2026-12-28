@@ -10,6 +10,7 @@ use fluxio_git::actions::{
 };
 use fluxio_git::ask::Work;
 use fluxio_git::hook_run::{FailedHook, HookRun, HookTrouble, RunningHook};
+use fluxio_git::journal::Journal;
 use fluxio_git::large_files::LargeFile;
 use fluxio_git::reset::Kept;
 use gpui_kit::component::ActiveTheme;
@@ -20,6 +21,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::action_names::action_name;
 use super::ask_card::{self, AskCard, Asks, asker, reason};
 use super::branch_picks::{self, DeletePrompt};
 use super::commit_form::CommitPush;
@@ -56,6 +58,7 @@ use super::zoomed;
 use crate::git_choice::ready_git;
 use crate::i18n::{edit_menu, explain_git_problem};
 use crate::keeping::forget_logins;
+use crate::model::git_journal::ActionEnd;
 use crate::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
 use crate::settings::Draft;
 
@@ -842,6 +845,8 @@ impl RepoView {
         // The quick actions have nothing to ask.
         let asker = asker(cx).filter(|_| !action.is_index_only());
         let purpose = self.purpose(&action);
+        let journal = Journal::default();
+        let noted = journal.clone();
         self._action = Some(cx.spawn(async move |this, cx| {
             let result = match git.await {
                 Some((program, env)) => {
@@ -850,6 +855,7 @@ impl RepoView {
                         Work::<_>::start(asker, &program.path.clone(), env, move |env, _| {
                             let (program, root) = (program.path.clone(), root.clone());
                             let mut git = Git { program, env, root };
+                            git.env.journal = Some(noted.clone());
                             match &way {
                                 Way::Usual => {}
                                 Way::OtherLogin(refused) => git = git.forget_login(refused),
@@ -878,6 +884,16 @@ impl RepoView {
                 let late_hook = view.late_hook.take();
                 view.network = None;
                 let gave_up = std::mem::take(&mut view.gave_up);
+                let is_stopped = |failure: &GitFailure| {
+                    let is_silent = failure.message.is_empty() && failure.problem.is_none();
+                    gave_up && !failure.done || cancelled.load(Ordering::Relaxed) && is_silent
+                };
+                let end = match &result {
+                    Ok(_) => ActionEnd::Done,
+                    Err(Some(failure)) if is_stopped(failure) => ActionEnd::Stopped,
+                    Err(_) => ActionEnd::Failed,
+                };
+                let journal = view.note_commands(action_name(&asked), end, journal.take());
                 view.read_files_now(cx);
                 if result.is_ok() && news.is_some() {
                     view.news = news;
@@ -1103,6 +1119,7 @@ impl RepoView {
                             said,
                             again,
                             details: false,
+                            journal,
                         };
                         view.notify_failure(title, failure, cx);
                     }

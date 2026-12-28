@@ -1,6 +1,7 @@
 //! GPUI views; they only display the model and wire user input.
 
 pub mod about_window;
+mod action_names;
 pub mod actions;
 mod after_checkout;
 pub mod app_menu;
@@ -60,6 +61,7 @@ mod ignoring;
 pub mod image_diff;
 mod incomplete;
 pub mod init_form;
+pub mod journal_panel;
 mod lfs_prompts;
 pub mod line_staging;
 pub mod logo;
