@@ -7,8 +7,9 @@ a minor version brings new features, and a patch version only fixes.
 
 ### Added
 
-- Check out any commit with a double click: on a branch that is on it, on a new one, or on none just to look. The
-  toolbar leads back to the branch you left, after listing the commits that no branch keeps.
+- Check out any commit: double-click it, or right-click it, then choose a branch that is on it, a new branch, or no
+  branch just to look. On no branch, the graph marks the commit, and the toolbar leads back to the branch you left,
+  after listing the commits that no branch keeps.
 - Fluxio can fetch by itself, every 5, 10, 30 or 60 minutes, for the repository on screen. It is off until you
   choose it, in *Settings › Git* or at the first launch, and the menu of Pull turns it off for one repository.
 - A *Git journal* tab beside the terminals: the commands that Fluxio runs, what git answered, and how long they
@@ -20,6 +21,7 @@ a minor version brings new features, and a patch version only fixes.
 
 - In the left panel, sections and folders are easier to tell apart, with one color for each section.
 - A refused checkout of a commit names the files in its way.
+- The bubble of a label in the graph lists every branch and tag on the commit.
 
 ### Security
 
