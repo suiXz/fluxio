@@ -79,12 +79,14 @@ from source, and what to do when something goes wrong.
 
 ## What it does
 
-- **See your history**: a graph with colored lanes, search by message, content or file, blame, file history.
+- **See your history**: a graph with colored lanes, search by message, content or file, blame, file history,
+  and the checkout of any commit.
 - **Commit with care**: stage files, hunks or single lines, sign, amend, commit and push in one go.
 - **Move branches around**: drag one onto another to merge or rebase, cherry-pick, revert, worktrees, GitFlow.
 - **Rewrite with confidence**: an interactive rebase you order by dragging, with *Undo*.
 - **Solve conflicts**: your work, the result and what comes in, side by side, and a wand for the simple ones.
-- **Stay in one window**: tabs, a terminal, a file editor, and a command palette (⌘P or Ctrl+P).
+- **Stay in one window**: tabs, a terminal, a file editor, a journal of the git commands, and a command palette
+  (⌘P or Ctrl+P).
 
 <p align="center">
   <img src="docs/images/rebase.webp" width="100%" alt="The plan of an interactive rebase, in Lagon: six commits to reorder by dragging, one of them set to fixup">

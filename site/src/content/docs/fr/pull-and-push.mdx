@@ -20,6 +20,18 @@ sont à côté de chaque branche, dans le panneau de gauche.
 
 **Fetch de tous les remotes**, dans le même menu, regarde seulement ce qui est nouveau.
 
+## Le fetch automatique
+
+<New in="1.2" />
+
+Fluxio peut chercher les nouveaux commits toutes les 5, 10, 30 ou 60 minutes. Choisis-le dans **Réglages › Git**, à
+**Fetch automatique**. La barre du haut dit ensuite de quand date le dernier fetch.
+
+- Seul le dépôt affiché est concerné, quand Fluxio est devant. Tes fichiers et tes branches ne bougent pas.
+- Pour laisser un dépôt de côté, ouvre la flèche à côté de **Pull** et décoche **Fetch automatique sur ce dépôt**.
+- Si le serveur demande un mot de passe ou refuse, il se met en pause, et un bouton jaune dit pourquoi. Un fetch réussi de ta
+  part le relance.
+
 ## Push
 
 **Push** envoie tes commits. Le premier push d’une branche la crée sur le serveur.

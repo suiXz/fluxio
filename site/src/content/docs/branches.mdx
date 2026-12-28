@@ -33,6 +33,25 @@ there instead of failing.
 
 </Steps>
 
+## Go to any commit
+
+<New in="1.2" />
+
+Double click on a commit, or right click on it, then **Checkout This Commit…** Your files become what they were at that
+commit.
+
+![The window that goes to a commit, with a field to name a new branch and the button Just Look](../../assets/shots/en/checkout-commit.webp)
+
+- **Just Look** leaves you on no branch. The graph marks the place with **HEAD**.
+- **Create a Branch Here** starts a branch, to make commits from there.
+- When a branch is already on this commit, a button takes you to it.
+
+To return, click on **Back to main** in the top bar, with the name of the branch you left. If you made commits that no
+branch holds, Fluxio lists them first.
+
+Your changes in progress follow you. If one of them is in the way, nothing moves and Fluxio names the files: commit or
+[stash](/fluxio/stash/) them first.
+
 ## Start from a remote branch
 
 <New in="1.0" />

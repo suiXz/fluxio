@@ -20,6 +20,18 @@ branch in the left panel.
 
 **Fetch All Remotes**, in the same menu, only looks at what is new.
 
+## Fetch by itself
+
+<New in="1.2" />
+
+Fluxio can look for new commits every 5, 10, 30 or 60 minutes. Choose it in **Settings › Git**, under **Automatic fetch**.
+The top bar then says how long ago the last fetch was.
+
+- Only the repository on screen is fetched, while Fluxio is in front. Your files and your branches do not move.
+- To leave a repository out, open the arrow beside **Pull** and untick **Automatic Fetch in This Repository**.
+- If the server asks for a password or refuses, it pauses, and a yellow button says why. A fetch of yours that succeeds
+  starts it again.
+
 ## Push
 
 **Push** sends your commits. The first push of a branch creates it on the server.
