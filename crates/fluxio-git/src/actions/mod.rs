@@ -393,7 +393,7 @@ pub enum GitAction {
         name: String,
         object: CommitId,
     },
-    /// Checks out the commit of a tag, on no branch.
+    /// Checks out a commit on no branch; `tag` is how it is shown, a tag or a short id.
     Detach {
         tag: String,
         at: CommitId,

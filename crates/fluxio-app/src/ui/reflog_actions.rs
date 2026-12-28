@@ -71,6 +71,8 @@ pub(super) fn entry_menu(
     };
     // The branch is put back from its own entry, named after the reflog.
     let mut picks = state.pick_entries(&id);
+    // So is the checkout, which the reflog asks in its own way.
+    picks.retain(|entry| !matches!(entry.pick, Pick::Checkout(_)));
     let back = picks
         .iter()
         .position(|entry| matches!(entry.pick, Pick::ResetHere(_) | Pick::EraseChanges(_)));

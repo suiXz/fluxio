@@ -71,6 +71,7 @@ mod movable;
 pub mod notifications;
 mod on_demand;
 mod open_branch;
+mod open_commit;
 pub mod operation_banner;
 mod outside;
 mod patch_apply;

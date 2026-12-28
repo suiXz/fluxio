@@ -697,3 +697,31 @@ fn edit_and_add(demo: &Path) {
     std::fs::write(demo.join("README.md"), "changed\n").unwrap();
     std::fs::write(demo.join("new.txt"), "new\n").unwrap();
 }
+
+/// The checkout of the commit before the last one of main, on no branch.
+fn detach(demo: &Path) -> GitAction {
+    let at = CommitId::new(git(demo, &["rev-parse", "main~1"]));
+    GitAction::Detach {
+        tag: at.short().into(),
+        at,
+    }
+}
+
+#[test]
+fn a_commit_refused_for_the_changes_in_its_way_names_them() {
+    let (_dir, demo, user) = demo();
+    std::fs::write(demo.join("NOTES.md"), "mine\n").unwrap();
+    let failure = user.run(&detach(&demo)).unwrap_err();
+    assert_eq!(failure.files, ["NOTES.md"]);
+    assert!(!failure.done);
+    assert_eq!(current(&demo), "main");
+}
+
+#[test]
+fn a_hook_that_fails_after_the_checkout_of_a_commit_is_told_apart() {
+    let (_dir, demo, user) = demo();
+    add_hook(&demo, "post-checkout", "echo no php here >&2; exit 1");
+    let failure = user.run(&detach(&demo)).unwrap_err();
+    assert!(failure.done, "{failure:?}");
+    assert_eq!(current(&demo), "");
+}

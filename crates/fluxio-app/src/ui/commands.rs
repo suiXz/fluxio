@@ -708,6 +708,7 @@ fn pick_name(pick: &Pick, head: &str, language: &str) -> String {
         Pick::Advance(_) => t!("branch.twin.advance", locale = language, name = head),
         Pick::EraseChanges(_) => t!("reset.stays_menu", locale = language),
         Pick::Uncommit(_) => t!("uncommit.menu", locale = language),
+        Pick::Checkout(_) => t!("commit.checkout.menu", locale = language),
         Pick::Merge {
             name: Some(name), ..
         } => t!("merge.menu", locale = language, name = name, head = head),

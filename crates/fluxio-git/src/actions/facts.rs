@@ -384,7 +384,7 @@ impl GitAction {
             GitAction::DeleteTag { name, object } => Facts::named([name])
                 .ids([object])
                 .seen(Seen::Tag(name, object)),
-            GitAction::Detach { tag, at } => Facts::named([tag]).ids([at]),
+            GitAction::Detach { tag, at } => Facts::named([tag]).ids([at]).checks_out(tag),
             GitAction::PushTag { name, remote } | GitAction::DeleteRemoteTag { name, remote } => {
                 Facts::named([name, remote]).sends()
             }

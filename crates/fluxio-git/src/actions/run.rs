@@ -363,7 +363,10 @@ impl Git {
             }
         }
         if let Some(branch) = action.checks_out() {
-            failure.done = self.is_on(branch);
+            failure.done = match action {
+                GitAction::Detach { at, .. } => self.is_at(at),
+                _ => self.is_on(branch),
+            };
             if failure.done {
                 failure.files.clear();
             }
@@ -427,6 +430,12 @@ impl Git {
 
     pub(crate) fn is_on(&self, branch: &str) -> bool {
         self.read(&["symbolic-ref", "HEAD"]) == Some(format!("refs/heads/{branch}"))
+    }
+
+    /// Whether HEAD is on this commit and on no branch.
+    fn is_at(&self, commit: &CommitId) -> bool {
+        self.read(&["symbolic-ref", "--quiet", "HEAD"]).is_none()
+            && self.read(&["rev-parse", "HEAD"]).as_deref() == Some(commit.as_str())
     }
 
     fn stash_number(&self, stash: &CommitId) -> Option<usize> {

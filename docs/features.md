@@ -58,6 +58,8 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
 
 - Double click to check out a branch. Create, rename, or delete one, or several at once, after seeing the
   commits that only they keep.
+- Double click on any commit to check it out: on a branch that is there, on a new one, or on none just to
+  look. The graph then marks HEAD, and the toolbar leads back to your branch.
 - Drag a branch onto another one to merge, rebase or push. Fluxio says first whether to expect a conflict.
 - Put the current branch back on any commit, as with `git reset --soft`, `--mixed`, `--keep` or `--hard`,
   which lists the files it erases.

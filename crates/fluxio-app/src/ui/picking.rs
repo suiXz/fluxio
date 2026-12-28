@@ -20,6 +20,8 @@ pub enum Pick {
     Revert(CommitId),
     /// Takes back the commit of HEAD, whose changes stay staged.
     Uncommit(CommitId),
+    /// Goes on this commit, on a branch or on none.
+    Checkout(CommitId),
     /// Puts the current branch on this commit.
     ResetHere(CommitId),
     /// Moves the current branch forward to this commit, which comes after it.
@@ -125,6 +127,7 @@ impl RepoView {
             },
         ];
         entries.extend(self.uncommit_entry(id));
+        entries.push(self.checkout_entry(id));
         entries.push(self.reset_entry(id));
         entries.extend(merges);
         entries.push(self.rebase_entry(id));
@@ -179,6 +182,7 @@ impl RepoView {
         match pick {
             Pick::Rebase(base) => return self.open_plan(base, window, cx),
             Pick::Uncommit(id) => return self.uncommit(id, window, cx),
+            Pick::Checkout(id) => return self.ask_checkout(id, window, cx),
             Pick::ResetHere(id) | Pick::EraseChanges(id) => {
                 let shown = id.short().to_owned();
                 return self.ask_reset(id, shown, ResetMode::Soft, window, cx);
@@ -223,6 +227,7 @@ impl RepoView {
             ),
             Pick::Merge { commit, name } => self.merge(commit, name, window, cx),
             Pick::Uncommit(_)
+            | Pick::Checkout(_)
             | Pick::ResetHere(_)
             | Pick::Advance(_)
             | Pick::EraseChanges(_)
@@ -243,6 +248,7 @@ impl RepoView {
             Pick::Revert(_) | Pick::RevertAll(_) => t!("pick.revert_failed"),
             Pick::Merge { .. } => t!("merge.failed"),
             Pick::Uncommit(_)
+            | Pick::Checkout(_)
             | Pick::ResetHere(_)
             | Pick::Advance(_)
             | Pick::EraseChanges(_)

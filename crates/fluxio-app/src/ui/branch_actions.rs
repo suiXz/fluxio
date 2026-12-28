@@ -38,6 +38,7 @@ use super::marks::Mark;
 use super::movable::{handle, movable};
 use super::notifications::{Again, Failure};
 use super::open_branch::{Twins, twins_buttons, twins_text};
+use super::open_commit::{Landing, landing_branches, landing_text, look_button};
 use super::patch_apply::{ApplyPrompt, apply_card};
 use super::patch_export::{ExportPrompt, export_card};
 use super::push_actions::{DestinationPrompt, PushToPrompt, destination_card, push_to_card};
@@ -150,7 +151,20 @@ impl NamePrompt {
 
     fn twins(&self) -> Option<&Twins> {
         match &self.purpose {
-            Purpose::Create { twins, .. } => twins.as_ref(),
+            Purpose::Create {
+                asked: Asked::Twins(twins),
+                ..
+            } => Some(twins),
+            _ => None,
+        }
+    }
+
+    pub(super) fn landing(&self) -> Option<&Landing> {
+        match &self.purpose {
+            Purpose::Create {
+                asked: Asked::Commit(landing),
+                ..
+            } => Some(landing),
             _ => None,
         }
     }
@@ -161,8 +175,7 @@ enum Purpose {
     Create {
         at: CommitId,
         switch: bool,
-        /// The branches of the same name this question came from.
-        twins: Option<Twins>,
+        asked: Asked,
     },
     Rename {
         from: String,
@@ -180,6 +193,17 @@ enum Purpose {
         count: usize,
         mode: MergeMode,
     },
+}
+
+/// Where the question of a new branch came from: it offers other answers there.
+#[derive(Clone)]
+enum Asked {
+    /// The entry of a menu, which offers nothing else.
+    Menu,
+    /// The branches of the same name.
+    Twins(Twins),
+    /// The checkout of a commit.
+    Commit(Landing),
 }
 
 /// What git gave when an action went well.
@@ -392,7 +416,22 @@ impl RepoView {
         let purpose = Purpose::Create {
             at,
             switch: true,
-            twins: None,
+            asked: Asked::Menu,
+        };
+        self.ask_name(purpose, "", window, cx);
+    }
+
+    /// Asks how to go on a commit: on a branch that is there, on a new one, or on none.
+    pub(super) fn ask_landing(
+        &mut self,
+        landing: Landing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let purpose = Purpose::Create {
+            at: landing.at.clone(),
+            switch: true,
+            asked: Asked::Commit(landing),
         };
         self.ask_name(purpose, "", window, cx);
     }
@@ -402,7 +441,7 @@ impl RepoView {
         let purpose = Purpose::Create {
             at: twins.there.target.clone(),
             switch: true,
-            twins: Some(twins),
+            asked: Asked::Twins(twins),
         };
         self.ask_name(purpose, "", window, cx);
     }
@@ -425,9 +464,10 @@ impl RepoView {
                 Purpose::Stash(files) if !files.names.is_empty() => {
                     input.placeholder(t!("stash.files.name"))
                 }
-                Purpose::Create { twins: Some(_), .. } => {
-                    input.placeholder(t!("branch.twin.new_name"))
-                }
+                Purpose::Create {
+                    asked: Asked::Twins(_) | Asked::Commit(_),
+                    ..
+                } => input.placeholder(t!("branch.twin.new_name")),
                 _ => input,
             }
         });
@@ -606,6 +646,10 @@ impl RepoView {
                 if name.is_empty() || self.name_error(&name, &prompt.purpose).is_some() {
                     return None;
                 }
+                // Git checks out nothing in the middle of a merge or a rebase.
+                if prompt.landing().is_some() && self.operation().is_some() {
+                    return None;
+                }
                 match prompt.purpose.clone() {
                     Purpose::Create { at, switch, .. } => Some(GitAction::Create {
                         branch: name,
@@ -638,6 +682,20 @@ impl RepoView {
         true
     }
 
+    /// Without a name, Enter checks out the branch that is on the commit.
+    fn land_unnamed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(Prompt::Name(prompt)) = &self.prompt else {
+            return false;
+        };
+        let is_empty = prompt.input.read(cx).value().trim().is_empty();
+        let landing = prompt.landing().filter(|_| is_empty);
+        let Some(branch) = landing.and_then(|landing| landing.branches.first().cloned()) else {
+            return false;
+        };
+        self.land_on(&branch, window, cx);
+        true
+    }
+
     pub fn confirm_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.prompt, Some(Prompt::Unsaved(_))) {
             return self.answer_unsaved(true, window, cx);
@@ -646,6 +704,7 @@ impl RepoView {
             return self.stop_command(window, cx);
         }
         if self.advance_unnamed(window, cx)
+            || self.land_unnamed(window, cx)
             || self.confirm_tracking(window, cx)
             || self.confirm_template(cx)
             || self.save_patch(cx)
@@ -1318,7 +1377,7 @@ pub(super) fn render_prompt(
     }
     let width = match prompt {
         Prompt::Confirm(confirm) if confirm.other.is_some() => WIDE_CARD,
-        Prompt::Name(prompt) if prompt.twins().is_some() => WIDE_CARD,
+        Prompt::Name(prompt) if prompt.twins().is_some() || prompt.landing().is_some() => WIDE_CARD,
         Prompt::Discarded(_) | Prompt::HookOutput(_) | Prompt::Finish(_) | Prompt::Unsaved(_) => {
             WIDE_CARD
         }
@@ -1615,9 +1674,18 @@ fn name_card(
     let ready = view.prompted_action(cx).is_some();
     let (heading, confirm) = match &prompt.purpose {
         Purpose::Create {
-            twins: Some(twins), ..
+            asked: Asked::Twins(twins),
+            ..
         } => (
             t!("branch.twin.title", name = twins.here.name),
+            t!("branch.twin.create"),
+        ),
+        Purpose::Create {
+            at,
+            asked: Asked::Commit(_),
+            ..
+        } => (
+            t!("reflog.checkout_title", sha = at.short()),
             t!("branch.twin.create"),
         ),
         Purpose::Create { at, .. } => (
@@ -1646,8 +1714,12 @@ fn name_card(
     };
     let danger = cx.theme().danger;
     let twins = prompt.twins();
+    let landing = prompt.landing();
+    let has_name = !name.is_empty();
     card.child(title(heading))
         .children(twins.map(twins_text))
+        .children(landing.map(|landing| landing_text(view, landing, cx)))
+        .children(landing.and_then(|landing| landing_branches(view, landing, has_name, cx)))
         .child(match prompt.squash() {
             Some(squash) => squash.fields().into_any_element(),
             None => Input::new(&prompt.input)
@@ -1689,6 +1761,7 @@ fn name_card(
             )]
             .into_iter()
             .chain(twins.map_or(Vec::new(), |twins| twins_buttons(view, twins, ready, cx)))
+            .chain(landing.and_then(|landing| look_button(view, landing, cx)))
             .chain([button(
                 "prompt-confirm",
                 confirm,
@@ -1802,9 +1875,13 @@ fn merge_choice(prompt: &NamePrompt, cx: &mut Context<RepoView>) -> Option<impl 
 
 /// Whether to check out the new branch at once.
 fn switch_choice(prompt: &NamePrompt, cx: &mut Context<RepoView>) -> Option<impl IntoElement> {
+    // The checkout of a commit is what is asked: there is nothing to choose.
     let Purpose::Create { switch, .. } = prompt.purpose else {
         return None;
     };
+    if prompt.landing().is_some() {
+        return None;
+    }
     let mark = Mark::tick(switch);
     let text = t!("branch.create.switch");
     Some(

@@ -36,7 +36,9 @@ pub use message_template::{MessageTemplate, TemplateScope, UsedTemplate};
 pub use operation::{Operation, OperationKind, Series, Stop};
 pub use reader::{ReadError, RepositoryReader};
 pub use rebase::{PlanProblem, PlanSummary, RebaseAction, RebasePlan, RebaseStep};
-pub use reflog::{GroupKind, ReflogAction, ReflogEntry, ReflogRow, group as group_reflog};
+pub use reflog::{
+    GroupKind, ReflogAction, ReflogEntry, ReflogRow, group as group_reflog, last_branch,
+};
 pub use refs::{
     Annotation, GitRef, Head, PushTarget, RefKind, Remote, TagInfo, Tracking, Upstream,
 };
