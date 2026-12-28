@@ -29,7 +29,9 @@ use super::theme::{lane_hsla, muted_on, selection, skin};
 use super::worktree_actions::WorktreeSource;
 use super::{roomy, scrolling, working, zoomed};
 use crate::model::column_widths::{ColumnWidths, SizedColumn};
-use crate::model::format::{display_summary, initials, now_seconds, relative_date, tag_summary};
+use crate::model::format::{
+    display_summary, initials, label_line, now_seconds, relative_date, tag_summary,
+};
 use crate::model::graph_column::GraphColumn;
 use crate::model::skin::LabelStyle;
 use crate::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
@@ -54,6 +56,8 @@ const MESSAGE_INSET: f32 = 10.0;
 const LIST_INSET: f32 = 6.0;
 /// The text of the commits while a branch is dragged.
 const DRAG_TEXT: f32 = 0.35;
+/// Names in the bubble of a label; the others are counted.
+const MAX_NAMES: usize = 20;
 const LABEL_HEIGHT: f32 = 20.0;
 const LABEL_TEXT: f32 = 12.0;
 /// Space above and below the band of a row.
@@ -676,8 +680,8 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                     lane,
                     view,
                     cx,
-                    tag_label(snapshot, &snapshot.labels[row]),
-                    busy_label(view, &snapshot.labels[row]),
+                    tag_label(snapshot, names_of(&snapshot.labels[row])),
+                    busy_label(view, names_of(&snapshot.labels[row])),
                 )),
         )
         .child({
@@ -758,8 +762,23 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         .into_any_element()
 }
 
-/// First ref of the row, then "+N" for the others, linked to the node by a thin line.
-/// A double click on it opens that first branch.
+/// The branches and tags of a row: HEAD gives its place to them, and stays alone without any.
+fn names_of(labels: &[RefLabel]) -> &[RefLabel] {
+    match labels {
+        [head, names @ ..] if head.kind == LabelKind::Head && !names.is_empty() => names,
+        _ => labels,
+    }
+}
+
+/// Every label of a row, one on each line.
+fn names_tip(labels: &[RefLabel]) -> String {
+    let mut lines: Vec<String> = labels.iter().take(MAX_NAMES).map(label_line).collect();
+    if labels.len() > MAX_NAMES {
+        lines.push(format!("+{}", labels.len() - MAX_NAMES));
+    }
+    lines.join("\n")
+}
+
 /// The first label of a row, when it is a tag: what it is, its name and its commit.
 struct TagLabel {
     tip: String,
@@ -827,6 +846,8 @@ fn branch_tip(label: &RefLabel) -> Option<String> {
     ))
 }
 
+/// First ref of the row, then "+N" for the others, linked to the node by a thin line.
+/// A double click on it opens that first branch.
 fn refs_cell(
     row: usize,
     labels: &[RefLabel],
@@ -843,15 +864,18 @@ fn refs_cell(
         .flex_none()
         .flex()
         .items_center();
-    let Some(first) = labels.first().cloned() else {
+    let names = names_of(labels);
+    let Some(first) = names.first().cloned() else {
         return cell.into_any_element();
     };
-    let text = match labels.len() {
-        1 => first.text.clone(),
-        n => format!("{} +{}", first.text, n - 1),
+    let first_name = first.text.clone();
+    let others = (names.len() > 1).then(|| format!("+{}", names.len() - 1));
+    let text = match &others {
+        None => first_name.clone(),
+        Some(others) => format!("{first_name} {others}"),
     };
     let is_head = matches!(
-        first.kind,
+        labels[0].kind,
         LabelKind::Head | LabelKind::Branch { head: true, .. }
     );
     let icon = |(id, icon): (&'static str, IconName)| {
@@ -876,10 +900,18 @@ fn refs_cell(
     let dot_room = if outlined { LABEL_DOT + 4. } else { 0. };
     let small = name_room - dot_room < LABEL_NAME;
     let tip = tag.as_ref().map(|tag| tag.tip.clone()).or(busy.clone());
-    let tip = tip.map(|tip| match small {
-        true => format!("{text}\n{tip}"),
-        false => tip,
-    });
+    let tip = match labels.len() {
+        1 => tip.map(|tip| match small {
+            true => format!("{text}\n{tip}"),
+            false => tip,
+        }),
+        // What is said of the first name only follows the list when it is the only one.
+        _ => {
+            let said = tip.filter(|_| names.len() == 1 || busy.is_some());
+            let lines = [Some(names_tip(labels)), said].into_iter().flatten();
+            Some(lines.collect::<Vec<_>>().join("\n"))
+        }
+    };
     let color = lane_hsla(lane, cx);
     let colors = LabelColors::of_lane(color, is_head, cx);
     let LabelColors { fill, ink, line } = colors;
@@ -947,7 +979,15 @@ fn refs_cell(
                                 .bg(color)
                         }))
                         .children(current.map(icon))
-                        .child(div().min_w_0().truncate().child(text))
+                        .child(div().min_w_0().truncate().child(first_name))
+                        // A long name is cut, the count never is.
+                        .children(others.map(|others| {
+                            div()
+                                .id(("label-others", row))
+                                .test_support()
+                                .flex_none()
+                                .child(others)
+                        }))
                         .children(places.into_iter().map(icon)),
                 })
                 .map(|label| match tag {

@@ -162,3 +162,21 @@ fn nodes_are_centered_on_their_line_however_many_lanes(cx: &mut TestAppContext) 
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn a_long_name_leaves_the_count_of_the_others(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let demo = make_demo(dir.path());
+    let long = "feature/a-very-long-name-that-no-column-has-the-room-to-show";
+    git(&demo, &["branch", long, "feature/report"]);
+    let reader = Arc::new(fluxio_git::GixRepository::open(&demo).unwrap());
+    let (handle, view) = open_repo(cx, reader, &demo, &dir.path().join("settings"));
+    let row = row_of(cx, &view, "Report polish");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let label = window.find(("ref-label", row)).bounds();
+        let others = window.find(("label-others", row)).bounds();
+        assert!(others.right() < label.right(), "{others:?} in {label:?}");
+    })
+    .unwrap();
+}

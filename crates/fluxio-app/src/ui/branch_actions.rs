@@ -38,7 +38,7 @@ use super::marks::Mark;
 use super::movable::{handle, movable};
 use super::notifications::{Again, Failure};
 use super::open_branch::{Twins, twins_buttons, twins_text};
-use super::open_commit::{Landing, landing_branches, landing_text, look_button};
+use super::open_commit::{Landing, branch_button, landing_choice, landing_text, look_button};
 use super::patch_apply::{ApplyPrompt, apply_card};
 use super::patch_export::{ExportPrompt, export_card};
 use super::push_actions::{DestinationPrompt, PushToPrompt, destination_card, push_to_card};
@@ -68,6 +68,8 @@ use crate::settings::Draft;
 const CARD_WIDTH: f32 = 440.0;
 /// Of a card with three buttons.
 const WIDE_CARD: f32 = 540.0;
+/// Of a card with four buttons.
+const WIDEST_CARD: f32 = 720.0;
 /// More commits than this are counted, not listed.
 const MAX_LISTED: usize = 20;
 /// An action shorter than this is not announced.
@@ -682,6 +684,25 @@ impl RepoView {
         true
     }
 
+    /// Which branch of the commit the question is about.
+    pub(super) fn choose_landing(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(Prompt::Name(prompt)) = &mut self.prompt
+            && let Purpose::Create {
+                asked: Asked::Commit(landing),
+                ..
+            } = &mut prompt.purpose
+        {
+            landing.choose(index);
+            prompt.focus(window, cx);
+            cx.notify();
+        }
+    }
+
     /// Without a name, Enter checks out the branch that is on the commit.
     fn land_unnamed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(Prompt::Name(prompt)) = &self.prompt else {
@@ -689,7 +710,7 @@ impl RepoView {
         };
         let is_empty = prompt.input.read(cx).value().trim().is_empty();
         let landing = prompt.landing().filter(|_| is_empty);
-        let Some(branch) = landing.and_then(|landing| landing.branches.first().cloned()) else {
+        let Some(branch) = landing.and_then(|landing| landing.branch().cloned()) else {
             return false;
         };
         self.land_on(&branch, window, cx);
@@ -1377,6 +1398,7 @@ pub(super) fn render_prompt(
     }
     let width = match prompt {
         Prompt::Confirm(confirm) if confirm.other.is_some() => WIDE_CARD,
+        Prompt::Name(prompt) if prompt.landing().is_some_and(Landing::has_branches) => WIDEST_CARD,
         Prompt::Name(prompt) if prompt.twins().is_some() || prompt.landing().is_some() => WIDE_CARD,
         Prompt::Discarded(_) | Prompt::HookOutput(_) | Prompt::Finish(_) | Prompt::Unsaved(_) => {
             WIDE_CARD
@@ -1654,7 +1676,7 @@ pub(super) fn button_with<V: 'static>(
             button.flex().items_center().gap_1()
         })
         .children(sign)
-        .child(text)
+        .child(div().min_w_0().truncate().child(text))
         .into_any_element()
 }
 
@@ -1719,7 +1741,7 @@ fn name_card(
     card.child(title(heading))
         .children(twins.map(twins_text))
         .children(landing.map(|landing| landing_text(view, landing, cx)))
-        .children(landing.and_then(|landing| landing_branches(view, landing, has_name, cx)))
+        .children(landing.and_then(|landing| landing_choice(landing, cx)))
         .child(match prompt.squash() {
             Some(squash) => squash.fields().into_any_element(),
             None => Input::new(&prompt.input)
@@ -1768,7 +1790,8 @@ fn name_card(
                 if ready { Look::Main } else { Look::Off },
                 cx,
                 |view, window, cx| view.confirm_prompt(window, cx),
-            )]),
+            )])
+            .chain(landing.and_then(|landing| branch_button(view, landing, has_name, cx))),
         ))
 }
 
