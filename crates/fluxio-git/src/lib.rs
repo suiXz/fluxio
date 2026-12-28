@@ -225,7 +225,11 @@ impl RepositoryReader for GixRepository {
     }
 
     fn commits(&self) -> Result<Vec<Commit>, ReadError> {
-        walk::commits(&self.local())
+        walk::commits(&self.local(), Vec::new())
+    }
+
+    fn commits_knowing(&self, known: Vec<Commit>) -> Result<Vec<Commit>, ReadError> {
+        walk::commits(&self.local(), known)
     }
 
     fn is_shallow(&self) -> bool {

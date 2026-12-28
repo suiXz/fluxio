@@ -128,14 +128,21 @@ pub struct BranchLine {
 
 impl RepoSnapshot {
     pub fn load(reader: &dyn RepositoryReader) -> Result<Self, ReadError> {
-        Self::load_shaped(reader, &Shape::default())
+        Self::load_shaped(reader, &Shape::default(), None)
     }
 
-    /// Reads the repository, laid out once, as asked.
-    pub fn load_shaped(reader: &dyn RepositoryReader, shape: &Shape) -> Result<Self, ReadError> {
+    /// Reads the repository, laid out once, as asked; the commits of `old` are not read again.
+    pub fn load_shaped(
+        reader: &dyn RepositoryReader,
+        shape: &Shape,
+        old: Option<&Self>,
+    ) -> Result<Self, ReadError> {
         let head = reader.head()?;
         let refs = reader.refs()?;
-        let commits = order_commits(reader.commits()?);
+        let commits = order_commits(match old {
+            Some(old) => reader.commits_knowing(old.whole_commits())?,
+            None => reader.commits()?,
+        });
         // Settings that cannot be read only hide how far the remotes are.
         let tracking = reader.tracking().unwrap_or_default();
         let branches = Arc::new(branch_states(tracking, &refs, &head, &commits));
@@ -617,6 +624,15 @@ impl RepoSnapshot {
             .collect();
         tags.sort_by(|a, b| newest_first(&a.name, &b.name));
         tags
+    }
+
+    /// The commits read with all their parents: every one but the stashes.
+    fn whole_commits(&self) -> Vec<Commit> {
+        let stashes = self.refs.iter().filter(|r| r.kind == RefKind::Stash);
+        let stashes: HashSet<&CommitId> = stashes.map(|r| &r.target).collect();
+        let commits = self.all_commits().iter();
+        let whole = commits.filter(|commit| !stashes.contains(&commit.id));
+        whole.cloned().collect()
     }
 
     /// Every commit read, the hidden branches' included.

@@ -329,7 +329,7 @@ fn a_graph_is_the_same_read_with_its_shape_or_given_it_later() {
         working: true,
         pinned: Some("refs/heads/feature/export".into()),
     };
-    let read = RepoSnapshot::load_shaped(&reader, &shape).unwrap();
+    let read = RepoSnapshot::load_shaped(&reader, &shape, None).unwrap();
     assert_eq!(read.hidden_count(), 3);
     assert!(read.has_working() && read.pinned() == shape.pinned.as_deref());
     assert_eq!(drawn(&read), drawn(&plain.shaped(&shape)));

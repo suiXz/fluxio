@@ -1,48 +1,58 @@
-use std::collections::HashSet;
+use std::collections::VecDeque;
 
 use fluxio_core::{Commit, ReadError};
+use gix::hashtable::{HashMap, HashSet};
 
 use crate::convert::{backend, commit_id, object_id, signature, text};
 use crate::refs::{refs, stashes};
 
 /// Every commit reachable from HEAD, branches, remotes and tags, plus stash commits (first parent only).
-pub fn commits(repo: &gix::Repository) -> Result<Vec<Commit>, ReadError> {
-    let mut tips: Vec<gix::ObjectId> = refs(repo)?
+///
+/// The ones of `known`, read before with all their parents, are not read again.
+pub fn commits(repo: &gix::Repository, known: Vec<Commit>) -> Result<Vec<Commit>, ReadError> {
+    let tips = refs(repo)?;
+    let tips = tips
         .iter()
         .filter(|r| r.kind != fluxio_core::RefKind::Stash)
-        .filter_map(|r| object_id(&r.target))
-        .collect();
-    if let Ok(head) = repo.head_id() {
-        tips.push(head.detach());
-    }
+        .filter_map(|r| object_id(&r.target));
+    let mut next: VecDeque<gix::ObjectId> = tips.collect();
+    next.extend(repo.head_id().ok().map(gix::Id::detach));
 
     let ends = ends(repo);
-    let mut commits = Vec::new();
-    let mut seen = HashSet::new();
-    let mut stash_bases = Vec::new();
+    // A commit without a parent may be where a shallow history stopped then.
+    let mut known: HashMap<gix::ObjectId, Commit> = known
+        .into_iter()
+        .filter(|commit| !commit.parents.is_empty())
+        .filter_map(|commit| Some((object_id(&commit.id)?, commit)))
+        .filter(|(id, _)| !ends.contains(id))
+        .collect();
+
+    let mut commits = Vec::with_capacity(known.len());
+    let mut listed = HashSet::default();
     for stash in stashes(repo)? {
         let Some(id) = object_id(&stash.target) else {
             continue;
         };
-        if seen.insert(id) {
+        if listed.insert(id) {
             let mut commit = read(repo, id, &ends)?;
             commit.parents.truncate(1);
-            if let Some(base) = commit.parents.first().and_then(object_id) {
-                stash_bases.push(base);
-            }
+            next.extend(commit.parents.first().and_then(object_id));
             commits.push(commit);
         }
     }
-    tips.extend(stash_bases);
-    if tips.is_empty() {
-        return Ok(commits);
-    }
 
-    for info in repo.rev_walk(tips).all().map_err(backend)? {
-        let info = info.map_err(backend)?;
-        let id = info.id().detach();
-        if seen.insert(id) {
-            commits.push(read(repo, id, &ends)?);
+    let mut seen = HashSet::default();
+    while let Some(id) = next.pop_front() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let commit = match known.remove(&id) {
+            Some(commit) => commit,
+            None => read(repo, id, &ends)?,
+        };
+        next.extend(commit.parents.iter().filter_map(object_id));
+        if listed.insert(id) {
+            commits.push(commit);
         }
     }
     Ok(commits)

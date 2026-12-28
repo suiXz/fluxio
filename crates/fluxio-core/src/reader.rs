@@ -108,6 +108,11 @@ pub trait RepositoryReader: Send + Sync {
     fn operation(&self) -> Result<Option<Operation>, ReadError>;
     /// Unordered; each commit once.
     fn commits(&self) -> Result<Vec<Commit>, ReadError>;
+    /// The same as `commits`, without reading again the ones of `known`: what it gave before, but
+    /// for the stashes, which it gives with a single parent.
+    fn commits_knowing(&self, _known: Vec<Commit>) -> Result<Vec<Commit>, ReadError> {
+        self.commits()
+    }
     /// Whether the start of the history was never received.
     fn is_shallow(&self) -> bool {
         false
