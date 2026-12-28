@@ -207,7 +207,11 @@ fn a_diff_carries_the_lines_hidden_around_its_hunks() {
 
 #[test]
 fn every_line_of_a_file_is_in_a_hunk_or_in_a_gap() {
-    let cases: [(&str, &str); 4] = [
+    // Long enough to be compared in the other way.
+    let long: String = (0..12_000).map(|i| format!("line {i}\n")).collect();
+    let changed = long.replace("7\n", "seven\n").replace("5\n", "");
+    let cases: [(&str, &str); 5] = [
+        (&long, &changed),
         ("a\nb\nc\nd\ne\nf\ng\nh\n", "a\nb\nc\nd\ne\nf\ng\nH"),
         (
             "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\n",

@@ -13,6 +13,8 @@ use crate::walk::read_commit;
 
 const CONTEXT_LINES: u32 = 3;
 const BINARY_PROBE_BYTES: usize = 8000;
+/// Lines of both versions together above which the time of a histogram diff can be felt.
+const MANY_LINES: usize = 20_000;
 
 /// One side of a change: a blob, or a submodule commit (git mode 160000).
 #[derive(Clone, Copy)]
@@ -476,7 +478,12 @@ pub(crate) fn is_binary(data: &[u8]) -> bool {
 }
 
 pub(crate) fn line_diff<T: AsRef<[u8]> + Eq + std::hash::Hash>(input: &InternedInput<T>) -> Diff {
-    let mut diff = Diff::compute(Algorithm::Histogram, input);
+    // The time of a histogram diff grows with the lines times the changes; git's own does not.
+    let algorithm = match input.before.len() + input.after.len() {
+        ..MANY_LINES => Algorithm::Histogram,
+        _ => Algorithm::Myers,
+    };
+    let mut diff = Diff::compute(algorithm, input);
     diff.postprocess_lines(input);
     diff
 }
