@@ -100,6 +100,16 @@ pub fn git(program: &Path, env: &TerminalEnv, folder: &Path) -> Command {
             .env("SSH_ASKPASS_REQUIRE", "force")
             .env(ask::VARIABLE, &asker.line);
     }
+    if env.quiet {
+        // The program chosen in `core.askPass` could open a window: this one comes before it.
+        let asker = env.asker.as_ref().map(|asker| asker.path.as_os_str());
+        command
+            .env("GCM_INTERACTIVE", "never")
+            .env("GIT_ASKPASS", asker.unwrap_or_default());
+        if asker.is_none() {
+            command.env("SSH_ASKPASS_REQUIRE", "never");
+        }
+    }
     command
 }
 
@@ -316,6 +326,7 @@ pub(crate) fn without_colors(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::programs::AskProgram;
 
     #[test]
     fn the_git_of_the_app_is_told_where_the_rest_of_it_is() {
@@ -330,6 +341,29 @@ mod tests {
         let expected = folder.join("libexec/git-core").into_os_string();
         assert_eq!(told(&folder.join("bin/git")), Some(expected));
         assert_eq!(told(Path::new("/usr/bin/git")), None);
+    }
+
+    #[test]
+    fn a_quiet_git_lets_no_other_program_ask() {
+        let asker = AskProgram {
+            path: "fluxio".into(),
+            line: "1:a".into(),
+        };
+        for (asker, git_asks, ssh_asks) in [(Some(asker), "fluxio", "force"), (None, "", "never")] {
+            let env = TerminalEnv {
+                asker,
+                quiet: true,
+                ..Default::default()
+            };
+            let command = git(Path::new("git"), &env, Path::new("."));
+            let told = |name: &str| {
+                let value = command.get_envs().find(|(key, _)| *key == name);
+                value.and_then(|(_, value)| value?.to_str())
+            };
+            assert_eq!(told("GCM_INTERACTIVE"), Some("never"));
+            assert_eq!(told("GIT_ASKPASS"), Some(git_asks));
+            assert_eq!(told("SSH_ASKPASS_REQUIRE"), Some(ssh_asks));
+        }
     }
 
     #[test]

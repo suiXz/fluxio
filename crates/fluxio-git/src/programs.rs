@@ -57,6 +57,8 @@ pub struct TerminalEnv {
     pub ssh_agent: Option<OsString>,
     /// Asks the user in place of the terminal; without it, what needs an answer fails.
     pub asker: Option<AskProgram>,
+    /// No program opens a window of its own to ask something.
+    pub quiet: bool,
     /// Git speaks English, for Fluxio to read what it says of a server.
     pub english: bool,
     /// Git asks for a login even when its helpers have one.

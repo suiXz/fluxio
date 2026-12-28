@@ -32,6 +32,7 @@ use super::actions::{
 };
 use super::after_checkout::AfterCheckout;
 use super::ask_card::AskCard;
+use super::auto_fetch::FetchClock;
 use super::branch_actions::{self, Prompt};
 use super::branch_drop::DropMenu;
 use super::branch_hover::BranchHover;
@@ -276,6 +277,7 @@ pub struct RepoView {
     pub(super) reflog: Option<ReflogPanel>,
     pub(super) terminal: TerminalPanel,
     pub(super) journal: JournalPanel,
+    pub(super) fetch_clock: FetchClock,
     pub(super) _reflog_load: Option<Task<()>>,
     pub(super) _reflog_commit_load: Option<Task<()>>,
     /// Reads what a branch put back would change.
@@ -386,7 +388,9 @@ impl RepoView {
         });
         // Some changes are only noticed here: Linux cannot watch every folder of a huge repository.
         let window_shown = cx.observe_window_activation(window, |view, window, cx| {
+            view.fetch_clock.is_window_active = window.is_window_active();
             if window.is_window_active() {
+                view.wake_auto_fetch(cx);
                 view.files_changed(cx);
                 view.read_hooks(cx);
                 view.read_profile(cx);
@@ -406,6 +410,7 @@ impl RepoView {
             column_widths: settings.column_widths,
             terminal: TerminalPanel::new(&settings),
             journal: JournalPanel::default(),
+            fetch_clock: FetchClock::new(window.is_window_active()),
             resizing: None,
             list_width: None,
             diff_layout: settings.diff_layout,
@@ -626,6 +631,8 @@ impl RepoView {
             self.focus_center(window, cx);
         }
         self.answer_first(window, cx);
+        self.fetch_clock.is_window_active = window.is_window_active();
+        self.wake_auto_fetch(cx);
         cx.notify();
     }
 
@@ -1385,6 +1392,9 @@ impl RepoView {
                 self.read_template(cx);
                 self.go_on_after_checkout(cx);
                 self.check_submodules(cx);
+                if is_first {
+                    self.wake_auto_fetch(cx);
+                }
                 if is_first || head_moved {
                     self.check_shared_hooks(cx);
                 }

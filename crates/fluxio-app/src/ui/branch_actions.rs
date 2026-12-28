@@ -23,6 +23,7 @@ use rust_i18n::t;
 
 use super::action_names::action_name;
 use super::ask_card::{self, AskCard, Asks, asker, reason};
+use super::auto_fetch;
 use super::branch_picks::{self, DeletePrompt};
 use super::commit_form::CommitPush;
 use super::discarding::{self, DiscardedPrompt};
@@ -99,6 +100,8 @@ pub enum Prompt {
     Folders(FoldersPrompt),
     Unsaved(UnsavedPrompt),
     Running(RunningPrompt),
+    /// The automatic fetch does not start any more, and why.
+    FetchPaused,
 }
 
 /// Asks before something that is hard to undo.
@@ -571,6 +574,7 @@ impl RepoView {
             Prompt::Discarded(_) | Prompt::HookOutput(_) => None,
             // It stops a command, not git.
             Prompt::Running(_) => None,
+            Prompt::FetchPaused => Some(GitAction::Fetch { remote: None }),
             Prompt::PushTo(prompt) => self.prompted_push(prompt, cx),
             Prompt::Upstream(prompt) => self.prompted_upstream(prompt),
             Prompt::Flow(prompt) => self.prompted_flow(prompt, cx),
@@ -848,7 +852,14 @@ impl RepoView {
         let purpose = self.purpose(&action);
         let journal = Journal::default();
         let noted = journal.clone();
+        let quiet = match action.is_index_only() {
+            true => None,
+            false => self.fetch_clock.give_way(),
+        };
         self._action = Some(cx.spawn(async move |this, cx| {
+            if let Some(quiet) = quiet {
+                quiet.await;
+            }
             let result = match git.await {
                 Some((program, env)) => {
                     let reason = reason(purpose, &program.path, &env, &root);
@@ -894,10 +905,15 @@ impl RepoView {
                     Err(Some(failure)) if is_stopped(failure) => ActionEnd::Stopped,
                     Err(_) => ActionEnd::Failed,
                 };
-                let journal = view.note_commands(action_name(&asked), end, journal.take());
+                let journal = view.note_commands(action_name(&asked), end, false, journal.take());
                 view.read_files_now(cx);
                 if result.is_ok() && news.is_some() {
                     view.news = news;
+                }
+                if result.is_ok()
+                    && matches!(asked, GitAction::Fetch { .. } | GitAction::Pull { .. })
+                {
+                    view.fetch_clock.resume();
                 }
                 if result.is_err() {
                     view.commit_push = None;
@@ -1295,6 +1311,7 @@ pub(super) fn render_prompt(
             | Prompt::Folders(_)
             | Prompt::Unsaved(_)
             | Prompt::Running(_)
+            | Prompt::FetchPaused
     ) || matches!(prompt, Prompt::Finish(prompt) if !prompt.is_typed());
     if needs_keyboard && !view.is_asking() && !view.prompt_focus.is_focused(window) {
         view.prompt_focus.focus(window, cx);
@@ -1386,6 +1403,7 @@ pub(super) fn render_prompt(
         Prompt::Folders(prompt) => folders_card(view, prompt, card, cx).into_any_element(),
         Prompt::Unsaved(prompt) => unsaved_card(prompt, card, cx).into_any_element(),
         Prompt::Running(_) => running_card(card, cx).into_any_element(),
+        Prompt::FetchPaused => auto_fetch::paused_card(view, card, cx),
         Prompt::HookOutput(output) => hook_cards::output_card(output, card, cx),
         Prompt::Patterns(prompt) => patterns_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card

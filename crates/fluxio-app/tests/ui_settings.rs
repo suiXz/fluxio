@@ -179,7 +179,12 @@ fn the_choices_about_git_are_saved(cx: &mut TestAppContext) {
 
     click(cx, settings, "settings-submodules");
     click(cx, settings, "settings-worktree");
+    let off = label(cx, settings, ("auto-fetch", 0usize));
+    assert_eq!(off.as_deref(), Some("Off ✓"));
+    click(cx, settings, ("auto-fetch", 4usize));
     let kept = saved(dir.path());
+    assert_eq!(kept.auto_fetch.minutes(), Some(60));
+    assert!(kept.auto_fetch_told);
     assert!(kept.update_submodules_automatically);
     assert!(kept.worktrees_stay_closed);
     let submodules = label(cx, settings, "settings-submodules");

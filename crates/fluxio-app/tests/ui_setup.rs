@@ -10,7 +10,7 @@ use fluxio_app::command_line::{CommandLine, Installed};
 use fluxio_app::git_choice::{GitSearch, current_git};
 use fluxio_app::host::desktop_menu::DesktopMenu;
 use fluxio_app::i18n::{apply_language, current_language};
-use fluxio_app::settings::{Appearance, Language, Settings, SettingsDir, SkinName};
+use fluxio_app::settings::{Appearance, AutoFetch, Language, Settings, SettingsDir, SkinName};
 #[cfg(unix)]
 use fluxio_app::ui::command_window::PROFILE_LINE;
 use fluxio_app::ui::connections::SshFolder;
@@ -254,6 +254,11 @@ fn the_first_launch_goes_through_five_steps(cx: &mut TestAppContext) {
     fixture.click(cx, ("setup-git", 1usize));
     assert!(chosen(&fixture, cx, 1));
 
+    let every = |every: AutoFetch| ("auto-fetch", every as usize);
+    let ten = fixture.label(cx, every(AutoFetch::Ten));
+    assert_eq!(ten.as_deref(), Some("10 min ✓"));
+    fixture.click(cx, every(AutoFetch::Thirty));
+
     fixture.click(cx, "setup-next");
     assert_eq!(fixture.step(cx), "Étape 4 sur 5");
     assert!(fixture.label(cx, "settings-editor").is_some());
@@ -269,6 +274,7 @@ fn the_first_launch_goes_through_five_steps(cx: &mut TestAppContext) {
     assert!(settings.welcomed);
     assert_eq!(settings.language, Language::Fr);
     assert_eq!(settings.git, Some(APPLE.into()));
+    assert_eq!(settings.auto_fetch, AutoFetch::Thirty);
     assert_eq!(config(&git), SIGNED);
 }
 
@@ -298,6 +304,8 @@ fn skipping_keeps_the_suggested_choices(cx: &mut TestAppContext) {
     fixture.skip(cx);
     let settings = fixture.settings();
     assert_eq!(settings.git, Some(BREW.into()));
+    assert_eq!(settings.auto_fetch, AutoFetch::Ten);
+    assert!(settings.auto_fetch_told);
     assert_eq!(settings.appearance, Appearance::default());
     assert_eq!(settings.transparency, None);
     assert!(settings.welcomed);
