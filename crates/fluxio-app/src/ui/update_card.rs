@@ -14,6 +14,7 @@ use super::actions::{CloseOverlay, DIALOG, install_menus};
 use super::branch_actions::{Look, button, buttons, dialog};
 use super::form::gauge;
 use super::logo::logo;
+use super::movable::handle;
 use super::theme::skin;
 use super::workspace::{OpenWorkspaces, Workspace, git_at_work, open_workspace_window, restart};
 use super::zoomed;
@@ -466,7 +467,7 @@ fn news(notes: &[String], version: Version, cx: &App) -> AnyElement {
 }
 
 impl Render for UpdateCard {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = self.page(cx);
         let heading = div()
             .flex()
@@ -498,10 +499,10 @@ impl Render for UpdateCard {
             .flex()
             .flex_col()
             .gap_3()
-            .child(heading)
+            .child(handle("update-handle", heading))
             .children(page.body)
             .child(buttons(page.buttons));
-        dialog(card, cx)
+        dialog(card, window, cx)
             .key_context(DIALOG)
             .track_focus(&self.focus)
             .on_action(cx.listener(|card, _: &CloseOverlay, _, cx| card.close(cx)))

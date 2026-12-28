@@ -764,7 +764,7 @@ impl Render for AskCard {
             .children(self.render_keeping(cx))
             .child(buttons([cancel].into_iter().chain(confirm)));
         let enter_is_enough = is_sure && !self.is_typed();
-        dialog(card, cx)
+        dialog(card, window, cx)
             .id("ask-card")
             .track_focus(&self.focus)
             .key_context(DIALOG)
