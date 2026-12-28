@@ -381,10 +381,11 @@ impl SettingsView {
                 vec![submodules_row(cx), worktree_row(cx)],
             ],
             Page::Profiles => {
-                let identity = self.identity_row(cx);
+                let identity = self.identity_row(cx).into_iter();
+                let of_git = identity.chain([signing_link_row(cx)]).collect();
                 return self
                     .profiles
-                    .update(cx, |page, cx| page.content(identity, cx));
+                    .update(cx, |page, cx| page.content(of_git, cx));
             }
             Page::Logins => {
                 return self.connections.update(cx, |page, cx| page.content(cx));
@@ -515,6 +516,22 @@ fn update_rows(cx: &App) -> Vec<AnyElement> {
         mode,
         form::row(version, update_pill::last_search(cx), check, cx),
     ]
+}
+
+/// Leads from the default profile to where its commits are signed.
+fn signing_link_row(cx: &mut Context<SettingsView>) -> AnyElement {
+    let show = cx.listener(|view, _: &(), _, cx| view.show(Page::Git, cx));
+    let control = form::button(
+        "profile-git-signing",
+        t!("settings.profiles.git_settings"),
+        move |window, cx| show(&(), window, cx),
+    );
+    form::row(
+        t!("settings.signing.label"),
+        note(t!("settings.profiles.git_signing_note")),
+        control,
+        cx,
+    )
 }
 
 fn setup_row(cx: &App) -> AnyElement {

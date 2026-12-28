@@ -315,6 +315,19 @@ fn a_profile_is_made_in_the_settings(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_default_profile_leads_to_where_its_commits_are_signed(cx: &mut TestAppContext) {
+    let f = open(cx, work);
+    let page = f.page(cx);
+    page.click(cx, ("profile", 1usize));
+    assert_eq!(page.label(cx, "profile-git-signing"), None);
+    page.click(cx, ("profile", 0usize));
+    assert_eq!(page.label(cx, ("settings-signing", 0usize)), None);
+    page.click(cx, "profile-git-signing");
+    assert!(page.label(cx, ("settings-signing", 0usize)).is_some());
+    assert_eq!(page.label(cx, ("settings-page", 2usize)).unwrap(), "Git ✓");
+}
+
+#[gpui_kit::test]
 fn the_keys_of_a_profile_are_chosen_in_the_settings(cx: &mut TestAppContext) {
     let f = open(cx, work);
     let ssh = f.root.join("ssh");
