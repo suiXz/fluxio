@@ -258,6 +258,8 @@ fn an_action_of_the_user_comes_first(cx: &mut TestAppContext) {
             // A server that takes its time.
             let slow = "sleep 20; git-upload-pack";
             git(demo, &["config", "remote.origin.uploadpack", slow]);
+            git(demo, &["config", "user.name", "Dana"]);
+            git(demo, &["config", "user.email", "dana@example.test"]);
         },
     );
     f.turn_on();
