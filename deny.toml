@@ -1,7 +1,7 @@
 [advisories]
 ignore = [
   # Linux only, and only a program of the same session can do it: the app loses its link with the desktop.
-  { id = "RUSTSEC-2026-0724", reason = "no zbus 5 is corrected, and gpui_platform_linux needs it; zbus 6 is corrected here" },
+  { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.1 and 6.9.0 are corrected and used here, but the advisory does not know 5.19.1 yet" },
 ]
 
 [licenses]

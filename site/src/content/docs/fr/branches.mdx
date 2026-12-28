@@ -33,6 +33,25 @@ t’y emmène au lieu d’échouer.
 
 </Steps>
 
+## Aller sur n’importe quel commit
+
+<New in="1.2" />
+
+Double-clique sur un commit, ou clic droit dessus, puis **Checkout de ce commit…** Tes fichiers redeviennent ce qu’ils
+étaient à ce commit.
+
+![La fenêtre qui va sur un commit, avec un champ pour nommer une nouvelle branche et le bouton Juste regarder](../../../assets/shots/fr/checkout-commit.webp)
+
+- **Juste regarder** ne te met sur aucune branche. Le graphe marque l’endroit avec **HEAD**.
+- **Créer une branche ici** en commence une, pour faire des commits à partir de là.
+- Quand une branche est déjà sur ce commit, un bouton t’y emmène.
+
+Pour revenir, clique sur **Revenir sur main** dans la barre du haut, avec le nom de la branche que tu as quittée. Si tu as
+fait des commits qui ne sont sur aucune branche, Fluxio te les montre d’abord.
+
+Tes modifications en cours te suivent. Si l’une d’elles gêne, rien ne bouge et Fluxio nomme les fichiers : commite-les ou
+mets-les dans un [stash](/fluxio/fr/stash/) avant.
+
 ## Partir d’une branche distante
 
 <New in="1.0" />
