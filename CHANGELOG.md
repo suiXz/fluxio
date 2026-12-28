@@ -3,6 +3,28 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org):
 a minor version brings new features, and a patch version only fixes.
 
+## [1.2.0] - 2026-12-28
+
+### Added
+
+- Check out any commit with a double click: on a branch that is on it, on a new one, or on none just to look. The
+  toolbar leads back to the branch you left, after listing the commits that no branch keeps.
+- Fluxio can fetch by itself, every 5, 10, 30 or 60 minutes, for the repository on screen. It is off until you
+  choose it, in *Settings › Git* or at the first launch, and the menu of Pull turns it off for one repository.
+- A *Git journal* tab beside the terminals: the commands that Fluxio runs, what git answered, and how long they
+  took. Passwords and tokens are hidden, and nothing is written on the disk.
+- The windows over the graph move by their title, to show the commits behind.
+- The default profile has a shortcut to the settings of git, where commits are signed.
+
+### Changed
+
+- In the left panel, sections and folders are easier to tell apart, with one color for each section.
+- A refused checkout of a commit names the files in its way.
+
+### Security
+
+- On Linux, another program of the same session could cut Fluxio off from the desktop (RUSTSEC-2026-0724).
+
 ## [1.1.0] - 2026-12-27
 
 ### Added
@@ -663,6 +685,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[1.2.0]: https://github.com/suiXz/fluxio/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/suiXz/fluxio/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/suiXz/fluxio/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/suiXz/fluxio/compare/v0.27.0...v1.0.0

@@ -1,6 +1,6 @@
 [package]
 name = "fluxio-update"
-version = "1.1.0"
+version = "1.2.0"
 description = "Finds the next version of Fluxio, downloads it and checks that it is the one that was published."
 edition.workspace = true
 rust-version.workspace = true
