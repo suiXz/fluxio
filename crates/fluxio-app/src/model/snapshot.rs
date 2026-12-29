@@ -88,6 +88,15 @@ struct Shown {
     pinned: Option<String>,
 }
 
+/// What the graph is to show: the refs hidden from it, as given by `RepoSnapshot::hidden_keys`, the
+/// row of the uncommitted changes, and the branch of the first column.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Shape {
+    pub hidden: BTreeSet<String>,
+    pub working: bool,
+    pub pinned: Option<String>,
+}
+
 /// What keeps a commit in the history.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Keeper {
@@ -117,13 +126,32 @@ pub struct BranchLine {
 
 impl RepoSnapshot {
     pub fn load(reader: &dyn RepositoryReader) -> Result<Self, ReadError> {
+        Self::load_shaped(reader, &Shape::default())
+    }
+
+    /// Reads the repository, laid out once, as asked.
+    pub fn load_shaped(reader: &dyn RepositoryReader, shape: &Shape) -> Result<Self, ReadError> {
         let head = reader.head()?;
         let refs = reader.refs()?;
         let commits = order_commits(reader.commits()?);
         // Settings that cannot be read only hide how far the remotes are.
         let tracking = reader.tracking().unwrap_or_default();
         let branches = Arc::new(branch_states(tracking, &refs, &head, &commits));
-        let mut snapshot = Self::build(head, refs, commits, branches, Shown::default());
+        let hidden = names_of(&refs, &shape.hidden);
+        let (commits, all) = match hidden.is_empty() {
+            true => (commits, None),
+            false => {
+                let shown = reachable(&commits, &refs, &hidden, &head);
+                (shown, Some(Arc::new(commits)))
+            }
+        };
+        let shown = Shown {
+            hidden,
+            all,
+            working: shape.working,
+            pinned: known_pin(&refs, shape.pinned.as_deref()),
+        };
+        let mut snapshot = Self::build(head, refs, commits, branches, shown);
         snapshot.is_shallow = reader.is_shallow();
         snapshot.sparse = reader.sparse_tree().unwrap_or_default().map(Arc::new);
         snapshot.operation = reader.operation().unwrap_or_default();
@@ -158,28 +186,45 @@ impl RepoSnapshot {
             .then(|| name.to_owned())
     }
 
+    /// Whether the graph shows what is asked; refs that no longer exist do not count.
+    pub fn has_shape(&self, shape: &Shape) -> bool {
+        self.has_working() == shape.working
+            && self.pinned == known_pin(&self.refs, shape.pinned.as_deref())
+            && self.hidden == names_of(&self.refs, &shape.hidden)
+    }
+
+    /// The same history, shown as asked. A long one takes time: off the UI thread.
+    pub fn shaped(&self, shape: &Shape) -> Self {
+        self.shown_as(Shown {
+            hidden: names_of(&self.refs, &shape.hidden),
+            all: None,
+            working: shape.working,
+            pinned: known_pin(&self.refs, shape.pinned.as_deref()),
+        })
+    }
+
     /// The same history without the commits that only hidden refs reach.
     pub fn filtered(&self, hidden: &HashSet<String>) -> Self {
-        let hidden: HashSet<String> = hidden
-            .iter()
-            .filter(|name| self.refs.iter().any(|r| &r.name == *name))
-            .cloned()
-            .collect();
-        let all = self
-            .all
-            .clone()
-            .unwrap_or_else(|| Arc::new(self.commits.clone()));
-        let (commits, all) = match hidden.is_empty() {
-            true => (all.as_ref().clone(), None),
-            false => (reachable(&all, &self.refs, &hidden, &self.head), Some(all)),
+        let refs = self.refs.iter().filter(|r| hidden.contains(&r.name));
+        self.shown_as(Shown {
+            hidden: refs.map(|r| r.name.clone()).collect(),
+            ..self.shown()
+        })
+    }
+
+    /// Finds the commits shown, and the whole history when it is not them.
+    fn shown_as(&self, shown: Shown) -> Self {
+        let (commits, all) = match shown.hidden.is_empty() {
+            _ if shown.hidden == self.hidden => (self.commits.clone(), self.all.clone()),
+            true => (self.all_commits().to_vec(), None),
+            false => {
+                let whole = || Arc::new(self.commits.clone());
+                let all = self.all.clone().unwrap_or_else(whole);
+                let commits = reachable(&all, &self.refs, &shown.hidden, &self.head);
+                (commits, Some(all))
+            }
         };
-        let shown = Shown {
-            hidden,
-            all,
-            working: self.has_working(),
-            pinned: self.pinned.clone(),
-        };
-        self.rebuilt(commits, shown)
+        self.rebuilt(commits, Shown { all, ..shown })
     }
 
     /// The same repository with other commits shown, or shown in another way.
@@ -210,21 +255,6 @@ impl RepoSnapshot {
             working: self.has_working(),
             pinned: self.pinned.clone(),
         }
-    }
-
-    /// The same history with the branch of this full name in the first column, whatever is checked
-    /// out; a branch that is not there pins nothing.
-    pub fn with_pinned(mut self, pinned: Option<&str>) -> Self {
-        let pinned = pinned.filter(|name| self.refs.iter().any(|r| r.full_name == **name));
-        if pinned == self.pinned.as_deref() {
-            return self;
-        }
-        let shown = Shown {
-            pinned: pinned.map(str::to_owned),
-            ..self.shown()
-        };
-        let commits = std::mem::take(&mut self.commits);
-        self.rebuilt(commits, shown)
     }
 
     /// Full name of the branch that keeps the first column.
@@ -259,16 +289,11 @@ impl RepoSnapshot {
     }
 
     /// The same history with or without the row of the uncommitted changes.
-    pub fn with_working(mut self, working: bool) -> Self {
-        if working == self.has_working() {
-            return self;
-        }
-        let shown = Shown {
+    pub fn with_working(&self, working: bool) -> Self {
+        self.shown_as(Shown {
             working,
             ..self.shown()
-        };
-        let commits = std::mem::take(&mut self.commits);
-        self.rebuilt(commits, shown)
+        })
     }
 
     /// Whether a remote branch has this commit.
@@ -322,25 +347,18 @@ impl RepoSnapshot {
 
     /// What identifies the hidden refs from one reading of the repository to the next.
     pub fn hidden_keys(&self) -> BTreeSet<String> {
-        self.refs
-            .iter()
-            .filter(|r| self.hidden.contains(&r.name))
-            .map(filter_key)
-            .collect()
+        self.keys_of(&self.hidden)
     }
 
-    /// Hides the refs identified by `keys`; the ones that no longer exist are ignored.
-    pub fn with_hidden_keys(self, keys: &BTreeSet<String>) -> Self {
-        let hidden: HashSet<String> = self
-            .refs
-            .iter()
-            .filter(|r| keys.contains(&filter_key(r)))
-            .map(|r| r.name.clone())
-            .collect();
-        if hidden == self.hidden {
-            return self;
-        }
-        self.filtered(&hidden)
+    /// What identifies the refs of these names.
+    pub fn keys_of(&self, names: &HashSet<String>) -> BTreeSet<String> {
+        let refs = self.refs.iter().filter(|r| names.contains(&r.name));
+        refs.map(filter_key).collect()
+    }
+
+    /// The names of the refs that these keys identify.
+    pub fn names_of(&self, keys: &BTreeSet<String>) -> HashSet<String> {
+        names_of(&self.refs, keys)
     }
 
     /// Every ref name but `kept`: hiding them shows only `kept`.
@@ -682,6 +700,18 @@ fn filter_key(git_ref: &GitRef) -> String {
         RefKind::Stash => git_ref.target.to_string(),
         _ => git_ref.name.clone(),
     }
+}
+
+/// The names of the refs that these keys identify; the ones that no longer exist are ignored.
+fn names_of(refs: &[GitRef], keys: &BTreeSet<String>) -> HashSet<String> {
+    let known = refs.iter().filter(|r| keys.contains(&filter_key(r)));
+    known.map(|r| r.name.clone()).collect()
+}
+
+/// The full name of the branch to pin, if it is there.
+fn known_pin(refs: &[GitRef], pinned: Option<&str>) -> Option<String> {
+    let known = pinned.filter(|name| refs.iter().any(|r| r.full_name == *name));
+    known.map(str::to_owned)
 }
 
 /// A stash's lane, from the row under it down to its base commit (or the bottom if it is missing).

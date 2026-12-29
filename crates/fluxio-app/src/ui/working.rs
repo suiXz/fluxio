@@ -199,29 +199,23 @@ impl RepoView {
         }
         self.follow_disk(cx);
         self.read_conflict_list(cx);
-        self.show_working_row(cx);
+        self.reshape(cx);
     }
 
-    /// Adds or removes the row; the commits on screen do not move.
-    fn show_working_row(&mut self, cx: &mut Context<Self>) {
-        let shown = !self.working.is_empty();
-        let Some(snapshot) = self.take_snapshot_if(|s| s.has_working() != shown) else {
-            return;
-        };
-        self.set_snapshot(snapshot.with_working(shown));
+    /// Keeps the commits on screen where they are, once the row has come or gone.
+    pub(super) fn follow_working_row(&self, had_row: bool) {
+        let has_row = self.snapshot().is_some_and(|s| s.has_working());
         let base = self.scroll.base_handle();
         let offset = base.offset();
-        if offset.y < px(0.) {
-            let row = px(self.row_height());
-            let y = if shown {
-                offset.y - row
-            } else {
-                offset.y + row
-            };
-            base.set_offset(point(offset.x, y.min(px(0.))));
+        if had_row == has_row || offset.y >= px(0.) {
+            return;
         }
-        // A commit may be moving HEAD.
-        self.leave_empty_panel(cx);
+        let row = px(self.row_height());
+        let y = match has_row {
+            true => offset.y - row,
+            false => offset.y + row,
+        };
+        base.set_offset(point(offset.x, y.min(px(0.))));
     }
 
     /// Selects the row of the uncommitted changes.

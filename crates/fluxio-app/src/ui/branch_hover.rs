@@ -121,15 +121,7 @@ impl RepoView {
     /// Keeps this branch, by its full name, in the first column of the graph, or none.
     pub fn pin(&mut self, branch: Option<String>, cx: &mut Context<Self>) {
         self.keep_pinned(branch, cx);
-        let Some(snapshot) = &self.snapshot else {
-            return;
-        };
-        // The rows keep their order: only the lanes move.
-        let snapshot = snapshot
-            .as_ref()
-            .clone()
-            .with_pinned(self.pinned.as_deref());
-        self.set_snapshot(snapshot);
+        self.reshape(cx);
         self.stop_hover(cx);
         cx.notify();
     }
