@@ -119,3 +119,23 @@ fn older_commits_come_some_at_a_time_or_all_at_once() {
     assert_eq!(repo.commits().unwrap().len(), 70);
     assert!(!repo.is_shallow());
 }
+
+#[test]
+fn commits_known_from_a_short_history_get_their_parents_once_it_is_whole() {
+    let fixture = fixture();
+    let open = || GixRepository::open(&fixture.copy).unwrap();
+    let short = open().commits().unwrap();
+    fixture.deepen(true);
+    let whole = open().commits().unwrap();
+    assert!(whole.len() > short.len());
+    assert_eq!(open().commits_knowing(short).unwrap(), whole);
+
+    // And the other way round.
+    git(
+        &fixture.copy,
+        &["fetch", "-q", "--depth", "3", "origin", "main"],
+    );
+    let short = open().commits().unwrap();
+    assert!(short.len() < whole.len());
+    assert_eq!(open().commits_knowing(whole).unwrap(), short);
+}

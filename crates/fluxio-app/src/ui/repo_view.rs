@@ -1265,8 +1265,10 @@ impl RepoView {
         self.files_changed(cx);
         let reader = self.reader.clone();
         let shape = self.shape();
-        let mut task =
-            cx.background_spawn(async move { RepoSnapshot::load_shaped(reader.as_ref(), &shape) });
+        let old = self.snapshot.clone();
+        let mut task = cx.background_spawn(async move {
+            RepoSnapshot::load_shaped(reader.as_ref(), &shape, old.as_deref())
+        });
         self._load = Some(cx.spawn(async move |this, cx| {
             loop {
                 let result = task.await;
