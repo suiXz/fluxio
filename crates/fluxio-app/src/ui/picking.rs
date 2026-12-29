@@ -90,13 +90,8 @@ impl RepoView {
 
     /// Whether HEAD has `id` in its history.
     fn head_contains(&self, id: &CommitId) -> bool {
-        let Some(snapshot) = self.snapshot() else {
-            return false;
-        };
-        let Some(head) = snapshot.head.target() else {
-            return false;
-        };
-        head == id || snapshot.only_in(id, head).is_empty()
+        // Asked for several entries of a menu: the history of HEAD is only read once.
+        self.snapshot().is_some_and(|s| s.is_in_head(id))
     }
 
     /// Entries of the commit menu that apply this commit on HEAD.

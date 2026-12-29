@@ -18,7 +18,6 @@ pub struct BranchState {
 
 const OURS: u8 = 1;
 const THEIRS: u8 = 2;
-const BOTH: u8 = OURS | THEIRS;
 
 /// State of each local branch, by name. `commits` come in display order.
 pub fn branch_states(
@@ -73,55 +72,109 @@ impl<'a> History<'a> {
 
     /// Commits only `ours` has, then commits only `theirs` have; stops at the ones they share.
     pub fn divergence(&self, ours: &CommitId, theirs: &[&CommitId]) -> (usize, usize) {
-        let mut walk = Walk::default();
-        for (id, side) in [(ours, OURS)]
-            .into_iter()
-            .chain(theirs.iter().map(|id| (*id, THEIRS)))
-        {
-            self.index
-                .get(id)
-                .into_iter()
-                .for_each(|row| walk.mark(*row, side));
-        }
+        let place = |id: &CommitId| self.index.get(id).copied();
+        let mut walk = Walk::new(self.commits, place, &[ours], theirs);
         let (mut ahead, mut behind) = (0, 0);
-        while walk.one_sided > 0
-            && let Some(Reverse(row)) = walk.queue.pop()
-        {
-            let side = walk.sides[&row];
-            match side {
-                OURS => ahead += 1,
-                THEIRS => behind += 1,
+        while !walk.is_over() {
+            match walk.step() {
+                Some((_, OURS)) => ahead += 1,
+                Some((_, THEIRS)) => behind += 1,
                 _ => {}
-            }
-            walk.one_sided -= usize::from(side != BOTH);
-            for parent in &self.commits[row].parents {
-                if let Some(parent) = self.index.get(parent) {
-                    walk.mark(*parent, side);
-                }
             }
         }
         (ahead, behind)
     }
 }
 
-#[derive(Default)]
-struct Walk {
+/// Rows of the commits that `ours` have and `theirs` do not, in order. `commits` come in display
+/// order, at the rows that `place` gives; only the ones above the commits they share are read.
+pub fn own_rows(
+    commits: &[Commit],
+    place: impl Fn(&CommitId) -> Option<usize>,
+    ours: &[&CommitId],
+    theirs: &[&CommitId],
+) -> Vec<usize> {
+    let mut walk = Walk::new(commits, place, ours, theirs);
+    let mut own = Vec::new();
+    while walk.ours_left > 0 {
+        own.extend(walk.step().filter(|(_, side)| *side == OURS).map(|s| s.0));
+    }
+    own
+}
+
+/// Goes down two histories at once, children before their parents.
+struct Walk<'a, P> {
+    commits: &'a [Commit],
+    place: P,
     sides: HashMap<usize, u8>,
     queue: BinaryHeap<Reverse<usize>>,
     /// Queued commits that only one side has, as far as is known.
-    one_sided: usize,
+    ours_left: usize,
+    theirs_left: usize,
 }
 
-impl Walk {
-    fn mark(&mut self, row: usize, side: u8) {
+impl<'a, P: Fn(&CommitId) -> Option<usize>> Walk<'a, P> {
+    fn new(commits: &'a [Commit], place: P, ours: &[&CommitId], theirs: &[&CommitId]) -> Self {
+        let mut walk = Self {
+            commits,
+            place,
+            sides: HashMap::new(),
+            queue: BinaryHeap::new(),
+            ours_left: 0,
+            theirs_left: 0,
+        };
+        for (ids, side) in [(ours, OURS), (theirs, THEIRS)] {
+            for id in ids {
+                walk.mark(id, side);
+            }
+        }
+        walk
+    }
+
+    fn is_over(&self) -> bool {
+        self.ours_left + self.theirs_left == 0
+    }
+
+    /// The next commit and the sides that have it; its parents are next.
+    fn step(&mut self) -> Option<(usize, u8)> {
+        let Reverse(row) = self.queue.pop()?;
+        let side = self.sides[&row];
+        if let Some(left) = self.left(side) {
+            *left -= 1;
+        }
+        let commits = self.commits;
+        for parent in &commits[row].parents {
+            self.mark(parent, side);
+        }
+        Some((row, side))
+    }
+
+    fn mark(&mut self, id: &CommitId, side: u8) {
+        let Some(row) = (self.place)(id) else {
+            return;
+        };
         let before = self.sides.get(&row).copied().unwrap_or(0);
         let after = before | side;
+        if before == after {
+            return;
+        }
         self.sides.insert(row, after);
         if before == 0 {
             self.queue.push(Reverse(row));
-            self.one_sided += usize::from(after != BOTH);
-        } else if before != BOTH && after == BOTH {
-            self.one_sided -= 1;
+        } else if let Some(left) = self.left(before) {
+            *left -= 1;
+        }
+        if let Some(left) = self.left(after) {
+            *left += 1;
+        }
+    }
+
+    /// The count of the queued commits of one side alone.
+    fn left(&mut self, side: u8) -> Option<&mut usize> {
+        match side {
+            OURS => Some(&mut self.ours_left),
+            THEIRS => Some(&mut self.theirs_left),
+            _ => None,
         }
     }
 }
