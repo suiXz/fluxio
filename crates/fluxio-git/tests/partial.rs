@@ -138,6 +138,22 @@ fn hunks_far_apart_are_taken_one_by_one() {
 }
 
 #[test]
+fn a_part_of_a_long_file_is_staged_then_unstaged() {
+    let before: String = (0..12_000).map(|i| format!("{i}\n")).collect();
+    let after = before.replace("7\n", "seven\n");
+    let repo = repo(FILE, Some(&before), &after);
+    let part = ["-5007", "+500seven", "-11997", "+1199seven"];
+    repo.take(Unstaged, FILE, &part).unwrap();
+    let expected = before
+        .replace("\n5007\n", "\n500seven\n")
+        .replace("\n11997\n", "\n1199seven\n");
+    assert_eq!(repo.index_text(FILE), expected);
+    repo.take(Staged, FILE, &part[..2]).unwrap();
+    let expected = before.replace("\n11997\n", "\n1199seven\n");
+    assert_eq!(repo.index_text(FILE), expected);
+}
+
+#[test]
 fn part_of_a_new_file_is_staged() {
     let repo = repo("new file.txt", None, "1\n2\n3\n");
     repo.take(Unstaged, "new file.txt", &["+2"]).unwrap();
