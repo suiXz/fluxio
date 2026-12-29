@@ -3,6 +3,17 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org):
 a minor version brings new features, and a patch version only fixes.
 
+## [1.3.0] - 2026-12-29
+
+### Changed
+
+- Large repositories, with tens of thousands of commits, no longer freeze the window:
+  - when many branches are chosen in the left panel, as after *Select Merged*;
+  - when a branch is hidden, shown again, or dragged onto another one;
+  - when the menu of a commit opens, or at the first letter typed in the command palette.
+- A refresh only reads the new commits, instead of the whole history.
+- The diff of a very long file with many changes shows much sooner.
+
 ## [1.2.0] - 2026-12-28
 
 ### Added
@@ -687,6 +698,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[1.3.0]: https://github.com/suiXz/fluxio/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/suiXz/fluxio/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/suiXz/fluxio/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/suiXz/fluxio/compare/v1.0.0...v1.0.1
