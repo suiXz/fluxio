@@ -1,8 +1,5 @@
 [advisories]
-ignore = [
-  # Linux only, and only a program of the same session can do it: the app loses its link with the desktop.
-  { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.1 and 6.9.0 are corrected and used here, but the advisory does not know 5.19.1 yet" },
-]
+ignore = []
 
 [licenses]
 allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
