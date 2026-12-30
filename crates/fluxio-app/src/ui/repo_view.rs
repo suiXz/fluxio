@@ -1614,7 +1614,7 @@ impl RepoView {
     /// A row's first branch or tag, else its short SHA.
     pub(super) fn row_label(&self, row: usize) -> Option<String> {
         let snapshot = self.snapshot.as_ref()?;
-        let label = snapshot.labels.get(row)?.first().map(|l| l.text.clone());
+        let label = snapshot.labels(row).first().map(|l| l.text.clone());
         label.or_else(|| Some(snapshot.commits.get(row)?.id.short().to_owned()))
     }
 

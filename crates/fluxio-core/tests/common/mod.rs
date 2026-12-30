@@ -1,5 +1,7 @@
 #![allow(dead_code, unused_imports)]
 
+use std::ops::Range;
+
 use fluxio_core::{Commit, CommitId, Signature, Timestamp};
 use proptest::prelude::*;
 
@@ -27,12 +29,20 @@ pub fn ids(commits: &[Commit]) -> Vec<&str> {
 
 /// Random DAG: commit `i` gets 0 to 3 parents among older commits, plus an optional missing parent.
 pub fn arb_history(with_missing: bool) -> impl Strategy<Value = Vec<Commit>> {
+    arb_history_of(with_missing, 1..150)
+}
+
+/// The same with this many commits.
+pub fn arb_history_of(
+    with_missing: bool,
+    commits: Range<usize>,
+) -> impl Strategy<Value = Vec<Commit>> {
     let node = (
         prop::collection::vec(any::<prop::sample::Index>(), 0..4),
         0i64..1000,
         prop::bool::weighted(if with_missing { 0.1 } else { 0.0 }),
     );
-    prop::collection::vec(node, 1..150).prop_map(|nodes| {
+    prop::collection::vec(node, commits).prop_map(|nodes| {
         nodes
             .into_iter()
             .enumerate()

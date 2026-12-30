@@ -96,7 +96,7 @@ impl Fixture {
     fn lane(&self, cx: &mut TestAppContext, summary: &str) -> usize {
         let row = self.row(cx, summary);
         self.view
-            .read_with(cx, |view, _| view.snapshot().unwrap().rows[row].lane)
+            .read_with(cx, |view, _| view.snapshot().unwrap().graph.lane(row))
     }
 
     fn pin(&self, cx: &mut TestAppContext, branch: Option<&str>) {

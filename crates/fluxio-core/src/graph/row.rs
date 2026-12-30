@@ -10,7 +10,7 @@ pub enum Segment {
 }
 
 impl Segment {
-    fn lane(self) -> usize {
+    pub(super) fn lane(self) -> usize {
         match self {
             Segment::Through { lane } => lane,
             Segment::ToNode { from_lane } => from_lane,

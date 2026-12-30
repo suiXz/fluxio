@@ -144,7 +144,7 @@ fn lane_color(view: &RepoView, row: &PanelRow, cx: &App) -> Hsla {
     let lane = match (view.snapshot(), row) {
         (Some(snapshot), PanelRow::Leaf { git_ref, .. }) => snapshot
             .row_of(&git_ref.target)
-            .map(|row| snapshot.rows[row].lane),
+            .map(|row| snapshot.graph.lane(row)),
         _ => None,
     };
     lane.map_or_else(|| shell::quiet_text(cx), |lane| lane_hsla(lane, cx))
