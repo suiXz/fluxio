@@ -172,3 +172,33 @@ fn the_journal_and_the_terminals_share_the_panel(cx: &mut TestAppContext) {
     fixture.click(cx, "terminal-close");
     assert_eq!(fixture.label(cx, "terminal-panel"), None);
 }
+
+#[gpui_kit::test]
+fn a_branch_gone_from_the_server_leaves_the_list_and_the_journal_says_where_it_was(
+    cx: &mut TestAppContext,
+) {
+    let fixture = open(cx);
+    let origin = git(&fixture.demo, &["remote", "get-url", "origin"]);
+    let origin = PathBuf::from(origin.trim());
+    git(&origin, &["branch", "leaving", "main"]);
+    fixture.fetch(cx);
+    let knows = |cx: &mut TestAppContext| {
+        fixture.view.read_with(cx, |view, _| {
+            let refs = &view.snapshot().unwrap().refs;
+            refs.iter().any(|r| r.name == "origin/leaving")
+        })
+    };
+    assert!(knows(cx));
+    let commit = git(&origin, &["rev-parse", "main"]);
+    git(&origin, &["branch", "-D", "leaving"]);
+    fixture.fetch(cx);
+    assert!(!knows(cx));
+
+    fixture.open_journal(cx);
+    fixture.click(cx, ("journal-entry", 1usize));
+    let gone = format!("origin/leaving was on commit {}", &commit[..7]);
+    let line = fixture.label(cx, "journal-gone-1-0-0");
+    assert_eq!(line.as_deref(), Some(gone.as_str()));
+    fixture.click(cx, ("journal-copy-all", 1usize));
+    assert!(fixture.copied(cx).contains(&gone));
+}

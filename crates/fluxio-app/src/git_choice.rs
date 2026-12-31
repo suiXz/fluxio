@@ -135,8 +135,9 @@ pub fn current_git(cx: &App) -> Option<GitProgram> {
 /// The git to run and the environment to give it, after a first search if there was none.
 pub fn ready_git(cx: &mut App) -> Task<Option<(GitProgram, TerminalEnv)>> {
     let ready = |cx: &App| {
-        let env = known_gits(cx).found.map(|found| found.env);
-        Some((current_git(cx)?, env?))
+        let mut env = known_gits(cx).found?.env;
+        env.prunes = !Settings::load(&settings_dir(cx)).keeps_gone_branches;
+        Some((current_git(cx)?, env))
     };
     if known_gits(cx).found.is_some() {
         return Task::ready(ready(cx));

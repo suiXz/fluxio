@@ -15,6 +15,7 @@ fn ran(line: &str, code: i32) -> RanCommand {
         lasted: Duration::from_millis(700),
         end: CommandEnd::Code(code),
         said: format!("said by {line}"),
+        gone: Vec::new(),
         is_cut: false,
     }
 }

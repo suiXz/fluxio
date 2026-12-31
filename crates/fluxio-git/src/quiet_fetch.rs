@@ -21,12 +21,13 @@ impl Git {
         let mut git = self.clone();
         git.env.quiet = true;
         git.told(&GitAction::Fetch { remote: None }, |git| {
-            let mut command = git.command();
+            let mut command = git.pruning_command();
             command.args(["fetch", "--all", "--no-recurse-submodules"]);
             command.args(leaves_fetch_head.then_some("--no-write-fetch-head"));
             let stop = Stop::Ask;
-            let said =
-                process::run_whole(&mut command, &git.env, None, cancelled, true, stop, |_| {})?;
+            let said = git.noting_gone(|| {
+                process::run_whole(&mut command, &git.env, None, cancelled, true, stop, |_| {})
+            })?;
             // Whatever its language, git writes "what it was -> where it is" for each change.
             Ok(said.iter().any(|text| text.contains(" -> ")))
         })

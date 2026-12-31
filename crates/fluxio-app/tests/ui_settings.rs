@@ -177,6 +177,9 @@ fn the_choices_about_git_are_saved(cx: &mut TestAppContext) {
     let worktree = label(cx, settings, "settings-worktree");
     assert_eq!(worktree.as_deref(), Some("on"));
 
+    let prune = label(cx, settings, "settings-prune");
+    assert_eq!(prune.as_deref(), Some("on"));
+    click(cx, settings, "settings-prune");
     click(cx, settings, "settings-submodules");
     click(cx, settings, "settings-worktree");
     let off = label(cx, settings, ("auto-fetch", 0usize));
@@ -185,6 +188,7 @@ fn the_choices_about_git_are_saved(cx: &mut TestAppContext) {
     let kept = saved(dir.path());
     assert_eq!(kept.auto_fetch.minutes(), Some(60));
     assert!(kept.auto_fetch_told);
+    assert!(kept.keeps_gone_branches);
     assert!(kept.update_submodules_automatically);
     assert!(kept.worktrees_stay_closed);
     let submodules = label(cx, settings, "settings-submodules");

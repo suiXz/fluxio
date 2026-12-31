@@ -72,6 +72,8 @@ pub struct TerminalEnv {
     pub lfs_progress: Option<PathBuf>,
     /// Git goes on without the large files it cannot get, and names them here.
     pub left_out: Option<LeftOuts>,
+    /// A fetch takes away the remote branches that are gone from the server.
+    pub prunes: bool,
     /// Follows the hooks that git runs.
     pub hooks: Option<HookWatch>,
     /// Keeps the commands that act.

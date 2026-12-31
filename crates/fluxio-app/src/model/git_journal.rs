@@ -66,11 +66,22 @@ impl JournalEntry {
             if !command.said.is_empty() {
                 text.push_str(&format!("{}\n", command.said));
             }
+            for line in gone_lines(command) {
+                text.push_str(&format!("{line}\n"));
+            }
             let time = lasted(command.lasted);
             text + &format!("({}, {time})\n", end_text(command.end))
         });
         commands.collect::<Vec<_>>().join("\n")
     }
+}
+
+/// Where the remote branches that a fetch took away were, one by line.
+pub fn gone_lines(command: &RanCommand) -> impl Iterator<Item = String> {
+    command.gone.iter().map(|gone| {
+        let commit = gone.commit.short();
+        t!("journal.gone", name = gone.name, commit = commit).into_owned()
+    })
 }
 
 /// How a command ended, in words.
