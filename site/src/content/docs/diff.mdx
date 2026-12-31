@@ -21,6 +21,14 @@ words are marked. The arrows go to the next or the previous hunk.
 
 A diff can wrap long lines, and show the whole file instead of only what is around the changes.
 
+## Find in a file
+
+<New in="1.5" />
+
+Press <kbd>⌘F</kbd> (<kbd>Ctrl+F</kbd>) in a diff or a blame, and type. The matches are marked, and
+<kbd>↵</kbd> goes to the next one. The **Aa** button matches the case. When a diff only shows what is around the changes,
+**Search the whole file** opens the rest. <kbd>Esc</kbd> closes the search first, then the diff.
+
 ## Copy text
 
 Select with the mouse, then copy. The line numbers and the + and − signs are left out. Side by side, only the side where
@@ -47,6 +55,8 @@ To send changes in a file, [export a patch](/fluxio/patches/).
 ## Shortcuts
 
 <Keys rows={[
+  ['⌘F', 'Find in the file'],
+  ['⌘G / ⇧⌘G', 'Next or previous match'],
   ['⌥Z', 'Wrap long lines'],
   ['⌥F', 'Show the whole file'],
   ['⌘C', 'Copy the selected text'],

@@ -22,6 +22,14 @@ sont mis en avant. Les flèches vont au hunk suivant ou précédent.
 Un diff peut passer les longues lignes à la ligne, et montrer le fichier entier au lieu des seuls alentours des
 changements.
 
+## Chercher dans un fichier
+
+<New in="1.5" />
+
+Fais <kbd>⌘F</kbd> (<kbd>Ctrl+F</kbd>) dans un diff ou un blame, puis tape. Les résultats sont mis en avant, et
+<kbd>↵</kbd> va au suivant. Le bouton **Aa** respecte les majuscules. Quand un diff ne montre que les alentours des
+changements, **Chercher dans tout le fichier** ouvre le reste. <kbd>Esc</kbd> ferme d’abord la recherche, puis le diff.
+
 ## Copier du texte
 
 Sélectionne à la souris, puis copie. Les numéros de ligne et les signes + et − ne sont pas pris. Côte à côte, seul le côté
@@ -48,6 +56,8 @@ Pour envoyer des changements dans un fichier, [exporte un patch](/fluxio/fr/patc
 ## Raccourcis
 
 <Keys rows={[
+  ['⌘F', 'Chercher dans le fichier'],
+  ['⌘G / ⇧⌘G', 'Résultat suivant ou précédent'],
   ['⌥Z', 'Passer les longues lignes à la ligne'],
   ['⌥F', 'Montrer le fichier entier'],
   ['⌘C', 'Copier le texte sélectionné'],

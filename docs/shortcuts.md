@@ -33,6 +33,7 @@ Ctrl+P there, and Fluxio shows its shortcuts that way.
 | ⌘= / ⌘− / ⌘0 | Zoom in / out / reset |
 | ⌘↵ / ⇧⌘↵ | Commit / commit and push, from the message |
 | ⌘Z / ⇧⌘Z | Undo the last action / redo it |
+| ⌘F, ⌘G / ⇧⌘G | In a diff or a blame: find in the file, next / previous match |
 | ⌥Z / ⌥F | In a diff: wrap long lines, show the whole file |
 | ⌘C / ⌘A | In a diff or a blame: copy the selected text, select it all |
 | ⌥↑ / ⌥↓, ⌥⌘← / ⌥⌘→, ⌥⌘B, ⌥⌘R, ⌘S | In the conflict editor: previous / next conflict, take the left / right side, take both, resolve a simple conflict, save |

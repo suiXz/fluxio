@@ -67,6 +67,16 @@ impl RepoView {
         self.prepare_diff(unfolded, cx);
     }
 
+    /// Shows every line of the file, this time only.
+    pub(super) fn unfold_all(&mut self, cx: &mut Context<Self>) {
+        let Some(doc) = self.diff_document() else {
+            return;
+        };
+        let gaps = (0..doc.diff.gaps.len()).collect();
+        let whole = doc.unfolded.whole;
+        self.prepare_diff(Unfolded { whole, gaps }, cx);
+    }
+
     /// Prepares the open diff again when the theme or the choice of whole files has changed.
     pub(super) fn rebuild_diff(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = self.diff_document() else {
@@ -134,7 +144,9 @@ impl RepoView {
         };
         let refolded = shown.unfolded.whole != document.unfolded.whole;
         let moved = shown.unfolded != document.unfolded;
+        let found_none = shown.finds.is_empty();
         open.document = Some(document);
+        self.mark_diff_again(cx);
         if moved {
             // Rows are counted from the top of the list.
             self.code_selection.clear();
@@ -145,10 +157,17 @@ impl RepoView {
         {
             self.scroll_diff_past(row, past, cx);
         }
+        // The lines just unfolded were asked for to find it there.
+        if found_none && moved && self.is_searching_file() {
+            self.show_find(0, cx);
+        }
     }
 
     /// The first line of a hunk in sight, and how far it is above the top of the diff.
-    fn line_on_top(&self, cx: &Context<Self>) -> Option<((usize, usize), gpui_kit::Pixels)> {
+    pub(super) fn line_on_top(
+        &self,
+        cx: &Context<Self>,
+    ) -> Option<((usize, usize), gpui_kit::Pixels)> {
         let (first, past) = self.first_diff_row(cx);
         let doc = self.diff_document()?;
         let of_hunk = |block: usize| block < doc.diff.hunks.len();

@@ -18,10 +18,11 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::{ToggleDiffWrap, ToggleWholeFile};
-use super::code_selection::{code_menu, code_text, code_view, starts_selection};
+use super::code_selection::{code_menu, code_text, code_view, paint_over, starts_selection};
 use super::detail_panel::lfs_mark;
 use super::diff_wrap::{self, Wrapped};
 use super::file_editor::{changed_bar, edit_switch, file_name, unsaved_bar};
+use super::file_search::{self, found_style};
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::line_staging::{LinePosition, hunk_button, margin_button, selection_bar};
 use super::on_demand;
@@ -264,8 +265,17 @@ impl DiffDocument {
 
     /// Looks for the searched text: marked on every line, stepped through on the changed ones.
     pub fn with_finds(mut self, searched: Option<&SearchedText>) -> Self {
+        self.look_for(searched, false);
+        self
+    }
+
+    /// The same in place of what was looked for before; `everywhere` also steps through the lines
+    /// that did not change.
+    pub fn look_for(&mut self, searched: Option<&SearchedText>, everywhere: bool) {
+        self.finds.clear();
+        self.marks.clear();
         let Some(searched) = searched else {
-            return self;
+            return;
         };
         let ranges =
             |line: &DiffLine| find_ranges(&line.content, &searched.text, searched.ignore_case);
@@ -276,14 +286,40 @@ impl DiffDocument {
             let DiffItem::Line(hunk, line) = *item else {
                 continue;
             };
-            let changed = |line: &DiffLine| line.kind != LineKind::Context;
-            if self.line((hunk, line)).is_some_and(changed) {
+            let steps = |line: &DiffLine| everywhere || line.kind != LineKind::Context;
+            if self.line((hunk, line)).is_some_and(steps) {
                 let ranges = self.marks[hunk][line].iter().cloned();
                 self.finds
                     .extend(ranges.map(|range| Find { hunk, line, range }));
             }
         }
-        self
+    }
+
+    /// The first place from a line, or from the start.
+    pub(super) fn first_find(&self, from: Option<LinePosition>) -> usize {
+        let from = from.map(|(hunk, line)| DiffItem::Line(hunk, line));
+        let mut places = self.finds.iter().enumerate();
+        let mut next = places.next();
+        let mut is_after = from.is_none();
+        for item in &self.items {
+            let Some((index, find)) = next else {
+                break;
+            };
+            is_after |= from == Some(*item);
+            if *item != DiffItem::Line(find.hunk, find.line) {
+                continue;
+            }
+            if is_after {
+                return index;
+            }
+            next = places.find(|(_, other)| (other.hunk, other.line) != (find.hunk, find.line));
+        }
+        0
+    }
+
+    /// Whether a click on a bar would show more lines.
+    pub(super) fn has_hidden_lines(&self) -> bool {
+        (0..self.diff.gaps.len()).any(|gap| self.hidden_lines(gap) > 0)
     }
 
     /// Row of a line in the given layout; none when the diff was cut before it.
@@ -433,6 +469,8 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
     view.code_selection.start_frame();
     let has_history = view.file_origin(path).is_some();
     let has_pictures = view.shown_pictures().is_some();
+    // The bar says it, once it is open.
+    let find = view.diff_find().filter(|_| !view.is_searching_file());
     let is_lfs = view
         .diff_document()
         .is_some_and(|doc| doc.diff.lfs.is_some());
@@ -469,7 +507,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .when(!has_pictures, |header| {
             header
                 .child(layout_switch(view.diff_layout(), cx))
-                .children(view.diff_find().map(|(current, count)| {
+                .children(find.map(|(current, count)| {
                     let text = t!("search.find", current = current + 1, count = count).into_owned();
                     div()
                         .id("diff-find")
@@ -480,6 +518,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                         .text_color(muted)
                         .child(text)
                 }))
+                .children(file_search::button(view, cx))
                 .child(diff_display::menu_button(view, cx))
                 .child(header_sign(
                     "diff-prev-hunk",
@@ -583,6 +622,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .font_family(code_font(cx))
         .text_sm()
         .child(header)
+        .children(file_search::bar(view, cx))
         .children(changed_bar(view, cx))
         .children(unsaved_bar(view, cx))
         .child(body)
@@ -749,7 +789,7 @@ pub(super) fn header_sign(
         .child(sign)
 }
 
-fn header_button(
+pub(super) fn header_button(
     id: &'static str,
     cx: &mut Context<RepoView>,
     action: impl Fn(&mut RepoView, &mut Window, &mut Context<RepoView>) + 'static,
@@ -909,7 +949,7 @@ fn line_body(
     (pane, row): (Pane, usize),
     cx: &Context<RepoView>,
 ) -> Vec<AnyElement> {
-    let (muted, found) = (cx.theme().muted_foreground, cx.theme().warning);
+    let muted = cx.theme().muted_foreground;
     let Some(line) = doc.line((h, l)) else {
         return Vec::new();
     };
@@ -936,14 +976,9 @@ fn line_body(
     let marks = doc.marks.get(h).and_then(|hunk| hunk.get(l));
     let marks = marks.into_iter().flatten().map(|range| {
         let is_current = current.is_some_and(|c| (c.hunk, c.line) == (h, l) && c.range == *range);
-        let style = HighlightStyle {
-            background_color: Some(found.opacity(if is_current { 1.0 } else { 0.55 })),
-            color: Some(gpui_kit::black()),
-            ..Default::default()
-        };
-        (range.clone(), style)
+        (range.clone(), found_style(is_current, cx))
     });
-    let highlights: Vec<_> = combine_highlights(highlights, marks).collect();
+    let highlights = paint_over(highlights, marks);
     let text: SharedString = line.content.clone().into();
     // Both sides of a row keep distinct ids.
     let side = match pane {

@@ -43,6 +43,7 @@ pub mod file_commands;
 mod file_editor;
 pub mod file_history;
 mod file_picks;
+mod file_search;
 mod file_tree;
 mod file_versions;
 pub mod finish_prompt;
