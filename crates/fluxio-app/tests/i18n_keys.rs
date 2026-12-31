@@ -134,6 +134,14 @@ fn runtime_keys() -> BTreeMap<&'static str, Vec<String>> {
             forms("discard.lines_title").into(),
         ),
         ("discard.returns.{form}", forms("discard.returns").into()),
+        (
+            "commit_graph.commits.{form}",
+            forms("commit_graph.commits").into(),
+        ),
+        (
+            "commit_graph.late.{form}",
+            forms("commit_graph.late").into(),
+        ),
         ("folders.changed.{}", forms("folders.changed").into()),
         ("folders.held.{}", forms("folders.held").into()),
         ("hook.effect.{name}", of_hooks("hook.effect")),
@@ -330,7 +338,7 @@ fn same_as_english(language: Language) -> &'static [&'static str] {
 }
 
 /// Texts written the same in French: git's own words, and a few that both languages share.
-const SAME_IN_FRENCH: [&str; 104] = [
+const SAME_IN_FRENCH: [&str; 108] = [
     "about.version",
     "auto_fetch.ago",
     "auto_fetch.hour",
@@ -343,6 +351,10 @@ const SAME_IN_FRENCH: [&str; 104] = [
     "commit.amend.button",
     "commit.amend.menu",
     "commit.button",
+    "commit_graph.commits.one",
+    "commit_graph.commits.other",
+    "commit_graph.ready.text",
+    "commit_graph.title",
     "conflict.patch",
     "date.month_year",
     "detail.commit",

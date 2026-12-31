@@ -88,6 +88,9 @@ pub struct Settings {
     pub auto_fetch_off: BTreeSet<PathBuf>,
     /// The user knows that Fluxio can do it.
     pub auto_fetch_told: bool,
+    /// Repositories, by the folder of git that their worktrees share, whose user has said whether
+    /// they want a commit-graph.
+    pub commit_graph_told: BTreeSet<PathBuf>,
     /// The scripts of the hooks that each repository brings, as they were last told of.
     pub known_hooks: BTreeMap<PathBuf, BTreeMap<String, String>>,
     /// The profile that is what git has everywhere: only its label and its folders are used.
@@ -170,6 +173,7 @@ impl Default for Settings {
             auto_fetch: AutoFetch::default(),
             auto_fetch_off: BTreeSet::new(),
             auto_fetch_told: false,
+            commit_graph_told: BTreeSet::new(),
             default_profile: Profile::default(),
             profiles: Vec::new(),
             repo_profiles: BTreeMap::new(),
@@ -403,6 +407,7 @@ impl Settings {
         self.pinned_branches.remove(repo);
         self.tag_pushes.remove(repo);
         self.auto_fetch_off.remove(repo);
+        self.commit_graph_told.remove(&repo.join(".git"));
         self.repo_profiles.remove(repo);
         self.profile_confirmed.remove(repo);
     }
