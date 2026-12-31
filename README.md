@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://suixz.github.io/fluxio/1.4/">Read the documentation</a></strong><br>
-  A guide with pictures, in English and <a href="https://suixz.github.io/fluxio/1.4/fr/">in French</a>
+  <strong><a href="https://suixz.github.io/fluxio/1.5/">Read the documentation</a></strong><br>
+  A guide with pictures, in English and <a href="https://suixz.github.io/fluxio/1.5/fr/">in French</a>
 </p>
 
 <p align="center">
@@ -83,8 +83,10 @@ from source, and what to do when something goes wrong.
   and the checkout of any commit.
 - **Commit with care**: stage files, hunks or single lines, sign, amend, commit and push in one go.
 - **Move branches around**: drag one onto another to merge or rebase, cherry-pick, revert, worktrees, GitFlow.
-- **Rewrite with confidence**: an interactive rebase you order by dragging, with *Undo*.
-- **Solve conflicts**: your work, the result and what comes in, side by side, and a wand for the simple ones.
+- **Rewrite with confidence**: an interactive rebase you order by dragging, which says beforehand where it
+  would stop on a conflict, with *Undo*.
+- **Solve conflicts**: your work, the result and what comes in, side by side, line by line if you
+  want, and a wand for the simple ones.
 - **Stay in one window**: tabs, a terminal, a file editor, a journal of the git commands, and a command palette
   (⌘P or Ctrl+P).
 

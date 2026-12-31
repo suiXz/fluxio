@@ -85,7 +85,7 @@ fresh() {
 # write_files <title> <total> <due> <time zone> <description> <message>: a commit that another one will be in conflict with.
 write_files() {
     printf '%s\n' '<?php' '' 'function title(int $n): string' '{' "    return $1;" '}' '' 'function total(array $lines): float' '{' \
-        "    return $2;" '}' '' 'function due(DateTime $day): string' '{' "    return $3;" '}' >"$demo/src/invoice.php"
+        "    $2" '}' '' 'function due(DateTime $day): string' '{' "    return $3;" '}' >"$demo/src/invoice.php"
     printf 'name: demo\ntimezone: %s\n' "$4" >"$demo/config/settings.yaml"
     printf '# Demo\n\n%s\n' "$5" >"$demo/README.md"
     git -C "$demo" add -A
@@ -116,7 +116,7 @@ everyday() {
     click 1100 248
     click 841 155
     shot diff
-    click 540 155
+    click 485 155
     shot editor
     key Escape
     key Escape
@@ -141,11 +141,11 @@ further() {
 
     # A merge in conflict.
     fresh
-    write_files "'Invoice ' . \$n" 'sum($lines)' '$day' UTC "A demo." "Add invoices"
+    write_files "'Invoice ' . \$n" 'return sum($lines);' '$day' UTC "A demo." "Add invoices"
     git -C "$demo" checkout -q -b feature/shipping
-    write_files "'Invoice no. ' . \$n" 'sum($lines) + SHIPPING' '$day->modify("+30 days")' Europe/Paris "A demo with invoices." "Add the shipping"
+    write_files "'Invoice no. ' . \$n" $'$sum = sum($lines) + SHIPPING;\n    log_total($sum);\n    return $sum;' '$day->modify("+30 days")' Europe/Paris "A demo with invoices." "Add the shipping"
     git -C "$demo" checkout -q main
-    write_files "'Invoice ' . \$n . ' (copy)'" 'round(sum($lines), 2)' '$day->format("j F Y")' Europe/London "A small demo." "Round the total"
+    write_files "'Invoice ' . \$n . ' (copy)'" $'check($lines);\n    $sum = sum($lines);\n    return round($sum, 2);' '$day->format("j F Y")' Europe/London "A small demo." "Round the total"
     git -C "$demo" merge -q feature/shipping >/dev/null 2>&1 || true
     start "$language" true "$demo"
     click 1170 151
@@ -179,11 +179,20 @@ further() {
     start "$language" true "$demo"
     menu 660 685
     click 830 535
-    click 600 246
+    click 600 291
     key f
-    click 600 210
+    click 600 255
     key r
-    shot rebase 0 80 1400 330
+    sleep 1 # The plan is tried out again.
+    shot rebase 0 80 1400 400
+    key Escape
+    key Escape
+    menu 660 685
+    click 830 535
+    click 600 255
+    key alt+Down
+    sleep 1
+    shot rebase-stop 275 122 1125 300
     key Escape
     key Escape
     key ctrl+y
