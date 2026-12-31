@@ -57,6 +57,23 @@ highlights the words taken from each side. It never saves by itself: read the re
 
 **Resolve the … Simple Ones** does all those of the file at once.
 
+## Take only some lines
+
+<New in="1.5" />
+
+In a conflict of several lines, the number of each line, on the left and on the right, is a button. Click on it to take
+the line, click again to take it out. The lines of the left come first, then those of the right: ⇅ swaps them.
+
+You can also select lines, then right click and choose **Take the Selected Lines**. Once you type in the block, the
+numbers are no longer buttons, so that nothing you wrote is replaced.
+
+## See how it was before
+
+<New in="1.5" />
+
+**Original**, over the column of the middle, shows the file before the changes of both sides, facing them. **Result**
+brings back what you have chosen so far.
+
 ## Take a whole side
 
 <New in="1.1" />
@@ -105,5 +122,6 @@ conflict markers, Fluxio marks the file as resolved.
   ['⌥⌘← / ⌥⌘→', 'Take the left side, the right side'],
   ['⌥⌘B', 'Take both'],
   ['⌥⌘R', 'Settle a simple conflict'],
+  ['⌥⌘O', 'Show the original, or the result again'],
   ['⌘S', 'Save'],
 ]} />

@@ -15,7 +15,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::actions::{ChangeBlock, MergeSimple, TakeBoth, TakeLeft, TakeRight};
-use super::conflict_editor::{Columns, OpenConflict};
+use super::conflict_editor::{Columns, OpenConflict, rows_of};
 use super::repo_view::RepoView;
 use super::shortcuts::written_for;
 use super::signs::Sign;
@@ -52,6 +52,10 @@ pub enum Gesture {
     Choose(usize, Choice),
     /// Takes a change merged by itself out of the result, or puts it back.
     Toggle(usize),
+    /// Takes a line of a conflict, counted from its first one, or takes it out.
+    Line(usize, Side, usize),
+    /// Takes the lines from one to another, the last one left out.
+    Lines(usize, Side, usize, usize),
 }
 
 /// The color of a conflict, by its state.
@@ -60,9 +64,11 @@ pub(super) fn conflict_color(state: BlockState, cx: &App) -> Hsla {
     match state {
         BlockState::Open => theme.warning,
         BlockState::Edited => theme.info,
-        BlockState::Taken(_) | BlockState::Both(_) | BlockState::Merged | BlockState::Original => {
-            theme.success
-        }
+        BlockState::Taken(_)
+        | BlockState::Both(_)
+        | BlockState::Lines(_)
+        | BlockState::Merged
+        | BlockState::Original => theme.success,
     }
     .opacity(0.18)
 }
@@ -84,8 +90,16 @@ pub(super) fn rows_in(chunk: &Chunk, side: Side) -> Range<usize> {
     }
 }
 
-/// The rows of a block of the result.
-fn result_rows(columns: &Columns, block: &Block, cx: &App) -> Range<usize> {
+/// The rows of a block in the column of the middle: in the result, or in the original.
+pub(super) fn middle_rows(
+    three: &ThreeWay,
+    columns: &Columns,
+    block: &Block,
+    cx: &App,
+) -> Range<usize> {
+    if columns.shows_original {
+        return three.chunks[block.chunk].base.clone();
+    }
     let rope = columns.middle.read(cx).text();
     let row = |offset| rope.offset_to_point(offset).row;
     let end = rope.offset_to_point(block.range.end);
@@ -167,6 +181,7 @@ pub(super) fn render(
         places.extend([room.left(), room.right()]);
         drawn.push(bands(side, links, columns, cx));
         drawn.extend(spots.into_iter().map(|spot| spot_button(spot, cx)));
+        drawn.extend(line_buttons(side, three, result, columns, cx));
     }
     // The editors lay their lines out in this frame: what follows them is right in the next one.
     if columns.places.replace(places.clone()) != places {
@@ -183,10 +198,10 @@ fn margin(
     cx: &App,
 ) -> (Vec<Link>, Vec<Spot>) {
     let source = columns.of(side).read(cx);
-    let middle = columns.middle.read(cx);
+    let middle = columns.shown_middle().read(cx);
     let link = |block: &Block, color| Link {
         side: extent(source, rows_in(&three.chunks[block.chunk], side)),
-        result: extent(middle, result_rows(columns, block, cx)),
+        result: extent(middle, middle_rows(three, columns, block, cx)),
         color,
     };
     let button = zoomed(BUTTON).to_pixels(cx.theme().font_size);
@@ -235,6 +250,7 @@ fn margin(
         );
         let y = height(link.result);
         match side {
+            _ if columns.shows_original => {}
             Side::Left if result.is_simple(index) => {
                 let wand = Sign::Wand.into_any_element();
                 spot("conflict-simple", facing, y, Choice::Simple, wand)
@@ -270,7 +286,7 @@ fn margin(
 
 /// Draws the bands of a margin, from the text of one column to the text of the other.
 fn bands(side: Side, links: Vec<Link>, columns: &Columns, cx: &App) -> AnyElement {
-    let middle = columns.middle.read(cx).input_bounds();
+    let middle = columns.shown_middle().read(cx).input_bounds();
     let before = match side {
         Side::Left => columns.left.read(cx).input_bounds(),
         Side::Right => middle,
@@ -327,6 +343,82 @@ fn paint_band(
     }
 }
 
+/// The number of each line of a conflict of several, as a button that takes it.
+fn line_buttons(
+    side: Side,
+    three: &ThreeWay,
+    result: &MergeResult,
+    columns: &Columns,
+    cx: &Context<RepoView>,
+) -> Vec<AnyElement> {
+    let source = columns.of(side).read(cx);
+    let (shown, width) = (source.input_bounds(), source.line_number_width());
+    let theme = cx.theme();
+    let (hover, border) = (theme.list_hover, theme.border);
+    let mut buttons = Vec::new();
+    for index in 0..result.blocks().len() {
+        if !result.has_lines(index, three) {
+            continue;
+        }
+        let rows = rows_in(&three.chunks[result.blocks()[index].chunk], side);
+        let taken = result.taken_lines(index, side, three);
+        for (line, row) in rows.enumerate() {
+            let Some(place) = source.row_bounds(row) else {
+                continue;
+            };
+            if place.top() < shown.top() - px(1.) || place.top() + px(BUTTON) > shown.bottom() {
+                continue;
+            }
+            let is_taken = taken.contains(&line);
+            let label = match is_taken {
+                true => t!("conflict.line.leave", line = row + 1),
+                false => t!("conflict.line.take", line = row + 1),
+            };
+            let tip = SharedString::from(label.to_string());
+            let (fill, ink) = match is_taken {
+                true => (theme.success, theme.background),
+                false => (theme.background, theme.foreground),
+            };
+            let sign = match is_taken {
+                true => Sign::Check,
+                false => Sign::Add,
+            };
+            let id = match side {
+                Side::Left => "conflict-line-left",
+                Side::Right => "conflict-line-right",
+            };
+            let gesture = Gesture::Line(index, side, line);
+            let button = div()
+                .id((id, row))
+                .test_support()
+                .aria_label(label)
+                .w(width - px(PADDING))
+                .h(zoomed(BUTTON - 4.))
+                .px_1()
+                .flex()
+                .items_center()
+                .justify_between()
+                .rounded(zoomed(skin(cx).button_radius))
+                .border_1()
+                .border_color(border)
+                .bg(fill)
+                .text_color(ink)
+                .text_xs()
+                .cursor_pointer()
+                .when(!is_taken, |button| button.hover(move |b| b.bg(hover)))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
+                    view.change_block(gesture, window, cx)
+                }))
+                .child(sign.sized(8.))
+                .child((row + 1).to_string());
+            let at = point(place.left(), place.top());
+            buttons.push(anchored().position(at).child(button).into_any_element());
+        }
+    }
+    buttons
+}
+
 fn spot_button(spot: Spot, cx: &Context<RepoView>) -> AnyElement {
     let Spot {
         id,
@@ -349,6 +441,7 @@ fn spot_button(spot: Spot, cx: &Context<RepoView>) -> AnyElement {
         Gesture::Choose(_, Choice::Original) => (t!("conflict.keep_original"), None),
         Gesture::Choose(_, Choice::Again) => (t!("conflict.choose_again"), None),
         Gesture::Toggle(_) => (t!("conflict.toggle_change"), None),
+        Gesture::Line(..) | Gesture::Lines(..) => (t!("conflict.line.take_this"), None),
     };
     let tip = match keys {
         Some(keys) => format!("{label} ({keys})"),
@@ -418,6 +511,38 @@ pub(super) fn block_menu(
     }
 }
 
+/// What the line under the pointer can become, and the lines selected with it.
+fn line_gestures(
+    (three, columns, result): (&ThreeWay, &Columns, &MergeResult),
+    block: usize,
+    side: Side,
+    row: usize,
+    cx: &App,
+) -> Vec<(String, Gesture)> {
+    if !result.has_lines(block, three) {
+        return Vec::new();
+    }
+    let rows = rows_in(&three.chunks[result.blocks()[block].chunk], side);
+    let line = row - rows.start;
+    let label = match result.taken_lines(block, side, three).contains(&line) {
+        true => t!("conflict.line.leave_this"),
+        false => t!("conflict.line.take_this"),
+    };
+    let mut gestures = vec![(label.into_owned(), Gesture::Line(block, side, line))];
+    let source = columns.of(side).read(cx);
+    let selected = source.selected_range();
+    if !selected.is_empty() {
+        let selected = rows_of(source.text(), &selected);
+        let (start, end) = (selected.start.max(rows.start), selected.end.min(rows.end));
+        if start + 1 < end {
+            let text = t!("conflict.line.take_selected", from = start + 1, to = end);
+            let lines = Gesture::Lines(block, side, start - rows.start, end - rows.start);
+            gestures.push((text.into_owned(), lines));
+        }
+    }
+    gestures
+}
+
 impl RepoView {
     /// What the block at this row of a column can become; no column stands for the result.
     pub fn gestures_at(
@@ -432,12 +557,15 @@ impl RepoView {
         let holds = |block: &&Block| {
             let rows = match column {
                 Some(side) => rows_in(&three.chunks[block.chunk], side),
-                None => result_rows(columns, block, cx),
+                None => middle_rows(three, columns, block, cx),
             };
             rows.contains(&row)
         };
         let is_there = |block: &Block| holds(&block);
         if let Some(index) = result.blocks().iter().position(is_there) {
+            let lines = column.map_or_else(Vec::new, |side| {
+                line_gestures((three, columns, result), index, side, row, cx)
+            });
             let mut choices = vec![
                 (t!("conflict.take_left"), Choice::Side(Side::Left)),
                 (t!("conflict.take_right"), Choice::Side(Side::Right)),
@@ -453,7 +581,10 @@ impl RepoView {
             let named = |(label, choice): (std::borrow::Cow<str>, _)| {
                 (label.into_owned(), Gesture::Choose(index, choice))
             };
-            return choices.into_iter().map(named).collect();
+            return lines
+                .into_iter()
+                .chain(choices.into_iter().map(named))
+                .collect();
         }
         let is_shown = |side| column.is_none_or(|column| column == side);
         let found = result.changes().iter().enumerate();
@@ -470,6 +601,22 @@ impl RepoView {
 
     pub fn change_block(&mut self, gesture: Gesture, window: &mut Window, cx: &mut Context<Self>) {
         match gesture {
+            Gesture::Line(block, side, line) => self.choose_many(
+                |result, three| {
+                    let is_there = block < result.blocks().len();
+                    is_there.then(|| result.toggle_line(block, side, line, three))?
+                },
+                window,
+                cx,
+            ),
+            Gesture::Lines(block, side, start, end) => self.choose_many(
+                |result, three| {
+                    let is_there = block < result.blocks().len();
+                    is_there.then(|| result.set_lines(block, side, start..end, true, three))?
+                },
+                window,
+                cx,
+            ),
             Gesture::Choose(block, choice) => self.choose(block, choice, window, cx),
             Gesture::Toggle(change) => self.choose_many(
                 |result, three| {

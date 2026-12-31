@@ -206,6 +206,7 @@ fn conflicts() -> Vec<Line> {
         (t!("shortcuts.sides"), at!(place, TakeLeft, TakeRight)),
         (t!("shortcuts.both"), at!(place, TakeBoth)),
         (t!("conflict.merge_simple_short"), at!(place, MergeSimple)),
+        (t!("shortcuts.original"), at!(place, ShowOriginal)),
         (t!("conflict.save"), at!(place, SaveConflict)),
     ]
 }
