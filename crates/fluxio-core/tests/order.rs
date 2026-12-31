@@ -2,8 +2,8 @@ mod common;
 
 use std::collections::{HashMap, HashSet};
 
-use common::{arb_history, commit, ids};
-use fluxio_core::{CommitId, order_commits};
+use common::{arb_history, commit, ids, order_commits};
+use fluxio_core::CommitId;
 use proptest::prelude::*;
 
 #[test]

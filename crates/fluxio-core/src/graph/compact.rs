@@ -1,18 +1,17 @@
-use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 use super::layout::GraphBuilder;
 use super::row::GraphRow;
-use crate::commit::{Commit, CommitId};
+use crate::commit::CommitId;
+use crate::history::{History, LAST_NUMBER};
 
 /// Rows between two places to start drawing again from.
 const BLOCK: usize = 256;
-/// Stands for no parent.
-const NONE: u32 = u32::MAX;
-/// As a second parent: the commit has more than two, listed apart.
-const MORE: u32 = u32::MAX - 1;
 /// The uncommitted changes, above the first commit.
-const WORKING: u32 = u32::MAX - 2;
+const WORKING: u32 = LAST_NUMBER;
+/// A commit that nothing in the history comes from.
+const APART: u32 = LAST_NUMBER + 1;
 
 /// The commits that keep the first lanes, and whether uncommitted changes sit on HEAD.
 #[derive(Clone, Copy, Debug, Default)]
@@ -27,7 +26,7 @@ pub struct Tips<'a> {
 /// worked out when they are asked for.
 #[derive(Clone, Debug)]
 pub struct Graph {
-    parents: Parents,
+    history: Arc<History>,
     lanes: Vec<u32>,
     /// The state of the layout before each block of rows.
     marks: Vec<GraphBuilder<u32>>,
@@ -36,16 +35,11 @@ pub struct Graph {
 }
 
 impl Graph {
-    /// `commits` come in display order, at the rows that `index` gives.
-    pub fn new(commits: &[Commit], index: &HashMap<CommitId, usize>, tips: Tips) -> Self {
-        let mut numbers = Numbers {
-            index,
-            missing: HashMap::new(),
-        };
-        let parents = Parents::new(commits, &mut numbers);
-        let is_shown = tips.head.is_some_and(|id| index.contains_key(id));
-        let head = tips.head.map(|id| numbers.of(id));
-        let mut builder = match tips.pinned.map(|id| numbers.of(id)) {
+    pub fn new(history: Arc<History>, tips: Tips) -> Self {
+        let number = |id: &CommitId| history.number_of(id).unwrap_or(APART);
+        let is_shown = tips.head.is_some_and(|id| history.row_of(id).is_some());
+        let head = tips.head.map(number);
+        let mut builder = match tips.pinned.map(number) {
             Some(pinned) => GraphBuilder::pinned(&pinned, head.as_ref()),
             None => GraphBuilder::new(head.as_ref()),
         };
@@ -58,18 +52,18 @@ impl Graph {
             )
         });
         let mut width = working.as_ref().map_or(0, GraphRow::width);
-        let mut marks = Vec::with_capacity(commits.len().div_ceil(BLOCK));
-        let mut lanes = Vec::with_capacity(commits.len());
-        for row in 0..commits.len() {
+        let mut marks = Vec::with_capacity(history.len().div_ceil(BLOCK));
+        let mut lanes = Vec::with_capacity(history.len());
+        for row in 0..history.len() {
             if row.is_multiple_of(BLOCK) {
                 marks.push(builder.clone());
             }
-            let (lane, row_width) = builder.pass(&(row as u32), parents.of(row));
+            let (lane, row_width) = builder.pass(&(row as u32), history.parents(row));
             lanes.push(lane as u32);
             width = width.max(row_width);
         }
         Self {
-            parents,
+            history,
             lanes,
             marks,
             working,
@@ -109,59 +103,10 @@ impl Graph {
         let block = range.start / BLOCK;
         let mut builder = self.marks[block].clone();
         for row in block * BLOCK..range.start {
-            builder.pass(&(row as u32), self.parents.of(row));
+            builder.pass(&(row as u32), self.history.parents(row));
         }
         (range.start..end)
-            .map(|row| builder.push(&(row as u32), self.parents.of(row)))
+            .map(|row| builder.push(&(row as u32), self.history.parents(row)))
             .collect()
-    }
-}
-
-/// A number for each commit: its row, or one past the last row when the history lacks it.
-struct Numbers<'a> {
-    index: &'a HashMap<CommitId, usize>,
-    missing: HashMap<CommitId, u32>,
-}
-
-impl Numbers<'_> {
-    fn of(&mut self, id: &CommitId) -> u32 {
-        if let Some(&row) = self.index.get(id) {
-            return row as u32;
-        }
-        let next = (self.index.len() + self.missing.len()) as u32;
-        *self.missing.entry(id.clone()).or_insert(next)
-    }
-}
-
-/// The parents of each row, by number; nearly every commit has one or two.
-#[derive(Clone, Debug)]
-struct Parents {
-    pairs: Vec<[u32; 2]>,
-    more: HashMap<usize, Vec<u32>>,
-}
-
-impl Parents {
-    fn new(commits: &[Commit], numbers: &mut Numbers) -> Self {
-        let mut more = HashMap::new();
-        let mut pair = |(row, commit): (usize, &Commit)| match commit.parents.as_slice() {
-            [] => [NONE, NONE],
-            [one] => [numbers.of(one), NONE],
-            [one, two] => [numbers.of(one), numbers.of(two)],
-            all => {
-                more.insert(row, all.iter().map(|id| numbers.of(id)).collect());
-                [NONE, MORE]
-            }
-        };
-        let pairs = commits.iter().enumerate().map(&mut pair).collect();
-        Self { pairs, more }
-    }
-
-    fn of(&self, row: usize) -> &[u32] {
-        match &self.pairs[row] {
-            [_, MORE] => &self.more[&row],
-            [NONE, _] => &[],
-            [one, NONE] => std::slice::from_ref(one),
-            pair => pair,
-        }
     }
 }

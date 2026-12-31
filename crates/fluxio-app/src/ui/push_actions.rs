@@ -1,6 +1,6 @@
 //! Pushes: where a branch goes, what is asked before, and what is said after.
 
-use fluxio_core::{Commit, CommitId, PushTarget, RefKind};
+use fluxio_core::{CommitId, PushTarget, RefKind};
 use fluxio_git::actions::{GitAction, is_branch_name};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::checkbox::Checkbox;
@@ -18,6 +18,7 @@ use super::theme::skin;
 use super::zoomed;
 use crate::i18n::edit_menu;
 use crate::model::branch_state::BranchState;
+use crate::model::commits::Picked;
 use crate::settings::Settings;
 
 /// Asks where a branch goes, when the one it follows has another name.
@@ -356,9 +357,9 @@ impl RepoView {
         };
         let name = name_of(&target);
         let expected = self.remote_tip(&target);
-        let removed: Vec<&Commit> = match (&expected, self.local_tip(&branch)) {
+        let removed = match (&expected, self.local_tip(&branch)) {
             (Some(theirs), Some(ours)) => snapshot.only_in(theirs, &ours),
-            _ => Vec::new(),
+            _ => Picked::new(snapshot.all_commits(), Vec::new()),
         };
         let text = match removed.len() {
             0 => t!("push.force.none", name = name),

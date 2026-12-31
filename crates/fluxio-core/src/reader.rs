@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use crate::commit::{Commit, CommitDetails, CommitId};
@@ -7,6 +8,7 @@ use crate::diff::{
     WorkingChanges,
 };
 use crate::gitflow::GitFlow;
+use crate::history::History;
 use crate::hooks::HookSet;
 use crate::message_template::MessageTemplate;
 use crate::operation::Operation;
@@ -47,6 +49,12 @@ pub enum ReadError {
     },
     #[error("git backend error: {0}")]
     Backend(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// Reads commits one by one, long after the history was.
+pub trait CommitTexts: Send + Sync {
+    /// The commits in the same order, with all their parents.
+    fn read(&self, ids: &[CommitId]) -> Vec<Result<Commit, ReadError>>;
 }
 
 /// Read-only access to a repository; implemented by the git adapter.
@@ -106,12 +114,28 @@ pub trait RepositoryReader: Send + Sync {
     }
     /// The merge or rebase waiting for the user, if any.
     fn operation(&self) -> Result<Option<Operation>, ReadError>;
-    /// Unordered; each commit once.
-    fn commits(&self) -> Result<Vec<Commit>, ReadError>;
-    /// The same as `commits`, without reading again the ones of `known`: what it gave before, but
-    /// for the stashes, which it gives with a single parent.
-    fn commits_knowing(&self, _known: Vec<Commit>) -> Result<Vec<Commit>, ReadError> {
-        self.commits()
+    /// Every commit that HEAD, a ref or a stash reaches; the stashes have a single parent.
+    fn history(&self) -> Result<History, ReadError>;
+    /// The same as `history`, without reading again the commits of `known`, what it gave before.
+    fn history_knowing(&self, _known: &History) -> Result<History, ReadError> {
+        self.history()
+    }
+    /// Reads what the commits of the history say.
+    fn texts(&self) -> Arc<dyn CommitTexts>;
+    /// The whole history with its texts: a long one takes time and memory.
+    fn commits(&self) -> Result<Vec<Commit>, ReadError> {
+        let history = self.history()?;
+        let ids: Vec<CommitId> = (0..history.len()).map(|row| history.id(row)).collect();
+        let commits = self.texts().read(&ids).into_iter().enumerate();
+        commits
+            .map(|(row, commit)| {
+                let parents = history.parents(row).iter();
+                Ok(Commit {
+                    parents: parents.map(|n| history.id(*n as usize)).collect(),
+                    ..commit?
+                })
+            })
+            .collect()
     }
     /// Whether the start of the history was never received.
     fn is_shallow(&self) -> bool {

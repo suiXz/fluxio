@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use fluxio_core::{Commit, CommitId, GitRef, OperationKind, RefKind, has_password, safe_to_copy};
+use fluxio_core::{CommitId, GitRef, OperationKind, RefKind, has_password, safe_to_copy};
 use fluxio_git::actions::{
     Git, GitAction, GitFailure, GitProblem, MergeMode, PushReport, is_branch_name,
 };
@@ -61,6 +61,7 @@ use super::zoomed;
 use crate::git_choice::ready_git;
 use crate::i18n::{edit_menu, explain_git_problem};
 use crate::keeping::forget_logins;
+use crate::model::commits::Picked;
 use crate::model::git_journal::ActionEnd;
 use crate::model::snapshot::{LabelKind, RefLabel, RepoSnapshot};
 use crate::settings::Draft;
@@ -215,9 +216,10 @@ enum Outcome {
 }
 
 /// The first commits, one per line, then how many others there are.
-pub(super) fn listed(commits: &[&Commit]) -> Vec<String> {
-    let first = commits.iter().take(MAX_LISTED);
+pub(super) fn listed(commits: &Picked) -> Vec<String> {
+    let first = commits.first(MAX_LISTED);
     let mut lines: Vec<String> = first
+        .iter()
         .map(|c| format!("{} {}", c.id.short(), c.summary))
         .collect();
     if commits.len() > MAX_LISTED {

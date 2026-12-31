@@ -170,10 +170,9 @@ impl RepoView {
             )
         });
         let develop = into.last().map(|(_, at)| at.clone());
-        let gathered = self
-            .snapshot()
-            .zip(develop)
-            .map(|(snapshot, develop)| Gathered::new(&snapshot.only_in(&git_ref.target, &develop)));
+        let gathered = self.snapshot().zip(develop).map(|(snapshot, develop)| {
+            Gathered::new(&snapshot.only_in(&git_ref.target, &develop).all())
+        });
         let squash = gathered
             .filter(|_| kind == FlowKind::Feature)
             .map(|gathered| SquashMessage::new(gathered, window, cx));

@@ -1,10 +1,11 @@
 mod common;
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use common::{by_summary, fingerprint, git, make_demo, shared_demo};
 use fluxio_core::{
-    Commit, Head, RefKind, RepositoryReader, Timestamp, layout, order_commits, render_ascii,
+    CommitId, Head, History, RefKind, RepositoryReader, Timestamp, layout, render_ascii,
 };
 use fluxio_git::GixRepository;
 
@@ -128,7 +129,7 @@ fn author_and_committer_dates_are_read_separately() {
 #[test]
 fn demo_graph_snapshot() {
     let repo = demo();
-    let ordered = order_commits(repo.commits().unwrap());
+    let ordered = repo.commits().unwrap();
     let rows = layout(&ordered, repo.head().unwrap().target());
     let labels: Vec<&str> = ordered.iter().map(|c| c.summary.as_str()).collect();
     insta::assert_snapshot!("demo_graph", render_ascii(&rows, &labels));
@@ -155,61 +156,77 @@ fn reading_never_writes_to_the_git_dir() {
     assert_eq!(fingerprint(&path.join(".git")), before);
 }
 
-/// What the first reading gave, stashes aside.
-fn read_before(repo: &GixRepository) -> Vec<Commit> {
-    let mut refs = repo.refs().unwrap();
-    refs.retain(|r| r.kind == RefKind::Stash);
-    let mut commits = repo.commits().unwrap();
-    commits.retain(|c| refs.iter().all(|r| r.target != c.id));
-    commits
+fn history(path: &Path) -> History {
+    GixRepository::open(path).unwrap().history().unwrap()
+}
+
+/// Each commit with its parents, in order.
+fn listed(history: &History) -> Vec<(CommitId, Vec<CommitId>)> {
+    let parents = |row| history.parents(row).iter().map(|n| history.id(*n as usize));
+    let rows = 0..history.len();
+    rows.map(|row| (history.id(row), parents(row).collect()))
+        .collect()
 }
 
 #[test]
 fn commits_read_before_are_not_read_again() {
     let dir = tempfile::tempdir().unwrap();
     let demo = make_demo(dir.path());
-    let before = read_before(&GixRepository::open(&demo).unwrap());
+    let before = history(&demo);
     git(&demo, &["commit", "-q", "--allow-empty", "-m", "New"]);
-    let all = GixRepository::open(&demo).unwrap().commits().unwrap();
+    let all = history(&demo);
 
     // Its file is gone: reading it would fail.
-    let old = by_summary(&before, "Fix date format").id.to_string();
+    let old = git(
+        &demo,
+        &[
+            "log",
+            "--all",
+            "-1",
+            "--format=%H",
+            "--grep=Fix date format",
+        ],
+    );
     let object = demo.join(".git/objects").join(&old[..2]).join(&old[2..]);
     std::fs::rename(&object, dir.path().join("away")).unwrap();
     let repo = GixRepository::open(&demo).unwrap();
-    assert!(repo.commits().is_err());
-    let again = repo.commits_knowing(before).unwrap();
-    assert_eq!(again, all, "in the same order too");
+    assert!(repo.history().is_err());
+    let again = repo.history_knowing(&before).unwrap();
+    assert_eq!(listed(&again), listed(&all), "in the same order too");
 }
 
 #[test]
 fn commits_no_ref_reaches_any_more_are_forgotten() {
     let dir = tempfile::tempdir().unwrap();
     let demo = make_demo(dir.path());
-    let before = read_before(&GixRepository::open(&demo).unwrap());
+    let before = history(&demo);
+    let gone = git(&demo, &["rev-list", "gh-pages"]);
     git(&demo, &["branch", "-q", "-D", "gh-pages"]);
     let repo = GixRepository::open(&demo).unwrap();
-    let again = repo.commits_knowing(before).unwrap();
-    assert!(again.iter().all(|c| c.summary != "Publish docs"));
-    assert_eq!(again, repo.commits().unwrap());
+    let again = repo.history_knowing(&before).unwrap();
+    assert!(
+        gone.lines()
+            .all(|id| again.row_of(&CommitId::new(id)).is_none())
+    );
+    assert_eq!(listed(&again), listed(&repo.history().unwrap()));
 }
 
 #[test]
 fn a_branch_on_a_stash_gets_all_its_parents() {
     let dir = tempfile::tempdir().unwrap();
     let demo = make_demo(dir.path());
-    let before = read_before(&GixRepository::open(&demo).unwrap());
+    let before = history(&demo);
     git(&demo, &["branch", "kept", "stash@{0}"]);
-    let check = |known: Vec<Commit>| {
+    let check = |known: History| {
         let repo = GixRepository::open(&demo).unwrap();
-        let again = repo.commits_knowing(known).unwrap();
-        assert_eq!(again, repo.commits().unwrap());
+        let again = repo.history_knowing(&known).unwrap();
+        assert_eq!(listed(&again), listed(&repo.history().unwrap()));
         // The commit of the index comes with the branch.
         let index = git(&demo, &["rev-parse", "kept^2"]);
-        assert!(again.iter().any(|c| c.id.as_str() == index));
+        assert!(again.row_of(&CommitId::new(index)).is_some());
     };
     check(before);
-    let before = read_before(&GixRepository::open(&demo).unwrap());
+    let before = history(&demo);
     git(&demo, &["stash", "drop", "-q", "stash@{0}"]);
     check(before);
 }

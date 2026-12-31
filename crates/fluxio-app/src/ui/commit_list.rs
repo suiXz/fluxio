@@ -188,6 +188,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
                     let row_at = |i: usize| i.saturating_sub(above);
                     let shown = row_at(range.start)..row_at(range.end);
                     let first = shown.start;
+                    view.ready_texts(shown.clone(), cx);
                     let lines = view.snapshot().map(|s| s.graph.rows(shown));
                     let lines = lines.unwrap_or_default();
                     range

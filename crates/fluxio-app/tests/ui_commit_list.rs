@@ -4,9 +4,7 @@ use std::sync::Arc;
 
 use common::{git, open_demo, open_repo};
 use fluxio_app::ui::repo_view::LoadState;
-use fluxio_core::{
-    Commit, CommitDetails, CommitId, FileDiff, GitRef, Head, ReadError, RepositoryReader,
-};
+use fluxio_core::{CommitDetails, CommitId, FileDiff, GitRef, Head, ReadError, RepositoryReader};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, TestAppContext};
 
@@ -106,8 +104,11 @@ impl RepositoryReader for FailingReader {
     fn operation(&self) -> Result<Option<fluxio_core::Operation>, ReadError> {
         Err(failure())
     }
-    fn commits(&self) -> Result<Vec<Commit>, ReadError> {
+    fn history(&self) -> Result<fluxio_core::History, ReadError> {
         Err(failure())
+    }
+    fn texts(&self) -> Arc<dyn fluxio_core::CommitTexts> {
+        unreachable!("the history is never read")
     }
     fn commit_details(&self, _: &CommitId) -> Result<CommitDetails, ReadError> {
         Err(failure())

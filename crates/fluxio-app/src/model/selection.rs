@@ -129,7 +129,7 @@ impl Selection {
     }
 
     fn rows_with(&self, snapshot: &RepoSnapshot, current: usize) -> Vec<usize> {
-        match self.holds(&snapshot.commits[current].id) {
+        match self.holds(&snapshot.commits.id(current)) {
             true => self.rows(snapshot),
             false => vec![current],
         }
@@ -138,14 +138,14 @@ impl Selection {
     fn start(&self, snapshot: &RepoSnapshot, current: Option<usize>) -> Option<usize> {
         let current = current?;
         let anchor = self.anchor.as_ref();
-        let anchor = anchor.filter(|_| self.holds(&snapshot.commits[current].id));
+        let anchor = anchor.filter(|_| self.holds(&snapshot.commits.id(current)));
         let start = anchor.and_then(|id| snapshot.row_of(id));
         let start = start.unwrap_or(current);
         (!snapshot.is_stash(start)).then_some(start)
     }
 
     fn keep(&mut self, snapshot: &RepoSnapshot, rows: &[usize], anchor: usize) {
-        let id = |row: usize| snapshot.commits[row].id.clone();
+        let id = |row: usize| snapshot.commits.id(row);
         self.commits = match rows.len() {
             0 | 1 => HashSet::new(),
             _ => rows.iter().map(|row| id(*row)).collect(),
@@ -165,8 +165,7 @@ fn range(snapshot: &RepoSnapshot, one: usize, other: usize) -> Vec<usize> {
     let mut branch = vec![newest];
     let mut row = newest;
     while row < oldest {
-        let parent = snapshot.commits[row].parents.first();
-        let Some(parent) = parent.and_then(|id| snapshot.row_of(id)) else {
+        let Some(parent) = snapshot.commits.history().first_parent(row) else {
             break;
         };
         // Parents come after their children: this always ends.

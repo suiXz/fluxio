@@ -1,9 +1,10 @@
 mod common;
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::commit;
-use fluxio_core::{Commit, layout, order_commits};
+use common::{commit, history_of};
+use fluxio_core::{Commit, Graph, Tips};
 
 /// Main line where every 5th commit merges a 3-commit branch, plus 30 branches left open.
 fn synthetic_history(target: usize) -> Vec<Commit> {
@@ -44,9 +45,9 @@ fn synthetic_history(target: usize) -> Vec<Commit> {
 fn order_and_layout_of_50k_commits_under_500ms() {
     let history = synthetic_history(50_000);
     let start = Instant::now();
-    let ordered = order_commits(history);
-    let rows = layout(&ordered, None);
+    let ordered = Arc::new(history_of(&history));
+    let graph = Graph::new(ordered.clone(), Tips::default());
     let elapsed = start.elapsed();
-    assert_eq!(rows.len(), ordered.len());
+    assert_eq!(graph.len(), ordered.len());
     assert!(elapsed < Duration::from_millis(500), "took {elapsed:?}");
 }

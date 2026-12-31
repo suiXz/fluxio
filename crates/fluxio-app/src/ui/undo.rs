@@ -634,8 +634,8 @@ impl RepoView {
     /// Whether the new commit comes right after the one known before: another program may have
     /// made one in between, which Undo must not take back.
     fn follows(&self, after: &Tip, undoable: &Undoable) -> bool {
-        let commits = self.snapshot().map_or(&[][..], |s| s.all_commits());
-        let commit = commits.iter().find(|c| Some(&c.id) == after.as_ref());
+        let commit = self.snapshot().zip(after.as_ref());
+        let commit = commit.and_then(|(s, after)| s.all_commits().find(after));
         commit.is_some_and(|c| c.parents.first() == undoable.before.as_ref())
     }
 
@@ -706,7 +706,7 @@ impl RepoView {
         if matches!(undoable.kind, UndoKind::Rebase | UndoKind::Patch) {
             return None;
         }
-        let commit = snapshot.commits.iter().find(|c| &c.id == after)?;
+        let commit = snapshot.commits.find(after)?;
         if commit.parents.first() != Some(before) {
             return None;
         }

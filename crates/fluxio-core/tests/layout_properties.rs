@@ -2,8 +2,8 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use common::arb_history;
-use fluxio_core::{Commit, CommitId, GraphRow, Segment, layout, order_commits};
+use common::{arb_history, order_commits};
+use fluxio_core::{Commit, CommitId, GraphRow, Segment, layout};
 use proptest::prelude::*;
 
 fn bottom(row: &GraphRow) -> BTreeSet<usize> {
