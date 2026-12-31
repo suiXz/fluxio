@@ -337,7 +337,7 @@ fn a_graph_is_the_same_read_with_its_shape_or_given_it_later() {
         working: true,
         pinned: Some("refs/heads/feature/export".into()),
     };
-    let read = RepoSnapshot::load_shaped(&reader, &shape, None).unwrap();
+    let read = RepoSnapshot::load_shaped(&reader, &shape, None, &mut |_| {}).unwrap();
     assert_eq!(read.hidden_count(), 3);
     assert!(read.has_working() && read.pinned() == shape.pinned.as_deref());
     assert_eq!(drawn(&read), drawn(&plain.shaped(&shape)));
@@ -404,4 +404,23 @@ fn histories_are_compared_as_git_does() {
     let s = snapshot_of(&demo);
     assert_as_git(&demo, &s);
     assert_as_git(&demo, &s.filtered(&s.all_ref_names_except("main")));
+}
+
+#[test]
+fn a_history_where_nothing_moved_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let demo = common::make_demo(dir.path());
+    let reader = fluxio_git::GixRepository::open(&demo).unwrap();
+    let again = |old: &RepoSnapshot| {
+        RepoSnapshot::load_shaped(&reader, &Shape::default(), Some(old), &mut |_| {}).unwrap()
+    };
+    let before = RepoSnapshot::load(&reader).unwrap();
+    let same = again(&before);
+    assert!(std::sync::Arc::ptr_eq(
+        before.all_commits(),
+        same.all_commits()
+    ));
+    common::git(&demo, &["commit", "-q", "--allow-empty", "-m", "New"]);
+    let after = again(&same);
+    assert_eq!(after.commits.len(), same.commits.len() + 1);
 }

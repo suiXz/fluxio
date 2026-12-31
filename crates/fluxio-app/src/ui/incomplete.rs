@@ -13,10 +13,27 @@ use crate::model::snapshot::RepoSnapshot;
 
 /// The rows that the list has after its last commit.
 pub(super) fn rows(snapshot: &RepoSnapshot) -> usize {
-    usize::from(snapshot.is_shallow && !snapshot.commits.is_empty())
+    let goes_on = snapshot.is_partial() || snapshot.is_shallow;
+    usize::from(goes_on && !snapshot.commits.is_empty())
 }
 
 impl RepoView {
+    /// Why something that counts commits has to wait, while a long history is being read.
+    pub(super) fn reading_reason(&self) -> Option<String> {
+        let is_partial = self.snapshot()?.is_partial();
+        is_partial.then(|| t!("reading.reason").into_owned())
+    }
+
+    /// Says that the rest of the history is needed first, while it is being read.
+    pub(super) fn waits_for_history(&mut self, cx: &mut Context<Self>) -> bool {
+        let waits = self.reading_reason().is_some();
+        if waits {
+            let (title, text) = (t!("reading.wait"), t!("reading.wait_text"));
+            self.announce(title.into_owned(), text.into_owned(), cx);
+        }
+        waits
+    }
+
     /// Whether the start of the history is missing.
     pub fn is_shallow(&self) -> bool {
         self.snapshot().is_some_and(|snapshot| snapshot.is_shallow)
@@ -46,9 +63,13 @@ impl RepoView {
 
 /// The band under the last commit.
 pub(super) fn render_row(view: &RepoView, cx: &Context<RepoView>) -> AnyElement {
-    let text = t!("incomplete.end").into_owned();
+    let is_reading = view.reading_reason().is_some();
+    let (id, text) = match is_reading {
+        true => ("reading-history", t!("reading.row").into_owned()),
+        false => ("incomplete-history", t!("incomplete.end").into_owned()),
+    };
     let band = div()
-        .id("incomplete-history")
+        .id(id)
         .test_support()
         .aria_label(text.clone())
         .h(zoomed(skin(cx).commit_row))
@@ -69,8 +90,10 @@ pub(super) fn render_row(view: &RepoView, cx: &Context<RepoView>) -> AnyElement 
                 .text_color(cx.theme().muted_foreground)
                 .child(text),
         )
-        .child(view.deepen_button(false, cx))
-        .child(view.deepen_button(true, cx));
+        .when(!is_reading, |band| {
+            band.child(view.deepen_button(false, cx))
+                .child(view.deepen_button(true, cx))
+        });
     band.into_any_element()
 }
 

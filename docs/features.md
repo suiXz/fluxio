@@ -16,7 +16,8 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
 - Clone in its own tab, with its progress and a clean stop. Start an empty repository, or make one of a
   plain folder.
 - For a large repository, clone only the last commits, or let the old files come when you open them, and
-  choose which folders are on your disk.
+  choose which folders are on your disk. A history of hundreds of thousands of commits opens in less than a
+  second.
 - Profiles: who signs your commits and which SSH key connects you, by repository or by folder.
 
 ## Graph and history

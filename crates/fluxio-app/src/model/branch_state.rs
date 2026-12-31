@@ -1,7 +1,7 @@
 //! How far local branches are from the remote ones they follow.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use fluxio_core::{CommitId, GitRef, Head, History, RefKind, Tracking};
 
@@ -31,21 +31,28 @@ pub fn branch_states(
         .iter()
         .filter_map(|r| Some((r.full_name.as_str(), row(&r.target)?)))
         .collect();
+    let names: HashSet<&str> = refs.iter().map(|r| r.full_name.as_str()).collect();
     let remotes = refs.iter();
     let remotes = remotes.filter(|r| matches!(r.kind, RefKind::RemoteBranch { .. }));
     let remotes: Vec<usize> = remotes.filter_map(|r| row(&r.target)).collect();
     let state = |tracking: Tracking| {
         let local = targets.get(format!("refs/heads/{}", tracking.branch).as_str());
         let upstream = tracking.upstream.as_ref();
+        let on_remote = upstream.is_some_and(|u| names.contains(u.full_name.as_str()));
         let upstream = upstream.and_then(|u| targets.get(u.full_name.as_str()));
         let is_head = matches!(head, Head::Branch { name, .. } if *name == tracking.branch);
-        let (ahead, behind) = match (local, upstream) {
-            (Some(local), Some(upstream)) => divergence(history, *local, &[*upstream]),
-            (Some(local), None) if is_head => (divergence(history, *local, &remotes).0, 0),
-            _ => (0, 0),
+        let count = |theirs: &[usize]| {
+            let counted = local.and_then(|local| count_apart(history, *local, theirs));
+            // Not known until the rest of the history is read.
+            counted.unwrap_or_default()
+        };
+        let (ahead, behind) = match upstream {
+            Some(upstream) => count(&[*upstream]),
+            None if is_head && !on_remote => (count(&remotes).0, 0),
+            None => (0, 0),
         };
         BranchState {
-            on_remote: upstream.is_some(),
+            on_remote,
             tracking,
             ahead,
             behind,
@@ -58,16 +65,27 @@ pub fn branch_states(
 /// Commits only `ours` has, then commits only `theirs` have, given by row; stops at the ones they
 /// share.
 pub fn divergence(history: &History, ours: usize, theirs: &[usize]) -> (usize, usize) {
+    count_apart(history, ours, theirs).unwrap_or_default()
+}
+
+/// The same; nothing when it takes commits that are still to be read.
+fn count_apart(history: &History, ours: usize, theirs: &[usize]) -> Option<(usize, usize)> {
     let mut walk = Walk::new(history, &[ours], theirs);
     let (mut ahead, mut behind) = (0, 0);
     while !walk.is_over() {
-        match walk.step() {
+        let step = walk.step();
+        let is_last =
+            |(row, _): (usize, u8)| history.parent_rows(row).count() < history.parents(row).len();
+        if history.is_partial() && step.is_some_and(is_last) {
+            return None;
+        }
+        match step {
             Some((_, OURS)) => ahead += 1,
             Some((_, THEIRS)) => behind += 1,
             _ => {}
         }
     }
-    (ahead, behind)
+    Some((ahead, behind))
 }
 
 /// Rows of the commits that `ours` have and `theirs` do not, in order; only the ones above the

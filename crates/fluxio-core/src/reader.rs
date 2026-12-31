@@ -120,6 +120,18 @@ pub trait RepositoryReader: Send + Sync {
     fn history_knowing(&self, _known: &History) -> Result<History, ReadError> {
         self.history()
     }
+    /// The same, and tells `first` of the most recent commits, once at most, when the whole takes
+    /// long to read.
+    fn history_in_two_times(
+        &self,
+        known: Option<&History>,
+        _first: &mut dyn FnMut(History),
+    ) -> Result<History, ReadError> {
+        match known {
+            Some(known) => self.history_knowing(known),
+            None => self.history(),
+        }
+    }
     /// Reads what the commits of the history say.
     fn texts(&self) -> Arc<dyn CommitTexts>;
     /// The whole history with its texts: a long one takes time and memory.

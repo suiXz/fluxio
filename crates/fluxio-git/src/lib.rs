@@ -76,6 +76,7 @@ use std::sync::atomic::AtomicBool;
 pub use host::canonical;
 use programs::TerminalEnv;
 pub use submodule::is_submodule_folder;
+pub use walk::FirstPart;
 pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
@@ -99,6 +100,7 @@ pub struct GixRepository {
     repo: gix::ThreadSafeRepository,
     /// Given by a test; otherwise asked when a filter has to run.
     terminal: Option<TerminalEnv>,
+    first_part: FirstPart,
 }
 
 impl GixRepository {
@@ -115,6 +117,7 @@ impl GixRepository {
             Ok(repo) => Ok(Self {
                 repo,
                 terminal: None,
+                first_part: FirstPart::default(),
             }),
             Err(err) if err.is_not_found() => Err(OpenError::NotARepository(path.to_path_buf())),
             Err(err) => Err(OpenError::Other(Box::new(err))),
@@ -124,6 +127,12 @@ impl GixRepository {
     /// Runs the user's filters with this environment rather than with the terminal's.
     pub fn with_terminal_env(mut self, env: TerminalEnv) -> Self {
         self.terminal = Some(env);
+        self
+    }
+
+    /// Gives the most recent commits at another time than usual.
+    pub fn with_first_part(mut self, part: FirstPart) -> Self {
+        self.first_part = part;
         self
     }
 
@@ -226,11 +235,19 @@ impl RepositoryReader for GixRepository {
     }
 
     fn history(&self) -> Result<History, ReadError> {
-        walk::history(&self.local(), None)
+        self.history_in_two_times(None, &mut |_| {})
     }
 
     fn history_knowing(&self, known: &History) -> Result<History, ReadError> {
-        walk::history(&self.local(), Some(known))
+        self.history_in_two_times(Some(known), &mut |_| {})
+    }
+
+    fn history_in_two_times(
+        &self,
+        known: Option<&History>,
+        first: &mut dyn FnMut(History),
+    ) -> Result<History, ReadError> {
+        walk::history(&self.local(), known, self.first_part, first)
     }
 
     fn texts(&self) -> Arc<dyn CommitTexts> {

@@ -1,4 +1,8 @@
+use std::collections::BinaryHeap;
+use std::time::{Duration, Instant};
+
 use fluxio_core::{Commit, CommitId, CommitTexts, History, Listing, ReadError, RefKind};
+use gix::commitgraph::{Graph, Position};
 use gix::hashtable::HashMap;
 use gix::objs::commit::ref_iter::Token;
 use gix::prelude::FindExt;
@@ -6,94 +10,208 @@ use gix::prelude::FindExt;
 use crate::convert::{backend, commit_id, object_id, signature, text};
 use crate::refs::{refs, stashes};
 
-/// Every commit reachable from HEAD, branches, remotes and tags, plus stash commits (first parent only).
-///
-/// The ones of `known`, a history read before, are not read again.
-pub fn history(repo: &gix::Repository, known: Option<&History>) -> Result<History, ReadError> {
-    let mut walk = Walk {
-        repo,
-        known,
-        ends: ends(repo),
-        listing: Listing::default(),
-        ids: Vec::new(),
-        numbers: HashMap::default(),
-        stashes: Vec::new(),
-        buffer: Vec::new(),
-    };
-    for stash in stashes(repo)? {
-        if let Some(id) = object_id(&stash.target) {
-            walk.name(id);
+/// When the most recent commits are given, while the others are still being read.
+#[derive(Clone, Copy, Debug)]
+pub struct FirstPart {
+    /// Commits read before that, at least: half of them are given, as the last ones may move.
+    pub commits: usize,
+    pub after: Duration,
+}
+
+impl Default for FirstPart {
+    fn default() -> Self {
+        Self {
+            commits: 2_000,
+            after: Duration::from_millis(120),
         }
     }
-    walk.stashes = vec![Stash::Alone; walk.ids.len()];
-    let refs = refs(repo)?;
-    let tips = refs.iter().filter(|r| r.kind != RefKind::Stash);
-    let tips = tips.filter_map(|r| object_id(&r.target));
-    for id in tips.chain(repo.head_id().ok().map(gix::Id::detach)) {
-        walk.refer(id)?;
+}
+
+/// Every commit reachable from HEAD, branches, remotes and tags, plus stash commits (first parent only).
+///
+/// The ones of `known`, a history read before, are not read again. `first` hears of the most recent
+/// ones at the time that `part` says.
+pub fn history(
+    repo: &gix::Repository,
+    known: Option<&History>,
+    part: FirstPart,
+    first: &mut dyn FnMut(History),
+) -> Result<History, ReadError> {
+    let index = repo.commit_graph_if_enabled().ok().flatten();
+    if let Some(index) = index
+        && let Ok(history) = Walk::new(repo, known, Some(&index)).run(part, first)
+    {
+        return Ok(history);
     }
-    walk.run()?;
-    Ok(History::new(&walk.listing))
+    // Without the index of git, or when it is damaged.
+    Walk::new(repo, known, None).run(part, first)
 }
 
+/// Where a commit is read.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Stash {
-    Alone,
-    /// Another commit or a ref leads to it too: all its parents are in the history.
-    Reached,
+enum Place {
+    /// In the index of git, the file commit-graph: parents and dates are quick to read there.
+    Index(Position),
+    Object(gix::ObjectId),
 }
 
-/// Goes down the history, level by level: commits are read in the order they are named.
+/// Goes down the history, the most recent commits first.
 struct Walk<'a> {
     repo: &'a gix::Repository,
     known: Option<&'a History>,
+    index: Option<&'a Graph>,
     ends: Vec<gix::ObjectId>,
     listing: Listing,
-    ids: Vec<gix::ObjectId>,
+    /// Numbers of the commits of the index, by position.
+    indexed: Vec<u32>,
+    /// Numbers of the others.
     numbers: HashMap<gix::ObjectId, u32>,
-    /// The first commits named.
-    stashes: Vec<Stash>,
+    /// Commits to describe, by date.
+    next: BinaryHeap<(i64, u32)>,
+    /// Their parents, or their place in the index.
+    parents: std::collections::HashMap<u32, Parents>,
+    /// The other parents of each stash that nothing else leads to; stashes are named first.
+    stashes: Vec<Option<Vec<gix::ObjectId>>>,
     buffer: Vec<u8>,
 }
 
-impl Walk<'_> {
-    fn name(&mut self, id: gix::ObjectId) -> u32 {
-        *self.numbers.entry(id).or_insert_with(|| {
-            self.ids.push(id);
-            self.listing.name(&id.to_hex().to_string())
-        })
+enum Parents {
+    Index(Position),
+    Ids(Vec<gix::ObjectId>),
+}
+
+const NO_NUMBER: u32 = u32::MAX;
+
+impl<'a> Walk<'a> {
+    fn new(
+        repo: &'a gix::Repository,
+        known: Option<&'a History>,
+        index: Option<&'a Graph>,
+    ) -> Self {
+        let indexed = index.map_or(0, |index| index.num_commits() as usize);
+        Self {
+            repo,
+            known,
+            index,
+            ends: ends(repo),
+            listing: Listing::default(),
+            indexed: vec![NO_NUMBER; indexed],
+            numbers: HashMap::default(),
+            next: BinaryHeap::new(),
+            parents: std::collections::HashMap::new(),
+            stashes: Vec::new(),
+            buffer: Vec::new(),
+        }
     }
 
-    /// Names a commit that something else than a stash leads to.
-    fn refer(&mut self, id: gix::ObjectId) -> Result<u32, ReadError> {
-        let number = self.name(id);
-        if self.stashes.get(number as usize) == Some(&Stash::Alone) {
-            self.stashes[number as usize] = Stash::Reached;
-            for parent in self.read(id)?.1 {
-                self.refer(parent)?;
+    fn run(
+        mut self,
+        part: FirstPart,
+        first: &mut dyn FnMut(History),
+    ) -> Result<History, ReadError> {
+        let start = Instant::now();
+        for stash in stashes(self.repo)? {
+            if let Some(id) = object_id(&stash.target) {
+                self.name_stash(id)?;
             }
         }
-        Ok(number)
-    }
+        let refs = refs(self.repo)?;
+        let tips = refs.iter().filter(|r| r.kind != RefKind::Stash);
+        let tips = tips.filter_map(|r| object_id(&r.target));
+        for id in tips.chain(self.repo.head_id().ok().map(gix::Id::detach)) {
+            self.refer(self.place(id))?;
+        }
 
-    fn run(&mut self) -> Result<(), ReadError> {
+        let (mut count, mut told) = (0, false);
         let mut numbers = Vec::new();
-        let mut number = 0;
-        while let Some(&id) = self.ids.get(number) {
-            let (time, parents) = self.read(id)?;
-            if number < self.stashes.len() {
-                let base = parents.first().map(|base| self.refer(*base)).transpose()?;
-                self.listing.describe_cut(time, base.as_slice());
-            } else {
-                numbers.clear();
-                for parent in parents {
-                    numbers.push(self.refer(parent)?);
+        while let Some((time, number)) = self.next.pop() {
+            numbers.clear();
+            match self.parents.remove(&number) {
+                Some(Parents::Index(position)) => {
+                    let index = self.index.into_iter();
+                    for parent in index.flat_map(|index| index.commit_at(position).iter_parents()) {
+                        numbers.push(self.refer(Place::Index(parent.map_err(backend)?))?);
+                    }
                 }
-                self.listing.describe(time, &numbers);
+                Some(Parents::Ids(ids)) => {
+                    for id in ids {
+                        numbers.push(self.refer(self.place(id))?);
+                    }
+                }
+                None => {}
             }
-            number += 1;
+            self.listing.describe(number, time, &numbers);
+            count += 1;
+            let is_due = count % 256 == 0 && count >= part.commits;
+            if is_due && !told && start.elapsed() >= part.after && !self.next.is_empty() {
+                told = true;
+                first(History::most_recent(&self.listing, count / 2));
+            }
         }
+        Ok(History::new(&self.listing))
+    }
+
+    fn place(&self, id: gix::ObjectId) -> Place {
+        let position = self.index.and_then(|index| index.lookup(id));
+        position.map_or(Place::Object(id), Place::Index)
+    }
+
+    fn number_at(&mut self, place: Place) -> &mut u32 {
+        match place {
+            Place::Index(position) => &mut self.indexed[position.0 as usize],
+            Place::Object(id) => self.numbers.entry(id).or_insert(NO_NUMBER),
+        }
+    }
+
+    fn name(&mut self, place: Place, id: &gix::oid) -> u32 {
+        let mut hex = gix::hash::Kind::hex_buf();
+        let number = self.listing.name(id.hex_to_buf(&mut hex));
+        *self.number_at(place) = number;
+        number
+    }
+
+    /// Keeps only the first parent, unless something else leads to the stash.
+    fn name_stash(&mut self, id: gix::ObjectId) -> Result<(), ReadError> {
+        let place = self.place(id);
+        if *self.number_at(place) != NO_NUMBER {
+            return Ok(());
+        }
+        let (time, mut parents) = self.read(id)?;
+        let number = self.name(place, &id);
+        self.stashes
+            .push(Some(parents.split_off(parents.len().min(1))));
+        self.listing.cut(number);
+        self.parents.insert(number, Parents::Ids(parents));
+        self.next.push((time, number));
         Ok(())
+    }
+
+    /// The number of a commit that something leads to; it is described in its turn.
+    fn refer(&mut self, place: Place) -> Result<u32, ReadError> {
+        let number = *self.number_at(place);
+        if number != NO_NUMBER {
+            let others = self.stashes.get_mut(number as usize).and_then(Option::take);
+            for parent in others.into_iter().flatten() {
+                self.refer(self.place(parent))?;
+            }
+            return Ok(number);
+        }
+        let (time, parents, number) = match (place, self.index) {
+            (Place::Index(position), Some(index)) => {
+                let commit = index.commit_at(position);
+                let time = commit.committer_timestamp() as i64;
+                let number = self.name(place, commit.id());
+                (time, Parents::Index(position), number)
+            }
+            (Place::Object(id), _) => {
+                let (time, parents) = self.read(id)?;
+                (time, Parents::Ids(parents), self.name(place, &id))
+            }
+            (Place::Index(_), None) => return Ok(NO_NUMBER),
+        };
+        self.parents.insert(number, parents);
+        self.next.push((time, number));
+        Ok(number)
     }
 
     /// The date and the parents of a commit; what it says is left aside.

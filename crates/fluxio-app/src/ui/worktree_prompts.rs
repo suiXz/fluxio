@@ -143,6 +143,9 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.waits_for_history(cx) {
+            return;
+        }
         let prompt = RemoveWorktreePrompt {
             changed: changed_files(&worktree.path),
             branch: self.linked_branch(worktree),

@@ -2,8 +2,8 @@ mod common;
 
 use std::collections::HashSet;
 
-use common::{arb_history, commit, history_of};
-use fluxio_core::CommitId;
+use common::{arb_history, commit, history_of, listing_of};
+use fluxio_core::{CommitId, History};
 use proptest::prelude::*;
 
 proptest! {
@@ -63,4 +63,24 @@ fn hashes_with_the_same_start_are_told_apart() {
         .collect();
     assert_eq!(rows.len(), 50);
     assert!(!rows.contains(&None));
+}
+
+#[test]
+fn the_most_recent_commits_are_the_first_ones_of_the_whole() {
+    // `d` and `e` have the same date; `a` is not read yet.
+    let whole = [
+        commit("d", &["c"], 4),
+        commit("e", &["b"], 4),
+        commit("c", &["b"], 3),
+        commit("b", &["a"], 2),
+        commit("a", &[], 1),
+    ];
+    let recent = History::most_recent(&listing_of(&whole[..4]), 3);
+    let whole = history_of(&whole);
+    assert!(recent.is_partial() && !whole.is_partial());
+    assert_eq!((recent.len(), whole.len()), (3, 5));
+    for row in 0..3 {
+        assert_eq!(recent.id(row), whole.id(row));
+    }
+    assert!(recent.only(&[true, true, false]).is_partial());
 }

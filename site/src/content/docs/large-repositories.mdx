@@ -5,7 +5,8 @@ description: Keep large files with Git LFS, and receive only the folders you nee
 
 import New from '../../components/New.astro';
 
-Images, videos or years of history can make a repository heavy. Fluxio gives you two ways to make it lighter.
+Images, videos or years of history can make a repository heavy. Fluxio gives you two ways to make it lighter, and opens a long
+history without a wait.
 
 ## Track large files
 
@@ -29,6 +30,17 @@ The server must accept Git LFS. The Mac app comes with it; elsewhere, **Settings
 ![The window to choose the folders, with the number of files in each](../../assets/shots/en/folders.webp)
 
 The others stay in git, and nothing is deleted for anyone else. A folder with changes not committed cannot be unticked.
+
+## Open a huge history
+
+<New in="1.4" />
+
+With hundreds of thousands of commits, the most recent ones show at once, and the others follow by themselves. Meanwhile,
+the last line of the graph says **Reading the rest of the history…** You can look around, commit or fetch. Deleting a branch,
+pushing or rebasing waits for the rest: Fluxio first has to count the commits.
+
+If git keeps an index of the commits, Fluxio reads it, and everything is there at once. Fluxio never writes one: to
+add it yourself, run `git commit-graph write --reachable` in the repository.
 
 ## Clone faster
 

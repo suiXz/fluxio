@@ -5,7 +5,8 @@ description: Garder les gros fichiers avec Git LFS, et ne recevoir que les dossi
 
 import New from '../../../components/New.astro';
 
-Des images, des vidéos ou des années d’historique peuvent alourdir un dépôt. Fluxio a deux façons de l’alléger.
+Des images, des vidéos ou des années d’historique peuvent alourdir un dépôt. Fluxio a deux façons de l’alléger, et ouvre un
+long historique sans attendre.
 
 ## Suivre les gros fichiers
 
@@ -30,6 +31,17 @@ Le serveur doit accepter Git LFS. L’app Mac l’apporte avec elle ; ailleurs,
 
 Les autres restent dans git, et rien n’est supprimé pour les autres personnes. Un dossier qui a des modifications en cours
 ne peut pas être décoché.
+
+## Ouvrir un très long historique
+
+<New in="1.4" />
+
+Avec des centaines de milliers de commits, les plus récents s’affichent tout de suite, et les autres suivent tout seuls. En
+attendant, la dernière ligne du graphe dit **Lecture du reste de l’historique…** Tu peux regarder, faire un commit ou un
+fetch. Supprimer une branche, faire un push ou un rebase attend le reste : Fluxio doit d’abord compter les commits.
+
+Si git garde un index des commits, Fluxio le lit, et tout est là d’un coup. Fluxio n’en écrit jamais : pour l’ajouter
+toi-même, lance `git commit-graph write --reachable` dans le dépôt.
 
 ## Cloner plus vite
 

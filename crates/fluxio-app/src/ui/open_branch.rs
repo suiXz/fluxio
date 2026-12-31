@@ -25,7 +25,7 @@ impl RepoView {
     pub fn open_branch(&mut self, git_ref: &GitRef, window: &mut Window, cx: &mut Context<Self>) {
         let is_busy = self.busy_worktree(git_ref).is_some();
         match self.twins(git_ref).filter(|_| !is_busy) {
-            Some(_) if self.is_acting() => {}
+            Some(_) if self.is_acting() || self.waits_for_history(cx) => {}
             Some(twins) => self.ask_twin(twins, window, cx),
             None => self.switch_to(git_ref, cx),
         }

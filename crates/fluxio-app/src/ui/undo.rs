@@ -521,7 +521,9 @@ impl RepoView {
 
     /// Whether the branches are still where the end of a branch left them, and only here.
     fn can_undo_flow(&self, finished: &FinishedFlow) -> bool {
-        let Some(snapshot) = self.snapshot().filter(|s| s.operation.is_none()) else {
+        let is_ready =
+            |s: &&crate::model::snapshot::RepoSnapshot| s.operation.is_none() && !s.is_partial();
+        let Some(snapshot) = self.snapshot().filter(is_ready) else {
             return false;
         };
         let mut moved = finished.moved.iter();
@@ -666,6 +668,10 @@ impl RepoView {
 
     /// The action that undoes the last one, if the branch is still where it left it.
     fn undo_action(&self) -> Option<GitAction> {
+        // Whether a remote has the commits is not known yet.
+        if self.reading_reason().is_some() {
+            return None;
+        }
         let undoable = self.undoable()?;
         let after = undoable.after.as_ref()?;
         let snapshot = self.snapshot()?;

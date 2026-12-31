@@ -129,6 +129,9 @@ impl RepoView {
 
     /// Asks how to finish a branch of GitFlow.
     pub fn ask_finish_flow(&mut self, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.waits_for_history(cx) {
+            return;
+        }
         if self.finish_reason().is_some() {
             return;
         }

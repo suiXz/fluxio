@@ -169,6 +169,9 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.waits_for_history(cx) {
+            return;
+        }
         let Some(snapshot) = self.snapshot() else {
             return;
         };

@@ -141,7 +141,8 @@ impl RepoView {
         let Head::Branch { target: head, .. } = &snapshot.head else {
             return Some(t!("rebase.detached").into_owned());
         };
-        self.replay_reason(head, &self.head_name(), id)
+        self.reading_reason()
+            .or_else(|| self.replay_reason(head, &self.head_name(), id))
     }
 
     /// Why the commits of the branch `name`, on `head`, cannot be replayed from `id`.
@@ -196,6 +197,9 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.waits_for_history(cx) {
+            return;
+        }
         match self.reader.rebase_plan(&base) {
             Ok(plan) if !plan.steps.is_empty() => {
                 if !self.leave_file(cx) {
@@ -511,6 +515,9 @@ impl RepoView {
     ) -> Option<String> {
         let snapshot = self.snapshot()?;
         let (head, moved) = moved;
+        if snapshot.is_partial() {
+            return self.reading_reason();
+        }
         if snapshot.only_in(tip, head).is_empty() {
             let text = t!("rebase.already_on", head = moved, name = name);
             return Some(text.into_owned());

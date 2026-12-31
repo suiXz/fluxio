@@ -77,6 +77,11 @@ impl RepoView {
 
     /// Why nothing can be applied on HEAD now.
     pub(super) fn busy_reason(&self) -> Option<String> {
+        self.stuck_reason().or_else(|| self.reading_reason())
+    }
+
+    /// Why HEAD cannot even go somewhere else now.
+    pub(super) fn stuck_reason(&self) -> Option<String> {
         let snapshot = self.snapshot()?;
         if snapshot.operation.is_some() {
             return Some(t!("pick.busy").into_owned());
@@ -173,6 +178,9 @@ impl RepoView {
     }
 
     pub fn start_pick(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(pick, Pick::Checkout(_) | Pick::Advance(_)) && self.waits_for_history(cx) {
+            return;
+        }
         // Nothing runs yet: the plan opens, and git says itself what stops it.
         match pick {
             Pick::Rebase(base) => return self.open_plan(base, window, cx),

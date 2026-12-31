@@ -3,7 +3,8 @@ use std::sync::{Arc, OnceLock};
 
 use fluxio_core::{
     CommitId, GitFlow, GitRef, Graph, GraphRow, Head, History, Operation, ReadError, RefKind,
-    Remote, RepositoryReader, SparseTree, Submodule, TagInfo, Tips, Worktree, last_branch,
+    Remote, RepositoryReader, SparseTree, Submodule, TagInfo, Tips, Tracking, Worktree,
+    last_branch,
 };
 
 use super::branch_state::{BranchState, branch_states, divergence, own_rows};
@@ -98,6 +99,40 @@ pub struct Shape {
     pub pinned: Option<String>,
 }
 
+/// What is read besides the history.
+struct Around {
+    tracking: Vec<Tracking>,
+    is_shallow: bool,
+    sparse: Option<Arc<SparseTree>>,
+    operation: Option<Operation>,
+    tags: Arc<Vec<TagInfo>>,
+    worktrees: Arc<Vec<Worktree>>,
+    submodules: Arc<Vec<Submodule>>,
+    remotes: Arc<Vec<Remote>>,
+    flow: Option<Arc<GitFlow>>,
+}
+
+impl Around {
+    fn read(reader: &dyn RepositoryReader) -> Self {
+        Self {
+            // Settings that cannot be read only hide how far the remotes are.
+            tracking: reader.tracking().unwrap_or_default(),
+            is_shallow: reader.is_shallow(),
+            sparse: reader.sparse_tree().unwrap_or_default().map(Arc::new),
+            operation: reader.operation().unwrap_or_default(),
+            // A tag that cannot be read still shows as a ref, only without its message.
+            tags: Arc::new(reader.tags().unwrap_or_default()),
+            // Worktrees that cannot be read only leave their section out.
+            worktrees: Arc::new(reader.worktrees().unwrap_or_default()),
+            // Submodules that cannot be read only leave their section out.
+            submodules: Arc::new(reader.submodules().unwrap_or_default()),
+            // Remotes that cannot be read only show through their branches.
+            remotes: Arc::new(reader.remotes().unwrap_or_default()),
+            flow: reader.git_flow().map(Arc::new),
+        }
+    }
+}
+
 /// What keeps a commit in the history.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Keeper {
@@ -127,30 +162,62 @@ pub struct BranchLine {
 
 impl RepoSnapshot {
     pub fn load(reader: &dyn RepositoryReader) -> Result<Self, ReadError> {
-        Self::load_shaped(reader, &Shape::default(), None)
+        Self::load_shaped(reader, &Shape::default(), None, &mut |_| {})
     }
 
-    /// Reads the repository, laid out once, as asked; the commits of `old` are not read again.
+    /// Reads the repository, laid out as asked; the commits of `old` are not read again. Without
+    /// it, `first` hears of the most recent commits when the whole takes long to read.
     pub fn load_shaped(
         reader: &dyn RepositoryReader,
         shape: &Shape,
         old: Option<&Self>,
+        first: &mut dyn FnMut(Self),
     ) -> Result<Self, ReadError> {
         let head = reader.head()?;
         let refs = reader.refs()?;
+        let mut around = None;
+        let mut show = |commits| {
+            let around = around.get_or_insert_with(|| Around::read(reader));
+            Self::read_around(reader, (&head, &refs), commits, shape, around)
+        };
+        // Nothing moved: a long history is not even gone through.
+        if let Some(old) = old.filter(|old| old.leads_to_the_same(&head, &refs, reader)) {
+            return Ok(show(old.all_commits().clone()));
+        }
+        let mut show = |history| show(Arc::new(Commits::new(history, reader.texts())));
         let history = match old {
             Some(old) => reader.history_knowing(old.all_commits().history())?,
-            None => reader.history()?,
+            None => reader.history_in_two_times(None, &mut |history| first(show(history)))?,
         };
-        // Settings that cannot be read only hide how far the remotes are.
-        let tracking = reader.tracking().unwrap_or_default();
-        let branches = Arc::new(branch_states(tracking, &refs, &head, &history));
-        let hidden = names_of(&refs, &shape.hidden);
-        let commits = Arc::new(Commits::new(history, reader.texts()));
+        Ok(show(history))
+    }
+
+    /// Whether these refs and this HEAD have the same history, which stops at the same place.
+    fn leads_to_the_same(
+        &self,
+        head: &Head,
+        refs: &[GitRef],
+        reader: &dyn RepositoryReader,
+    ) -> bool {
+        let is_whole = !self.is_partial() && !self.is_shallow && !reader.is_shallow();
+        is_whole && self.head == *head && self.refs == refs
+    }
+
+    /// The snapshot of a history that was just read.
+    fn read_around(
+        reader: &dyn RepositoryReader,
+        (head, refs): (&Head, &[GitRef]),
+        commits: Arc<Commits>,
+        shape: &Shape,
+        around: &Around,
+    ) -> Self {
+        let tracking = around.tracking.clone();
+        let branches = Arc::new(branch_states(tracking, refs, head, commits.history()));
+        let hidden = names_of(refs, &shape.hidden);
         let (commits, all) = match hidden.is_empty() {
             true => (commits, None),
             false => {
-                let shown = reachable(&commits, &refs, &hidden, &head);
+                let shown = reachable(&commits, refs, &hidden, head);
                 (Arc::new(shown), Some(commits))
             }
         };
@@ -160,23 +227,24 @@ impl RepoSnapshot {
             hidden,
             all,
             working: shape.working,
-            pinned: known_pin(&refs, shape.pinned.as_deref()),
+            pinned: known_pin(refs, shape.pinned.as_deref()),
         };
-        let mut snapshot = Self::build(head, refs, commits, branches, shown);
-        snapshot.is_shallow = reader.is_shallow();
-        snapshot.sparse = reader.sparse_tree().unwrap_or_default().map(Arc::new);
-        snapshot.operation = reader.operation().unwrap_or_default();
-        // A tag that cannot be read still shows as a ref, only without its message.
-        snapshot.tags = Arc::new(reader.tags().unwrap_or_default());
-        // Worktrees that cannot be read only leave their section out.
-        snapshot.worktrees = Arc::new(reader.worktrees().unwrap_or_default());
-        // Submodules that cannot be read only leave their section out.
-        snapshot.submodules = Arc::new(reader.submodules().unwrap_or_default());
-        // Remotes that cannot be read only show through their branches.
-        snapshot.remotes = Arc::new(reader.remotes().unwrap_or_default());
-        snapshot.flow = reader.git_flow().map(Arc::new);
+        let mut snapshot = Self::build(head.clone(), refs.to_vec(), commits, branches, shown);
+        snapshot.is_shallow = around.is_shallow;
+        snapshot.sparse = around.sparse.clone();
+        snapshot.operation = around.operation.clone();
+        snapshot.tags = around.tags.clone();
+        snapshot.worktrees = around.worktrees.clone();
+        snapshot.submodules = around.submodules.clone();
+        snapshot.remotes = around.remotes.clone();
+        snapshot.flow = around.flow.clone();
         snapshot.last_branch = snapshot.branch_left(reader);
-        Ok(snapshot)
+        snapshot
+    }
+
+    /// Whether the rest of the history is still being read: only its most recent commits are here.
+    pub fn is_partial(&self) -> bool {
+        self.commits.history().is_partial()
     }
 
     /// The branch to go back to while HEAD is on none.
@@ -408,7 +476,7 @@ impl RepoSnapshot {
         let pin = pin.map(|r| &r.target);
         let tips = Tips {
             head: head.target(),
-            pinned: pin.filter(|tip| history.row_of(tip).is_some()),
+            pinned: pin.filter(|tip| history.is_partial() || history.row_of(tip).is_some()),
             working,
         };
         let graph = Graph::new(history.clone(), tips);
@@ -462,10 +530,12 @@ impl RepoSnapshot {
     /// did not have in `old`.
     pub fn added_since(&self, old: &RepoSnapshot, from: Option<&str>) -> usize {
         let before = old.all_commits().history();
+        let head = old.head.target();
+        let mut kept: Vec<usize> = head.and_then(|id| self.place(id)).into_iter().collect();
         // A rebase leaves the old commits behind: their nearest ancestors still here stand for them.
-        let head = old.head.target().and_then(|id| before.row_of(id));
-        let mut stack: Vec<usize> = head.into_iter().collect();
-        let (mut kept, mut seen) = (Vec::new(), HashSet::new());
+        let gone = head.filter(|_| kept.is_empty());
+        let mut stack: Vec<usize> = gone.and_then(|id| before.row_of(id)).into_iter().collect();
+        let mut seen = HashSet::new();
         while let Some(row) = stack.pop() {
             if !seen.insert(row) {
                 continue;
@@ -645,7 +715,11 @@ impl RepoSnapshot {
 
     pub fn dotted(&self, row: usize) -> Dotted {
         let mut lanes = self.stash_links.get(&row).cloned().unwrap_or_default();
-        let above_head = self.head_row().is_some_and(|head| row <= head);
+        let above_head = match self.head_row() {
+            Some(head) => row <= head,
+            // HEAD is further down, not read yet.
+            None => self.is_partial(),
+        };
         let working = self.graph.working().filter(|_| above_head);
         lanes.extend(working.map(|w| w.lane));
         Dotted {

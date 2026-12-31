@@ -12,12 +12,14 @@ const BLOCK: usize = 256;
 const WORKING: u32 = LAST_NUMBER;
 /// A commit that nothing in the history comes from.
 const APART: u32 = LAST_NUMBER + 1;
+/// The same for the pinned commit.
+const PINNED_APART: u32 = LAST_NUMBER + 2;
 
 /// The commits that keep the first lanes, and whether uncommitted changes sit on HEAD.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Tips<'a> {
     pub head: Option<&'a CommitId>,
-    /// A commit of the history, which goes before HEAD.
+    /// Goes before HEAD.
     pub pinned: Option<&'a CommitId>,
     pub working: bool,
 }
@@ -36,10 +38,16 @@ pub struct Graph {
 
 impl Graph {
     pub fn new(history: Arc<History>, tips: Tips) -> Self {
-        let number = |id: &CommitId| history.number_of(id).unwrap_or(APART);
-        let is_shown = tips.head.is_some_and(|id| history.row_of(id).is_some());
-        let head = tips.head.map(number);
-        let mut builder = match tips.pinned.map(number) {
+        let number = |id: &CommitId, apart| history.number_of(id).unwrap_or(apart);
+        // HEAD may still be to come, further down.
+        let is_shown = |id| history.is_partial() || history.row_of(id).is_some();
+        let is_shown = tips.head.is_some_and(is_shown);
+        let head = tips.head.map(|id| number(id, APART));
+        let pinned_apart = match tips.pinned == tips.head {
+            true => APART,
+            false => PINNED_APART,
+        };
+        let mut builder = match tips.pinned.map(|id| number(id, pinned_apart)) {
             Some(pinned) => GraphBuilder::pinned(&pinned, head.as_ref()),
             None => GraphBuilder::new(head.as_ref()),
         };
