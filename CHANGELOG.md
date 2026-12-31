@@ -3,6 +3,13 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org):
 a minor version brings new features, and a patch version only fixes.
 
+## [1.4.1] - 2026-12-31
+
+### Changed
+
+- Scrolling redraws less: the scrollbar only shows when you scroll, and fades sooner.
+- Fluxio is built with the latest versions of two of its libraries.
+
 ## [1.4.0] - 2026-12-31
 
 ### Changed
@@ -713,6 +720,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[1.4.1]: https://github.com/suiXz/fluxio/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/suiXz/fluxio/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/suiXz/fluxio/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/suiXz/fluxio/compare/v1.1.0...v1.2.0
