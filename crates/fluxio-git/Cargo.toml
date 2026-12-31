@@ -12,7 +12,7 @@ repository.workspace = true
 dunce = "1.0.5"
 fluxio-core.workspace = true
 getrandom = "0.4"
-gix = { version = "0.91", default-features = false, features = ["sha1", "parallel", "blob-diff", "status"] }
+gix = { version = "0.91", default-features = false, features = ["sha1", "parallel", "blob-diff", "pack-cache-lru-dynamic", "status"] }
 notify-debouncer-mini = "0.8.0"
 serde_json = "1.0.154"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
