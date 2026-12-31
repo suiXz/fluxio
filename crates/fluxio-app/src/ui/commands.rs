@@ -221,6 +221,27 @@ pub(super) fn names(text: impl Fn(&str) -> String) -> (String, String) {
 }
 
 impl RepoCommand {
+    /// Everyday words that find a command named as git names it.
+    fn plain_words(&self, language: &str) -> Option<String> {
+        let words = match self {
+            RepoCommand::StageAll => t!("palette.also.stage", locale = language),
+            RepoCommand::UnstageAll => t!("palette.also.unstage", locale = language),
+            RepoCommand::DiscardAll | RepoCommand::File(_, FileAction::Discard) => {
+                t!("palette.also.discard", locale = language)
+            }
+            RepoCommand::Folders => t!("palette.also.folders", locale = language),
+            RepoCommand::MessageTemplate => t!("palette.also.template", locale = language),
+            RepoCommand::Ref(_, RefAction::SetUpstream) => {
+                t!("palette.also.upstream", locale = language)
+            }
+            RepoCommand::AddSubmodule
+            | RepoCommand::UpdateSubmodules
+            | RepoCommand::SyncSubmodules => t!("palette.also.submodules", locale = language),
+            _ => return None,
+        };
+        Some(words.into_owned())
+    }
+
     /// The action whose keys do the same.
     pub fn action(&self) -> Option<Box<dyn Action>> {
         Some(match self {
@@ -458,7 +479,11 @@ impl RepoView {
 
     /// A command by its id, with why it cannot be used now.
     pub fn command(&self, id: RepoCommand) -> Command {
-        let (label, other_name) = names(|language| self.command_name(&id, language));
+        let (label, mut other_name) = names(|language| self.command_name(&id, language));
+        let words = |language: Language| id.plain_words(language.code());
+        for words in Language::ALL.into_iter().filter_map(words) {
+            other_name = format!("{other_name} {words}");
+        }
         let acting = || id.runs_git().then(|| self.acting_reason()).flatten();
         let reason = self.command_reason(&id).or_else(acting);
         Command {

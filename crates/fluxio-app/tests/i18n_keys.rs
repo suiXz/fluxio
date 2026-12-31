@@ -330,7 +330,7 @@ fn same_as_english(language: Language) -> &'static [&'static str] {
 }
 
 /// Texts written the same in French: git's own words, and a few that both languages share.
-const SAME_IN_FRENCH: [&str; 93] = [
+const SAME_IN_FRENCH: [&str; 104] = [
     "about.version",
     "auto_fetch.ago",
     "auto_fetch.hour",
@@ -346,6 +346,8 @@ const SAME_IN_FRENCH: [&str; 93] = [
     "conflict.patch",
     "date.month_year",
     "detail.commit",
+    "discard.confirm",
+    "discard.some.button",
     "edit.diff",
     "fetch.button",
     "file_menu.blame",
@@ -363,6 +365,7 @@ const SAME_IN_FRENCH: [&str; 93] = [
     "image.about",
     "image.as_image",
     "journal.auto",
+    "journal.title",
     "label.tag",
     "lfs.patterns.menu",
     "merge.confirm",
@@ -393,13 +396,13 @@ const SAME_IN_FRENCH: [&str; 93] = [
     "rebase.reword_menu",
     "reflog.commits.one",
     "reflog.commits.other",
-    "reflog.menu",
     "reflog.picks_group",
     "reflog.title",
     "refs.section.flow",
     "refs.section.local",
     "refs.section.remote",
     "refs.section.stashes",
+    "refs.section.submodules",
     "refs.section.tags",
     "refs.section.worktrees",
     "refs_menu.switch",
@@ -412,6 +415,8 @@ const SAME_IN_FRENCH: [&str; 93] = [
     "shortcuts.group.terminal",
     "shortcuts.join",
     "shortcuts.keep",
+    "stage.file",
+    "stage.some",
     "stash.apply.menu",
     "stash.drop.confirm",
     "stash.drop.menu",
@@ -420,10 +425,16 @@ const SAME_IN_FRENCH: [&str; 93] = [
     "stash.pop.menu",
     "stash.push.confirm",
     "tag.checkout.confirm",
+    "template.title",
     "terminal.menu",
     "time.milliseconds",
     "time.minutes",
     "time.seconds",
+    "unstage.file",
+    "unstage.some",
+    "upstream.menu",
+    "working.staged",
+    "working.unstaged",
 ];
 
 #[test]
@@ -447,4 +458,24 @@ fn every_text_is_translated() {
             .collect();
         assert_eq!(same, same_as_english(language), "{language:?}");
     }
+}
+
+/// What git names is not translated: a name is then the same in Fluxio, in a terminal and in a guide.
+#[test]
+fn french_keeps_the_names_of_git() {
+    let french = file_of(Language::Fr).to_lowercase();
+    let translated = [
+        "indexer",
+        "indexé",
+        "sous-module",
+        "pousser",
+        "poussé",
+        "gitflow",
+    ];
+    let wrong: Vec<&str> = french
+        .lines()
+        .filter(|line| !line.starts_with("palette.also."))
+        .filter(|line| translated.iter().any(|word| line.contains(word)))
+        .collect();
+    assert_eq!(wrong, Vec::<&str>::new());
 }

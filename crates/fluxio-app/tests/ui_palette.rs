@@ -249,6 +249,21 @@ fn a_command_is_found_in_both_languages(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_command_named_as_git_does_is_found_by_everyday_words(cx: &mut TestAppContext) {
+    let f = open(cx, |_| {});
+    for (words, name) in [
+        ("folders", "Git Sparse-Checkout…"),
+        ("dossiers", "Git Sparse-Checkout…"),
+        ("message template", "Git Commit Template…"),
+        ("modele de message", "Git Commit Template…"),
+    ] {
+        f.ask(cx, words);
+        assert_eq!(f.lines(cx)[0], name, "{words}");
+        f.press(cx, "escape");
+    }
+}
+
+#[gpui_kit::test]
 fn a_theme_is_chosen_from_the_palette(cx: &mut TestAppContext) {
     let f = blank(cx);
     cx.update(register_app_actions);

@@ -82,7 +82,7 @@ from source, and what to do when something goes wrong.
 - **See your history**: a graph with colored lanes, search by message, content or file, blame, file history,
   and the checkout of any commit.
 - **Commit with care**: stage files, hunks or single lines, sign, amend, commit and push in one go.
-- **Move branches around**: drag one onto another to merge or rebase, cherry-pick, revert, worktrees, GitFlow.
+- **Move branches around**: drag one onto another to merge or rebase, cherry-pick, revert, worktrees, Git flow.
 - **Rewrite with confidence**: an interactive rebase you order by dragging, which says beforehand where it
   would stop on a conflict, with *Undo*.
 - **Solve conflicts**: your work, the result and what comes in, side by side, line by line if you
