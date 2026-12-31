@@ -6,6 +6,7 @@ mod conflict;
 mod diff;
 mod gitflow;
 pub mod graph;
+mod history;
 mod hooks;
 mod message_template;
 mod operation;
@@ -30,13 +31,12 @@ pub use diff::{
     FileRevision, Gap, Hunk, LfsSizes, LineEnding, LineKind, WithoutLines, WorkingChanges,
 };
 pub use gitflow::{FlowKind, FlowProgress, FlowStep, GitFlow};
-pub use graph::{
-    Graph, GraphBuilder, GraphRow, Segment, Tips, layout, order_commits, render_ascii,
-};
+pub use graph::{Graph, GraphBuilder, GraphRow, Segment, Tips, layout, render_ascii};
+pub use history::{History, Listing};
 pub use hooks::{HOOK_NAMES, Hook, HookPlace, HookSet, HookSource};
 pub use message_template::{MessageTemplate, TemplateScope, UsedTemplate};
 pub use operation::{Operation, OperationKind, Series, Stop};
-pub use reader::{ReadError, RepositoryReader};
+pub use reader::{CommitTexts, ReadError, RepositoryReader};
 pub use rebase::{PlanProblem, PlanSummary, RebaseAction, RebasePlan, RebaseStep};
 pub use reflog::{
     GroupKind, ReflogAction, ReflogEntry, ReflogRow, group as group_reflog, last_branch,

@@ -52,8 +52,8 @@ impl RepoView {
             return false;
         };
         let holds = |row: usize| {
-            let commit = snapshot.commits.get(row);
-            commit.is_some_and(|commit| self.selection.holds(&commit.id))
+            let commits = &snapshot.commits;
+            row < commits.len() && self.selection.holds(&commits.id(row))
         };
         holds(current) && holds(row)
     }

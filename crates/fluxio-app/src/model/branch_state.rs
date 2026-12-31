@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
-use fluxio_core::{Commit, CommitId, GitRef, Head, RefKind, Tracking};
+use fluxio_core::{CommitId, GitRef, Head, History, RefKind, Tracking};
 
 /// A local branch, compared with the remote one it follows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,29 +19,29 @@ pub struct BranchState {
 const OURS: u8 = 1;
 const THEIRS: u8 = 2;
 
-/// State of each local branch, by name. `commits` come in display order.
+/// State of each local branch, by name.
 pub fn branch_states(
     tracking: Vec<Tracking>,
     refs: &[GitRef],
     head: &Head,
-    commits: &[Commit],
+    history: &History,
 ) -> HashMap<String, BranchState> {
-    let history = History::new(commits);
-    let targets: HashMap<&str, &CommitId> = refs
+    let row = |id: &CommitId| history.row_of(id);
+    let targets: HashMap<&str, usize> = refs
         .iter()
-        .map(|r| (r.full_name.as_str(), &r.target))
+        .filter_map(|r| Some((r.full_name.as_str(), row(&r.target)?)))
         .collect();
     let remotes = refs.iter();
     let remotes = remotes.filter(|r| matches!(r.kind, RefKind::RemoteBranch { .. }));
-    let remotes: Vec<&CommitId> = remotes.map(|r| &r.target).collect();
+    let remotes: Vec<usize> = remotes.filter_map(|r| row(&r.target)).collect();
     let state = |tracking: Tracking| {
         let local = targets.get(format!("refs/heads/{}", tracking.branch).as_str());
         let upstream = tracking.upstream.as_ref();
         let upstream = upstream.and_then(|u| targets.get(u.full_name.as_str()));
         let is_head = matches!(head, Head::Branch { name, .. } if *name == tracking.branch);
         let (ahead, behind) = match (local, upstream) {
-            (Some(local), Some(upstream)) => history.divergence(local, &[upstream]),
-            (Some(local), None) if is_head => (history.divergence(local, &remotes).0, 0),
+            (Some(local), Some(upstream)) => divergence(history, *local, &[*upstream]),
+            (Some(local), None) if is_head => (divergence(history, *local, &remotes).0, 0),
             _ => (0, 0),
         };
         BranchState {
@@ -55,46 +55,25 @@ pub fn branch_states(
     states.map(|s| (s.tracking.branch.clone(), s)).collect()
 }
 
-/// Commits by position: children come before their parents.
-pub struct History<'a> {
-    commits: &'a [Commit],
-    index: HashMap<&'a CommitId, usize>,
-}
-
-impl<'a> History<'a> {
-    pub fn new(commits: &'a [Commit]) -> Self {
-        let index = commits.iter().enumerate().map(|(i, c)| (&c.id, i));
-        Self {
-            commits,
-            index: index.collect(),
+/// Commits only `ours` has, then commits only `theirs` have, given by row; stops at the ones they
+/// share.
+pub fn divergence(history: &History, ours: usize, theirs: &[usize]) -> (usize, usize) {
+    let mut walk = Walk::new(history, &[ours], theirs);
+    let (mut ahead, mut behind) = (0, 0);
+    while !walk.is_over() {
+        match walk.step() {
+            Some((_, OURS)) => ahead += 1,
+            Some((_, THEIRS)) => behind += 1,
+            _ => {}
         }
     }
-
-    /// Commits only `ours` has, then commits only `theirs` have; stops at the ones they share.
-    pub fn divergence(&self, ours: &CommitId, theirs: &[&CommitId]) -> (usize, usize) {
-        let place = |id: &CommitId| self.index.get(id).copied();
-        let mut walk = Walk::new(self.commits, place, &[ours], theirs);
-        let (mut ahead, mut behind) = (0, 0);
-        while !walk.is_over() {
-            match walk.step() {
-                Some((_, OURS)) => ahead += 1,
-                Some((_, THEIRS)) => behind += 1,
-                _ => {}
-            }
-        }
-        (ahead, behind)
-    }
+    (ahead, behind)
 }
 
-/// Rows of the commits that `ours` have and `theirs` do not, in order. `commits` come in display
-/// order, at the rows that `place` gives; only the ones above the commits they share are read.
-pub fn own_rows(
-    commits: &[Commit],
-    place: impl Fn(&CommitId) -> Option<usize>,
-    ours: &[&CommitId],
-    theirs: &[&CommitId],
-) -> Vec<usize> {
-    let mut walk = Walk::new(commits, place, ours, theirs);
+/// Rows of the commits that `ours` have and `theirs` do not, in order; only the ones above the
+/// commits they share are read.
+pub fn own_rows(history: &History, ours: &[usize], theirs: &[usize]) -> Vec<usize> {
+    let mut walk = Walk::new(history, ours, theirs);
     let mut own = Vec::new();
     while walk.ours_left > 0 {
         own.extend(walk.step().filter(|(_, side)| *side == OURS).map(|s| s.0));
@@ -103,9 +82,8 @@ pub fn own_rows(
 }
 
 /// Goes down two histories at once, children before their parents.
-struct Walk<'a, P> {
-    commits: &'a [Commit],
-    place: P,
+struct Walk<'a> {
+    history: &'a History,
     sides: HashMap<usize, u8>,
     queue: BinaryHeap<Reverse<usize>>,
     /// Queued commits that only one side has, as far as is known.
@@ -113,19 +91,18 @@ struct Walk<'a, P> {
     theirs_left: usize,
 }
 
-impl<'a, P: Fn(&CommitId) -> Option<usize>> Walk<'a, P> {
-    fn new(commits: &'a [Commit], place: P, ours: &[&CommitId], theirs: &[&CommitId]) -> Self {
+impl<'a> Walk<'a> {
+    fn new(history: &'a History, ours: &[usize], theirs: &[usize]) -> Self {
         let mut walk = Self {
-            commits,
-            place,
+            history,
             sides: HashMap::new(),
             queue: BinaryHeap::new(),
             ours_left: 0,
             theirs_left: 0,
         };
-        for (ids, side) in [(ours, OURS), (theirs, THEIRS)] {
-            for id in ids {
-                walk.mark(id, side);
+        for (rows, side) in [(ours, OURS), (theirs, THEIRS)] {
+            for row in rows {
+                walk.mark(*row, side);
             }
         }
         walk
@@ -142,17 +119,14 @@ impl<'a, P: Fn(&CommitId) -> Option<usize>> Walk<'a, P> {
         if let Some(left) = self.left(side) {
             *left -= 1;
         }
-        let commits = self.commits;
-        for parent in &commits[row].parents {
+        let history = self.history;
+        for parent in history.parent_rows(row) {
             self.mark(parent, side);
         }
         Some((row, side))
     }
 
-    fn mark(&mut self, id: &CommitId, side: u8) {
-        let Some(row) = (self.place)(id) else {
-            return;
-        };
+    fn mark(&mut self, row: usize, side: u8) {
         let before = self.sides.get(&row).copied().unwrap_or(0);
         let after = before | side;
         if before == after {

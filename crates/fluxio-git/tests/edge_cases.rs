@@ -1,7 +1,7 @@
 mod common;
 
 use common::{git, make_demo};
-use fluxio_core::{CommitId, Head, RefKind, RepositoryReader, layout, order_commits};
+use fluxio_core::{CommitId, Head, RefKind, RepositoryReader, layout};
 use fluxio_git::{GixRepository, OpenError};
 
 #[test]
@@ -42,8 +42,7 @@ fn shallow_clone_is_readable() {
     let repo = GixRepository::open(&clone).unwrap();
     let commits = repo.commits().unwrap();
     assert_eq!(commits.len(), 2);
-    let ordered = order_commits(commits);
-    assert_eq!(layout(&ordered, repo.head().unwrap().target()).len(), 2);
+    assert_eq!(layout(&commits, repo.head().unwrap().target()).len(), 2);
 }
 
 /// Makes a commit of these bytes the head of a new repository.

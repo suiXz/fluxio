@@ -1,15 +1,13 @@
 mod common;
 
-use std::collections::HashMap;
+use std::sync::Arc;
 
-use common::{arb_history, arb_history_of, commit};
-use fluxio_core::{Commit, CommitId, Graph, GraphBuilder, GraphRow, Tips, order_commits};
+use common::{arb_history, arb_history_of, commit, history_of, order_commits};
+use fluxio_core::{Commit, CommitId, Graph, GraphBuilder, GraphRow, Tips};
 use proptest::prelude::*;
 
 fn graph(commits: &[Commit], tips: Tips) -> Graph {
-    let rows = commits.iter().enumerate();
-    let index: HashMap<CommitId, usize> = rows.map(|(row, c)| (c.id.clone(), row)).collect();
-    Graph::new(commits, &index, tips)
+    Graph::new(Arc::new(history_of(commits)), tips)
 }
 
 /// Every row laid out in one go, the one of the uncommitted changes first.

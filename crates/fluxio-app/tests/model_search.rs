@@ -4,8 +4,9 @@ use std::collections::HashSet;
 
 use common::{git, make_demo};
 use fluxio_app::model::search::{
-    Filters, SearchMode, SearchQuery, SearchState, authors, find_ranges, found_first, parse_day,
+    Filters, SearchMode, SearchQuery, SearchState, find_ranges, found_first, parse_day,
 };
+use fluxio_app::model::search_texts::SearchTexts;
 use fluxio_app::model::snapshot::RepoSnapshot;
 use fluxio_core::{ChangeStatus, CommitId, FileChange};
 use fluxio_git::GixRepository;
@@ -25,9 +26,13 @@ fn message(text: &str) -> SearchQuery {
     }
 }
 
+fn texts(snapshot: &RepoSnapshot) -> SearchTexts {
+    SearchTexts::read(snapshot.all_commits(), None)
+}
+
 /// Commits found at once, without reading anything.
 fn found(snapshot: &RepoSnapshot, query: &SearchQuery) -> Vec<CommitId> {
-    query.plan(snapshot, &HashSet::new()).found
+    query.plan(snapshot, &texts(snapshot), None).found
 }
 
 fn state(snapshot: &RepoSnapshot, query: SearchQuery) -> SearchState {
@@ -68,7 +73,10 @@ fn an_empty_query_finds_nothing() {
             ..Default::default()
         };
         assert!(query.is_empty());
-        assert_eq!(query.plan(&snapshot, &HashSet::new()), Default::default());
+        assert_eq!(
+            query.plan(&snapshot, &texts(&snapshot), None),
+            Default::default()
+        );
     }
     assert!(!state(&snapshot, message("")).is_active());
 }
@@ -76,7 +84,7 @@ fn an_empty_query_finds_nothing() {
 #[test]
 fn the_other_messages_are_left_to_read() {
     let (_dir, snapshot) = demo();
-    let plan = message("report").plan(&snapshot, &HashSet::new());
+    let plan = message("report").plan(&snapshot, &texts(&snapshot), None);
     assert_eq!(plan.message.as_deref(), Some("report"));
     assert_eq!(
         plan.found.len() + plan.to_read.len(),
@@ -84,8 +92,7 @@ fn the_other_messages_are_left_to_read() {
     );
     assert!(plan.changes.is_none());
     // Commits searched before are left out.
-    let known = snapshot.commits.iter().map(|c| &c.id).collect();
-    let plan = message("report").plan(&snapshot, &known);
+    let plan = message("report").plan(&snapshot, &texts(&snapshot), Some(&snapshot));
     assert!(plan.found.is_empty() && plan.to_read.is_empty());
 }
 
@@ -109,7 +116,8 @@ fn filters_add_up_and_are_enough_alone() {
         author: Some("Bruno".to_owned()),
         ..Default::default()
     };
-    let name = authors(&snapshot.commits)
+    let name = texts(&snapshot)
+        .authors()
         .into_iter()
         .find(|a| a.starts_with("Bruno"));
     let mut query = SearchQuery {
@@ -144,7 +152,10 @@ fn a_path_or_a_content_is_read_by_git() {
         ..Default::default()
     };
     assert!(content.reads_changes() && content.reads_files());
-    let changes = content.plan(&snapshot, &HashSet::new()).changes.unwrap();
+    let changes = content
+        .plan(&snapshot, &texts(&snapshot), None)
+        .changes
+        .unwrap();
     // The spaces are part of the text.
     assert_eq!(changes.text.as_deref(), Some(" a b "));
     assert!(changes.ignore_case && changes.path.is_none());
@@ -154,7 +165,10 @@ fn a_path_or_a_content_is_read_by_git() {
     file.filters.path = "ignored".to_owned();
     assert_eq!(file.filter_count(), 0);
     assert!(file.reads_changes() && !file.reads_files());
-    let changes = file.plan(&snapshot, &HashSet::new()).changes.unwrap();
+    let changes = file
+        .plan(&snapshot, &texts(&snapshot), None)
+        .changes
+        .unwrap();
     assert_eq!(
         (changes.text, changes.path.as_deref()),
         (None, Some("src/"))
@@ -163,7 +177,7 @@ fn a_path_or_a_content_is_read_by_git() {
     // Both: the commits whose title has the text are known, their files are not.
     let mut both = message("report");
     both.filters.path = "src/".to_owned();
-    let plan = both.plan(&snapshot, &HashSet::new());
+    let plan = both.plan(&snapshot, &texts(&snapshot), None);
     assert!(plan.found.is_empty());
     assert_eq!(plan.written.len(), 5);
     assert_eq!(plan.to_read.len(), snapshot.commits.len());
@@ -247,7 +261,7 @@ fn authors_are_the_most_active_first() {
         git(dir.path(), &args);
     }
     let snapshot = RepoSnapshot::load(&GixRepository::open(dir.path()).unwrap()).unwrap();
-    assert_eq!(authors(&snapshot.commits), ["Zoe", "Ada", "Bob"]);
+    assert_eq!(texts(&snapshot).authors(), ["Zoe", "Ada", "Bob"]);
 }
 
 #[test]
@@ -296,4 +310,38 @@ fn the_text_is_found_in_a_line_whatever_its_case() {
         std::iter::once(0..2).collect::<Vec<_>>()
     );
     assert!(find_ranges("abc", "", true).is_empty());
+}
+
+#[test]
+fn texts_are_completed_with_the_new_commits_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let demo = make_demo(dir.path());
+    let open = || RepoSnapshot::load(&GixRepository::open(&demo).unwrap()).unwrap();
+    let old = open();
+    let known = texts(&old);
+    let author = "--author=Zoé <zoe@example.test>";
+    git(
+        &demo,
+        &["commit", "-q", "--allow-empty", "-m", "Nouveauté", author],
+    );
+    let new = open();
+    assert!(known.is_of(old.all_commits()) && !known.is_of(new.all_commits()));
+    let completed = SearchTexts::read(new.all_commits(), Some(&known));
+    let whole = texts(&new);
+    for (row, commit) in new.commits.iter().enumerate() {
+        assert_eq!(completed.title(row), commit.summary);
+        let author = (&*commit.author.name, &*commit.author.email);
+        assert_eq!(completed.author(row), author);
+        assert_eq!(whole.author(row), author);
+        assert_eq!(
+            completed.is_since(row, (2020, 1, 1)),
+            whole.is_since(row, (2020, 1, 1))
+        );
+    }
+    assert_eq!(completed.authors(), whole.authors());
+    let plan = message("zoé").plan(&new, &completed, Some(&old));
+    assert_eq!(plan.found.len(), 1);
+    // Commits already searched are left out.
+    let plan = message("report").plan(&new, &completed, Some(&old));
+    assert!(plan.found.is_empty());
 }

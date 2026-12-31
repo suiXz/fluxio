@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use fluxio_core::{Commit, GitRef, RefKind};
+use fluxio_core::{GitRef, RefKind};
 use fluxio_git::actions::GitAction;
 use fluxio_git::delete_branches::{BranchAt, NotDeleted, Place};
 use gpui_kit::component::checkbox::Checkbox;
@@ -248,21 +248,21 @@ impl RepoView {
         cx.notify();
     }
 
-    /// The commits that no branch would have any more.
-    fn lost_with(&self, prompt: &DeletePrompt) -> Vec<&Commit> {
+    /// How many commits no branch would have any more.
+    fn count_lost_with(&self, prompt: &DeletePrompt) -> usize {
         let there = prompt.there.iter().filter(|_| prompt.with_remote);
         let names: Vec<String> = prompt.here.iter().chain(there).map(full_name).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let Some(snapshot) = self.snapshot() else {
-            return Vec::new();
+            return 0;
         };
         let mut chosen = snapshot.refs.iter();
         // The current branch, which stays, has them all: no need to go through the history.
         let is_kept =
             |r: &GitRef| !names.contains(&r.full_name.as_str()) || snapshot.is_in_head(&r.target);
         match chosen.all(is_kept) {
-            true => Vec::new(),
-            false => snapshot.only_on(&names),
+            true => 0,
+            false => snapshot.only_on(&names).len(),
         }
     }
 
@@ -459,7 +459,7 @@ pub(super) fn card(
         };
         signs("branches-in-use", text.into_owned())
     });
-    let lost = match view.lost_with(prompt).len() {
+    let lost = match view.count_lost_with(prompt) {
         0 => None,
         1 => Some(t!("branches.lose.one", count = 1)),
         count => Some(t!("branches.lose.other", count = count)),

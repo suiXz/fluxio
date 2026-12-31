@@ -1,5 +1,6 @@
 //! The search of the history: what the bar asks, the work in the background, what it finds.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,8 +24,9 @@ use super::repo_view::RepoView;
 use crate::git_choice::ready_git;
 use crate::i18n::{current_language, sync_placeholder};
 use crate::model::search::{
-    Day, Filters, SearchMode, SearchPlan, SearchQuery, SearchState, authors, parse_day,
+    Day, Filters, SearchMode, SearchPlan, SearchQuery, SearchState, parse_day,
 };
+use crate::model::search_texts::SearchTexts;
 use crate::model::snapshot::RepoSnapshot;
 
 /// Pause in the typing after which the messages of the commits are read.
@@ -81,11 +83,28 @@ pub(super) struct SearchUi {
     lines: usize,
     /// The history as last searched, to tell which commits are new.
     searched: Option<Arc<RepoSnapshot>>,
+    /// What the commits say, read when the bar opens and again when the history changes.
+    texts: Option<Arc<SearchTexts>>,
+    /// What waits for these texts.
+    after_texts: Option<AfterTexts>,
+    reading_texts: Option<Task<()>>,
+    /// Whether the list of the authors is the one of the texts.
+    has_authors: Cell<bool>,
     /// The search itself, then those of the commits that came since.
     jobs: Vec<Job>,
     /// The search that starts when the typing pauses.
     waiting: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
+}
+
+enum AfterTexts {
+    /// The search asked for.
+    Search,
+    /// Only the commits that came since this history, unless HEAD moved.
+    New {
+        before: Arc<RepoSnapshot>,
+        head_moved: bool,
+    },
 }
 
 /// A search in the background; dropping it stops it.
@@ -110,6 +129,30 @@ enum JobNews {
 }
 
 impl SearchUi {
+    fn has_texts_of(&self, snapshot: &RepoSnapshot) -> bool {
+        let texts = self.texts.as_ref();
+        texts.is_some_and(|texts| texts.is_of(snapshot.all_commits()))
+    }
+
+    /// Lists the authors once they are known.
+    fn list_authors(&self, window: &mut Window, cx: &mut App) {
+        let Some(texts) = self.texts.as_ref().filter(|_| self.filters_open) else {
+            return;
+        };
+        if self.has_authors.replace(true) {
+            return;
+        }
+        let names = texts.authors().into_iter().map(SharedString::from);
+        let names: Vec<SharedString> = names.collect();
+        let chosen = self.author.clone().map(SharedString::from);
+        self.authors.update(cx, |state, cx| {
+            state.set_items(SearchableVec::new(names), window, cx);
+            if let Some(chosen) = chosen {
+                state.set_selected_value(&chosen, window, cx);
+            }
+        });
+    }
+
     /// What the fields ask for.
     pub fn wanted(&self, cx: &App) -> SearchQuery {
         let text = |input: &Entity<InputState>| input.read(cx).value().to_string();
@@ -166,6 +209,7 @@ pub(super) fn sync_placeholders(view: &RepoView, window: &mut Window, cx: &mut A
         sync_placeholder(&search.since, "search.filter.day", window, cx);
         sync_placeholder(&search.until, "search.filter.day", window, cx);
         sync_placeholder(&search.path, "search.filter.path_hint", window, cx);
+        search.list_authors(window, cx);
     }
 }
 
@@ -262,11 +306,53 @@ impl RepoView {
             progress: SearchProgress::Done,
             lines: 1,
             searched: None,
+            texts: None,
+            after_texts: None,
+            reading_texts: None,
+            has_authors: Cell::new(false),
             jobs: Vec::new(),
             waiting: None,
             _subscriptions: subscriptions,
         });
+        self.read_search_texts(cx);
         self.follow_typing(cx);
+        cx.notify();
+    }
+
+    /// Reads what the commits say, unless it is known or being read.
+    fn read_search_texts(&mut self, cx: &mut Context<Self>) {
+        let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) else {
+            return;
+        };
+        if search.has_texts_of(snapshot) || search.reading_texts.is_some() {
+            return;
+        }
+        let (commits, old) = (snapshot.all_commits().clone(), search.texts.clone());
+        let read = cx.background_spawn(async move { SearchTexts::read(&commits, old.as_deref()) });
+        search.reading_texts = Some(cx.spawn(async move |this, cx| {
+            let texts = Arc::new(read.await);
+            let _ = this.update(cx, |view, cx| view.hear_search_texts(texts, cx));
+        }));
+    }
+
+    fn hear_search_texts(&mut self, texts: Arc<SearchTexts>, cx: &mut Context<Self>) {
+        let (Some(search), Some(snapshot)) = (&mut self.search, &self.snapshot) else {
+            return;
+        };
+        search.texts = Some(texts);
+        search.reading_texts = None;
+        search.has_authors.set(false);
+        if !search.has_texts_of(snapshot) {
+            // The history changed meanwhile.
+            return self.read_search_texts(cx);
+        }
+        match search.after_texts.take() {
+            Some(AfterTexts::Search) => self.run_search(cx),
+            Some(AfterTexts::New { before, head_moved }) => {
+                self.search_since(&before, head_moved, cx)
+            }
+            None => {}
+        }
         cx.notify();
     }
 
@@ -365,6 +451,7 @@ impl RepoView {
         search.mode = mode;
         // What another mode found would be misread.
         search.jobs.clear();
+        search.after_texts = None;
         search.state = SearchState::default();
         search.progress = SearchProgress::Done;
         self.follow_typing(cx);
@@ -382,17 +469,7 @@ impl RepoView {
             return;
         };
         search.filters_open = !search.filters_open;
-        if let (true, Some(snapshot)) = (search.filters_open, &self.snapshot) {
-            let names = authors(snapshot.all_commits()).into_iter();
-            let names: Vec<SharedString> = names.map(SharedString::from).collect();
-            let chosen = search.author.clone().map(SharedString::from);
-            search.authors.update(cx, |state, cx| {
-                state.set_items(SearchableVec::new(names), window, cx);
-                if let Some(chosen) = chosen {
-                    state.set_selected_value(&chosen, window, cx);
-                }
-            });
-        }
+        search.list_authors(window, cx);
         cx.notify();
     }
 
@@ -425,12 +502,26 @@ impl RepoView {
             return;
         };
         let query = search.wanted(cx);
-        let plan = query.plan(&snapshot, &HashSet::new());
         search.jobs.clear();
         search.waiting = None;
         search.state = SearchState::new(query);
+        search.searched = Some(snapshot.clone());
+        let Some(texts) = search
+            .texts
+            .clone()
+            .filter(|_| search.has_texts_of(&snapshot))
+        else {
+            search.after_texts = Some(AfterTexts::Search);
+            search.progress = match search.state.is_active() {
+                true => SearchProgress::Running(0.0, None),
+                false => SearchProgress::Done,
+            };
+            self.read_search_texts(cx);
+            return cx.notify();
+        };
+        search.after_texts = None;
         search.progress = SearchProgress::Done;
-        search.searched = Some(snapshot);
+        let plan = search.state.query.plan(&snapshot, &texts, None);
         self.start_search(plan, true, cx);
     }
 
@@ -527,7 +618,7 @@ impl RepoView {
             JobNews::Read(part, last) => {
                 let date = last.and_then(|id| {
                     let snapshot = snapshot.as_ref()?;
-                    let commit = snapshot.all_commits().iter().find(|c| c.id == id)?;
+                    let commit = snapshot.all_commits().find(&id)?;
                     Some(commit.author.time)
                 });
                 SearchProgress::Running(part, date)
@@ -584,6 +675,7 @@ impl RepoView {
             return;
         };
         search.jobs.clear();
+        search.after_texts = None;
         if let SearchProgress::Running(_, date) = search.progress {
             search.progress = SearchProgress::Stopped(date);
         }
@@ -593,7 +685,7 @@ impl RepoView {
     /// The commit the search shows, before the graph changes.
     pub(super) fn found_commit(&self) -> Option<CommitId> {
         let row = self.search()?.current_row()?;
-        Some(self.snapshot()?.commits.get(row)?.id.clone())
+        Some(self.snapshot()?.commits.id(row))
     }
 
     /// Finds the results again in a graph that changed; `current` was shown until then.
@@ -611,15 +703,38 @@ impl RepoView {
         let Some(before) = search.searched.replace(snapshot.clone()) else {
             return;
         };
+        if search.has_texts_of(&snapshot) {
+            return self.search_since(&before, head_moved, cx);
+        }
+        search.after_texts = Some(match search.after_texts.take() {
+            Some(AfterTexts::Search) => AfterTexts::Search,
+            Some(AfterTexts::New {
+                before,
+                head_moved: moved,
+            }) => AfterTexts::New {
+                before,
+                head_moved: head_moved || moved,
+            },
+            None => AfterTexts::New { before, head_moved },
+        });
+        self.read_search_texts(cx);
+    }
+
+    fn search_since(&mut self, before: &RepoSnapshot, head_moved: bool, cx: &mut Context<Self>) {
+        let (Some(search), Some(snapshot)) = (&mut self.search, self.snapshot.clone()) else {
+            return;
+        };
+        let Some(texts) = search.texts.clone() else {
+            return;
+        };
         if head_moved && search.state.query.filters.current_branch {
             // Commits already read may have joined the branch, or left it.
             search.state = SearchState::new(search.state.query.clone());
             search.jobs.clear();
-            let plan = search.state.query.plan(&snapshot, &HashSet::new());
+            let plan = search.state.query.plan(&snapshot, &texts, None);
             return self.start_search(plan, true, cx);
         }
-        let known: HashSet<&CommitId> = before.all_commits().iter().map(|c| &c.id).collect();
-        let plan = search.state.query.plan(&snapshot, &known);
+        let plan = search.state.query.plan(&snapshot, &texts, Some(before));
         self.start_search(plan, false, cx);
     }
 

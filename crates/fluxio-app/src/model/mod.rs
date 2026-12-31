@@ -2,6 +2,7 @@
 
 pub mod branch_state;
 pub mod column_widths;
+pub mod commits;
 pub mod conflict_list;
 pub mod diff_rows;
 pub mod file_selection;
@@ -20,6 +21,7 @@ pub mod palette_search;
 pub mod ref_tree;
 pub mod reflog_list;
 pub mod search;
+pub mod search_texts;
 pub mod selection;
 pub mod skin;
 pub mod snapshot;

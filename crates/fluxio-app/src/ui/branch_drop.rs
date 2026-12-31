@@ -428,7 +428,7 @@ impl RepoView {
         {
             let sent = snapshot.history_of(&tip);
             let own = snapshot.only_in(&from.target, &onto.target);
-            let count = own.iter().filter(|c| sent.contains(&c.id)).count();
+            let count = own.ids().filter(|id| sent.contains(id)).count();
             match count {
                 0 => {}
                 1 => return t!("drop.force.one", count = 1, name = name).into_owned(),

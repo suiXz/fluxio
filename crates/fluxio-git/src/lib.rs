@@ -70,6 +70,7 @@ mod working;
 mod worktree;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 pub use host::canonical;
@@ -78,10 +79,10 @@ pub use submodule::is_submodule_folder;
 pub use watcher::{RepoChange, RepositoryWatcher, WatchError};
 
 use fluxio_core::{
-    ChangeArea, Commit, CommitDetails, CommitId, ConflictFile, Conflicts, DiffLine, DiffSource,
-    FileBlame, FileChange, FileContent, FileDiff, FileRevision, FileVersions, GitFlow, GitRef,
-    Head, HookSet, MessageTemplate, Operation, ReadError, RebasePlan, ReflogEntry, Remote,
-    RepositoryReader, SparseTree, Submodule, SubmoduleLog, TagInfo, Tracking, TreeEntry,
+    ChangeArea, CommitDetails, CommitId, CommitTexts, ConflictFile, Conflicts, DiffLine,
+    DiffSource, FileBlame, FileChange, FileContent, FileDiff, FileRevision, FileVersions, GitFlow,
+    GitRef, Head, History, HookSet, MessageTemplate, Operation, ReadError, RebasePlan, ReflogEntry,
+    Remote, RepositoryReader, SparseTree, Submodule, SubmoduleLog, TagInfo, Tracking, TreeEntry,
     WithoutLines, WorkingChanges, Worktree,
 };
 
@@ -224,12 +225,16 @@ impl RepositoryReader for GixRepository {
         Ok(operation::operation(&self.local()))
     }
 
-    fn commits(&self) -> Result<Vec<Commit>, ReadError> {
-        walk::commits(&self.local(), Vec::new())
+    fn history(&self) -> Result<History, ReadError> {
+        walk::history(&self.local(), None)
     }
 
-    fn commits_knowing(&self, known: Vec<Commit>) -> Result<Vec<Commit>, ReadError> {
-        walk::commits(&self.local(), known)
+    fn history_knowing(&self, known: &History) -> Result<History, ReadError> {
+        walk::history(&self.local(), Some(known))
+    }
+
+    fn texts(&self) -> Arc<dyn CommitTexts> {
+        Arc::new(walk::Texts(self.repo.clone()))
     }
 
     fn is_shallow(&self) -> bool {

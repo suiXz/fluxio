@@ -1,22 +1,23 @@
 //! Asks before deleting a branch, here or on its remote, with the commits that would be lost.
 
-use fluxio_core::{Commit, GitRef, RefKind};
+use fluxio_core::{GitRef, RefKind};
 use fluxio_git::actions::{GitAction, PushReport};
 use gpui_kit::{Context, Window};
 use rust_i18n::t;
 
 use super::branch_actions::{Confirm, listed};
 use super::repo_view::RepoView;
+use crate::model::commits::Picked;
 
 /// A second button, and the commits it loses.
 struct Both<'a> {
     button: String,
     actions: Vec<GitAction>,
-    lost: Vec<&'a Commit>,
+    lost: Picked<'a>,
 }
 
 /// What to say of the commits no other branch has, and their list.
-fn losses(lost: &[&Commit], both: Option<&Both>) -> (Option<String>, Vec<String>) {
+fn losses(lost: &Picked, both: Option<&Both>) -> (Option<String>, Vec<String>) {
     let alone = match lost.len() {
         0 => None,
         1 => Some(t!("branch.delete.lost.one", count = 1).into_owned()),

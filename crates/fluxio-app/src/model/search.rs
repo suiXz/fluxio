@@ -2,10 +2,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fluxio_core::{Commit, CommitId, FileChange};
+use fluxio_core::{CommitId, FileChange};
 use fluxio_git::search::{Found, HistorySearch};
 
-use super::format::day_of;
+use super::search_texts::SearchTexts;
 use super::snapshot::RepoSnapshot;
 
 const MIN_HASH_PREFIX: usize = 4;
@@ -38,14 +38,13 @@ pub struct Filters {
 }
 
 impl Filters {
-    fn accepts(&self, commit: &Commit, snapshot: &RepoSnapshot) -> bool {
-        let day = day_of(commit.author.time);
-        self.author
-            .as_ref()
-            .is_none_or(|a| *a == commit.author.name)
-            && self.since.is_none_or(|since| day >= since)
-            && self.until.is_none_or(|until| day <= until)
-            && (!self.current_branch || snapshot.is_in_head(&commit.id))
+    /// Whether they keep the commit in this row of the whole history.
+    fn accept(&self, row: usize, snapshot: &RepoSnapshot, texts: &SearchTexts) -> bool {
+        let author = self.author.as_ref();
+        author.is_none_or(|author| author == texts.author(row).0)
+            && self.since.is_none_or(|since| texts.is_since(row, since))
+            && self.until.is_none_or(|until| texts.is_until(row, until))
+            && (!self.current_branch || snapshot.is_place_in_head(row))
     }
 }
 
@@ -120,8 +119,14 @@ impl SearchQuery {
         })
     }
 
-    /// Sorts the commits `searched` does not hold yet: found at once, or still to be read.
-    pub fn plan(&self, snapshot: &RepoSnapshot, searched: &HashSet<&CommitId>) -> SearchPlan {
+    /// Sorts the commits, but those of `before`: found at once, or still to be read. `texts` are
+    /// those of the whole history of `snapshot`.
+    pub fn plan(
+        &self,
+        snapshot: &RepoSnapshot,
+        texts: &SearchTexts,
+        before: Option<&RepoSnapshot>,
+    ) -> SearchPlan {
         let mut plan = SearchPlan {
             message: self.message(),
             changes: self.changes(),
@@ -130,22 +135,33 @@ impl SearchQuery {
         if self.is_empty() {
             return plan;
         }
-        for commit in snapshot.all_commits() {
-            if searched.contains(&commit.id) || !self.filters.accepts(commit, snapshot) {
+        let commits = snapshot.all_commits();
+        let hash = plan.message.clone().filter(|text| is_hash(text));
+        let mut known = match &plan.message {
+            Some(text) => texts.written(text),
+            None => vec![true; commits.len()],
+        };
+        for (row, known) in known.iter_mut().enumerate() {
+            let has_hash = |start: &String| commits.history().id_str(row).starts_with(start);
+            *known |= hash.as_ref().is_some_and(has_hash);
+        }
+        for (row, known) in known.into_iter().enumerate() {
+            if !self.filters.accept(row, snapshot, texts) {
                 continue;
             }
-            let written = plan
-                .message
-                .as_ref()
-                .is_some_and(|text| is_written(commit, text));
-            let known = plan.message.is_none() || written;
+            let id = commits.id(row);
+            if before.is_some_and(|before| before.knows(&id)) {
+                continue;
+            }
             match (known, &plan.changes) {
-                (true, None) => plan.found.push(commit.id.clone()),
+                (true, None) => plan.found.push(id),
                 (true, Some(_)) => {
-                    plan.written.insert(commit.id.clone());
-                    plan.to_read.push(commit.id.clone());
+                    if plan.message.is_some() {
+                        plan.written.insert(id.clone());
+                    }
+                    plan.to_read.push(id);
                 }
-                (false, _) => plan.to_read.push(commit.id.clone()),
+                (false, _) => plan.to_read.push(id),
             }
         }
         plan
@@ -165,15 +181,9 @@ pub struct SearchPlan {
     pub changes: Option<HistorySearch>,
 }
 
-/// Whether the title, the author or the SHA has `lowercase`.
-fn is_written(commit: &Commit, lowercase: &str) -> bool {
-    let is_hash = lowercase.len() >= MIN_HASH_PREFIX
-        && lowercase.chars().all(|c| c.is_ascii_hexdigit())
-        && commit.id.as_str().starts_with(lowercase);
-    is_hash
-        || commit.summary.to_lowercase().contains(lowercase)
-        || commit.author.name.to_lowercase().contains(lowercase)
-        || commit.author.email.to_lowercase().contains(lowercase)
+/// Whether the text may start a SHA.
+fn is_hash(lowercase: &str) -> bool {
+    lowercase.len() >= MIN_HASH_PREFIX && lowercase.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// The commits found so far and the one shown; `current` indexes `matches`.
@@ -228,17 +238,11 @@ impl SearchState {
     /// Finds the commits again in a graph that changed; the current one stays current.
     pub fn place(&mut self, snapshot: &RepoSnapshot) {
         let current = self.current_row();
-        let shown = |row: &usize| {
-            let commit = snapshot.commits.get(*row);
-            commit.is_some_and(|commit| self.found.contains_key(&commit.id))
-        };
-        self.matches = (0..snapshot.commits.len()).filter(shown).collect();
-        let all = snapshot.all_commits().iter();
-        let known = match snapshot.all_commits().len() == snapshot.commits.len() {
-            true => self.matches.len(),
-            false => all.filter(|c| self.found.contains_key(&c.id)).count(),
-        };
-        self.hidden = known.saturating_sub(self.matches.len());
+        let shown = self.found.keys().filter_map(|id| snapshot.row_of(id));
+        self.matches = shown.collect();
+        self.matches.sort_unstable();
+        let known = self.found.keys().filter(|id| snapshot.knows(id)).count();
+        self.hidden = known - self.matches.len();
         let kept = current.and_then(|row| self.matches.binary_search(&row).ok());
         self.current = kept.or((!self.matches.is_empty()).then_some(0));
     }
@@ -284,17 +288,6 @@ pub fn is_found(change: &FileChange, found: &[String]) -> bool {
     found
         .iter()
         .any(|path| *path == change.path || Some(path) == change.old_path.as_ref())
-}
-
-/// Names of the authors, the most active first.
-pub fn authors(commits: &[Commit]) -> Vec<String> {
-    let mut counts: HashMap<&str, usize> = HashMap::new();
-    for commit in commits {
-        *counts.entry(&commit.author.name).or_default() += 1;
-    }
-    let mut names: Vec<(&str, usize)> = counts.into_iter().collect();
-    names.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-    names.into_iter().map(|(name, _)| name.to_owned()).collect()
 }
 
 /// Reads a day typed as `2026-12-24`, or `24/12/2026` when `day_first`; a year or a month alone

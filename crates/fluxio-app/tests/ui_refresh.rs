@@ -106,9 +106,12 @@ impl fluxio_core::RepositoryReader for FlakyReader {
     fn operation(&self) -> Result<Option<fluxio_core::Operation>, fluxio_core::ReadError> {
         self.inner.operation()
     }
-    fn commits(&self) -> Result<Vec<fluxio_core::Commit>, fluxio_core::ReadError> {
+    fn history(&self) -> Result<fluxio_core::History, fluxio_core::ReadError> {
         self.check()?;
-        self.inner.commits()
+        self.inner.history()
+    }
+    fn texts(&self) -> Arc<dyn fluxio_core::CommitTexts> {
+        self.inner.texts()
     }
     fn commit_details(
         &self,

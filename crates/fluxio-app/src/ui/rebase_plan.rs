@@ -149,20 +149,19 @@ impl RepoView {
         if head == id {
             return Some(t!("rebase.is_head").into_owned());
         }
-        let mut current = head.clone();
-        while &current != id {
-            let Some(commit) = self.commit_by_id(&current) else {
-                return Some(t!("pick.not_in", name = name).into_owned());
-            };
-            if commit.parents.len() > 1 {
+        let snapshot = self.snapshot()?;
+        let history = snapshot.commits.history();
+        let mut current = history.row_of(head);
+        while let Some(row) = current {
+            if history.id_str(row) == id.as_str() {
+                return None;
+            }
+            if history.parents(row).len() > 1 {
                 return Some(t!("rebase.merge_in_range").into_owned());
             }
-            match commit.parents.first() {
-                Some(parent) => current = parent.clone(),
-                None => return Some(t!("pick.not_in", name = name).into_owned()),
-            }
+            current = history.first_parent(row);
         }
-        None
+        Some(t!("pick.not_in", name = name).into_owned())
     }
 
     /// The first line of a commit's message, when the graph has it.
@@ -172,7 +171,7 @@ impl RepoView {
 
     fn commit_by_id(&self, id: &CommitId) -> Option<&fluxio_core::Commit> {
         let snapshot = self.snapshot()?;
-        snapshot.commits.get(snapshot.row_of(id)?)
+        snapshot.commits.find(id)
     }
 
     pub fn rebase_plan(&self) -> Option<&RebasePlan> {
@@ -284,9 +283,7 @@ impl RepoView {
         let Some(id) = open.map(|open| open.plan.steps[index].commit.clone()) else {
             return;
         };
-        let row = self
-            .snapshot()
-            .and_then(|s| s.commits.iter().position(|c| c.id == id));
+        let row = self.snapshot().and_then(|s| s.row_of(&id));
         if let Some(row) = row {
             self.select_row(row, cx);
         }
@@ -372,7 +369,7 @@ impl RepoView {
             GitAction::Rebase { onto, .. } => self
                 .snapshot()
                 .and_then(|s| Some(s.only_in(s.head.target()?, onto)))
-                .map(|own| own.iter().map(|c| c.id.clone()).collect())
+                .map(|own| own.ids().collect())
                 .unwrap_or_default(),
             _ => Vec::new(),
         }
@@ -496,16 +493,13 @@ impl RepoView {
     /// The commit the branch on `head` left `tip` from: the newest of its own that `tip` has.
     fn fork_point(&self, head: &CommitId, tip: &CommitId) -> Option<CommitId> {
         let snapshot = self.snapshot()?;
-        let own: std::collections::HashSet<&CommitId> = snapshot
-            .only_in(head, tip)
-            .into_iter()
-            .map(|c| &c.id)
-            .collect();
-        let mut current = head.clone();
-        while own.contains(&current) {
-            current = self.commit_by_id(&current)?.parents.first()?.clone();
+        let own = snapshot.only_in(head, tip);
+        let history = snapshot.all_commits().history();
+        let mut row = history.row_of(head)?;
+        while own.rows().binary_search(&row).is_ok() {
+            row = history.first_parent(row)?;
         }
-        Some(current)
+        Some(history.id(row))
     }
 
     /// Why the branch `moved`, given by its commit and its name, cannot be replayed on `tip`.

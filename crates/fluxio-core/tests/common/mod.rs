@@ -1,8 +1,9 @@
 #![allow(dead_code, unused_imports)]
 
+use std::collections::HashMap;
 use std::ops::Range;
 
-use fluxio_core::{Commit, CommitId, Signature, Timestamp};
+use fluxio_core::{Commit, CommitId, History, Listing, Signature, Timestamp};
 use proptest::prelude::*;
 
 pub fn commit(id: &str, parents: &[&str], time: i64) -> Commit {
@@ -21,6 +22,38 @@ pub fn commit(id: &str, parents: &[&str], time: i64) -> Commit {
         committer: signature,
         summary: id.into(),
     }
+}
+
+/// The history of these commits, each taken once.
+pub fn history_of(commits: &[Commit]) -> History {
+    let mut listing = Listing::default();
+    let mut numbers: HashMap<CommitId, u32> = HashMap::new();
+    let mut unique = Vec::new();
+    for commit in commits {
+        if !numbers.contains_key(&commit.id) {
+            numbers.insert(commit.id.clone(), listing.name(commit.id.as_str()));
+            unique.push(commit);
+        }
+    }
+    for commit in unique {
+        let mut number = |id: &CommitId| {
+            let known = numbers.entry(id.clone());
+            *known.or_insert_with(|| listing.name(id.as_str()))
+        };
+        let parents: Vec<u32> = commit.parents.iter().map(&mut number).collect();
+        listing.describe(commit.committer.time.seconds, &parents);
+    }
+    History::new(&listing)
+}
+
+/// The commits in display order.
+pub fn order_commits(commits: Vec<Commit>) -> Vec<Commit> {
+    let history = history_of(&commits);
+    let commit = |row| {
+        let id = history.id(row);
+        commits.iter().find(|c| c.id == id).unwrap().clone()
+    };
+    (0..history.len()).map(commit).collect()
 }
 
 pub fn ids(commits: &[Commit]) -> Vec<&str> {

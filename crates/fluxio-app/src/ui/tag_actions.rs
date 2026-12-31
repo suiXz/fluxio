@@ -63,12 +63,11 @@ impl RepoView {
         let snapshot = self.snapshot()?;
         let mut row = snapshot.row_of(at)?;
         for _ in 0..VERSION_SEARCH {
-            let tags = snapshot.tags_on(&snapshot.commits[row].id);
+            let tags = snapshot.tags_on(&snapshot.commits.id(row));
             if let Some(version) = tags.iter().find(|tag| parse(&tag.name).is_some()) {
                 return next_minor(&version.name);
             }
-            let parent = snapshot.commits[row].parents.first()?;
-            row = snapshot.row_of(parent)?;
+            row = snapshot.commits.history().first_parent(row)?;
         }
         None
     }

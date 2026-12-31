@@ -123,19 +123,20 @@ fn older_commits_come_some_at_a_time_or_all_at_once() {
 #[test]
 fn commits_known_from_a_short_history_get_their_parents_once_it_is_whole() {
     let fixture = fixture();
+    let ids = |h: &fluxio_core::History| (0..h.len()).map(|row| h.id(row)).collect::<Vec<_>>();
     let open = || GixRepository::open(&fixture.copy).unwrap();
-    let short = open().commits().unwrap();
+    let short = open().history().unwrap();
     fixture.deepen(true);
-    let whole = open().commits().unwrap();
+    let whole = open().history().unwrap();
     assert!(whole.len() > short.len());
-    assert_eq!(open().commits_knowing(short).unwrap(), whole);
+    assert_eq!(ids(&open().history_knowing(&short).unwrap()), ids(&whole));
 
     // And the other way round.
     git(
         &fixture.copy,
         &["fetch", "-q", "--depth", "3", "origin", "main"],
     );
-    let short = open().commits().unwrap();
+    let short = open().history().unwrap();
     assert!(short.len() < whole.len());
-    assert_eq!(open().commits_knowing(whole).unwrap(), short);
+    assert_eq!(ids(&open().history_knowing(&whole).unwrap()), ids(&short));
 }

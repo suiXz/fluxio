@@ -17,6 +17,7 @@ use super::repo_view::RepoView;
 use super::theme::{code_font, skin};
 use super::zoomed;
 use crate::git_choice::ready_git;
+use crate::model::commits::Commits;
 
 /// Most commits a lost line of history is followed back, looking for a branch.
 const LOST_WALK: usize = 200;
@@ -174,7 +175,7 @@ impl RepoView {
         let Head::Branch { name, target } = snapshot.head.clone() else {
             return;
         };
-        let commits = snapshot.all_commits().to_vec();
+        let commits = snapshot.all_commits().clone();
         let reader = self.reader.clone();
         let (from, wanted) = (target.clone(), to.clone());
         let root = self.path().to_path_buf();
@@ -230,7 +231,7 @@ impl RepoView {
     fn summary_of(&self, id: &CommitId, plan: &ResetPlan) -> String {
         let known = self
             .snapshot()
-            .and_then(|s| s.all_commits().iter().find(|c| &c.id == id).cloned());
+            .and_then(|s| s.all_commits().find(id).cloned());
         known
             .or_else(|| plan.coming.iter().find(|c| &c.id == id).cloned())
             .map(|commit| commit.summary)
@@ -241,56 +242,50 @@ impl RepoView {
 /// Follows `to` back to the known history, then compares what `from` and `to` each reach.
 pub fn reset_plan(
     reader: &dyn RepositoryReader,
-    known: &[Commit],
+    known: &Commits,
     from: &CommitId,
     to: &CommitId,
 ) -> ResetPlan {
-    let mut commits: HashMap<CommitId, Commit> =
-        known.iter().map(|c| (c.id.clone(), c.clone())).collect();
+    let history = known.history();
     // Commits off the branches are read one by one until they join the known history.
+    let mut lost: HashMap<CommitId, Commit> = HashMap::new();
     let mut stack = vec![to.clone()];
-    let mut read = 0;
     while let Some(id) = stack.pop() {
-        if commits.contains_key(&id) || read >= LOST_WALK {
+        if history.row_of(&id).is_some() || lost.contains_key(&id) || lost.len() >= LOST_WALK {
             continue;
         }
         let Ok(details) = reader.commit_details(&id) else {
             continue;
         };
-        read += 1;
         stack.extend(details.commit.parents.iter().cloned());
-        commits.insert(id, details.commit);
+        lost.insert(id, details.commit);
     }
+    // The known commits that each side reaches, and the lost ones.
     let reach = |start: &CommitId| {
-        let mut seen = HashSet::new();
+        let (mut tips, mut seen) = (Vec::new(), HashSet::new());
         let mut stack = vec![start.clone()];
         while let Some(id) = stack.pop() {
-            if !seen.insert(id.clone()) {
-                continue;
-            }
-            if let Some(commit) = commits.get(&id) {
+            if let Some(row) = history.row_of(&id) {
+                tips.push(row);
+            } else if let Some(commit) = lost.get(&id)
+                && seen.insert(id)
+            {
                 stack.extend(commit.parents.iter().cloned());
             }
         }
-        seen
+        (history.reached(tips), seen)
     };
     let (from_side, to_side) = (reach(from), reach(to));
-    let rows: HashMap<&CommitId, usize> = known
-        .iter()
-        .enumerate()
-        .map(|(row, c)| (&c.id, row))
-        .collect();
-    let newest_first = |side: &HashSet<CommitId>, other: &HashSet<CommitId>| {
-        let mut list: Vec<Commit> = side
-            .difference(other)
-            .filter_map(|id| commits.get(id).cloned())
-            .collect();
+    type Side = (Vec<bool>, HashSet<CommitId>);
+    let newest_first = |side: &Side, other: &Side| {
+        let rows = (0..history.len()).filter(|row| side.0[*row] && !other.0[*row]);
+        let rows = rows.map(|row| (known[row].clone(), Some(row)));
+        let off = side.1.difference(&other.1);
+        let off = off.filter_map(|id| Some((lost.get(id)?.clone(), None)));
+        let mut list: Vec<(Commit, Option<usize>)> = rows.chain(off).collect();
         // Commits of the same second keep the order of the graph.
-        list.sort_by_key(|commit| {
-            let row = rows.get(&commit.id).copied();
-            (std::cmp::Reverse(commit.committer.time), row)
-        });
-        list
+        list.sort_by_key(|(commit, row)| (std::cmp::Reverse(commit.committer.time), *row));
+        list.into_iter().map(|(commit, _)| commit).collect()
     };
     ResetPlan {
         leaving: newest_first(&from_side, &to_side),

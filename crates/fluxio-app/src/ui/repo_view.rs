@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
@@ -219,6 +220,8 @@ pub struct RepoView {
     pub(super) list_focus: FocusHandle,
     pub(super) scroll: VirtualListScrollHandle,
     pub(super) row_sizes: Rc<Vec<Size<Pixels>>>,
+    /// The rows whose texts were last asked for ahead of the scrolling.
+    texts_around: Option<Range<usize>>,
     /// Height of a commit row in the theme, followed at each render like the zoom.
     commit_row: f32,
     /// Zoom of the window, followed at each render.
@@ -369,6 +372,9 @@ fn free(history: impl Send + 'static, cx: &App) {
     cx.background_spawn(async move { drop(history) }).detach();
 }
 
+/// Rows whose texts are read ahead, above and below the ones on screen.
+const TEXTS_AROUND: usize = 200;
+
 fn row_sizes(count: usize, height: f32) -> Rc<Vec<Size<Pixels>>> {
     Rc::new(vec![size(px(1.), px(height)); count])
 }
@@ -487,6 +493,7 @@ impl RepoView {
             list_focus,
             scroll: VirtualListScrollHandle::new(),
             row_sizes: Rc::new(Vec::new()),
+            texts_around: None,
             commit_row: skin(cx).commit_row,
             zoom: 1.0,
             refs_filter,
@@ -1252,10 +1259,31 @@ impl RepoView {
         self.scroll.scroll_to_item(item, ScrollStrategy::Nearest);
     }
 
+    /// Has the texts of the rows on screen, and has the ones around read in the background.
+    pub(super) fn ready_texts(&mut self, shown: Range<usize>, cx: &App) {
+        let Some(snapshot) = &self.snapshot else {
+            return;
+        };
+        let commits = &snapshot.commits;
+        commits.load(shown.clone());
+        let first = shown.start.saturating_sub(TEXTS_AROUND) / TEXTS_AROUND * TEXTS_AROUND;
+        let around = first..shown.end.next_multiple_of(TEXTS_AROUND) + TEXTS_AROUND;
+        if self.texts_around.as_ref() == Some(&around) {
+            return;
+        }
+        if !commits.has(around.clone()) {
+            let (commits, around) = (commits.clone(), around.clone());
+            let read = cx.background_spawn(async move { commits.load(around) });
+            read.detach();
+        }
+        self.texts_around = Some(around);
+    }
+
     fn set_snapshot(&mut self, snapshot: RepoSnapshot, cx: &mut Context<Self>) {
         let around = usize::from(snapshot.has_working()) + incomplete::rows(&snapshot);
         let rows = snapshot.commits.len() + around;
         self.row_sizes = row_sizes(rows, self.row_height());
+        self.texts_around = None;
         let old = self.snapshot.replace(Arc::new(snapshot));
         free(old, cx);
     }
@@ -1615,7 +1643,9 @@ impl RepoView {
     pub(super) fn row_label(&self, row: usize) -> Option<String> {
         let snapshot = self.snapshot.as_ref()?;
         let label = snapshot.labels(row).first().map(|l| l.text.clone());
-        label.or_else(|| Some(snapshot.commits.get(row)?.id.short().to_owned()))
+        label.or_else(|| {
+            (row < snapshot.commits.len()).then(|| snapshot.commits.id(row).short().to_owned())
+        })
     }
 
     /// Keeps the selection made before a right click on `row`, to offer comparing with it.
@@ -1636,12 +1666,10 @@ impl RepoView {
         let Some(snapshot) = &self.snapshot else {
             return;
         };
-        let (Some(base), Some(target)) =
-            (snapshot.commits.get(base_row), snapshot.commits.get(row))
-        else {
+        if base_row.max(row) >= snapshot.commits.len() {
             return;
-        };
-        let (base, target) = (base.id.clone(), target.id.clone());
+        }
+        let (base, target) = (snapshot.commits.id(base_row), snapshot.commits.id(row));
         let (Some(base_label), Some(target_label)) =
             (self.row_label(base_row), self.row_label(row))
         else {
@@ -1690,8 +1718,9 @@ impl RepoView {
 
     /// The same, for the commit of a row.
     pub(super) fn compare_row_with_now(&mut self, row: usize, cx: &mut Context<Self>) {
-        let commit = self.snapshot.as_ref().and_then(|s| s.commits.get(row));
-        let id = commit.map(|commit| commit.id.clone());
+        let snapshot = self.snapshot.as_ref();
+        let id = snapshot.filter(|s| row < s.commits.len());
+        let id = id.map(|s| s.commits.id(row));
         if let (Some(id), Some(label)) = (id, self.row_label(row)) {
             self.compare_with_now(id, label, cx);
         }
@@ -1799,7 +1828,8 @@ impl RepoView {
 
     pub(super) fn selected_commit_id(&self) -> Option<CommitId> {
         let snapshot = self.snapshot.as_ref()?;
-        Some(snapshot.commits.get(self.selected?)?.id.clone())
+        let row = self.selected.filter(|row| *row < snapshot.commits.len())?;
+        Some(snapshot.commits.id(row))
     }
 
     fn on_select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {

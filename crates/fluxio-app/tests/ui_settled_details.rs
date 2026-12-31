@@ -7,7 +7,7 @@ use std::time::Duration;
 use common::{git, open_repo};
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_core::{
-    Commit, CommitDetails, CommitId, FileBlame, FileChange, FileDiff, FileRevision, GitRef, Head,
+    CommitDetails, CommitId, FileBlame, FileChange, FileDiff, FileRevision, GitRef, Head,
     ReadError, RepositoryReader,
 };
 use fluxio_git::GixRepository;
@@ -44,8 +44,11 @@ impl RepositoryReader for CountingReader {
     fn operation(&self) -> Result<Option<fluxio_core::Operation>, ReadError> {
         self.inner.operation()
     }
-    fn commits(&self) -> Result<Vec<Commit>, ReadError> {
-        self.inner.commits()
+    fn history(&self) -> Result<fluxio_core::History, ReadError> {
+        self.inner.history()
+    }
+    fn texts(&self) -> std::sync::Arc<dyn fluxio_core::CommitTexts> {
+        self.inner.texts()
     }
     fn commit_details(&self, id: &CommitId) -> Result<CommitDetails, ReadError> {
         self.details.fetch_add(1, Ordering::SeqCst);

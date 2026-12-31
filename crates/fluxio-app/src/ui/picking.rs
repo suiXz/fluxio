@@ -349,7 +349,7 @@ impl RepoView {
             return;
         };
         let brought = snapshot.only_in(&commit, head);
-        let (count, mut gathered) = (brought.len(), Gathered::new(&brought));
+        let (count, mut gathered) = (brought.len(), Gathered::new(&brought.all()));
         let remote = |name: &str| {
             let refs = snapshot.refs.iter();
             refs.filter(|r| matches!(r.kind, RefKind::RemoteBranch { .. }))
@@ -372,7 +372,7 @@ impl RepoView {
 
     pub(super) fn commit_of(&self, id: &CommitId) -> Option<&fluxio_core::Commit> {
         let snapshot = self.snapshot()?;
-        snapshot.commits.iter().find(|c| &c.id == id)
+        snapshot.commits.find(id)
     }
 
     /// A branch on the commit, else its short SHA.

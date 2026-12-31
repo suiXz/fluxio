@@ -314,7 +314,7 @@ fn labels(s: &RepoSnapshot) -> Vec<&[RefLabel]> {
 fn drawn(s: &RepoSnapshot) -> impl PartialEq + std::fmt::Debug + use<> {
     let names: Vec<Vec<RefLabel>> = labels(s).into_iter().map(<[_]>::to_vec).collect();
     (
-        s.commits.clone(),
+        s.commits.iter().cloned().collect::<Vec<_>>(),
         every_line(s),
         names,
         s.working_row().cloned(),
@@ -369,7 +369,7 @@ fn assert_as_git(demo: &std::path::Path, s: &RepoSnapshot) {
         let id = theirs.target.as_str();
         for ours in refs() {
             let found = s.only_in(&theirs.target, &ours.target);
-            let ids = found.iter().map(|c| c.id.to_string()).collect();
+            let ids = found.ids().map(|id| id.to_string()).collect();
             let expected = list(&[id, &format!("^{}", ours.target)]);
             assert_eq!(expected, ids, "{} without {}", theirs.name, ours.name);
         }

@@ -124,7 +124,10 @@ impl RepoView {
         let Some(branch) = self.way_back().filter(|_| !self.is_acting()) else {
             return;
         };
-        let alone = self.snapshot().map_or(Vec::new(), |s| s.on_no_branch());
+        let Some(snapshot) = self.snapshot() else {
+            return;
+        };
+        let alone = snapshot.on_no_branch();
         let text = match alone.len() {
             0 => return self.switch_to(&branch, cx),
             1 => t!("commit.checkout.back_one"),
