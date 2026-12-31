@@ -4,14 +4,19 @@ description: Tous les raccourcis clavier de Fluxio, pour Mac, Linux et Windows.
 ---
 
 import Keys from '../../../components/Keys.astro';
+import New from '../../../components/New.astro';
 
 Si tu n’en retiens qu’un, prends <kbd>⌘P</kbd> (<kbd>Ctrl+P</kbd>) : il trouve une action, une branche ou un fichier par son
 nom.
+
+<kbd>⌘/</kbd> (<kbd>Ctrl+/</kbd>), ou le menu **Aide**, les liste tous dans Fluxio. Tape un nom ou une touche pour les
+filtrer. <New in="1.5" />
 
 ## Partout
 
 <Keys rows={[
   ['⌘P', 'Palette de commandes'],
+  ['⌘/', 'La liste des raccourcis'],
   ['⌘F', 'Chercher dans l’historique'],
   ['⌘Z', 'Annuler la dernière action'],
   ['⇧⌘Z', 'La rétablir'],
@@ -35,6 +40,23 @@ nom.
   ['⌘1 / ⌘8', 'Aller à un onglet par sa place, de 1 à 8'],
   ['⌘9', 'Aller au dernier onglet'],
 ]} />
+
+## Les actions de tous les jours
+
+<New in="1.5" />
+
+<Keys rows={[
+  ['⇧⌘F', 'Fetch de tous les remotes'],
+  ['⇧⌘L', 'Pull, comme le fait le bouton'],
+  ['⇧⌘K', 'Push'],
+  ['⇧⌘B', 'Nouvelle branche'],
+  ['⇧⌘S', 'Stash'],
+  ['⇧⌘A', 'Tout indexer'],
+  ['⇧⌘M', 'Aller au message de commit'],
+]} />
+
+Ils font ce que font les boutons, avec les mêmes questions. Quand rien n’est possible, Fluxio dit pourquoi. Ce qui peut
+perdre du travail, comme un force push, n’a pas de raccourci.
 
 ## Graphe et commit
 

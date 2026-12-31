@@ -93,6 +93,7 @@ pub mod selection_panel;
 pub mod settings_window;
 pub mod setup;
 pub mod shell;
+pub mod shortcut_list;
 pub mod shortcuts;
 mod signing_form;
 pub mod signs;

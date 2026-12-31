@@ -2122,6 +2122,7 @@ impl Render for RepoView {
             // What git asks comes first: the shortcuts of what it covers wait too.
             .when(self.ask.is_none(), |view| {
                 view.on_action(cx.listener(Self::on_toggle_refs))
+                    .on_action(cx.listener(Self::on_run_command))
                     .on_action(cx.listener(Self::on_undo_last))
                     .on_action(cx.listener(Self::on_redo_last))
                     .on_action(cx.listener(Self::on_extend_files_down))

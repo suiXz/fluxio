@@ -894,15 +894,10 @@ impl Workspace {
         if self.palette.is_some() {
             return self.close_palette(window, cx);
         }
-        let repo = self.active_repo().cloned();
-        // A question on screen waits for its answer first.
-        let asks = repo
-            .as_ref()
-            .is_some_and(|repo| repo.read(cx).prompt().is_some())
-            || self.shown_tab().is_some_and(|tab| self.is_asking(tab, cx));
-        if self.setup.is_some() || self.dialog.is_some() || asks {
+        if self.setup.is_some() || self.dialog.is_some() || self.has_question(cx) {
             return;
         }
+        let repo = self.active_repo().cloned();
         let focus = window.focused(cx);
         let path = repo.as_ref().map(|repo| repo.read(cx).path().to_owned());
         let recent = path.and_then(|path| self.recent_commands.get(&path));
@@ -916,6 +911,13 @@ impl Workspace {
             _events: events,
         });
         cx.notify();
+    }
+
+    /// Whether a question on screen waits for its answer first.
+    pub(super) fn has_question(&self, cx: &App) -> bool {
+        let repo = self.active_repo();
+        repo.is_some_and(|repo| repo.read(cx).prompt().is_some())
+            || self.shown_tab().is_some_and(|tab| self.is_asking(tab, cx))
     }
 
     /// Closes the palette and gives the keyboard back.

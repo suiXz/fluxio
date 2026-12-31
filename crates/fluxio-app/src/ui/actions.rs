@@ -2,6 +2,7 @@ use gpui_kit::component::input::{Copy, Paste, SelectAll};
 use gpui_kit::{Action, App, Menu, MenuItem, actions};
 use rust_i18n::t;
 
+use super::commands::RepoCommand;
 use super::conflict_margins::Gesture;
 use super::shortcuts::shortcut;
 use crate::command_line::{Installed, command_line};
@@ -64,6 +65,7 @@ actions!(
         ToggleTerminal,
         ShowJournal,
         TogglePalette,
+        ShowShortcuts,
         ToggleMenu
     ]
 );
@@ -72,6 +74,11 @@ actions!(
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = fluxio, no_json)]
 pub struct SelectTab(pub usize);
+
+/// Does to the repository on screen what a button does, or says why it cannot.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = fluxio, no_json)]
+pub struct RunCommand(pub RepoCommand);
 
 /// Does to a block of the conflict editor what its menu says.
 #[derive(Clone, PartialEq, Action)]
@@ -98,6 +105,17 @@ const TAB_KEYS: [(&str, &str, &str, usize); 9] = [
     ("secondary-7", "secondary-è", "secondary-è", 6),
     ("secondary-8", "secondary-!", "secondary-_", 7),
     ("secondary-9", "secondary-ç", "secondary-ç", LAST_TAB),
+];
+
+/// What can be asked of the repository by its keys: nothing here can lose work.
+const COMMAND_KEYS: [(&str, RepoCommand); 7] = [
+    ("secondary-shift-f", RepoCommand::Fetch),
+    ("secondary-shift-l", RepoCommand::Pull),
+    ("secondary-shift-k", RepoCommand::Push),
+    ("secondary-shift-b", RepoCommand::NewBranch),
+    ("secondary-shift-s", RepoCommand::Stash),
+    ("secondary-shift-a", RepoCommand::StageAll),
+    ("secondary-shift-m", RepoCommand::Message),
 ];
 
 /// Key context of the focused commit list; letter keys only apply there, never in text inputs.
@@ -141,6 +159,10 @@ pub fn bind_keys(cx: &mut App) {
         shortcut("secondary-n", NewRepo, None, cx),
         shortcut("escape", CloseOverlay, Some(DIALOG), cx),
         shortcut("secondary-p", TogglePalette, None, cx),
+        shortcut("secondary-/", ShowShortcuts, None, cx),
+        // Where "/" needs Shift; its key types ":" on an AZERTY keyboard.
+        shortcut("secondary-shift-/", ShowShortcuts, None, cx),
+        shortcut("secondary-:", ShowShortcuts, None, cx),
         // A text being edited has its own, closer to it.
         shortcut("secondary-z", UndoLast, Some(REPO_VIEW), cx),
         shortcut("secondary-shift-z", RedoLast, Some(REPO_VIEW), cx),
@@ -188,6 +210,10 @@ pub fn bind_keys(cx: &mut App) {
         shortcut("secondary-a", SelectAll, Some(CODE_VIEW), cx),
         shortcut("ctrl-`", ToggleTerminal, Some(REPO_VIEW), cx),
     ]);
+    cx.bind_keys(
+        COMMAND_KEYS
+            .map(|(keys, command)| shortcut(keys, RunCommand(command), Some(REPO_VIEW), cx)),
+    );
     // Elsewhere Ctrl with a letter is for the shell.
     let (copy, paste, all) = match mac {
         true => ("cmd-c", "cmd-v", "cmd-a"),
@@ -225,7 +251,7 @@ pub fn register_app_actions(cx: &mut App) {
     cx.on_action(|_: &OpenRepo, cx: &mut App| super::workspace::prompt_open_in_new_window(cx));
 }
 
-/// Application menus in the current language: Fluxio, File and View; called again on a language change.
+/// Application menus in the current language: Fluxio, File, View, Repository and Help; called again on a language change.
 pub fn install_menus(cx: &mut App) {
     let ready = updates(cx).and_then(|updates| updates.read(cx).ready());
     let update = match ready {
@@ -288,5 +314,7 @@ pub fn install_menus(cx: &mut App) {
             MenuItem::separator(),
             MenuItem::action(t!("patch.apply.menu"), OpenPatch),
         ]),
+        Menu::new(t!("menu.help.title"))
+            .items([MenuItem::action(t!("shortcuts.title"), ShowShortcuts)]),
     ]);
 }

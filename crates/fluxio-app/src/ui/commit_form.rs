@@ -384,6 +384,15 @@ impl RepoView {
         cx.notify();
     }
 
+    /// Gives the keyboard to the message of the next commit.
+    pub(super) fn go_to_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_working_panel(cx);
+        self.refocus = false;
+        self.form
+            .title
+            .update(cx, |title, cx| title.focus(window, cx));
+    }
+
     /// Opens the form on the last commit, even when there is no uncommitted file.
     pub fn amend_last_commit(&mut self, cx: &mut Context<Self>) {
         self.open_working_panel(cx);

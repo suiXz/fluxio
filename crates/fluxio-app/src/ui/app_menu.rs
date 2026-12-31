@@ -4,7 +4,8 @@ use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
     AnyElement, Context, DismissEvent, Entity, FocusHandle, Focusable, MouseButton, OwnedMenuItem,
-    Role, Subscription, TestSupportExt, Window, anchored, deferred, div, prelude::*, px,
+    Role, SharedString, Subscription, TestSupportExt, Window, anchored, deferred, div, prelude::*,
+    px,
 };
 use rust_i18n::t;
 
@@ -86,6 +87,25 @@ impl Workspace {
     }
 }
 
+/// An entry with its keys at the end, as this system writes them.
+pub(super) fn named_item(name: impl Into<SharedString>, keys: Option<String>) -> PopupMenuItem {
+    let name = name.into();
+    let Some(keys) = keys else {
+        return PopupMenuItem::new(name);
+    };
+    let shown = name.clone();
+    let entry = PopupMenuItem::element(move |_, _| {
+        div()
+            .w_full()
+            .flex()
+            .justify_between()
+            .gap_6()
+            .child(shown.clone())
+            .child(div().opacity(0.6).child(keys.clone()))
+    });
+    entry.accessibility_label(name)
+}
+
 /// Adds the entries of a menu, each with its keys, grey when it has nothing to act on; an entry acts
 /// where the keyboard was.
 fn fill(
@@ -101,15 +121,7 @@ fn fill(
             let works =
                 window.is_action_available(&**action, cx) || cx.is_action_available(&**action);
             let (shown, keys) = (name.clone(), written_for(&**action, cx));
-            let entry = PopupMenuItem::element(move |_, _| {
-                div()
-                    .w_full()
-                    .flex()
-                    .justify_between()
-                    .gap_6()
-                    .child(shown.clone())
-                    .children(keys.clone().map(|keys| div().opacity(0.6).child(keys)))
-            });
+            let entry = named_item(shown, keys);
             // Its action itself would write the keys a second time, as the kit spells them.
             let (action, from) = (action.boxed_clone(), from.clone());
             let entry = entry.on_click(move |_, window, cx| {
@@ -118,7 +130,7 @@ fn fill(
                 }
                 window.dispatch_action(action.boxed_clone(), cx);
             });
-            menu.item(entry.accessibility_label(name.clone()).disabled(!works))
+            menu.item(entry.disabled(!works))
         }
         OwnedMenuItem::Submenu(_) | OwnedMenuItem::SystemMenu(_) => menu,
     })
