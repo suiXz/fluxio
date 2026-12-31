@@ -16,7 +16,7 @@
   <a href="#what-it-does">What it does</a> ·
   <a href="docs/features.md">All the features</a> ·
   <a href="docs/shortcuts.md">Shortcuts</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="#build-and-change-fluxio">Build and change it</a>
 </p>
 
 <p align="center">
@@ -113,6 +113,21 @@ patches, profiles and more.
 
 The interface is in English and in French.
 
+## Build and change Fluxio
+
+You need `git` and [Rust through rustup](https://rustup.rs), which installs the right version by itself.
+
+```bash
+git clone https://github.com/suiXz/fluxio.git
+cd fluxio
+cargo run -p fluxio-app     # Runs the app in development mode
+make install                # On a Mac: builds the app and installs it
+```
+
+- **[Build from source](docs/install.md#build-from-source)**: what each system needs, step by step.
+- **[Contributing](CONTRIBUTING.md)**: the commands, the tests, the architecture and the translations.
+- **[How the graph works](docs/architecture/graph.md)**: how the lanes are laid out and drawn.
+
 ## How it is made
 
 **Openly vibe-coded.** Fluxio is built by a web developer working hand in hand with an AI coding
@@ -120,8 +135,7 @@ assistant: I decide what it should do, review every change and test it daily; th
 Rust. The same automated tests run on macOS, Linux and Windows. I use Fluxio every day on a Mac; on Linux
 and Windows it is newer and has been used less.
 
-To build it, change it or translate it, read [CONTRIBUTING.md](CONTRIBUTING.md). What changed in each
-version is in the [changelog](CHANGELOG.md).
+What changed in each version is in the [changelog](CHANGELOG.md).
 
 ## License
 
