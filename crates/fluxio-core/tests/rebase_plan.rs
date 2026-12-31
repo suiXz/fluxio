@@ -219,3 +219,27 @@ fn dropped_commits_stay_in_place() {
     plan.gather(&ids(&["unknown"]), RebaseAction::Squash);
     assert_eq!(names(&plan), "abcdef");
 }
+
+#[test]
+fn the_outcome_is_what_is_left_newest_first() {
+    let mut plan = plan();
+    plan.set_action(0, RebaseAction::Fixup);
+    plan.set_action(1, RebaseAction::Drop);
+    plan.set_action(2, RebaseAction::Squash);
+    plan.set_action(4, RebaseAction::Reword);
+    plan.set_message(4, "Add the login form\n\nIn full.\n".into());
+    // Nothing under it to join: it is not left.
+    plan.set_action(5, RebaseAction::Fixup);
+    let left = plan.outcome();
+    let left: Vec<_> = left
+        .iter()
+        .map(|kept| (kept.root, &kept.joined[..], &*kept.title, kept.is_reworded))
+        .collect();
+    assert_eq!(
+        left,
+        [
+            (3, &[2, 0][..], "d", false),
+            (4, &[][..], "Add the login form", true)
+        ]
+    );
+}

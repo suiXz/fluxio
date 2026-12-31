@@ -42,6 +42,7 @@ pub mod quiet_fetch;
 mod rebase;
 mod reflog;
 mod refs;
+pub mod rehearsal;
 mod rename_stash;
 pub mod reset;
 pub mod rules;

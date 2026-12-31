@@ -730,3 +730,85 @@ fn a_rebase_of_pushed_commits_offers_a_force_push(cx: &mut TestAppContext) {
     let title = fixture.label(cx, "prompt-title").unwrap_or_default();
     assert!(title.contains("origin/feature/export"), "{title}");
 }
+
+/// Three more commits on `feature/report`: two that follow each other in a file, and one apart.
+fn with_prices(cx: &mut TestAppContext) -> Fixture {
+    let fixture = open(cx, "feature/report");
+    for (file, text) in [
+        ("price.txt", "one"),
+        ("price.txt", "two"),
+        ("apart.txt", "x"),
+    ] {
+        std::fs::write(fixture.demo.join(file), format!("{text}\n")).unwrap();
+        git(&fixture.demo, &["add", "-A"]);
+        git(
+            &fixture.demo,
+            &["commit", "-q", "-m", &format!("Price {text}")],
+        );
+    }
+    fixture.reload(cx);
+    fixture.plan_from(cx, "Report polish");
+    fixture
+}
+
+impl Fixture {
+    /// Lets the plan rest, for git to try it out.
+    fn rest(&self, cx: &mut TestAppContext) {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(300));
+        cx.run_until_parked();
+    }
+
+    fn forecast(&self, cx: &mut TestAppContext) -> String {
+        self.label(cx, "plan-forecast").expect("a forecast")
+    }
+
+    fn after(&self, cx: &mut TestAppContext) -> Vec<String> {
+        let rows = (0..).map_while(|row| self.label(cx, ("plan-after", row as usize)));
+        rows.collect()
+    }
+}
+
+#[gpui_kit::test]
+fn the_plan_says_where_the_rebase_would_stop(cx: &mut TestAppContext) {
+    let fixture = with_prices(cx);
+    let clean = "This plan applies without a conflict.";
+    assert_eq!(fixture.forecast(cx), clean);
+    // "Price two" goes under "Price one", which it follows.
+    fixture.press(cx, "down");
+    fixture.press(cx, "alt-down");
+    assert_eq!(fixture.forecast(cx), "Looking for conflicts…");
+    fixture.rest(cx);
+    assert_eq!(
+        fixture.forecast(cx),
+        "The rebase will stop at “Price two”: conflict in price.txt. \
+         You can resolve it, skip this commit or abort."
+    );
+    let mark = |cx: &mut TestAppContext, row: usize| fixture.label(cx, ("plan-conflict", row));
+    assert_eq!(mark(cx, 0), None);
+    assert_eq!(mark(cx, 1).as_deref(), Some("maybe a conflict"));
+    assert_eq!(mark(cx, 2).as_deref(), Some("Conflict · price.txt"));
+    // The commit that was in the way goes, then the one that depends on it.
+    fixture.press(cx, "d");
+    fixture.rest(cx);
+    assert_eq!(fixture.forecast(cx), clean);
+    assert_eq!(mark(cx, 2), None);
+    assert!(git(&fixture.demo, &["status", "--porcelain"]).is_empty());
+}
+
+#[gpui_kit::test]
+fn the_commits_left_show_when_there_is_room(cx: &mut TestAppContext) {
+    let fixture = with_prices(cx);
+    resize(cx, fixture.handle, 1600., 900.);
+    fixture.label(cx, "plan");
+    cx.run_until_parked();
+    assert_eq!(fixture.after(cx), ["Price x", "Price two", "Price one"]);
+    fixture.press(cx, "d");
+    fixture.press(cx, "down");
+    fixture.press(cx, "f");
+    assert_eq!(fixture.after(cx), ["Price one, with “Price two”"]);
+    resize(cx, fixture.handle, 1000., 900.);
+    fixture.label(cx, "plan");
+    cx.run_until_parked();
+    assert!(fixture.after(cx).is_empty());
+}

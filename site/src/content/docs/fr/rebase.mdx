@@ -5,6 +5,7 @@ description: Ranger tes commits avant de les partager, ou en copier un sur une a
 
 import { Steps } from '@astrojs/starlight/components';
 import Keys from '../../../components/Keys.astro';
+import New from '../../../components/New.astro';
 
 Un rebase réécrit tes commits : dans un autre ordre, réunis, renommés, ou posés sur une autre branche. Ils changent
 d’identifiant, alors fais-le avant de pousser.
@@ -42,6 +43,19 @@ d’identifiant, alors fais-le avant de pousser.
 Si d’autres branches sont posées sur ces commits, Fluxio propose de les déplacer aussi. Une plage qui contient un merge ne
 peut pas encore être rebasée.
 
+## Savoir où il s’arrêterait
+
+<New in="1.5" />
+
+Fluxio essaie ton plan à chaque changement, sans toucher à tes fichiers ni à tes branches. Il dit si le plan passe sans
+conflit, ou quel commit l’arrêterait et dans quels fichiers. Les commits d’après sont signalés s’ils changent les mêmes
+fichiers : la suite dépend de la façon dont tu règles le premier conflit.
+
+À droite, **Après le rebase** liste les commits qui resteront. La liste se cache quand la fenêtre est trop étroite.
+
+Il faut git 2.40 ou plus récent, et l’essai s’arrête à 200 commits. Dans un clone partiel, rien n’est téléchargé : Fluxio
+ne peut donc pas toujours répondre.
+
 ## Un seul commit à reprendre
 
 Clic droit dessus : **Reword…**, **Squash dans le commit d’avant**, **Fixup dans le commit d’avant** ou **Drop ce
@@ -50,6 +64,9 @@ commit…** le font sans passer par un plan.
 ## Poser ta branche sur une autre
 
 Clic droit sur l’autre branche, puis **Rebase … sur …**. La version interactive te montre d’abord le plan.
+
+Tu peux aussi [glisser ta branche](/fluxio/fr/branches/#glisser-une-branche-sur-une-autre) sur l’autre : le menu dit à quel
+commit le rebase s’arrêterait.
 
 ## Copier un commit
 

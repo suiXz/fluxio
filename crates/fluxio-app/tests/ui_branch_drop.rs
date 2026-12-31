@@ -131,7 +131,7 @@ fn dropping_a_branch_only_opens_a_menu_that_foresees_a_conflict(cx: &mut TestApp
     assert!(f.has(cx, "Merge clash into main… — Expect a conflict in a.txt."));
     assert!(f.has(
         cx,
-        "Rebase clash onto main… — Checks out clash first. 1 commit goes after those of main."
+        "Rebase clash onto main… — Checks out clash first. 1 commit goes after those of main. Will stop at commit 1 of 1: conflict in a.txt."
     ));
     assert_eq!(f.sha("main"), before);
     f.choose(cx, "Cancel");
@@ -218,7 +218,7 @@ fn a_rebase_says_when_it_will_take_a_force_push(cx: &mut TestAppContext) {
     f.drop(cx, "topic", "main");
     assert!(f.has(
         cx,
-        "Rebase topic onto main… — Checks out topic first. 1 commit is already on origin/topic: it will take a force push."
+        "Rebase topic onto main… — Checks out topic first. 1 commit is already on origin/topic: it will take a force push. Applies without a conflict."
     ));
 }
 
