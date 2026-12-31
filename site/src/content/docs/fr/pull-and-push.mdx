@@ -20,6 +20,17 @@ sont à côté de chaque branche, dans le panneau de gauche.
 
 **Fetch de tous les remotes**, dans le même menu, regarde seulement ce qui est nouveau.
 
+### Les branches supprimées sur le serveur
+
+<New in="1.5" />
+
+Un fetch ou un pull retire aussi de la section **Remote** les branches qui n’existent plus sur le serveur. Tes branches
+et tes tags restent. Le [journal git](/fluxio/fr/editor-and-terminal/#voir-ce-que-git-a-fait) dit sur quel commit était chacune, pour
+y repartir d’une branche.
+
+Pour les garder dans la liste, éteins **Retirer les branches supprimées sur le serveur** dans **Réglages › Git**. Les
+réglages de git décident alors. Un `prune = false` donné à un remote est toujours suivi.
+
 ## Le fetch automatique
 
 <New in="1.2" />

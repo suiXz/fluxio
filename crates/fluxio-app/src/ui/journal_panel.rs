@@ -14,7 +14,7 @@ use super::signs::Sign;
 use super::theme::{code_font, skin};
 use super::zoomed;
 use crate::model::format::{clock, lasted};
-use crate::model::git_journal::{ActionEnd, GitJournal, JournalEntry, end_text};
+use crate::model::git_journal::{ActionEnd, GitJournal, JournalEntry, end_text, gone_lines};
 
 const ROW: f32 = 28.0;
 const TIME: f32 = 38.0;
@@ -322,6 +322,7 @@ fn answer(id: usize, index: usize, command: &RanCommand, cx: &App) -> AnyElement
         let line = if line.is_empty() { " " } else { line };
         div().child(line.to_owned())
     });
+    let gone = gone_lines(command).take(MOST_LINES).enumerate();
     let is_cut = hidden > 0 || command.is_cut;
     let end = format!("{}, {}", end_text(command.end), lasted(command.lasted));
     // A long list of files would be slow to draw.
@@ -350,6 +351,13 @@ fn answer(id: usize, index: usize, command: &RanCommand, cx: &App) -> AnyElement
                 .child(t!("journal.cut").into_owned())
         }))
         .children(lines)
+        .children(gone.map(|line| {
+            div()
+                .id(format!("journal-gone-{id}-{index}-{}", line.0))
+                .test_support()
+                .aria_label(line.1.clone())
+                .child(line.1)
+        }))
         .child(div().text_color(theme.muted_foreground).child(end))
         .into_any_element()
 }

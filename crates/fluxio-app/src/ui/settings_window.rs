@@ -380,7 +380,12 @@ impl SettingsView {
                     .chain([lfs_row(cx)])
                     .collect(),
                 self.signing_form.update(cx, |form, cx| form.rows(cx)),
-                vec![auto_fetch_row(cx), submodules_row(cx), worktree_row(cx)],
+                vec![
+                    auto_fetch_row(cx),
+                    prune_row(cx),
+                    submodules_row(cx),
+                    worktree_row(cx),
+                ],
             ],
             Page::Profiles => {
                 let identity = self.identity_row(cx).into_iter();
@@ -673,6 +678,15 @@ fn auto_fetch_row(cx: &App) -> AnyElement {
     let control = auto_fetch::choices(current, Rc::new(choose), cx);
     let about = note(t!("auto_fetch.note"));
     form::row(t!("auto_fetch.label"), about, control, cx)
+}
+
+fn prune_row(cx: &App) -> AnyElement {
+    let on = !Settings::load(&settings_dir(cx)).keeps_gone_branches;
+    let control = form::switch("settings-prune", on, |on, _, cx| {
+        change(cx, |settings| settings.keeps_gone_branches = !on)
+    });
+    let about = note(t!("settings.prune.note"));
+    form::row(t!("settings.prune.label"), about, control, cx)
 }
 
 fn submodules_row(cx: &App) -> AnyElement {

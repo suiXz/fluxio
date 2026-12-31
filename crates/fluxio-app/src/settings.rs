@@ -80,6 +80,8 @@ pub struct Settings {
     pub keeps_logins: bool,
     /// Submodules follow the parent after a checkout, a pull, a merge or a rebase.
     pub update_submodules_automatically: bool,
+    /// The remote branches that are gone from the server stay in the lists.
+    pub keeps_gone_branches: bool,
     /// How often the repository on screen is fetched by itself.
     pub auto_fetch: AutoFetch,
     /// Repositories where it never is.
@@ -164,6 +166,7 @@ impl Default for Settings {
             keeps_logins: true,
             known_hooks: BTreeMap::new(),
             update_submodules_automatically: false,
+            keeps_gone_branches: false,
             auto_fetch: AutoFetch::default(),
             auto_fetch_off: BTreeSet::new(),
             auto_fetch_told: false,

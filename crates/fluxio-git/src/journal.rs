@@ -4,7 +4,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use fluxio_core::{Timestamp, without_secrets};
+use fluxio_core::{CommitId, Timestamp, without_secrets};
 
 use crate::process::without_colors;
 use crate::rebase::shell_quote;
@@ -31,6 +31,16 @@ pub struct RanCommand {
     pub said: String,
     /// Whether the start of what git wrote is missing.
     pub is_cut: bool,
+    /// Remote branches that it took away.
+    pub gone: Vec<GoneBranch>,
+}
+
+/// A remote branch gone from the server, and where it was: it can be made again from there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GoneBranch {
+    /// Such as "origin/topic".
+    pub name: String,
+    pub commit: CommitId,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +57,13 @@ impl Journal {
     /// The commands run so far, in order.
     pub fn take(&self) -> Vec<RanCommand> {
         std::mem::take(&mut *self.commands())
+    }
+
+    /// Adds what the last command took away.
+    pub(crate) fn note_gone(&self, gone: Vec<GoneBranch>) {
+        if let Some(last) = self.commands().last_mut() {
+            last.gone = gone;
+        }
     }
 
     fn commands(&self) -> MutexGuard<'_, Vec<RanCommand>> {
@@ -104,6 +121,7 @@ impl Recorder {
             end,
             said: readable(&said),
             is_cut: self.is_cut,
+            gone: Vec::new(),
         });
     }
 

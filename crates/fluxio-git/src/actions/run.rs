@@ -182,8 +182,15 @@ impl Git {
                 stash,
                 ..
             } => {
-                first()?;
+                let mut fetch = self.pruning_command();
+                fetch.args(action.args());
+                self.noting_gone(|| self.launch(&mut fetch, None, cancelled))?;
                 self.bring(branch, upstream, *mode, *stash)
+            }
+            GitAction::Fetch { .. } => {
+                let mut fetch = self.pruning_command();
+                fetch.args(action.args());
+                self.noting_gone(|| self.launch(&mut fetch, None, cancelled))
             }
             GitAction::Merge {
                 commit,
@@ -269,7 +276,6 @@ impl Git {
             | GitAction::RenameRemote { .. }
             | GitAction::SetRemoteAddress { .. }
             | GitAction::RemoveRemote { .. }
-            | GitAction::Fetch { .. }
             | GitAction::Deepen { .. }
             | GitAction::ChooseFolders { .. }
             | GitAction::Stage { .. }
@@ -456,6 +462,15 @@ impl Git {
         let output = self.command().args(args).output().ok()?;
         let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
         output.status.success().then_some(text)
+    }
+
+    /// A command that is to fetch.
+    pub(crate) fn pruning_command(&self) -> Command {
+        let mut command = self.command();
+        for setting in self.prune_settings() {
+            command.args(["-c", &setting]);
+        }
+        command
     }
 
     pub(crate) fn command(&self) -> Command {

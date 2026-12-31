@@ -20,6 +20,17 @@ branch in the left panel.
 
 **Fetch All Remotes**, in the same menu, only looks at what is new.
 
+### Branches deleted on the server
+
+<New in="1.5" />
+
+A fetch or a pull also takes the branches that are gone from the server out of the **Remote** section. Your own branches
+and your tags stay. The [Git journal](/fluxio/editor-and-terminal/#see-what-git-did) says which commit each one was on, to start a
+branch there again.
+
+To keep them in the list, turn off **Remove the branches deleted on the server** in **Settings › Git**. The settings of
+git then decide. A `prune = false` that you gave a remote is always followed.
+
 ## Fetch by itself
 
 <New in="1.2" />
