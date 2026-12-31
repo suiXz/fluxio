@@ -37,7 +37,7 @@ pub use hooks::{HOOK_NAMES, Hook, HookPlace, HookSet, HookSource};
 pub use message_template::{MessageTemplate, TemplateScope, UsedTemplate};
 pub use operation::{Operation, OperationKind, Series, Stop};
 pub use reader::{CommitTexts, ReadError, RepositoryReader};
-pub use rebase::{PlanProblem, PlanSummary, RebaseAction, RebasePlan, RebaseStep};
+pub use rebase::{Outcome, PlanProblem, PlanSummary, RebaseAction, RebasePlan, RebaseStep};
 pub use reflog::{
     GroupKind, ReflogAction, ReflogEntry, ReflogRow, group as group_reflog, last_branch,
 };

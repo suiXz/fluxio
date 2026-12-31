@@ -1,7 +1,11 @@
 //! A branch dragged onto another one: nothing runs, a menu says what can be done with the two.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use fluxio_core::{CommitId, GitRef, PushTarget, RefKind};
 use fluxio_git::actions::{Git, GitAction};
+use fluxio_git::rehearsal::Forecast;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
@@ -12,7 +16,9 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::icons;
+use super::patch_apply::StopOnDrop;
 use super::picking::Pick;
+use super::rebase_forecast::files_text;
 use super::ref_commands::is_branch;
 use super::repo_view::RepoView;
 use super::theme::{muted_on, rgb_hex, selection, skin};
@@ -130,14 +136,22 @@ struct Entry {
     does: Does,
 }
 
-/// What is known of the conflicts of the merge that is offered.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Foreseen {
+/// What is known of what git was asked about.
+#[derive(Debug, Default)]
+enum Foreseen<T> {
+    #[default]
     Looking,
-    /// The files in conflict.
-    Files(Vec<String>),
+    Told(T),
     /// Git is too old to tell.
     Unknown,
+}
+
+/// What is known of the conflicts of what is offered.
+#[derive(Debug, Default)]
+struct Outlook {
+    /// The files in conflict.
+    merge: Foreseen<Vec<String>>,
+    rebase: Foreseen<Forecast>,
 }
 
 /// The menu open where a branch was dropped.
@@ -146,8 +160,10 @@ pub(super) struct DropMenu {
     onto: GitRef,
     at: Point<Pixels>,
     menu: Entity<PopupMenu>,
+    outlook: Outlook,
     _closed: Subscription,
-    _foresee: Option<Task<()>>,
+    _foresee: Vec<Task<()>>,
+    _stop: StopOnDrop,
 }
 
 /// What a drag makes of a row or a label.
@@ -249,8 +265,8 @@ impl RepoView {
         if self.waits_for_history(cx) {
             return;
         }
-        let looks = self.may_conflict(&from, &onto);
-        let entries = self.drop_entries(&from, &onto, &Foreseen::Looking);
+        let outlook = Outlook::default();
+        let entries = self.drop_entries(&from, &onto, &outlook);
         let view = cx.entity().downgrade();
         let title = title(&from, &onto);
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
@@ -271,41 +287,57 @@ impl RepoView {
                 cx.notify();
             },
         );
-        let foresee = looks.then(|| self.foresee(&from, &onto, window, cx));
+        let stopped = Arc::<AtomicBool>::default();
+        let (ours, theirs) = (onto.target.clone(), from.target.clone());
+        let mut foresee = Vec::new();
+        if self.may_conflict(&from, &onto) {
+            let (into, from) = (ours.clone(), theirs.clone());
+            let ask = move |git: Git| git.foresee_merge(&into, &from);
+            foresee.push(self.foresee(ask, |known, told| known.merge = told, window, cx));
+        }
+        if self.may_stop(&from, &onto) {
+            let stopped = stopped.clone();
+            let ask = move |git: Git| git.foresee_rebase(&ours, &theirs, &stopped).ok();
+            foresee.push(self.foresee(ask, |known, told| known.rebase = told, window, cx));
+        }
         self.drop_menu = Some(DropMenu {
             from,
             onto,
             at: window.mouse_position(),
             menu,
+            outlook,
             _closed: closed,
             _foresee: foresee,
+            _stop: StopOnDrop(stopped),
         });
         cx.notify();
     }
 
-    /// Asks git, in the background, what the merge would leave to resolve.
-    fn foresee(
+    /// Asks git, in the background, what an entry of the menu would leave to resolve.
+    fn foresee<T: Send + 'static>(
         &self,
-        from: &GitRef,
-        onto: &GitRef,
+        ask: impl FnOnce(Git) -> Option<T> + Send + 'static,
+        keep: fn(&mut Outlook, Foreseen<T>),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<()> {
-        let (into, from) = (onto.target.clone(), from.target.clone());
         let root = self.path().to_path_buf();
         let git = ready_git(cx);
         let task = cx.background_spawn(async move {
             let (program, env) = git.await?;
             let program = program.path;
-            Git { program, env, root }.foresee_merge(&into, &from)
+            ask(Git { program, env, root })
         });
         cx.spawn_in(window, async move |this, cx| {
-            let foreseen = task.await.map_or(Foreseen::Unknown, Foreseen::Files);
+            let foreseen = task.await.map_or(Foreseen::Unknown, Foreseen::Told);
             let _ = this.update_in(cx, |view, window, cx| {
+                if let Some(open) = &mut view.drop_menu {
+                    keep(&mut open.outlook, foreseen);
+                }
                 let Some(open) = &view.drop_menu else {
                     return;
                 };
-                let entries = view.drop_entries(&open.from, &open.onto, &foreseen);
+                let entries = view.drop_entries(&open.from, &open.onto, &open.outlook);
                 let title = title(&open.from, &open.onto);
                 let (menu, view) = (open.menu.clone(), cx.entity().downgrade());
                 menu.update(cx, |menu, cx| {
@@ -324,7 +356,7 @@ impl RepoView {
         Some(deferred(menu).with_priority(1).into_any_element())
     }
 
-    fn drop_entries(&self, from: &GitRef, onto: &GitRef, foreseen: &Foreseen) -> Vec<Entry> {
+    fn drop_entries(&self, from: &GitRef, onto: &GitRef, outlook: &Outlook) -> Vec<Entry> {
         let on_server = |r: &GitRef| matches!(r.kind, RefKind::RemoteBranch { .. });
         match (on_server(from), on_server(onto)) {
             (true, true) => vec![Entry {
@@ -333,16 +365,16 @@ impl RepoView {
                 is_off: true,
                 does: Does::Nothing,
             }],
-            (true, false) => vec![self.merge_drop(from, onto, foreseen)],
+            (true, false) => vec![self.merge_drop(from, onto, &outlook.merge)],
             (false, true) => {
                 let push = self.push_drop(from, onto);
-                let rebase = self.rebase_drop(from, onto, false);
+                let rebase = self.rebase_drop(from, onto, Some(&outlook.rebase));
                 push.into_iter().chain([rebase]).collect()
             }
             (false, false) => vec![
-                self.merge_drop(from, onto, foreseen),
-                self.rebase_drop(from, onto, false),
-                self.rebase_drop(from, onto, true),
+                self.merge_drop(from, onto, &outlook.merge),
+                self.rebase_drop(from, onto, Some(&outlook.rebase)),
+                self.rebase_drop(from, onto, None),
             ],
         }
     }
@@ -377,7 +409,19 @@ impl RepoView {
             && self.count_only_in(&onto.target, &from.target) > 0
     }
 
-    fn merge_drop(&self, from: &GitRef, onto: &GitRef, foreseen: &Foreseen) -> Entry {
+    /// Whether the menu offers a rebase that has commits to replay.
+    fn may_stop(&self, from: &GitRef, onto: &GitRef) -> bool {
+        from.kind == RefKind::LocalBranch
+            && self.rebase_reason_there(from, onto).is_none()
+            && self.count_only_in(&from.target, &onto.target) > 0
+    }
+
+    fn rebase_reason_there(&self, from: &GitRef, onto: &GitRef) -> Option<String> {
+        self.onto_reason((&from.target, &from.name), &onto.target, &onto.name)
+            .or_else(|| self.checkout_reason(from))
+    }
+
+    fn merge_drop(&self, from: &GitRef, onto: &GitRef, foreseen: &Foreseen<Vec<String>>) -> Entry {
         let has_all = self.count_only_in(&from.target, &onto.target) == 0;
         let has_all = has_all.then(|| t!("drop.has_all", name = onto.name).into_owned());
         let busy = || self.is_busy().or_else(|| self.checkout_reason(onto));
@@ -386,7 +430,7 @@ impl RepoView {
             _ if !self.may_conflict(from, onto) => t!("drop.fast_forward"),
             Foreseen::Looking => t!("drop.looking"),
             Foreseen::Unknown => t!("drop.unknown"),
-            Foreseen::Files(files) => match files.as_slice() {
+            Foreseen::Told(files) => match files.as_slice() {
                 [] => t!("drop.clean"),
                 [file] => t!("drop.conflict.one", file = file),
                 files => t!("drop.conflict.other", count = files.len()),
@@ -400,19 +444,27 @@ impl RepoView {
         }
     }
 
-    fn rebase_drop(&self, from: &GitRef, onto: &GitRef, interactive: bool) -> Entry {
-        let reason = self
-            .onto_reason((&from.target, &from.name), &onto.target, &onto.name)
-            .or_else(|| self.checkout_reason(from));
+    /// The rebase, with what is known of its conflicts; without, the one that opens the plan.
+    fn rebase_drop(
+        &self,
+        from: &GitRef,
+        onto: &GitRef,
+        foreseen: Option<&Foreseen<Forecast>>,
+    ) -> Entry {
+        let interactive = foreseen.is_none();
+        let reason = self.rebase_reason_there(from, onto);
         let (head, name) = (&from.name, &onto.name);
         let label = match interactive {
             true => t!("rebase.onto_interactive_menu", head = head, name = name),
             false => t!("rebase.onto_menu", head = head, name = name),
         };
         let note = || {
-            let outcome = match interactive {
-                true => t!("drop.plan").into_owned(),
-                false => self.replay_note(from, onto),
+            let outcome = match foreseen {
+                None => t!("drop.plan").into_owned(),
+                Some(foreseen) if self.may_stop(from, onto) => {
+                    self.replay_note(from, onto) + &stop_note(foreseen)
+                }
+                Some(_) => self.replay_note(from, onto),
             };
             self.checkout_first(from) + &outcome
         };
@@ -539,6 +591,27 @@ impl RepoView {
             }
         }
     }
+}
+
+/// What follows the note of a rebase: where it would stop.
+fn stop_note(foreseen: &Foreseen<Forecast>) -> String {
+    let said = match foreseen {
+        Foreseen::Looking => t!("drop.looking"),
+        Foreseen::Unknown => return String::new(),
+        Foreseen::Told(forecast) => match &forecast.stop {
+            Some(stop) => t!(
+                "drop.stops",
+                at = stop.at + 1,
+                total = forecast.total,
+                files = files_text(&stop.files)
+            ),
+            None if forecast.checked < forecast.total => {
+                t!("rebase.checked_up_to", count = forecast.checked)
+            }
+            None => t!("drop.clean"),
+        },
+    };
+    format!(" {said}")
 }
 
 fn title(from: &GitRef, onto: &GitRef) -> String {

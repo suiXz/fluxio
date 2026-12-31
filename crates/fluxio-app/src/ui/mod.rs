@@ -81,6 +81,7 @@ pub mod picking;
 mod profile;
 mod profiles_page;
 pub mod push_actions;
+mod rebase_forecast;
 pub mod rebase_plan;
 pub mod ref_commands;
 pub mod reflog_actions;

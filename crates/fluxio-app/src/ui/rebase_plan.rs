@@ -18,6 +18,7 @@ use rust_i18n::t;
 use super::branch_actions::{Look, button};
 use super::marks::Mark;
 use super::picking::{Pick, PickEntry};
+use super::rebase_forecast::{self, PlanForecast};
 use super::repo_view::RepoView;
 use super::shortcuts::written;
 use super::theme::{code_font, muted_on, selection, skin};
@@ -40,6 +41,7 @@ pub struct OpenPlan {
     /// The message box of each group that gets a message, by its first commit, with the text it
     /// was given: it follows the group while the user has not typed in it.
     editors: HashMap<CommitId, (Entity<TextareaState>, String)>,
+    pub(super) forecast: PlanForecast,
 }
 
 /// A row being moved with the mouse; also what follows the pointer.
@@ -215,7 +217,9 @@ impl RepoView {
                     onto_name,
                     move_branches: false,
                     editors: HashMap::new(),
+                    forecast: PlanForecast::default(),
                 });
+                self.rehearse_plan(cx);
                 self.show_step(0, cx);
             }
             Ok(_) => {}
@@ -264,7 +268,9 @@ impl RepoView {
         };
         open.plan.gather(commits, action);
         let mut steps = open.plan.steps.iter();
-        if let Some(index) = steps.position(|step| commits.contains(&step.commit)) {
+        let first = steps.position(|step| commits.contains(&step.commit));
+        self.rehearse_plan(cx);
+        if let Some(index) = first {
             self.select_step(index, cx);
         }
     }
@@ -296,6 +302,7 @@ impl RepoView {
     pub fn set_step_action(&mut self, index: usize, action: RebaseAction, cx: &mut Context<Self>) {
         if let Some(open) = self.center.plan_mut() {
             open.plan.set_action(index, action);
+            self.rehearse_plan(cx);
             cx.notify();
         }
     }
@@ -307,6 +314,7 @@ impl RepoView {
         };
         if open.plan.move_to(from, to) {
             open.selected = to;
+            self.rehearse_plan(cx);
             cx.notify();
         }
     }
@@ -789,6 +797,8 @@ pub(super) fn render(
     )
     .into_owned();
     let entity = cx.entity().downgrade();
+    let after = rebase_forecast::after(open, view.zoom(), cx);
+    let is_tight = after.is_some();
     let roots = message_roots(plan);
     let group_color = cx.theme().info;
     let danger = cx.theme().danger;
@@ -858,6 +868,16 @@ pub(super) fn render(
                     .text_color(muted)
                     .child(text)
             });
+        // The first is what matters most: without room for all, it is the one that stays.
+        let mark = open.forecast.mark(index, plan, cx);
+        let notes = [
+            alone.map(IntoElement::into_any_element),
+            mark,
+            stop.map(IntoElement::into_any_element),
+            moved.map(IntoElement::into_any_element),
+        ];
+        let notes = notes.into_iter().flatten();
+        let notes = notes.take(if is_tight { 1 } else { usize::MAX });
         let muted = muted_on(index == open.selected, cx);
         let message = roots.contains(&index).then(|| {
             let editor = open
@@ -930,10 +950,11 @@ pub(super) fn render(
                     .when(dropped, |text| text.line_through().text_color(muted))
                     .child(step.summary.clone()),
             )
-            .children(moved)
-            .children(stop)
-            .children(alone)
-            .child(div().flex_none().text_xs().text_color(muted).child(author))
+            .children(notes)
+            // The detail of the commit has it too.
+            .when(!is_tight, |row| {
+                row.child(div().flex_none().text_xs().text_color(muted).child(author))
+            })
             .into_any_element();
         std::iter::once(row).chain(message)
     });
@@ -988,17 +1009,28 @@ pub(super) fn render(
                 .child(div().flex().gap_2().text_xs().child(cancel).child(start)),
         )
         .children(warnings)
+        .children(open.forecast.banner(plan, cx))
         .child(
             div()
-                .id("plan-rows")
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
+                .relative()
+                .flex()
                 .border_1()
                 .border_color(border)
                 .rounded(zoomed(skin(cx).row_radius))
-                .children(rows)
-                .child(base_row),
+                .child(
+                    div()
+                        .id("plan-rows")
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_y_scroll()
+                        .children(rows)
+                        .child(base_row),
+                )
+                .children(after)
+                .child(rebase_forecast::follow_width(open, cx)),
         )
         .child(
             div()

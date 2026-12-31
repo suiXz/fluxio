@@ -93,6 +93,19 @@ pub struct PlanSummary {
     pub stops: usize,
 }
 
+/// A commit that the plan leaves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    /// The row it comes from.
+    pub root: usize,
+    /// The rows joined to it, oldest first.
+    pub joined: Vec<usize>,
+    /// The first line of its message.
+    pub title: String,
+    /// Whether a reword changes its message.
+    pub is_reworded: bool,
+}
+
 /// The commits after `base`, newest first as in the graph.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RebasePlan {
@@ -281,6 +294,35 @@ impl RebasePlan {
             reworded,
             stops: count(RebaseAction::Edit),
         }
+    }
+
+    /// What is left once the plan has run, newest first.
+    pub fn outcome(&self) -> Vec<Outcome> {
+        let mut left: Vec<Outcome> = Vec::new();
+        for (index, step) in self.steps.iter().enumerate().rev() {
+            match step.action {
+                RebaseAction::Drop => {}
+                action if action.joins() => {
+                    if let Some(under) = left.last_mut() {
+                        under.joined.push(index);
+                    }
+                }
+                action => {
+                    let written = step.new_message.as_deref();
+                    let title = written.and_then(|text| text.trim_start().lines().next());
+                    left.push(Outcome {
+                        root: index,
+                        joined: Vec::new(),
+                        title: title.unwrap_or(&step.summary).to_owned(),
+                        is_reworded: action == RebaseAction::Reword
+                            && written
+                                .is_some_and(|text| text.trim_end() != step.message.trim_end()),
+                    });
+                }
+            }
+        }
+        left.reverse();
+        left
     }
 
     /// The groups that get a message from Fluxio: their root row and the message.

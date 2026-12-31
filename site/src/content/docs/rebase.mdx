@@ -5,6 +5,7 @@ description: Clean up your commits before you share them, or copy one onto anoth
 
 import { Steps } from '@astrojs/starlight/components';
 import Keys from '../../components/Keys.astro';
+import New from '../../components/New.astro';
 
 A rebase writes your commits again: in another order, joined, renamed, or on top of another branch. They get new ids, so
 do it before you push.
@@ -40,6 +41,18 @@ do it before you push.
 
 If other branches sit on these commits, Fluxio offers to move them too. A range that holds a merge cannot be rebased yet.
 
+## Know where it would stop
+
+<New in="1.5" />
+
+Fluxio tries your plan out each time you change it, without touching your files or your branches. It says whether the plan
+applies without a conflict, or which commit would stop it and in which files. The commits after that one are marked when
+they change the same files: what becomes of them depends on how you settle the first conflict.
+
+At the right, **After the Rebase** lists the commits that will be left. It hides when the window is too narrow.
+
+This takes git 2.40 or later, up to 200 commits. In a partial clone nothing is downloaded, so Fluxio may be unable to tell.
+
 ## Only one commit to fix
 
 Right click on it: **Reword…**, **Squash into the Commit Before**, **Fixup into the Commit Before** or **Drop This
@@ -48,6 +61,9 @@ Commit…** do it without a plan.
 ## Put your branch on top of another
 
 Right click on the other branch, then **Rebase … onto …**. The interactive version first shows you the plan.
+
+You can also [drag your branch](/fluxio/branches/#drag-a-branch-onto-another) onto the other one: the menu says at which commit
+the rebase would stop.
 
 ## Copy a commit
 
