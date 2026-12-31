@@ -101,6 +101,9 @@ impl RepoView {
     }
 
     fn push_by(&mut self, branch: &str, without_hooks: bool, cx: &mut Context<Self>) {
+        if self.waits_for_history(cx) {
+            return;
+        }
         let Some(state) = self.snapshot().and_then(|s| s.branch_state(branch)) else {
             return;
         };
@@ -352,6 +355,9 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.waits_for_history(cx) {
+            return;
+        }
         let Some(snapshot) = self.snapshot() else {
             return;
         };

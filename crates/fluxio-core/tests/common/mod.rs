@@ -26,6 +26,10 @@ pub fn commit(id: &str, parents: &[&str], time: i64) -> Commit {
 
 /// The history of these commits, each taken once.
 pub fn history_of(commits: &[Commit]) -> History {
+    History::new(&listing_of(commits))
+}
+
+pub fn listing_of(commits: &[Commit]) -> Listing {
     let mut listing = Listing::default();
     let mut numbers: HashMap<CommitId, u32> = HashMap::new();
     let mut unique = Vec::new();
@@ -41,9 +45,10 @@ pub fn history_of(commits: &[Commit]) -> History {
             *known.or_insert_with(|| listing.name(id.as_str()))
         };
         let parents: Vec<u32> = commit.parents.iter().map(&mut number).collect();
-        listing.describe(commit.committer.time.seconds, &parents);
+        let number = numbers[&commit.id];
+        listing.describe(number, commit.committer.time.seconds, &parents);
     }
-    History::new(&listing)
+    listing
 }
 
 /// The commits in display order.

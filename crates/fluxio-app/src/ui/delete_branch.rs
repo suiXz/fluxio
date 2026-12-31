@@ -115,6 +115,9 @@ impl RepoView {
 
     /// Asks before deleting a local branch: here only, or on its remote too.
     pub fn ask_delete(&mut self, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.waits_for_history(cx) {
+            return;
+        }
         let Some(snapshot) = self.snapshot() else {
             return;
         };
@@ -149,6 +152,9 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.waits_for_history(cx) {
+            return;
+        }
         let Some(snapshot) = self.snapshot() else {
             return;
         };

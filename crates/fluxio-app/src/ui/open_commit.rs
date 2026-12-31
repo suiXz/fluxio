@@ -67,7 +67,7 @@ impl RepoView {
         let on_it = on_it.then(|| t!("commit.checkout.on_it").into_owned());
         PickEntry {
             label: t!("commit.checkout.menu").into_owned(),
-            reason: self.busy_reason().or(on_it),
+            reason: self.stuck_reason().or(on_it),
             pick: Pick::Checkout(id.clone()),
         }
     }
@@ -124,6 +124,9 @@ impl RepoView {
         let Some(branch) = self.way_back().filter(|_| !self.is_acting()) else {
             return;
         };
+        if self.waits_for_history(cx) {
+            return;
+        }
         let Some(snapshot) = self.snapshot() else {
             return;
         };

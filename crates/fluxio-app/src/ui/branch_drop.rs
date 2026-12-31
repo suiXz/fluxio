@@ -246,6 +246,9 @@ impl RepoView {
         if self.prompt.is_some() || self.ask.is_some() || self.is_acting() {
             return;
         }
+        if self.waits_for_history(cx) {
+            return;
+        }
         let looks = self.may_conflict(&from, &onto);
         let entries = self.drop_entries(&from, &onto, &Foreseen::Looking);
         let view = cx.entity().downgrade();

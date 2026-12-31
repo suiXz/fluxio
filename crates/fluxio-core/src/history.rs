@@ -10,6 +10,9 @@ const MORE: u32 = u32::MAX - 1;
 /// Numbers from here on are never a commit.
 pub(crate) const LAST_NUMBER: u32 = u32::MAX - 8;
 
+/// The date of a commit that is only named.
+const UNKNOWN: i64 = i64::MIN;
+
 /// Hashes by number, one after the other in a single text.
 #[derive(Clone, Debug, Default)]
 struct Ids {
@@ -58,16 +61,23 @@ struct Parents {
 
 impl Parents {
     fn push(&mut self, parents: &[u32]) {
+        self.set(self.pairs.len(), parents);
+    }
+
+    fn set(&mut self, number: usize, parents: &[u32]) {
         let pair = match parents {
             [] => [NONE, NONE],
             [one] => [*one, NONE],
             [one, two] => [*one, *two],
             all => {
-                self.more.insert(self.pairs.len() as u32, all.to_vec());
+                self.more.insert(number as u32, all.to_vec());
                 [NONE, MORE]
             }
         };
-        self.pairs.push(pair);
+        if number >= self.pairs.len() {
+            self.pairs.resize(number + 1, [NONE, NONE]);
+        }
+        self.pairs[number] = pair;
     }
 
     fn of(&self, number: usize) -> &[u32] {
@@ -81,7 +91,7 @@ impl Parents {
 }
 
 /// Commits as they are read, in any order. A commit gets its number when it is first named, as a
-/// parent maybe, and is described later: in the order of the numbers.
+/// parent maybe, and is described later.
 #[derive(Clone, Debug, Default)]
 pub struct Listing {
     ids: Ids,
@@ -94,46 +104,46 @@ impl Listing {
     /// Gives a number to a commit named for the first time.
     pub fn name(&mut self, id: &str) -> u32 {
         self.ids.push(id);
+        self.times.push(UNKNOWN);
+        self.parents.push(&[]);
         (self.ids.len() - 1) as u32
     }
 
-    /// How many commits were named.
-    pub fn named(&self) -> usize {
-        self.ids.len()
+    /// Describes a commit: the second its committer made it, and its parents by number.
+    pub fn describe(&mut self, number: u32, time: i64, parents: &[u32]) {
+        self.times[number as usize] = time.max(UNKNOWN + 1);
+        self.parents.set(number as usize, parents);
     }
 
-    /// Describes the next commit: the second its committer made it, and its parents by number.
-    pub fn describe(&mut self, time: i64, parents: &[u32]) {
-        self.times.push(time);
-        self.parents.push(parents);
+    /// Notes that a commit has other parents, which are left out.
+    pub fn cut(&mut self, number: u32) {
+        self.cut.insert(number);
     }
 
-    /// The same, for a commit with other parents that are left out.
-    pub fn describe_cut(&mut self, time: i64, parents: &[u32]) {
-        self.cut.insert(self.times.len() as u32);
-        self.describe(time, parents);
-    }
-
-    /// Children before parents, newest committer date first otherwise.
+    /// Children before parents, newest committer date first otherwise. Commits of the same second
+    /// follow their hashes: their order does not depend on what else was read.
     fn order(&self) -> Vec<u32> {
+        let is_there = |number: &u32| self.times[*number as usize] != UNKNOWN;
         let count = self.times.len();
-        let is_there = |parent: &&u32| (**parent as usize) < count;
         let mut pending_children = vec![0u32; count];
         for number in 0..count {
-            for parent in self.parents.of(number).iter().filter(is_there) {
+            for parent in self.parents.of(number) {
                 pending_children[*parent as usize] += 1;
             }
         }
-        let key = |number: u32| (self.times[number as usize], Reverse(number));
+        let key = |number: u32| {
+            let place = number as usize;
+            (self.times[place], Reverse(self.ids.get(place)), number)
+        };
         let tips = (0..count as u32).filter(|number| pending_children[*number as usize] == 0);
-        let mut ready: BinaryHeap<(i64, Reverse<u32>)> = tips.map(key).collect();
+        let mut ready: BinaryHeap<_> = tips.filter(is_there).map(key).collect();
         let mut order = Vec::with_capacity(count);
-        while let Some((_, Reverse(number))) = ready.pop() {
+        while let Some((_, _, number)) = ready.pop() {
             order.push(number);
-            for parent in self.parents.of(number as usize).iter().filter(is_there) {
+            for parent in self.parents.of(number as usize) {
                 let pending = &mut pending_children[*parent as usize];
                 *pending -= 1;
-                if *pending == 0 {
+                if *pending == 0 && is_there(parent) {
                     ready.push(key(*parent));
                 }
             }
@@ -153,24 +163,41 @@ pub struct History {
     cut: HashSet<u32>,
     /// The rows in the order of their hashes.
     by_id: Vec<u32>,
+    is_partial: bool,
 }
 
 impl History {
     pub fn new(listing: &Listing) -> Self {
-        Self::picked(
-            &listing.order(),
-            &listing.ids,
-            &listing.times,
-            &listing.parents,
-            &listing.cut,
-        )
+        Self::listed(listing, &listing.order())
+    }
+
+    /// The most recent commits, out of a listing that is not over: its last ones may still move.
+    pub fn most_recent(listing: &Listing, count: usize) -> Self {
+        let order = listing.order();
+        Self {
+            is_partial: true,
+            ..Self::listed(listing, &order[..count.min(order.len())])
+        }
+    }
+
+    fn listed(listing: &Listing, order: &[u32]) -> Self {
+        let Listing {
+            ids,
+            times,
+            parents,
+            cut,
+        } = listing;
+        Self::picked(order, ids, times, parents, cut)
     }
 
     /// The rows kept, in the same order.
     pub fn only(&self, keep: &[bool]) -> Self {
         let rows = (0..self.len() as u32).filter(|row| keep[*row as usize]);
         let rows: Vec<u32> = rows.collect();
-        Self::picked(&rows, &self.ids, &self.times, &self.parents, &self.cut)
+        Self {
+            is_partial: self.is_partial,
+            ..Self::picked(&rows, &self.ids, &self.times, &self.parents, &self.cut)
+        }
     }
 
     /// Takes commits in this order; their parents get the number of their new row.
@@ -228,6 +255,11 @@ impl History {
 
     pub fn is_empty(&self) -> bool {
         self.times.is_empty()
+    }
+
+    /// Whether older commits are still to be read.
+    pub fn is_partial(&self) -> bool {
+        self.is_partial
     }
 
     /// The commit of a row, or of a number that `parents` gives.

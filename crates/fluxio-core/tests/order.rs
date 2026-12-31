@@ -30,9 +30,10 @@ fn branches_are_interleaved_by_date() {
 }
 
 #[test]
-fn equal_dates_keep_input_order() {
-    let out = order_commits(vec![commit("x", &[], 1), commit("y", &[], 1)]);
-    assert_eq!(ids(&out), ["x", "y"]);
+fn equal_dates_follow_the_hashes_whatever_the_order_of_reading() {
+    let (x, y) = (commit("x", &[], 1), commit("y", &[], 1));
+    assert_eq!(ids(&order_commits(vec![x.clone(), y.clone()])), ["x", "y"]);
+    assert_eq!(ids(&order_commits(vec![y, x])), ["x", "y"]);
 }
 
 #[test]

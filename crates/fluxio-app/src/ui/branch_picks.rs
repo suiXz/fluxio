@@ -180,6 +180,9 @@ impl RepoView {
     }
 
     pub fn pick_merged(&mut self, cx: &mut Context<Self>) {
+        if self.waits_for_history(cx) {
+            return;
+        }
         let merged = self.merged_branches().into_iter();
         let names = merged.map(|r| r.name.clone()).collect();
         self.branch_picks = BranchPicks { names, from: None };
@@ -216,6 +219,9 @@ impl RepoView {
     }
 
     pub fn ask_delete_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.waits_for_history(cx) {
+            return;
+        }
         let picked: Vec<&GitRef> = self.picked_branches().collect();
         let (in_use, picked): (Vec<_>, Vec<_>) = picked
             .into_iter()

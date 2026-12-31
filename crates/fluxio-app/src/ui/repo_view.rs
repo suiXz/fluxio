@@ -25,7 +25,7 @@ use fluxio_git::large_files::LargeFile;
 use fluxio_git::signature::Checked;
 use fluxio_git::{RepoChange, RepositoryWatcher};
 use futures::StreamExt;
-use futures::channel::mpsc::UnboundedReceiver;
+use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 
 use super::actions::{
     FocusRefsFilter, REPO_VIEW, SelectNext, SelectPrevious, ToggleAuthorColumn, ToggleDateColumn,
@@ -1094,10 +1094,10 @@ impl RepoView {
         if self.snapshot().is_some_and(|s| s.knows(&git_ref.target)) {
             self.focus_center(window, cx);
         }
-        // A ref that was hidden comes with the next graph.
-        match self.wanted_shape() {
-            Some(_) => self.reveal_next = Some(git_ref.clone()),
-            None => self.select_ref(git_ref, cx),
+        // A ref that was hidden, or whose commit is not read yet, comes with the next graph.
+        match self.wanted_shape().is_some() || self.is_to_come(&git_ref.target) {
+            true => self.reveal_next = Some(git_ref.clone()),
+            false => self.select_ref(git_ref, cx),
         }
     }
 
@@ -1294,10 +1294,21 @@ impl RepoView {
         let reader = self.reader.clone();
         let shape = self.shape();
         let old = self.snapshot.clone();
+        let (tell, mut told) = unbounded();
         let mut task = cx.background_spawn(async move {
-            RepoSnapshot::load_shaped(reader.as_ref(), &shape, old.as_deref())
+            RepoSnapshot::load_shaped(reader.as_ref(), &shape, old.as_deref(), &mut |first| {
+                // The view may be closed: nobody listens then.
+                let _ = tell.unbounded_send(first);
+            })
         });
         self._load = Some(cx.spawn(async move |this, cx| {
+            while let Some(first) = told.next().await {
+                let _ = this.update(cx, |view, cx| {
+                    view.apply(Ok(first), cx);
+                    // The files that changed may have been read meanwhile.
+                    view.reshape(cx);
+                });
+            }
             loop {
                 let result = task.await;
                 let left = this.update(cx, |view, cx| view.apply_shaped(result, cx));
@@ -1347,9 +1358,7 @@ impl RepoView {
                     let wanted = view.wanted_shape();
                     if wanted.is_none() {
                         view._reshape = None;
-                        if let Some(git_ref) = view.reveal_next.take() {
-                            view.select_ref(&git_ref, cx);
-                        }
+                        view.reveal_waiting(cx);
                     }
                     wanted
                 });
@@ -1366,6 +1375,23 @@ impl RepoView {
                 });
             }
         }));
+    }
+
+    /// Whether the commit may be among those still to be read.
+    fn is_to_come(&self, id: &CommitId) -> bool {
+        self.snapshot()
+            .is_some_and(|s| s.is_partial() && !s.knows(id))
+    }
+
+    /// Selects the ref that was asked for before the graph could show it.
+    fn reveal_waiting(&mut self, cx: &mut Context<Self>) {
+        let is_to_come = |r: &GitRef| self.is_to_come(&r.target);
+        if self.reveal_next.as_ref().is_some_and(is_to_come) {
+            return;
+        }
+        if let Some(git_ref) = self.reveal_next.take() {
+            self.select_ref(&git_ref, cx);
+        }
     }
 
     /// The graph on screen and what it is to show, unless it does already.
@@ -1487,7 +1513,13 @@ impl RepoView {
                     .is_some_and(|old| old.head.target() != snapshot.head.target());
                 let is_first = self.snapshot.is_none();
                 let had_row = self.snapshot().is_some_and(|old| old.has_working());
-                let follows_head = head_moved && std::mem::take(&mut self.follow_head);
+                // HEAD may come with the rest of a long history.
+                let head_came = self
+                    .snapshot()
+                    .is_some_and(|old| old.is_partial() && old.head_row().is_none());
+                let follows_head =
+                    (head_moved || head_came) && std::mem::take(&mut self.follow_head);
+                let waiting = self.reveal_next.take();
                 let previous = self.selected_commit_id().filter(|_| !follows_head);
                 let row = self.row_kept(&snapshot, previous.as_ref());
                 self.selection.retain_shown(&snapshot);
@@ -1544,6 +1576,12 @@ impl RepoView {
                         self.load_detail(cx);
                     }
                 }
+                let snapshot = self.snapshot();
+                if is_first && snapshot.is_some_and(|s| s.is_partial() && s.head_row().is_none()) {
+                    self.follow_head = true;
+                }
+                self.reveal_next = waiting;
+                self.reveal_waiting(cx);
             }
             // Once a history is shown, a failed refresh keeps it and reports the error above it.
             Err(err) if self.snapshot.is_some() => {

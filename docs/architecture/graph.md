@@ -7,7 +7,7 @@ The work is done in three steps, each in its own file and tested on its own.
 
 | Step | File | Input → output |
 |---|---|---|
-| 1. Display order | `crates/fluxio-core/src/graph/order.rs` | commits in any order → ordered commits |
+| 1. Display order | `crates/fluxio-core/src/history.rs` | commits in any order → ordered commits |
 | 2. Lanes | `crates/fluxio-core/src/graph/layout.rs` | ordered commits → one `GraphRow` per row |
 | 2 bis. Lanes kept small | `crates/fluxio-core/src/graph/compact.rs` | ordered commits → a `Graph`, which gives the rows on screen |
 | 3. Lines | `crates/fluxio-app/src/model/geometry.rs` | one `GraphRow` → strokes to draw |
@@ -18,12 +18,29 @@ Two rules, in this order:
 
 1. a child always comes **before** its parents;
 2. when several commits are possible, the most recent one (by committer date) goes first; if the
-   dates are equal, the order of arrival is kept.
+   dates are equal, the one with the smallest hash.
 
 This is what `git log --date-order` does. Branches are therefore mixed by date, instead of being
 shown one after the other.
 
 Technique: Kahn's algorithm, with a priority queue (a heap) sorted by date.
+
+### The most recent commits first
+
+Reading hundreds of thousands of commits takes seconds. When git keeps an index of them (its file
+`commit-graph`), Fluxio reads the parents and the dates there, all at once. It never writes that file.
+
+Otherwise the walk (`crates/fluxio-git/src/walk.rs`) goes down from the refs, the most recent commits
+first. After a short while, it gives the top half of what it has read, in display order, and goes on.
+The window shows that part, then replaces it with the whole. Three things keep the rows in place:
+
+- the order depends only on the commits, not on when they were read: hence the hashes at equal dates;
+- only half of what was read is shown: the last commits read could still move, if a child with an old
+  date turned up later;
+- the lanes kept for HEAD and for the pinned branch are kept even when their commits are still to come.
+
+What counts the commits of a branch, or needs to know whether a commit is pushed, waits for the rest
+(`waits_for_history` in `crates/fluxio-app/src/ui/incomplete.rs`).
 
 ## 2. Lanes
 

@@ -176,6 +176,9 @@ impl RepoView {
         let Some(snapshot) = self.snapshot() else {
             return HashSet::new();
         };
+        if snapshot.is_partial() {
+            return HashSet::new();
+        }
         entries
             .iter()
             .map(|entry| &entry.new)

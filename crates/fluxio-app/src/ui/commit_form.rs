@@ -348,6 +348,9 @@ impl RepoView {
             return;
         };
         let pushed = self.snapshot().is_some_and(|s| s.is_pushed(&head));
+        if !pushed && self.waits_for_history(cx) {
+            return;
+        }
         let draft = self.form.typed(cx);
         self.form._save = None;
         self.save_draft(draft.clone(), cx);

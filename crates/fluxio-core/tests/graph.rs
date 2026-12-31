@@ -2,8 +2,8 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{arb_history, arb_history_of, commit, history_of, order_commits};
-use fluxio_core::{Commit, CommitId, Graph, GraphBuilder, GraphRow, Tips};
+use common::{arb_history, arb_history_of, commit, history_of, listing_of, order_commits};
+use fluxio_core::{Commit, CommitId, Graph, GraphBuilder, GraphRow, History, Tips};
 use proptest::prelude::*;
 
 fn graph(commits: &[Commit], tips: Tips) -> Graph {
@@ -100,5 +100,26 @@ fn a_head_out_of_the_history_keeps_its_lane() {
             ..Tips::default()
         };
         assert_same(&commits, tips).unwrap();
+    }
+}
+
+proptest! {
+    #[test]
+    fn the_most_recent_commits_are_drawn_as_in_the_whole(
+        history in arb_history(true),
+        head in any::<Option<prop::sample::Index>>(),
+        pinned in any::<Option<prop::sample::Index>>(),
+        working in any::<bool>(),
+        count in any::<prop::sample::Index>(),
+    ) {
+        let commits = order_commits(history);
+        let count = count.index(commits.len()) + 1;
+        let id = |pick: prop::sample::Index| &commits[pick.index(commits.len())].id;
+        let tips = Tips { head: head.map(id), pinned: pinned.map(id), working };
+        let whole = graph(&commits, tips);
+        let recent = History::most_recent(&listing_of(&commits), count);
+        let recent = Graph::new(Arc::new(recent), tips);
+        prop_assert_eq!(recent.rows(0..count), whole.rows(0..count));
+        prop_assert_eq!(recent.working(), whole.working());
     }
 }
