@@ -67,12 +67,8 @@ fn lanes_stay_inside_the_graph_column(cx: &mut TestAppContext) {
     let (handle, view) = open_path(cx, d);
     let row = cx.update(|cx| {
         let s = view.read(cx).snapshot().unwrap();
-        s.rows
-            .iter()
-            .enumerate()
-            .max_by_key(|(_, r)| r.lane)
-            .unwrap()
-            .0
+        let rows = 0..s.graph.len();
+        rows.max_by_key(|row| s.graph.lane(*row)).unwrap()
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);

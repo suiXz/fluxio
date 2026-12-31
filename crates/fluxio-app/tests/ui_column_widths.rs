@@ -210,7 +210,7 @@ fn lanes_pile_up_at_the_edge_of_a_narrow_graph(cx: &mut TestAppContext) {
     // Alone in the column, the pile has no lane to cover.
     drag(cx, handle, "resize-graph", -1000.);
     assert!(!has_shadow(cx));
-    let rows = cx.update(|cx| view.read(cx).snapshot().unwrap().rows.len());
+    let rows = cx.update(|cx| view.read(cx).snapshot().unwrap().graph.len());
     let first = bounds(cx, handle, ("graph-node", 0usize)).center().x;
     for row in 0..rows {
         let cell = bounds(cx, handle, ("graph-cell", row));
@@ -302,8 +302,10 @@ fn the_graph_gives_way_in_a_small_window_and_comes_back(cx: &mut TestAppContext)
 fn labels_become_a_whole_icon_in_a_narrow_column(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, view) = open_demo(cx);
     let labelled: Vec<usize> = cx.update(|cx| {
-        let labels = &view.read(cx).snapshot().unwrap().labels;
-        (0..12).filter(|&row| !labels[row].is_empty()).collect()
+        let snapshot = view.read(cx).snapshot().unwrap();
+        (0..12)
+            .filter(|&row| !snapshot.labels(row).is_empty())
+            .collect()
     });
     assert!(labelled.len() > 1);
     drag(cx, handle, "resize-refs", -1000.);

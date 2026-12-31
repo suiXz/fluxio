@@ -30,7 +30,9 @@ pub use diff::{
     FileRevision, Gap, Hunk, LfsSizes, LineEnding, LineKind, WithoutLines, WorkingChanges,
 };
 pub use gitflow::{FlowKind, FlowProgress, FlowStep, GitFlow};
-pub use graph::{GraphBuilder, GraphRow, Segment, layout, order_commits, render_ascii};
+pub use graph::{
+    Graph, GraphBuilder, GraphRow, Segment, Tips, layout, order_commits, render_ascii,
+};
 pub use hooks::{HOOK_NAMES, Hook, HookPlace, HookSet, HookSource};
 pub use message_template::{MessageTemplate, TemplateScope, UsedTemplate};
 pub use operation::{Operation, OperationKind, Series, Stop};

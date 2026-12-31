@@ -3,7 +3,7 @@ mod common;
 use common::{git, make_demo};
 use fluxio_app::model::geometry::Dotted;
 use fluxio_app::model::snapshot::{LabelKind, RefLabel, RepoSnapshot, Shape};
-use fluxio_core::RefKind;
+use fluxio_core::{GraphRow, RefKind};
 use fluxio_git::GixRepository;
 
 fn snapshot_of(path: &std::path::Path) -> RepoSnapshot {
@@ -35,8 +35,8 @@ fn branch(text: &str, local: bool, remote: Option<&str>, head: bool) -> RefLabel
 fn sizes_match_the_history() {
     let (_dir, s) = demo_snapshot();
     assert_eq!(
-        (s.commits.len(), s.rows.len(), s.labels.len(), s.max_lanes),
-        (24, 24, 24, 6)
+        (s.commits.len(), s.graph.len(), s.graph.width()),
+        (24, 24, 6)
     );
 }
 
@@ -50,15 +50,15 @@ fn head_row_is_the_checked_out_commit() {
 fn local_and_remote_labels_are_separate_on_different_commits() {
     let (_dir, s) = demo_snapshot();
     assert_eq!(
-        s.labels[row(&s, "Local work not pushed")],
+        s.labels(row(&s, "Local work not pushed")),
         vec![branch("main", true, None, true)]
     );
     assert_eq!(
-        s.labels[row(&s, "Merge topics a, b and c")],
+        s.labels(row(&s, "Merge topics a, b and c")),
         vec![branch("main", false, Some("origin"), false)]
     );
     assert_eq!(
-        s.labels[row(&s, "Add logo")],
+        s.labels(row(&s, "Add logo")),
         vec![branch("feature/export", true, None, false)]
     );
 }
@@ -67,7 +67,7 @@ fn local_and_remote_labels_are_separate_on_different_commits() {
 fn tags_are_labelled_stashes_are_not() {
     let (_dir, s) = demo_snapshot();
     assert_eq!(
-        s.labels[row(&s, "Rename config")],
+        s.labels(row(&s, "Rename config")),
         vec![RefLabel {
             text: "v1.0".into(),
             kind: LabelKind::Tag
@@ -76,7 +76,7 @@ fn tags_are_labelled_stashes_are_not() {
     let stash = row(&s, "On main: WIP readme tweak");
     assert!(s.is_stash(stash));
     assert!(!s.is_stash(row(&s, "Rename config")));
-    assert!(s.labels[stash].is_empty());
+    assert!(s.labels(stash).is_empty());
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn local_and_remote_on_the_same_commit_share_one_label() {
     git(&demo, &["push", "-q", "origin", "main"]);
     let s = snapshot_of(&demo);
     assert_eq!(
-        s.labels[row(&s, "Local work not pushed")],
+        s.labels(row(&s, "Local work not pushed")),
         vec![branch("main", true, Some("origin"), true)]
     );
 }
@@ -117,7 +117,8 @@ fn head_branch_comes_first_then_branches_then_tags() {
     git(&demo, &["branch", "aaa"]);
     git(&demo, &["tag", "t1"]);
     let s = snapshot_of(&demo);
-    let texts: Vec<&str> = s.labels[row(&s, "Local work not pushed")]
+    let texts: Vec<&str> = s
+        .labels(row(&s, "Local work not pushed"))
         .iter()
         .map(|l| l.text.as_str())
         .collect();
@@ -129,9 +130,9 @@ fn empty_repository_gives_an_empty_snapshot() {
     let dir = tempfile::tempdir().unwrap();
     git(dir.path(), &["init", "-q", "-b", "main"]);
     let s = snapshot_of(dir.path());
-    assert!(s.rows.is_empty() && s.labels.is_empty() && s.commits.is_empty());
+    assert!(s.graph.is_empty() && s.commits.is_empty());
     assert_eq!(s.head_row(), None);
-    assert_eq!(s.max_lanes, 0);
+    assert_eq!(s.graph.width(), 0);
 }
 
 fn summaries(s: &RepoSnapshot) -> Vec<&str> {
@@ -149,13 +150,12 @@ fn hiding_a_branch_removes_the_commits_only_it_reaches() {
     assert!(!summaries(&filtered).contains(&"Publish docs"));
     assert_eq!(filtered.commits.len(), s.commits.len() - 1);
     assert!(
-        filtered
-            .labels
-            .iter()
+        labels(&filtered)
+            .into_iter()
             .flatten()
             .all(|l| l.text != "gh-pages")
     );
-    assert_eq!(filtered.rows.len(), filtered.commits.len());
+    assert_eq!(filtered.graph.len(), filtered.commits.len());
     assert_eq!(filtered.hidden_count(), 1);
 }
 
@@ -165,9 +165,8 @@ fn a_hidden_branch_keeps_commits_other_branches_reach() {
     let filtered = s.filtered(&names(&["topic/a"]));
     assert!(summaries(&filtered).contains(&"Topic a"));
     assert!(
-        filtered
-            .labels
-            .iter()
+        labels(&filtered)
+            .into_iter()
             .flatten()
             .all(|l| l.text != "topic/a")
     );
@@ -204,17 +203,17 @@ fn uncommitted_changes_sit_on_head_without_renumbering_the_commits() {
     assert!(s.has_working() && !plain.has_working());
     let ids = |s: &RepoSnapshot| s.commits.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
     assert_eq!(ids(&s), ids(&plain));
-    assert_eq!((s.rows.len(), s.labels.len()), (24, 24));
+    assert_eq!(s.graph.len(), 24);
 
     let (working, head) = (s.working_row().unwrap(), s.head_row().unwrap());
-    assert_eq!(working.lane, s.rows[head].lane);
+    assert_eq!(working.lane, s.graph.lane(head));
     assert!(working.has_outgoing && !working.has_incoming);
     // Dotted from the working row down to HEAD, and no further.
     for row in 0..=head {
         assert!(s.dotted(row).lanes.contains(&working.lane), "row {row}");
     }
     assert!(!s.dotted(head + 1).lanes.contains(&working.lane));
-    assert_eq!(s.with_working(false).rows, plain.rows);
+    assert_eq!(every_line(&s.with_working(false)), every_line(&plain));
 }
 
 #[test]
@@ -303,12 +302,21 @@ fn the_commits_of_each_branch_alone_are_counted_at_once() {
     assert_counts_agree(&s);
 }
 
+fn every_line(s: &RepoSnapshot) -> Vec<GraphRow> {
+    s.graph.rows(0..s.graph.len())
+}
+
+fn labels(s: &RepoSnapshot) -> Vec<&[RefLabel]> {
+    (0..s.commits.len()).map(|row| s.labels(row)).collect()
+}
+
 /// What the graph draws of a snapshot.
 fn drawn(s: &RepoSnapshot) -> impl PartialEq + std::fmt::Debug + use<> {
+    let names: Vec<Vec<RefLabel>> = labels(s).into_iter().map(<[_]>::to_vec).collect();
     (
         s.commits.clone(),
-        s.rows.clone(),
-        s.labels.clone(),
+        every_line(s),
+        names,
         s.working_row().cloned(),
         s.hidden_keys(),
         s.pinned().map(str::to_owned),

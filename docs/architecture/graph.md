@@ -9,6 +9,7 @@ The work is done in three steps, each in its own file and tested on its own.
 |---|---|---|
 | 1. Display order | `crates/fluxio-core/src/graph/order.rs` | commits in any order → ordered commits |
 | 2. Lanes | `crates/fluxio-core/src/graph/layout.rs` | ordered commits → one `GraphRow` per row |
+| 2 bis. Lanes kept small | `crates/fluxio-core/src/graph/compact.rs` | ordered commits → a `Graph`, which gives the rows on screen |
 | 3. Lines | `crates/fluxio-app/src/model/geometry.rs` | one `GraphRow` → strokes to draw |
 
 ## 1. Display order
@@ -65,6 +66,18 @@ for a parent):
 *-'  b      the lane of f joins b
 *    a
 ```
+
+### Kept small
+
+A row of a wide history has hundreds of segments: kept for every commit, they took most of the memory
+(1 GB for 350,000 commits). `Graph` keeps only a few numbers for each commit instead:
+
+- its **parents**, as row numbers; a parent that the history lacks has a number past the last row;
+- its **lane**.
+
+It also keeps the state of the lanes every 256 rows. To draw some rows, it starts again from the state
+just above them and lays them out once more, with the same code (`GraphBuilder`): the result is the
+same as in one go, and takes less than a millisecond. The list asks only for the rows on screen.
 
 ### Colors
 

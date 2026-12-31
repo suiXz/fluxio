@@ -2,8 +2,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use fluxio_core::{
-    Commit, CommitId, GitFlow, GitRef, GraphBuilder, GraphRow, Head, Operation, ReadError, RefKind,
-    Remote, RepositoryReader, SparseTree, Submodule, TagInfo, Worktree, last_branch, order_commits,
+    Commit, CommitId, GitFlow, GitRef, Graph, GraphRow, Head, Operation, ReadError, RefKind,
+    Remote, RepositoryReader, SparseTree, Submodule, TagInfo, Tips, Worktree, last_branch,
+    order_commits,
 };
 
 use super::branch_state::{BranchState, History, branch_states, own_rows};
@@ -37,9 +38,9 @@ pub struct RepoSnapshot {
     pub head: Head,
     pub refs: Vec<GitRef>,
     pub commits: Vec<Commit>,
-    pub rows: Vec<GraphRow>,
-    pub labels: Vec<Vec<RefLabel>>,
-    pub max_lanes: usize,
+    pub graph: Graph,
+    /// The names of each row that has some.
+    labels: HashMap<usize, Vec<RefLabel>>,
     /// The merge or rebase waiting for the user.
     pub operation: Option<Operation>,
     /// Every tag with what its object says, sorted by name.
@@ -74,8 +75,6 @@ pub struct RepoSnapshot {
     in_head: OnceLock<Vec<bool>>,
     /// How many commits each ref alone keeps, by full name, counted the first time they are asked for.
     lone: OnceLock<HashMap<String, usize>>,
-    /// Row of the uncommitted changes, above the first commit; `rows` does not count it.
-    working: Option<GraphRow>,
     /// Full name of the branch that keeps the first column.
     pinned: Option<String>,
 }
@@ -274,7 +273,7 @@ impl RepoSnapshot {
     /// The line of the branch whose last commit is `tip`; none when the graph does not show it.
     pub fn branch_line(&self, tip: &CommitId) -> Option<BranchLine> {
         let mut row = self.row_of(tip)?;
-        let lane = self.rows[row].lane;
+        let lane = self.graph.lane(row);
         let mut rows = BTreeSet::from([row]);
         loop {
             let parent = self.commits[row].parents.first();
@@ -285,7 +284,7 @@ impl RepoSnapshot {
                     end: row,
                 });
             };
-            if self.rows[next].lane != lane {
+            if self.graph.lane(next) != lane {
                 return Some(BranchLine {
                     lane,
                     rows,
@@ -338,11 +337,11 @@ impl RepoSnapshot {
     }
 
     pub fn has_working(&self) -> bool {
-        self.working.is_some()
+        self.graph.working().is_some()
     }
 
     pub fn working_row(&self) -> Option<&GraphRow> {
-        self.working.as_ref()
+        self.graph.working()
     }
 
     pub fn working_dotted(&self) -> Dotted {
@@ -407,46 +406,28 @@ impl RepoSnapshot {
             .filter(|r| !hidden.contains(&r.name))
             .cloned()
             .collect();
-        let tip = refs
-            .iter()
-            .find(|r| Some(&r.full_name) == pinned.as_ref())
-            .map(|r| &r.target)
-            .filter(|tip| commits.iter().any(|c| c.id == **tip));
-        let mut graph = match tip {
-            Some(tip) => GraphBuilder::pinned(tip, head.target()),
-            None => GraphBuilder::new(head.target()),
-        };
-        // Laid out first, on HEAD's commit: it takes the lane kept for HEAD.
-        let working = working.then(|| {
-            let parent = head
-                .target()
-                .filter(|id| commits.iter().any(|c| c.id == **id));
-            graph.push(
-                &CommitId::new(""),
-                parent.map(std::slice::from_ref).unwrap_or_default(),
-            )
-        });
-        let rows: Vec<GraphRow> = commits
-            .iter()
-            .map(|c| graph.push(&c.id, &c.parents))
-            .collect();
         let index = index_of(&commits);
+        let pin = refs.iter().find(|r| Some(&r.full_name) == pinned.as_ref());
+        let pin = pin.map(|r| &r.target);
+        let tips = Tips {
+            head: head.target(),
+            pinned: pin.filter(|tip| index.contains_key(*tip)),
+            working,
+        };
+        let graph = Graph::new(&commits, &index, tips);
         let stash_rows: HashSet<usize> = visible
             .iter()
             .filter(|r| r.kind == RefKind::Stash)
             .filter_map(|r| index.get(&r.target).copied())
             .collect();
-        let stash_links = stash_links(&stash_rows, &commits, &rows, &index);
-        let labels = labels_by_row(&visible, &head, &index, commits.len());
-        let widths = rows.iter().chain(&working).map(GraphRow::width);
-        let max_lanes = widths.max().unwrap_or(0);
+        let stash_links = stash_links(&stash_rows, &commits, &graph, &index);
+        let labels = labels_by_row(&visible, &head, &index);
         Self {
             head,
             refs,
             commits,
-            rows,
+            graph,
             labels,
-            max_lanes,
             operation: None,
             tags: Arc::default(),
             worktrees: Arc::default(),
@@ -465,7 +446,6 @@ impl RepoSnapshot {
             all,
             in_head: OnceLock::new(),
             lone: OnceLock::new(),
-            working,
             pinned,
         }
     }
@@ -674,6 +654,11 @@ impl RepoSnapshot {
         self.head.target().and_then(|id| self.row_of(id))
     }
 
+    /// Names shown next to a commit: branches, then tags.
+    pub fn labels(&self, row: usize) -> &[RefLabel] {
+        self.labels.get(&row).map_or(&[], Vec::as_slice)
+    }
+
     pub fn is_stash(&self, row: usize) -> bool {
         self.stash_rows.contains(&row)
     }
@@ -681,7 +666,8 @@ impl RepoSnapshot {
     pub fn dotted(&self, row: usize) -> Dotted {
         let mut lanes = self.stash_links.get(&row).cloned().unwrap_or_default();
         let above_head = self.head_row().is_some_and(|head| row <= head);
-        lanes.extend(self.working.iter().filter(|_| above_head).map(|w| w.lane));
+        let working = self.graph.working().filter(|_| above_head);
+        lanes.extend(working.map(|w| w.lane));
         Dotted {
             outgoing: self.is_stash(row),
             lanes,
@@ -753,7 +739,7 @@ fn reachable(
 fn stash_links(
     stash_rows: &HashSet<usize>,
     commits: &[Commit],
-    rows: &[GraphRow],
+    graph: &Graph,
     index: &HashMap<CommitId, usize>,
 ) -> HashMap<usize, Vec<usize>> {
     let mut links: HashMap<usize, Vec<usize>> = HashMap::new();
@@ -762,9 +748,9 @@ fn stash_links(
             .parents
             .first()
             .and_then(|parent| index.get(parent).copied())
-            .unwrap_or(rows.len() - 1);
+            .unwrap_or(graph.len() - 1);
         for row in stash + 1..=base {
-            links.entry(row).or_default().push(rows[stash].lane);
+            links.entry(row).or_default().push(graph.lane(stash));
         }
     }
     for lanes in links.values_mut() {
@@ -778,18 +764,17 @@ fn labels_by_row(
     refs: &[GitRef],
     head: &Head,
     index: &HashMap<CommitId, usize>,
-    len: usize,
-) -> Vec<Vec<RefLabel>> {
+) -> HashMap<usize, Vec<RefLabel>> {
     let head_branch = match head {
         Head::Branch { name, .. } => Some(name.as_str()),
         _ => None,
     };
-    let mut branches: Vec<Vec<RefLabel>> = vec![Vec::new(); len];
-    let mut tags: Vec<Vec<RefLabel>> = vec![Vec::new(); len];
+    let mut branches: HashMap<usize, Vec<RefLabel>> = HashMap::new();
+    let mut tags: HashMap<usize, Vec<RefLabel>> = HashMap::new();
 
     for git_ref in refs.iter().filter(|r| r.kind == RefKind::LocalBranch) {
         if let Some(&row) = index.get(&git_ref.target) {
-            branches[row].push(RefLabel {
+            branches.entry(row).or_default().push(RefLabel {
                 text: git_ref.name.clone(),
                 kind: LabelKind::Branch {
                     local: true,
@@ -811,7 +796,8 @@ fn labels_by_row(
             .strip_prefix(&format!("{remote}/"))
             .unwrap_or(&git_ref.name)
             .to_owned();
-        let same_local = branches[row].iter_mut().find(|l| {
+        let here = branches.entry(row).or_default();
+        let same_local = here.iter_mut().find(|l| {
             l.text == text
                 && matches!(
                     l.kind,
@@ -828,7 +814,7 @@ fn labels_by_row(
                     *r = Some(remote.clone());
                 }
             }
-            None => branches[row].push(RefLabel {
+            None => here.push(RefLabel {
                 text,
                 kind: LabelKind::Branch {
                     local: false,
@@ -840,7 +826,7 @@ fn labels_by_row(
     }
     for git_ref in refs.iter().filter(|r| r.kind == RefKind::Tag) {
         if let Some(&row) = index.get(&git_ref.target) {
-            tags[row].push(RefLabel {
+            tags.entry(row).or_default().push(RefLabel {
                 text: git_ref.name.clone(),
                 kind: LabelKind::Tag,
             });
@@ -852,23 +838,25 @@ fn labels_by_row(
         _ => None,
     };
 
-    branches
-        .into_iter()
-        .zip(tags)
-        .enumerate()
-        .map(|(row, (mut branches, mut tags))| {
-            branches.sort_by(|a, b| {
-                let is_head = |l: &RefLabel| matches!(l.kind, LabelKind::Branch { head: true, .. });
-                is_head(b)
-                    .cmp(&is_head(a))
-                    .then_with(|| a.text.cmp(&b.text))
-            });
-            tags.sort_by(|a, b| newest_first(&a.text, &b.text));
-            let head = (detached == Some(row)).then(|| RefLabel {
-                text: "HEAD".to_owned(),
-                kind: LabelKind::Head,
-            });
-            head.into_iter().chain(branches).chain(tags).collect()
-        })
-        .collect()
+    for branches in branches.values_mut() {
+        branches.sort_by(|a, b| {
+            let is_head = |l: &RefLabel| matches!(l.kind, LabelKind::Branch { head: true, .. });
+            is_head(b)
+                .cmp(&is_head(a))
+                .then_with(|| a.text.cmp(&b.text))
+        });
+    }
+    let mut labels = branches;
+    if let Some(row) = detached {
+        let head = RefLabel {
+            text: "HEAD".to_owned(),
+            kind: LabelKind::Head,
+        };
+        labels.entry(row).or_default().insert(0, head);
+    }
+    for (row, mut tags) in tags {
+        tags.sort_by(|a, b| newest_first(&a.text, &b.text));
+        labels.entry(row).or_default().extend(tags);
+    }
+    labels
 }

@@ -111,7 +111,7 @@ pub(super) const DIMMED: f32 = 0.62;
 /// The graph column, for the lanes of the repository and the width chosen. It gives way to the others
 /// in a narrow list: its lanes can pile up.
 fn graph_column(view: &RepoView, cx: &App) -> GraphColumn {
-    let lanes = view.snapshot().map_or(0, |s| s.max_lanes);
+    let lanes = view.snapshot().map_or(0, |s| s.graph.width());
     let room = match view.list_width {
         Some(list_width) => width_range(view, SizedColumn::Graph, list_width, cx).1,
         None => f32::INFINITY,
@@ -185,10 +185,17 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
                 view.row_sizes.clone(),
                 |view, range, _, cx| {
                     let above = view.rows_above();
+                    let row_at = |i: usize| i.saturating_sub(above);
+                    let shown = row_at(range.start)..row_at(range.end);
+                    let first = shown.start;
+                    let lines = view.snapshot().map(|s| s.graph.rows(shown));
+                    let lines = lines.unwrap_or_default();
                     range
                         .map(|i| match i.checked_sub(above) {
-                            Some(row) => incomplete::render_row(view, row, cx)
-                                .unwrap_or_else(|| render_row(view, row, cx)),
+                            Some(row) => match lines.get(row - first) {
+                                Some(line) => render_row(view, row, line, cx),
+                                None => incomplete::render_row(view, cx),
+                            },
                             None => working::render_row(view, cx),
                         })
                         .collect()
@@ -593,7 +600,12 @@ fn message_cell(text: SharedString, cx: &App) -> Div {
         .child(div().flex_1().min_w_0().truncate().child(text))
 }
 
-fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyElement {
+fn render_row(
+    view: &RepoView,
+    row: usize,
+    line: &GraphRow,
+    cx: &mut Context<RepoView>,
+) -> AnyElement {
     let Some(snapshot) = view.snapshot() else {
         return div().into_any_element();
     };
@@ -606,7 +618,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
     let opacity = view.row_opacity(row);
     // While a branch is dragged, only the labels count.
     let text_opacity = view.is_dragging(cx).then_some(DRAG_TEXT).or(opacity);
-    let lane = snapshot.rows[row].lane;
+    let lane = line.lane;
     let node = if snapshot.is_stash(row) {
         NodeStyle::Stash
     } else if commit.parents.len() >= 2 {
@@ -618,7 +630,8 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
         sha: commit.id.to_string(),
         short_sha: commit.id.short().to_owned(),
         summary: summary.to_string(),
-        refs: snapshot.labels[row]
+        refs: snapshot
+            .labels(row)
             .iter()
             .filter(|l| l.kind != LabelKind::Head)
             .map(|l| l.text.clone())
@@ -676,12 +689,12 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
                 .when_some(opacity, |cell, opacity| cell.opacity(opacity))
                 .child(refs_cell(
                     row,
-                    &snapshot.labels[row],
+                    snapshot.labels(row),
                     lane,
                     view,
                     cx,
-                    tag_label(snapshot, names_of(&snapshot.labels[row])),
-                    busy_label(view, names_of(&snapshot.labels[row])),
+                    tag_label(snapshot, names_of(snapshot.labels(row))),
+                    busy_label(view, names_of(snapshot.labels(row))),
                 )),
         )
         .child({
@@ -693,7 +706,7 @@ fn render_row(view: &RepoView, row: usize, cx: &mut Context<RepoView>) -> AnyEle
             };
             graph_cell(
                 row,
-                &snapshot.rows[row],
+                line,
                 content,
                 graph_column(view, cx).scaled(view.zoom()),
                 cx,

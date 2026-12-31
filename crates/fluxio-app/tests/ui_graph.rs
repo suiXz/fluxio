@@ -133,8 +133,8 @@ fn nodes_are_centered_on_their_line_however_many_lanes(cx: &mut TestAppContext) 
     let (handle, view) = open_repo(cx, reader, &repo, &dir.path().join("settings"));
     let lanes: Vec<usize> = cx.update(|cx| {
         let view = view.read(cx);
-        let rows = &view.snapshot().unwrap().rows;
-        rows.iter().map(|row| row.lane).collect()
+        let graph = &view.snapshot().unwrap().graph;
+        (0..graph.len()).map(|row| graph.lane(row)).collect()
     });
     let count = lanes.iter().max().unwrap() + 1;
     assert!(count >= 20, "{count} lanes");

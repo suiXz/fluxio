@@ -44,16 +44,8 @@ impl RepoView {
     }
 }
 
-/// The band under the last commit; nothing for a row that has one.
-pub(super) fn render_row(
-    view: &RepoView,
-    row: usize,
-    cx: &Context<RepoView>,
-) -> Option<AnyElement> {
-    let count = view.snapshot().map_or(0, |s| s.commits.len());
-    if row < count {
-        return None;
-    }
+/// The band under the last commit.
+pub(super) fn render_row(view: &RepoView, cx: &Context<RepoView>) -> AnyElement {
     let text = t!("incomplete.end").into_owned();
     let band = div()
         .id("incomplete-history")
@@ -79,7 +71,7 @@ pub(super) fn render_row(
         )
         .child(view.deepen_button(false, cx))
         .child(view.deepen_button(true, cx));
-    Some(band.into_any_element())
+    band.into_any_element()
 }
 
 /// Says that an answer read from the history may lack its start; nothing when all is there.
