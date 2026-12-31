@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://suixz.github.io/fluxio/1.3/">Read the documentation</a></strong><br>
-  A guide with pictures, in English and <a href="https://suixz.github.io/fluxio/1.3/fr/">in French</a>
+  <strong><a href="https://suixz.github.io/fluxio/1.4/">Read the documentation</a></strong><br>
+  A guide with pictures, in English and <a href="https://suixz.github.io/fluxio/1.4/fr/">in French</a>
 </p>
 
 <p align="center">

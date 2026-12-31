@@ -3,6 +3,21 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org):
 a minor version brings new features, and a patch version only fixes.
 
+## [1.4.0] - 2026-12-31
+
+### Changed
+
+- A huge history shows its most recent commits at once, and the rest follows by itself: with 350,000 commits, half a
+  second instead of five. What has to count the commits, such as deleting a branch, pushing or rebasing, waits for the
+  rest and says so.
+- It also takes far less memory: under 200 MB instead of 1.3 GB for the same repository.
+- When git keeps an index of the commits (`git commit-graph write --reachable`), Fluxio reads it. It never writes one.
+- Commits of the same second are now sorted by their hash.
+
+### Security
+
+- On Linux, updated the libraries that talk to the desktop (RUSTSEC-2026-0740 and RUSTSEC-2026-0741).
+
 ## [1.3.0] - 2026-12-29
 
 ### Changed
@@ -698,6 +713,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[1.4.0]: https://github.com/suiXz/fluxio/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/suiXz/fluxio/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/suiXz/fluxio/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/suiXz/fluxio/compare/v1.0.1...v1.1.0
