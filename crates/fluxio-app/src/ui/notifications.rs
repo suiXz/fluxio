@@ -207,6 +207,17 @@ impl RepoView {
         cx.notify();
     }
 
+    /// The same, unless it is what was said last: a key can be held down.
+    pub(super) fn announce_once(&mut self, title: String, text: String, cx: &mut Context<Self>) {
+        let last = self.notifications.items.last();
+        let is_said = last.is_some_and(|last| {
+            last.title == title && matches!(&last.body, Body::Text(said) if *said == text)
+        });
+        if !is_said {
+            self.announce(title, text, cx);
+        }
+    }
+
     /// Says that something was done, with a button to undo it.
     pub(super) fn announce_undoable(
         &mut self,

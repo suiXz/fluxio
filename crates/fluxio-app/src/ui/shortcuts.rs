@@ -23,6 +23,19 @@ pub fn written_for(action: &dyn Action, cx: &App) -> Option<String> {
     Some(spelled(*keys.modifiers(), keys.key(), cx))
 }
 
+/// The same at one place, as the key context that names it; everywhere without one.
+pub fn written_in(action: &dyn Action, place: Option<&str>, cx: &App) -> Option<String> {
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let mut bindings = keymap.bindings_for_action(action);
+    let main = bindings.find(|binding| {
+        let bound = binding.predicate().map(|place| place.to_string());
+        bound.as_deref() == place
+    })?;
+    let keys = main.keystrokes().first()?;
+    Some(spelled(*keys.modifiers(), keys.key(), cx))
+}
+
 /// Keys as this system writes them: `⇧⌘O` on a Mac, `Ctrl+Shift+O` elsewhere.
 pub fn written(keys: &str, cx: &App) -> String {
     let keys = Keystroke::parse_with_os(keys, cx.platform_info().os).expect("valid keys");
@@ -42,6 +55,8 @@ fn spelled(held: Modifiers, key: &str, cx: &App) -> String {
         "right" => "→".to_owned(),
         "up" => "↑".to_owned(),
         "down" => "↓".to_owned(),
+        "escape" => t!("keys.escape").into_owned(),
+        "tab" => "Tab".to_owned(),
         key => key.to_uppercase(),
     };
     let shift = t!("keys.shift");

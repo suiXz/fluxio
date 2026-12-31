@@ -8,16 +8,19 @@ use rust_i18n::t;
 
 use super::actions::{
     CheckForUpdates, ChooseTheme, CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout,
-    OpenPatch, OpenRepo, OpenSettings, Quit, RedoLast, ShowFlow, ShowFolders, ShowHooks,
-    ShowJournal, ShowReflog, ShowTemplate, ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel,
-    ToggleShaColumn, ToggleTerminal, UndoLast, ZoomIn, ZoomOut, ZoomReset,
+    OpenPatch, OpenRepo, OpenSettings, Quit, RedoLast, RunCommand, ShowFlow, ShowFolders,
+    ShowHooks, ShowJournal, ShowReflog, ShowShortcuts, ShowTemplate, ToggleAuthorColumn,
+    ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, ToggleTerminal, UndoLast, ZoomIn, ZoomOut,
+    ZoomReset,
 };
+use super::app_menu::named_item;
 use super::favorites::FavoriteCommand;
 use super::file_commands::FileAction;
 use super::operation_banner::{can_skip, skip_label};
 use super::picking::{Pick, PickEntry};
 use super::ref_commands::{BranchChoice, RefAction};
 use super::repo_view::RepoView;
+use super::shortcuts::written_for;
 use super::toolbar::counts_of;
 use super::worktree_actions::WorktreeSource;
 use crate::i18n::current_language;
@@ -38,6 +41,7 @@ pub enum AppCommand {
     About,
     Updates,
     Settings,
+    Shortcuts,
     Theme(SkinName),
     Quit,
 }
@@ -66,6 +70,8 @@ pub enum RepoCommand {
     StageAll,
     UnstageAll,
     DiscardAll,
+    /// Goes to the message of the next commit.
+    Message,
     Amend,
     Undo,
     Redo,
@@ -126,7 +132,7 @@ pub struct Command {
 }
 
 impl AppCommand {
-    const ALL: [AppCommand; 13] = [
+    const ALL: [AppCommand; 14] = [
         AppCommand::OpenRepo,
         AppCommand::CloneRepo,
         AppCommand::NewRepo,
@@ -139,6 +145,7 @@ impl AppCommand {
         AppCommand::About,
         AppCommand::Updates,
         AppCommand::Settings,
+        AppCommand::Shortcuts,
         AppCommand::Quit,
     ];
 
@@ -156,6 +163,7 @@ impl AppCommand {
             AppCommand::About => Box::new(OpenAbout),
             AppCommand::Updates => Box::new(CheckForUpdates),
             AppCommand::Settings => Box::new(OpenSettings),
+            AppCommand::Shortcuts => Box::new(ShowShortcuts),
             AppCommand::Theme(name) => Box::new(ChooseTheme(name)),
             AppCommand::Quit => Box::new(Quit),
         }
@@ -175,6 +183,7 @@ impl AppCommand {
             AppCommand::About => t!("about.title", locale = language),
             AppCommand::Updates => t!("update.menu", locale = language),
             AppCommand::Settings => t!("menu.app.settings", locale = language),
+            AppCommand::Shortcuts => t!("shortcuts.title", locale = language),
             AppCommand::Theme(name) => {
                 t!("command.theme", name = name.skin().name, locale = language)
             }
@@ -215,6 +224,13 @@ impl RepoCommand {
     /// The action whose keys do the same.
     pub fn action(&self) -> Option<Box<dyn Action>> {
         Some(match self {
+            RepoCommand::Fetch
+            | RepoCommand::Pull
+            | RepoCommand::Push
+            | RepoCommand::NewBranch
+            | RepoCommand::Stash
+            | RepoCommand::StageAll
+            | RepoCommand::Message => Box::new(RunCommand(self.clone())),
             RepoCommand::Undo => Box::new(UndoLast),
             RepoCommand::Redo => Box::new(RedoLast),
             RepoCommand::Reflog => Box::new(ShowReflog),
@@ -247,6 +263,7 @@ impl RepoCommand {
                 | RepoCommand::NewWorktree
                 | RepoCommand::Stash
                 | RepoCommand::DiscardAll
+                | RepoCommand::Message
                 | RepoCommand::Amend
                 | RepoCommand::Reflog
                 | RepoCommand::Hooks
@@ -354,6 +371,7 @@ impl RepoView {
             RepoCommand::StageAll,
             RepoCommand::UnstageAll,
             RepoCommand::DiscardAll,
+            RepoCommand::Message,
             RepoCommand::Amend,
             RepoCommand::Undo,
             RepoCommand::Redo,
@@ -496,6 +514,7 @@ impl RepoView {
             RepoCommand::StageAll => t!("stage.all", locale = language),
             RepoCommand::UnstageAll => t!("unstage.all", locale = language),
             RepoCommand::DiscardAll => t!("discard.all.button", locale = language),
+            RepoCommand::Message => t!("commit.message.go", locale = language),
             RepoCommand::Amend => t!("commit.amend.choice", locale = language),
             RepoCommand::Undo => t!("menu.repo.undo", locale = language),
             RepoCommand::Redo => t!("menu.repo.redo", locale = language),
@@ -593,6 +612,10 @@ impl RepoView {
                     let none = self.working.is_empty();
                     no_commit().or(none.then(|| t!("palette.why.no_file")))
                 }
+                RepoCommand::Message => {
+                    let none = self.working.is_empty() && !self.is_amending();
+                    none.then(|| t!("palette.why.no_file"))
+                }
                 RepoCommand::Pop => {
                     let none = self.newest_stash().is_none();
                     none.then(|| t!("palette.why.no_stash"))
@@ -613,6 +636,26 @@ impl RepoView {
                 _ => None,
             };
         reason.map(|reason| reason.into_owned())
+    }
+
+    /// The same from the keys: says why when it cannot be done, and waits behind a question.
+    pub(super) fn on_run_command(
+        &mut self,
+        RunCommand(id): &RunCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.prompt().is_some() || self.hooks.is_some() || self.snapshot().is_none() {
+            return;
+        }
+        let command = self.command(id.clone());
+        match command.reason {
+            None => self.run_command(id, window, cx),
+            Some(reason) => {
+                let title = t!("shortcuts.refused", name = command.label).into_owned();
+                self.announce_once(title, reason, cx);
+            }
+        }
     }
 
     /// Does what the command says, with the questions it always asks.
@@ -649,6 +692,7 @@ impl RepoView {
             RepoCommand::StageAll => self.toggle_all_staged(ChangeArea::Unstaged, cx),
             RepoCommand::UnstageAll => self.toggle_all_staged(ChangeArea::Staged, cx),
             RepoCommand::DiscardAll => self.ask_discard(None, window, cx),
+            RepoCommand::Message => self.go_to_message(window, cx),
             RepoCommand::Amend => self.amend_last_commit(cx),
             RepoCommand::Undo => self.undo_last(cx),
             RepoCommand::Redo => self.redo_last(window, cx),
@@ -743,8 +787,16 @@ fn pick_name(pick: &Pick, head: &str, language: &str) -> String {
 
 /// The entry of a menu that runs a command, greyed when it cannot be used.
 pub(super) fn command_item(view: &WeakEntity<RepoView>, command: Command) -> PopupMenuItem {
+    keyed_item(view, command, None)
+}
+
+fn keyed_item(
+    view: &WeakEntity<RepoView>,
+    command: Command,
+    keys: Option<String>,
+) -> PopupMenuItem {
     let view = view.clone();
-    let item = PopupMenuItem::new(command.label).disabled(command.reason.is_some());
+    let item = named_item(command.label, keys).disabled(command.reason.is_some());
     item.on_click(move |_, window, cx| {
         if let CommandId::Repo(id) = &command.id {
             let _ = view.update(cx, |view, cx| view.run_command(id, window, cx));
@@ -759,5 +811,7 @@ pub(super) fn item_of(
     cx: &App,
 ) -> Option<PopupMenuItem> {
     let command = view.upgrade()?.read(cx).command(id);
-    Some(command_item(view, command))
+    let keys = command.id.action();
+    let keys = keys.and_then(|does| written_for(&*does, cx));
+    Some(keyed_item(view, command, keys))
 }

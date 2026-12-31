@@ -9,6 +9,13 @@ Ctrl+P there, and Fluxio shows its shortcuts that way.
 | ⇧↑ / ⇧↓ | Select one commit more or less |
 | ⌘ click, ⇧ click | Add or take out a commit, select up to a commit |
 | ⌘P | Command palette: actions, branches and files (⌘↵: checkout or editor, Tab: more actions) |
+| ⌘/ | Every shortcut, with a filter |
+| ⇧⌘F | Fetch from every remote |
+| ⇧⌘L / ⇧⌘K | Pull / push |
+| ⇧⌘B | New branch |
+| ⇧⌘S | Stash |
+| ⇧⌘A | Stage every file |
+| ⇧⌘M | Go to the commit message |
 | ⌘F | Search the history (Enter: search now, then next match; ↓ / ↑: next, previous) |
 | ⌘⌥F | Filter branches and tags |
 | ⌘J | Show or hide the branch panel |

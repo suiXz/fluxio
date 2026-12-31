@@ -775,6 +775,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_previous_tab))
             .on_action(cx.listener(Self::on_select_tab))
             .on_action(cx.listener(Self::on_toggle_palette))
+            .on_action(cx.listener(Self::on_show_shortcuts))
             .on_action(cx.listener(Self::on_toggle_menu))
             .relative()
             .flex()

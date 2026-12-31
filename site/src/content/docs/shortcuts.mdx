@@ -4,13 +4,17 @@ description: Every keyboard shortcut of Fluxio, for Mac, Linux and Windows.
 ---
 
 import Keys from '../../components/Keys.astro';
+import New from '../../components/New.astro';
 
 If you only remember one, take <kbd>⌘P</kbd> (<kbd>Ctrl+P</kbd>): it finds any action, branch or file by its name.
+
+<kbd>⌘/</kbd> (<kbd>Ctrl+/</kbd>), or the **Help** menu, lists them all in Fluxio. Type a name or a key to filter them. <New in="1.5" />
 
 ## Everywhere
 
 <Keys rows={[
   ['⌘P', 'Command palette'],
+  ['⌘/', 'The list of the shortcuts'],
   ['⌘F', 'Search the history'],
   ['⌘Z', 'Undo the last action'],
   ['⇧⌘Z', 'Redo it'],
@@ -34,6 +38,23 @@ If you only remember one, take <kbd>⌘P</kbd> (<kbd>Ctrl+P</kbd>): it finds any
   ['⌘1 / ⌘8', 'Show a tab by its position, from 1 to 8'],
   ['⌘9', 'Show the last tab'],
 ]} />
+
+## Everyday actions
+
+<New in="1.5" />
+
+<Keys rows={[
+  ['⇧⌘F', 'Fetch from every remote'],
+  ['⇧⌘L', 'Pull, the way the button does'],
+  ['⇧⌘K', 'Push'],
+  ['⇧⌘B', 'New branch'],
+  ['⇧⌘S', 'Stash'],
+  ['⇧⌘A', 'Stage every file'],
+  ['⇧⌘M', 'Go to the commit message'],
+]} />
+
+They do what the buttons do, with the same questions. When nothing can be done, Fluxio says why. What can lose work, such
+as a force push, has no shortcut.
 
 ## Graph and commit
 

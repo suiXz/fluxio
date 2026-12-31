@@ -7,6 +7,7 @@ use fluxio_core::{
 };
 use fluxio_git::actions::GitAction;
 use gpui_kit::component::menu::ContextMenuExt;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, v_virtual_list};
 use gpui_kit::{
     AnyElement, Context, ElementId, FontWeight, ScrollStrategy, SharedString, TestSupportExt,
@@ -14,6 +15,8 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::actions::RunCommand;
+use super::commands::RepoCommand;
 use super::commit_form;
 use super::commit_list::row_frame;
 use super::detail_panel::{FileRow, change_row};
@@ -23,6 +26,7 @@ use super::file_versions::Taking;
 use super::graph_cell::{CellContent, NodeStyle};
 use super::patch_export::entry;
 use super::repo_view::RepoView;
+use super::shortcuts::written_for;
 use super::signs::Sign;
 use super::theme::{muted_on, skin};
 use super::{scrolling, zoomed};
@@ -502,7 +506,17 @@ fn group(view: &RepoView, area: ChangeArea, cx: &mut Context<RepoView>) -> AnyEl
         let action = move |view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>| {
             view.toggle_all_staged(area, cx)
         };
-        small_button(all.into(), verb.to_string(), verb.into_owned(), cx, action)
+        let tip = (area == ChangeArea::Unstaged)
+            .then(|| written_for(&RunCommand(RepoCommand::StageAll), cx))
+            .flatten()
+            .map(|keys| format!("{verb}  {keys}"));
+        let button = small_button(all.into(), verb.to_string(), verb.into_owned(), cx, action);
+        div()
+            .id(format!("{all}-tip"))
+            .when_some(tip, |frame, tip| {
+                frame.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            })
+            .child(button)
     });
     let files = view.working.files(area).iter();
     let can_discard = area == ChangeArea::Unstaged

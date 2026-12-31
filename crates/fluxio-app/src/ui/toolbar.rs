@@ -7,6 +7,7 @@ use fluxio_git::actions::{GitAction, PullMode};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, SharedString, TestSupportExt, Window, div, prelude::*,
@@ -17,6 +18,7 @@ use super::ask_card::large_file_text;
 use super::commands::{RepoCommand, item_of, pull_mode_name};
 use super::repo_view::RepoView;
 use super::shell;
+use super::shortcuts::written_for;
 use super::theme::skin;
 use super::{auto_fetch, folders_prompt, icons, open_commit, zoomed};
 use crate::i18n::current_language;
@@ -368,6 +370,8 @@ fn button(
     // It does not wait for git.
     let usable = ready && (is_terminal || !view.acting_slowly);
     let name = view.command(command.clone()).label;
+    let keys = command.action().and_then(|does| written_for(&*does, cx));
+    let tip = keys.map(|keys| format!("{name}  {keys}"));
     // Two buttons are too narrow for the whole name.
     let (text, label) = match command {
         RepoCommand::NewBranch => {
@@ -408,6 +412,9 @@ fn button(
                     cx.listener(move |view, _, window, cx| view.run_command(&command, window, cx)),
                 ),
             false => button.text_color(header.quiet.opacity(0.6)),
+        })
+        .when_some(tip, |button, tip| {
+            button.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         })
         .child(Icon::new(icon).small())
         .child(text)
