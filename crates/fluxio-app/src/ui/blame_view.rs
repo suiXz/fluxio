@@ -11,12 +11,13 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::code_selection::{code_menu, code_text, code_view, starts_selection};
+use super::code_selection::{code_menu, code_text, code_view, paint_over, starts_selection};
 use super::diff_view::{
     HEADER_HEIGHT, LINE_HEIGHT, MAX_HIGHLIGHTED_LINES, button, header_sign, line_number,
     scroll_to_row,
 };
 use super::file_editor::Then;
+use super::file_search::{self, found_style};
 use super::highlight::{LineHighlights, highlight_lines, language_for};
 use super::incomplete;
 use super::on_demand;
@@ -210,12 +211,11 @@ impl RepoView {
             let document = cx.background_spawn(async move { show(answer) }).await;
             let _ = this.update(cx, |view, cx| {
                 if let Some(open) = view.center.blame_mut() {
+                    let line = open.line;
                     open.document = Some(document);
-                    scroll_to_row(
-                        &view.blame_scroll,
-                        open.line.saturating_sub(LINES_ABOVE),
-                        view.zoom,
-                    );
+                    let row = line.saturating_sub(LINES_ABOVE);
+                    scroll_to_row(&view.blame_scroll, row, view.zoom);
+                    view.look_in_blame(line, cx);
                 }
                 cx.notify();
             });
@@ -296,6 +296,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
                     move |view, window, cx| view.open_blame(&blamed, window, cx),
                 ))
         })
+        .children(file_search::button(view, cx))
         .child(header_sign(
             "blame-close",
             Sign::Close,
@@ -349,6 +350,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
         .font_family(code_font(cx))
         .text_sm()
         .child(header)
+        .children(file_search::bar(view, cx))
         .children(incomplete)
         .child(body)
         .into_any_element()
@@ -411,6 +413,9 @@ fn blame_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> AnyEl
                         .child(commit.author.name.clone()),
                 )
         });
+    let marks = view.blame_marks(index);
+    let marks = marks.map(|(range, is_current)| (range, found_style(is_current, cx)));
+    let highlights = paint_over(doc.highlights[index].clone(), marks);
     let text: SharedString = line.content.clone().into();
     div()
         .id(("blame-line", index))
@@ -437,7 +442,7 @@ fn blame_row(view: &RepoView, index: usize, cx: &mut Context<RepoView>) -> AnyEl
                     view,
                     (Pane::Blame, index),
                     text,
-                    doc.highlights[index].clone(),
+                    highlights,
                     None,
                     cx,
                 )),

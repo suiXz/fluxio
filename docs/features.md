@@ -48,6 +48,7 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
 - Syntax highlighting for more than 30 languages, unified or side by side with the changed words marked.
   Wrap long lines, or show the whole file.
 - Images: before and after, side by side or one over the other.
+- Find in a diff or a blame (⌘F), in the lines shown or in the whole file.
 - Copy text from a diff or a blame, without the line numbers and the + and − signs.
 - Compare two commits, a branch with the current one, or a commit with your uncommitted changes.
 - File history, following renames, and blame.

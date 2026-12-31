@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::actions::CODE_VIEW;
+use super::actions::{CODE_VIEW, FindNext, FindPrevious};
 use super::diff_view::{DiffItem, LINE_HEIGHT, SplitItem};
 use super::repo_view::RepoView;
 use super::zoomed;
@@ -297,6 +297,8 @@ pub(super) fn code_view(view: Stateful<Div>, cx: &mut Context<RepoView>) -> Stat
             }
         }))
         .on_action(cx.listener(|view, _: &SelectAll, _, cx| view.select_all_code(cx)))
+        .on_action(cx.listener(|view, _: &FindNext, _, cx| view.step_file_find(1, cx)))
+        .on_action(cx.listener(|view, _: &FindPrevious, _, cx| view.step_file_find(-1, cx)))
         .child(follow.absolute().size_0())
 }
 
@@ -332,10 +334,7 @@ pub(super) fn code_text(
     };
     let part = selected.filter(|range| !range.is_empty());
     let highlights = match part {
-        Some(part) => {
-            let under = clear_background(highlights, &part);
-            combine_highlights(under, [(part, style)]).collect()
-        }
+        Some(part) => paint_over(highlights, [(part, style)]),
         None => highlights,
     };
     let (width, starts) = folds.map_or((None, Vec::new()), |f| (Some(f.width), f.starts));
@@ -378,16 +377,32 @@ fn cut(
     inside.filter(|(range, _)| !range.is_empty()).collect()
 }
 
-/// Drops the backgrounds inside `part`: of two on the same text, GPUI keeps either one.
-fn clear_background(
+/// Puts styles over others: their colors are the ones that show.
+pub(super) fn paint_over(
+    under: Vec<(Range<usize>, HighlightStyle)>,
+    over: impl IntoIterator<Item = (Range<usize>, HighlightStyle)>,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let over: Vec<_> = over.into_iter().collect();
+    let under = over.iter().fold(under, |under, (part, style)| {
+        clear_colors(under, part, style)
+    });
+    combine_highlights(under, over).collect()
+}
+
+/// Drops inside `part` the colors that `over` sets: of two on the same text, GPUI keeps either one.
+fn clear_colors(
     highlights: Vec<(Range<usize>, HighlightStyle)>,
     part: &Range<usize>,
+    over: &HighlightStyle,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
     let pieces = highlights.into_iter().flat_map(|(range, style)| {
         let from = part.start.clamp(range.start, range.end);
         let to = part.end.clamp(from, range.end);
         let bare = HighlightStyle {
-            background_color: None,
+            background_color: style
+                .background_color
+                .filter(|_| over.background_color.is_none()),
+            color: style.color.filter(|_| over.color.is_none()),
             ..style
         };
         [
@@ -427,19 +442,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_selected_part_loses_the_background_under_it() {
-        let marked = HighlightStyle {
+    fn a_style_put_over_others_shows_its_colors() {
+        let changed = HighlightStyle {
+            color: Some(gpui_kit::blue()),
             background_color: Some(gpui_kit::red()),
             ..Default::default()
         };
-        let bare = HighlightStyle::default();
-        let cleared = |part| clear_background(vec![(2..8, marked)], &part);
+        let selected = HighlightStyle {
+            background_color: Some(gpui_kit::green()),
+            ..Default::default()
+        };
+        let both = HighlightStyle {
+            color: changed.color,
+            ..selected
+        };
+        let painted = |part, style| paint_over(vec![(2..8, changed)], [(part, style)]);
         assert_eq!(
-            cleared(4..6),
-            [(2..4, marked), (4..6, bare), (6..8, marked)]
+            painted(4..6, selected),
+            [(2..4, changed), (4..6, both), (6..8, changed)]
         );
-        assert_eq!(cleared(0..5), [(2..5, bare), (5..8, marked)]);
-        assert_eq!(cleared(0..1), [(2..8, marked)]);
-        assert_eq!(cleared(9..12), [(2..8, marked)]);
+        assert_eq!(
+            painted(0..5, selected),
+            [(0..2, selected), (2..5, both), (5..8, changed)]
+        );
+        assert_eq!(
+            painted(9..12, selected),
+            [(2..8, changed), (9..12, selected)]
+        );
+        let found = HighlightStyle {
+            color: Some(gpui_kit::black()),
+            ..selected
+        };
+        assert_eq!(painted(2..8, found), [(2..8, found)]);
     }
 }

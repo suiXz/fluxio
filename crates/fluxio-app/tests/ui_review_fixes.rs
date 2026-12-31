@@ -213,13 +213,16 @@ fn committer_is_shown_when_it_differs(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn search_during_a_diff_returns_to_the_list(cx: &mut TestAppContext) {
+fn search_after_a_diff_is_the_one_of_the_list(cx: &mut TestAppContext) {
     let (_dir, _demo, handle, view) = open_demo(cx);
     let row = row_of(cx, &view, "Fix date format");
     open_first_file(cx, handle, &view, row);
-    cx.update_window(handle, |_, window, cx| window.press("secondary-f", cx))
-        .unwrap();
-    cx.run_until_parked();
+    // In the diff, the same keys look in the file.
+    for keys in ["escape", "secondary-f"] {
+        cx.update_window(handle, |_, window, cx| window.press(keys, cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
     cx.update(|cx| {
         assert_eq!(view.read(cx).diff_path(), None);
         assert!(view.read(cx).search().is_some());
@@ -244,10 +247,14 @@ fn a_search_opened_over_a_diff_takes_the_keyboard(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.press("secondary-f", cx);
         window.render_frame(cx);
-        window.input("logo", cx);
+        window.input("format", cx);
     })
     .unwrap();
-    cx.update(|cx| assert_eq!(view.read(cx).search().unwrap().query.text, "logo"));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(view.read(cx).file_find().is_some());
+        assert!(view.read(cx).search().is_none());
+    });
 }
 
 #[gpui_kit::test]

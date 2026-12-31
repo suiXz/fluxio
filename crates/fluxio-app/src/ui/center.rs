@@ -266,6 +266,7 @@ impl RepoView {
     /// Closes the blame, back to the diff it was opened from.
     pub fn close_blame(&mut self, cx: &mut Context<Self>) {
         if self.center.close_blame() {
+            self.mark_diff_again(cx);
             self.code_selection.clear();
             self.refocus = true;
             cx.notify();
@@ -318,6 +319,9 @@ impl RepoView {
         }
         if let Some(hooks) = &self.hooks {
             return hooks.close(cx);
+        }
+        if self.file_search.is_some() {
+            return self.close_file_search(cx);
         }
         match self.center.shown() {
             Shown::Conflict | Shown::Edit => {

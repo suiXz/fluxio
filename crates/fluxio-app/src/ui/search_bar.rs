@@ -424,7 +424,7 @@ pub(super) fn tip(
     move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
 }
 
-fn icon_button(
+pub(super) fn icon_button(
     id: &'static str,
     sign: Sign,
     label: SharedString,
@@ -445,7 +445,7 @@ fn step(
 }
 
 /// A button that stays lit while it is on.
-fn toggle(
+pub(super) fn toggle(
     id: &'static str,
     text: SharedString,
     help: SharedString,
@@ -477,7 +477,7 @@ fn toggle(
         .child(text)
 }
 
-fn note_button(
+pub(super) fn note_button(
     id: &'static str,
     text: SharedString,
     cx: &Context<RepoView>,

@@ -44,9 +44,10 @@ use super::column_resize::Resizing;
 use super::commit_files::CommitFiles;
 use super::commit_form::{CommitForm, CommitPush};
 use super::connections::ssh_folder;
-use super::diff_view::{self, DiffDocument, SearchedText, Unfolded};
+use super::diff_view::{self, DiffDocument, Find, SearchedText, Unfolded};
 use super::file_editor::{Then, unsaved_diff};
 use super::file_history::FileHistory;
+use super::file_search::FileSearch;
 use super::file_tree::FileFolders;
 use super::history_search::{self, LastSearch, SearchUi};
 use super::hooks_window::{HookRuns, OpenHooks};
@@ -88,7 +89,7 @@ const DETAIL_PANEL_WIDTH: f32 = 340.0;
 const RAIL_WIDTH: f32 = 40.0;
 
 /// Lines kept in view above a place where the searched text is.
-const LINES_ABOVE_FIND: usize = 3;
+pub(super) const LINES_ABOVE_FIND: usize = 3;
 
 /// Pause after which commits passed with a held arrow have settled on one; longer than a key repeat.
 const SETTLE_DELAY: Duration = Duration::from_millis(150);
@@ -263,6 +264,8 @@ pub struct RepoView {
     /// Something was closed: what stands in the middle takes the keyboard at the next render.
     pub(super) refocus: bool,
     pub(super) search: Option<SearchUi>,
+    /// Looks for a text in the open file.
+    pub(super) file_search: Option<FileSearch>,
     /// What was last searched here, offered again by the next search.
     pub(super) last_search: LastSearch,
     timing_reported: bool,
@@ -345,6 +348,30 @@ pub(super) struct OpenDiff {
 }
 
 impl OpenDiff {
+    /// The place of the searched text that is shown.
+    pub(super) fn shown_find(&self) -> Option<&Find> {
+        self.document.as_ref()?.finds.get(self.current_find)
+    }
+
+    /// Marks what the bar over the file looks for, or without it what the history was searched for;
+    /// the place shown stays so if it is still there.
+    pub(super) fn mark(&mut self, typed: Option<Option<SearchedText>>) {
+        let shown = self.shown_find().cloned();
+        let Some(document) = &mut self.document else {
+            return;
+        };
+        match &typed {
+            Some(typed) => document.look_for(typed.as_ref(), true),
+            None => document.look_for(self.searched.as_ref(), false),
+        }
+        let last = document.finds.len().saturating_sub(1);
+        let again = document
+            .finds
+            .iter()
+            .position(|find| Some(find) == shown.as_ref());
+        self.current_find = again.unwrap_or(self.current_find.min(last));
+    }
+
     pub fn path(&self) -> &str {
         &self.path
     }
@@ -518,6 +545,7 @@ impl RepoView {
             diff_focus: cx.focus_handle(),
             refocus: false,
             search: None,
+            file_search: None,
             last_search: LastSearch::default(),
             timing_reported: false,
             _load: None,
@@ -959,6 +987,7 @@ impl RepoView {
                         open.current_hunk = open.current_hunk.min(last);
                         let first_time = open.document.is_none();
                         open.document = Some(document);
+                        view.mark_diff_again(cx);
                         if first_time {
                             view.show_find(0, cx);
                         }
@@ -1044,7 +1073,7 @@ impl RepoView {
     }
 
     /// Scrolls to a place where the searched text is, the last one at most.
-    fn show_find(&mut self, find: usize, cx: &mut Context<Self>) {
+    pub(super) fn show_find(&mut self, find: usize, cx: &mut Context<Self>) {
         let layout = self.diff_layout;
         let Some(open) = self.center.diff_mut() else {
             return;
@@ -1070,7 +1099,8 @@ impl RepoView {
         let Some(document) = &open.document else {
             return;
         };
-        if !document.finds.is_empty() {
+        // The bar of the search has its own arrows.
+        if !document.finds.is_empty() && self.file_search.is_none() {
             let find = open.current_find.saturating_add_signed(delta);
             return self.show_find(find, cx);
         }
@@ -1915,6 +1945,7 @@ impl Render for RepoView {
         self.recolor_blame(cx.theme().is_dark(), cx);
         history_search::sync_placeholders(self, window, cx);
         self.follow_bar();
+        self.follow_file_search();
         let mut notifications = notifications::render(self, cx);
         let muted = cx.theme().muted_foreground;
         let message = |id: &'static str, text: String| {

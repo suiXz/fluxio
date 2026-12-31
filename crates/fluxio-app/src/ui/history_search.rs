@@ -251,7 +251,7 @@ impl RepoView {
     }
 
     pub(super) fn on_search(&mut self, _: &Search, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.free_graph(cx) {
+        if self.search_in_file(window, cx) || !self.free_graph(cx) {
             return;
         }
         // The field takes the keyboard, not what was behind the file.
