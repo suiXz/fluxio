@@ -1,6 +1,7 @@
 //! The text of a merge being resolved, and where each conflict is in it while the user chooses or
 //! types.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use fluxio_core::{ChunkKind, ThreeWay, WordMerge, changed_words, merge_words};
@@ -28,12 +29,21 @@ pub enum BlockState {
     Taken(Side),
     /// Both sides, this one first.
     Both(Side),
+    /// Some lines of the sides, the ones of this side first.
+    Lines(Side),
     /// Both sides, word by word: they change different words.
     Merged,
     /// The original lines, chosen over both sides.
     Original,
     /// Changed by hand.
     Edited,
+}
+
+fn index_of(side: Side) -> usize {
+    match side {
+        Side::Left => 0,
+        Side::Right => 1,
+    }
 }
 
 /// A conflict, or a change merged by itself, as bytes of the result.
@@ -43,9 +53,14 @@ pub struct Block {
     pub chunk: usize,
     pub range: Range<usize>,
     pub state: BlockState,
+    /// The lines taken one by one, as they were when `state` last was `Lines`: those of the left,
+    /// then those of the right, from the first of the conflict.
+    picked: Picked,
     /// Its text and state before each change, to find them again on undo.
     history: Vec<(String, BlockState)>,
 }
+
+type Picked = [BTreeSet<usize>; 2];
 
 /// A change to apply to the editor that shows the result.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,6 +98,29 @@ fn joined(lines: &[String], range: &Range<usize>) -> String {
     lines[range.clone()].concat()
 }
 
+/// The lines of a side in a chunk.
+fn side_lines(three: &ThreeWay, chunk: usize, side: Side) -> &[String] {
+    let chunk = &three.chunks[chunk];
+    match side {
+        Side::Left => &three.ours[chunk.ours.clone()],
+        Side::Right => &three.theirs[chunk.theirs.clone()],
+    }
+}
+
+/// Texts one above the other: a last line without its ending would run into the next one.
+fn stacked<'a>(three: &ThreeWay, texts: impl IntoIterator<Item = &'a str>) -> String {
+    let mut whole = String::new();
+    for text in texts.into_iter().filter(|text| !text.is_empty()) {
+        if !whole.is_empty() && !whole.ends_with('\n') {
+            let sides = [&three.ours, &three.theirs];
+            let crlf = sides.into_iter().flatten().any(|l| l.ends_with("\r\n"));
+            whole.push_str(if crlf { "\r\n" } else { "\n" });
+        }
+        whole.push_str(text);
+    }
+    whole
+}
+
 impl MergeResult {
     /// What does not conflict is merged; each conflict shows the lines both sides started from.
     pub fn new(three: &ThreeWay) -> Self {
@@ -108,6 +146,7 @@ impl MergeResult {
                 chunk: index,
                 range: start..text.len(),
                 state,
+                picked: Picked::default(),
                 history: Vec::new(),
             };
             if let Some(side) = side {
@@ -168,11 +207,7 @@ impl MergeResult {
     }
 
     fn side_text(three: &ThreeWay, chunk: usize, side: Side) -> String {
-        let chunk = &three.chunks[chunk];
-        match side {
-            Side::Left => joined(&three.ours, &chunk.ours),
-            Side::Right => joined(&three.theirs, &chunk.theirs),
-        }
+        side_lines(three, chunk, side).concat()
     }
 
     /// Puts one side in place of the block.
@@ -184,17 +219,121 @@ impl MergeResult {
     /// Puts both sides in place of the block, `first` above the other.
     pub fn take_both(&mut self, block: usize, first: Side, three: &ThreeWay) -> Edit {
         let chunk = self.blocks[block].chunk;
-        let (mut text, second) = (
-            Self::side_text(three, chunk, first),
-            Self::side_text(three, chunk, first.other()),
-        );
-        // A last line without its ending would run into the other side.
-        if !text.is_empty() && !second.is_empty() && !text.ends_with('\n') {
-            let crlf = text.contains("\r\n") || second.contains("\r\n");
-            text.push_str(if crlf { "\r\n" } else { "\n" });
-        }
-        text.push_str(&second);
+        let sides = [first, first.other()].map(|side| Self::side_text(three, chunk, side));
+        let text = stacked(three, sides.iter().map(String::as_str));
         self.replace_block(block, text, BlockState::Both(first))
+    }
+
+    /// Whether the lines of a conflict are taken one by one: there are several, and nothing was
+    /// typed over them.
+    pub fn has_lines(&self, block: usize, three: &ThreeWay) -> bool {
+        let Block { chunk, state, .. } = self.blocks[block];
+        let mut sides = [Side::Left, Side::Right].into_iter();
+        state != BlockState::Edited && sides.any(|side| side_lines(three, chunk, side).len() > 1)
+    }
+
+    /// The lines of a side that are in the result, from the first of the conflict.
+    pub fn taken_lines(&self, block: usize, side: Side, three: &ThreeWay) -> BTreeSet<usize> {
+        let block = &self.blocks[block];
+        let all = || (0..side_lines(three, block.chunk, side).len()).collect();
+        match block.state {
+            BlockState::Taken(taken) if taken == side => all(),
+            BlockState::Both(_) => all(),
+            BlockState::Lines(_) => block.picked[index_of(side)].clone(),
+            BlockState::Open
+            | BlockState::Taken(_)
+            | BlockState::Merged
+            | BlockState::Original
+            | BlockState::Edited => BTreeSet::new(),
+        }
+    }
+
+    /// Takes a line of a side, or takes it out when it is in the result.
+    pub fn toggle_line(
+        &mut self,
+        block: usize,
+        side: Side,
+        line: usize,
+        three: &ThreeWay,
+    ) -> Option<Edit> {
+        let is_taken = self.taken_lines(block, side, three).contains(&line);
+        self.set_lines(block, side, line..line + 1, !is_taken, three)
+    }
+
+    /// Takes some lines of a side, or takes them out. The result has the lines of a side, then
+    /// those of the other, each in the order of its file; without any, the conflict is open again.
+    pub fn set_lines(
+        &mut self,
+        block: usize,
+        side: Side,
+        lines: Range<usize>,
+        is_taken: bool,
+        three: &ThreeWay,
+    ) -> Option<Edit> {
+        if !self.has_lines(block, three) {
+            return None;
+        }
+        let mut picked = [Side::Left, Side::Right].map(|side| self.taken_lines(block, side, three));
+        let count = side_lines(three, self.blocks[block].chunk, side).len();
+        for line in lines.start..lines.end.min(count) {
+            match is_taken {
+                true => picked[index_of(side)].insert(line),
+                false => picked[index_of(side)].remove(&line),
+            };
+        }
+        let first = match self.blocks[block].state {
+            BlockState::Lines(first) | BlockState::Both(first) => first,
+            _ => Side::Left,
+        };
+        self.put_lines(block, first, picked, three)
+    }
+
+    /// Puts the lines taken from the other side first; none unless both sides have some.
+    pub fn swap_lines(&mut self, block: usize, three: &ThreeWay) -> Option<Edit> {
+        let BlockState::Lines(first) = self.blocks[block].state else {
+            return None;
+        };
+        let picked = self.blocks[block].picked.clone();
+        if picked.iter().any(BTreeSet::is_empty) {
+            return None;
+        }
+        self.put_lines(block, first.other(), picked, three)
+    }
+
+    fn put_lines(
+        &mut self,
+        block: usize,
+        first: Side,
+        picked: Picked,
+        three: &ThreeWay,
+    ) -> Option<Edit> {
+        let chunk = self.blocks[block].chunk;
+        let of = |side: Side| {
+            let lines = side_lines(three, chunk, side);
+            let picked = picked[index_of(side)].iter();
+            picked.map(|&line| lines[line].as_str())
+        };
+        // The same as taking a side, or both, when that is what the lines come to.
+        let [left, right] = [Side::Left, Side::Right].map(|side| {
+            let (all, picked) = (side_lines(three, chunk, side), &picked[index_of(side)]);
+            (picked.is_empty(), picked.len() == all.len())
+        });
+        let state = match (left, right) {
+            ((true, _), (true, _)) => BlockState::Open,
+            ((_, true), (true, _)) => BlockState::Taken(Side::Left),
+            ((true, _), (_, true)) => BlockState::Taken(Side::Right),
+            ((_, true), (_, true)) => BlockState::Both(first),
+            _ => BlockState::Lines(first),
+        };
+        let text = match state {
+            BlockState::Open => Self::base_text(three, chunk),
+            _ => stacked(three, of(first).chain(of(first.other()))),
+        };
+        // A gesture: undo and redo find the lines taken with the text.
+        self.gesture(|result| {
+            result.replace_block(block, text, state);
+            result.blocks[block].picked = picked;
+        })
     }
 
     /// Puts the original lines back: chosen over both sides, or to be chosen again.
@@ -252,9 +391,11 @@ impl MergeResult {
                 Some(merge) => merge.added.as_slice(),
                 None => &[],
             },
-            BlockState::Open | BlockState::Both(_) | BlockState::Original | BlockState::Edited => {
-                &[]
-            }
+            BlockState::Open
+            | BlockState::Both(_)
+            | BlockState::Lines(_)
+            | BlockState::Original
+            | BlockState::Edited => &[],
         };
         let start = self.blocks[block].range.start;
         let moved = words.iter().map(|w| start + w.start..start + w.end);

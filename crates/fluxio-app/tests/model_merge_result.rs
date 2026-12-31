@@ -407,3 +407,91 @@ fn the_original_can_be_kept_or_wait_for_a_choice_again() {
     result.put_original(0, false, &three);
     assert_eq!((result.text(), result.open_count()), (&*original, 2));
 }
+
+/// A conflict of three lines on the left and two on the right.
+fn several() -> fluxio_core::ThreeWay {
+    three_way("a\nb\nc\n", "a\nL1\nL2\nL3\nc\n", "a\nR1\nR2\nc\n")
+}
+
+#[test]
+fn lines_are_taken_one_by_one_in_the_order_of_their_file() {
+    let three = several();
+    let mut result = MergeResult::new(&three);
+    assert!(result.has_lines(0, &three));
+    let edit = result.toggle_line(0, Side::Right, 1, &three).unwrap();
+    // The first one takes the place of the original.
+    assert_eq!((edit.range, edit.text.as_str()), (2..3, "R2"));
+    assert_eq!(result.text(), "a\nR2\nc\n");
+    result.toggle_line(0, Side::Left, 2, &three);
+    result.toggle_line(0, Side::Left, 0, &three);
+    assert_eq!(result.text(), "a\nL1\nL3\nR2\nc\n");
+    assert_eq!(result.blocks()[0].state, BlockState::Lines(Side::Left));
+    assert!(result.is_complete());
+    // The other side first, and back.
+    result.swap_lines(0, &three);
+    assert_eq!(result.text(), "a\nR2\nL1\nL3\nc\n");
+    result.toggle_line(0, Side::Left, 0, &three);
+    assert_eq!(result.text(), "a\nR2\nL3\nc\n");
+    // Only one side: there is nothing to swap.
+    result.toggle_line(0, Side::Right, 1, &three);
+    assert_eq!(result.swap_lines(0, &three), None);
+    // Without any line, the conflict is to be chosen again.
+    result.toggle_line(0, Side::Left, 2, &three);
+    assert_eq!(result.text(), "a\nb\nc\n");
+    assert_eq!(result.blocks()[0].state, BlockState::Open);
+}
+
+#[test]
+fn every_line_of_a_side_is_that_side() {
+    let three = several();
+    let mut result = MergeResult::new(&three);
+    result.set_lines(0, Side::Left, 0..9, true, &three);
+    assert_eq!(result.blocks()[0].state, BlockState::Taken(Side::Left));
+    result.set_lines(0, Side::Right, 0..2, true, &three);
+    assert_eq!(result.blocks()[0].state, BlockState::Both(Side::Left));
+    // From a side taken with its arrow, a line goes out.
+    result.take(0, Side::Left, &three);
+    result.toggle_line(0, Side::Left, 1, &three);
+    assert_eq!(result.text(), "a\nL1\nL3\nc\n");
+}
+
+#[test]
+fn undo_and_redo_find_the_lines_taken() {
+    let three = several();
+    let mut result = MergeResult::new(&three);
+    result.toggle_line(0, Side::Left, 0, &three);
+    result.toggle_line(0, Side::Left, 1, &three);
+    result.take(0, Side::Right, &three);
+    let lines = |result: &MergeResult| result.taken_lines(0, Side::Left, &three).len();
+    let mut goes_to = |after: &str| {
+        let (old, new) = (result.text().len(), after.len());
+        result.edited(0, old, new, after);
+        (lines(&result), result.blocks()[0].state)
+    };
+    let (some, open) = (BlockState::Lines(Side::Left), BlockState::Open);
+    assert_eq!(goes_to("a\nL1\nL2\nc\n"), (2, some));
+    assert_eq!(goes_to("a\nL1\nc\n"), (1, some));
+    assert_eq!(goes_to("a\nb\nc\n"), (0, open));
+    assert_eq!(goes_to("a\nL1\nc\n"), (1, some));
+}
+
+#[test]
+fn what_was_typed_is_not_replaced_line_by_line() {
+    let three = several();
+    let mut result = MergeResult::new(&three);
+    result.edited(2, 3, 7, "a\ntyped\nc\n");
+    assert!(!result.has_lines(0, &three));
+    assert_eq!(result.toggle_line(0, Side::Left, 0, &three), None);
+    // A conflict of a line only has its arrows.
+    let three = sample();
+    assert!(!MergeResult::new(&three).has_lines(0, &three));
+}
+
+#[test]
+fn a_line_without_its_ending_does_not_run_into_the_next() {
+    let three = three_way("a\r\nb", "a\r\nL1\r\nL2", "a\r\nR1\r\nR2");
+    let mut result = MergeResult::new(&three);
+    result.toggle_line(0, Side::Left, 1, &three);
+    result.toggle_line(0, Side::Right, 1, &three);
+    assert_eq!(result.text(), "a\r\nL2\r\nR2");
+}

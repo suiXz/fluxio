@@ -1158,3 +1158,115 @@ fn the_menu_of_a_block_keeps_the_original_or_waits_again(cx: &mut TestAppContext
     assert!(menu(cx, Some(Side::Right), 3).is_empty());
     assert!(menu(cx, None, 0).is_empty());
 }
+
+/// A conflict of several lines on each side, after a change that only the left made.
+fn with_lines(cx: &mut TestAppContext) -> Fixture {
+    let base = "z\na\nb\nc\n";
+    let theirs = "z\na\nR1\nR2\nc\n";
+    let mine = "new\nz\na\nL1\nL2\nL3\nc\n";
+    let f = open_diverged(cx, "list.txt", base, theirs, mine);
+    f.click(cx, "operation-resolve");
+    f
+}
+
+#[gpui_kit::test]
+fn the_number_of_a_line_takes_it(cx: &mut TestAppContext) {
+    let f = with_lines(cx);
+    assert_eq!(
+        f.label(cx, ("conflict-line-left", 4usize)).as_deref(),
+        Some("Take line 5")
+    );
+    // Only the lines of the conflict have a button.
+    assert_eq!(f.label(cx, ("conflict-line-left", 2usize)), None);
+    f.click(cx, ("conflict-line-right", 3usize));
+    f.click(cx, ("conflict-line-left", 4usize));
+    assert_eq!(f.text(cx).as_deref(), Some("new\nz\na\nL2\nR2\nc\n"));
+    assert_eq!(f.blocks(cx), [BlockState::Lines(Side::Left)]);
+    assert_eq!(
+        f.label(cx, ("conflict-line-left", 4usize)).as_deref(),
+        Some("Leave line 5 out")
+    );
+    f.click(cx, ("conflict-both", 0usize));
+    assert_eq!(f.text(cx).as_deref(), Some("new\nz\na\nR2\nL2\nc\n"));
+    f.click(cx, ("conflict-line-right", 3usize));
+    f.click(cx, ("conflict-line-left", 4usize));
+    assert_eq!(f.blocks(cx), [BlockState::Open]);
+}
+
+#[gpui_kit::test]
+fn undo_goes_back_line_by_line(cx: &mut TestAppContext) {
+    let f = with_lines(cx);
+    f.click(cx, ("conflict-line-left", 3usize));
+    f.click(cx, ("conflict-line-left", 5usize));
+    f.click(cx, "conflict-result");
+    f.press(cx, "secondary-z");
+    assert_eq!(f.text(cx).as_deref(), Some("new\nz\na\nL1\nc\n"));
+    assert_eq!(f.blocks(cx), [BlockState::Lines(Side::Left)]);
+    let second = f.label(cx, ("conflict-line-left", 5usize));
+    assert_eq!(second.as_deref(), Some("Take line 6"));
+    f.press(cx, "secondary-z");
+    assert_eq!(f.blocks(cx), [BlockState::Open]);
+}
+
+#[gpui_kit::test]
+fn the_menu_takes_a_line_or_the_ones_selected(cx: &mut TestAppContext) {
+    let f = with_lines(cx);
+    let menu = |cx: &mut TestAppContext| {
+        cx.read(|cx| f.view.read(cx).gestures_at(Some(Side::Left), 4, cx))
+    };
+    assert_eq!(menu(cx)[0].0, "Take This Line");
+    assert_eq!(menu(cx)[1].0, "Take this block from the left");
+    f.click(cx, "conflict-left");
+    f.press(cx, "secondary-a");
+    let (label, gesture) = menu(cx).remove(1);
+    assert_eq!(label, "Take the Selected Lines (4 to 6)");
+    cx.update_window(f.handle, |_, window, cx| {
+        f.view
+            .update(cx, |view, cx| view.change_block(gesture, window, cx))
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(f.blocks(cx), [BlockState::Taken(Side::Left)]);
+    assert_eq!(menu(cx)[0].0, "Leave This Line Out");
+}
+
+#[gpui_kit::test]
+fn the_original_takes_the_place_of_the_result(cx: &mut TestAppContext) {
+    let f = with_lines(cx);
+    let title = |cx: &mut TestAppContext| f.label(cx, "conflict-result-title").unwrap();
+    f.click(cx, ("conflict-line-left", 3usize));
+    let chosen = f.text(cx);
+    f.click(cx, "conflict-show-original");
+    assert_eq!(title(cx), "Original");
+    f.click(cx, "conflict-result");
+    f.press(cx, "secondary-a");
+    f.press(cx, "x");
+    f.press(cx, "secondary-c");
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied.as_deref(), Some("z\na\nb\nc\n"));
+    // Nothing is lost on the way back.
+    f.click(cx, "conflict-show-result");
+    assert_eq!(title(cx), "Result");
+    assert_eq!(f.text(cx), chosen);
+    // A choice shows in the result.
+    f.click(cx, "conflict-show-original");
+    f.click(cx, ("conflict-take-right", 0usize));
+    assert_eq!(title(cx), "Result");
+    assert_eq!(f.text(cx).as_deref(), Some("new\nz\na\nR1\nR2\nc\n"));
+}
+
+#[gpui_kit::test]
+fn the_original_faces_the_two_sides(cx: &mut TestAppContext) {
+    let f = long_conflict(cx);
+    f.scroll(cx, "conflict-left", -3000.);
+    f.click(cx, "conflict-show-original");
+    let [left, middle, right] = f.top_rows(cx);
+    assert!((middle - (left - 20.)).abs() < 0.5, "{left} {middle}");
+    assert!((right - middle).abs() < 0.5, "{middle} {right}");
+    f.scroll(cx, "conflict-result", 500.);
+    let [left, middle, _] = f.top_rows(cx);
+    assert!((middle - (left - 20.)).abs() < 0.5, "{left} {middle}");
+    f.click(cx, "conflict-show-result");
+    let [left, middle, _] = f.top_rows(cx);
+    assert!((middle - (left - 20.)).abs() < 0.5, "{left} {middle}");
+}

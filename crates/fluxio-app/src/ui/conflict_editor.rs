@@ -26,7 +26,7 @@ use rust_i18n::t;
 
 use super::actions::{
     CONFLICT_EDITOR, ChangeBlock, MergeSimple, NextConflict, PreviousConflict, SaveConflict,
-    TakeBoth, TakeLeft, TakeRight,
+    ShowOriginal, TakeBoth, TakeLeft, TakeRight,
 };
 use super::branch_actions::{Look, button, button_with};
 use super::conflict_margins::{
@@ -37,6 +37,7 @@ use super::file_editor::Then;
 use super::highlight::language_for;
 use super::repo_view::RepoView;
 use super::signs::{Sign, sign_button};
+use super::switch::switch;
 use super::theme::skin;
 use super::zoomed;
 use crate::i18n::explain_read_error;
@@ -81,6 +82,11 @@ pub(super) struct Columns {
     pub left: Entity<EditorState>,
     pub middle: Entity<EditorState>,
     pub right: Entity<EditorState>,
+    /// The file before the changes of both sides, shown in place of the result when asked for.
+    pub original: Entity<EditorState>,
+    pub(super) shows_original: bool,
+    original_marks: LineDecorationCollection,
+    original_empty: GutterDecorationCollection,
     marks: [LineDecorationCollection; 3],
     /// The words each side changed.
     words: [RangeDecorationCollection; 3],
@@ -98,7 +104,7 @@ pub(super) struct Columns {
     /// The column was scrolled by Fluxio to follow another: its next move is not the user's.
     driven: Cell<[bool; 3]>,
     _edits: Subscription,
-    _observed: [Subscription; 3],
+    _observed: [Subscription; 4],
 }
 
 impl Columns {
@@ -109,8 +115,16 @@ impl Columns {
         }
     }
 
+    /// The column of the middle as it is shown: the result, or the original.
+    pub(super) fn shown_middle(&self) -> &Entity<EditorState> {
+        match self.shows_original {
+            true => &self.original,
+            false => &self.middle,
+        }
+    }
+
     fn states(&self) -> [&Entity<EditorState>; 3] {
-        [&self.left, &self.middle, &self.right]
+        [&self.left, self.shown_middle(), &self.right]
     }
 
     /// Makes in the result column a change the result already has.
@@ -308,6 +322,13 @@ impl RepoView {
         let left = editor(three.ours.concat(), window, cx);
         let middle = editor(result.text().to_owned(), window, cx);
         let right = editor(three.theirs.concat(), window, cx);
+        let original = editor(three.base.concat(), window, cx);
+        let (original_marks, original_empty) = original.update(cx, |state, cx| {
+            let bands = Rc::new(Bands::default());
+            let marks = state.create_line_decorations_collection(bands, cx);
+            let empty = state.create_gutter_decorations_collection(vec![], cx);
+            (marks, empty)
+        });
         let marks = [&left, &middle, &right].map(|e| {
             e.update(cx, |state, cx| {
                 state.create_line_decorations_collection(Rc::new(Bands::default()), cx)
@@ -324,9 +345,10 @@ impl RepoView {
         let edits = cx.subscribe(&middle, |view, _, event: &InputEditsEvent, cx| {
             view.on_result_edited(event, cx);
         });
-        let observed = [(&left, 0), (&middle, 1), (&right, 2)].map(|(e, column)| {
-            cx.observe(e, move |view, _, cx| {
-                view.follow_scroll(column, cx);
+        let shown = [(&left, 0), (&middle, 1), (&right, 2), (&original, 1)];
+        let observed = shown.map(|(e, column)| {
+            cx.observe(e, move |view, state, cx| {
+                view.follow_scroll(column, &state, cx);
                 cx.notify()
             })
         });
@@ -337,6 +359,10 @@ impl RepoView {
             left,
             middle,
             right,
+            original,
+            shows_original: false,
+            original_marks,
+            original_empty,
             marks,
             words,
             opened,
@@ -387,6 +413,15 @@ impl RepoView {
         let (columns, result) = (open.columns.as_ref()?, open.result.as_ref()?);
         let rope = columns.middle.read(cx).text();
         let row = |offset: usize| rope.offset_to_point(offset).row;
+        if columns.shows_original {
+            let edges = three.chunks.iter().flat_map(|chunk| {
+                [
+                    [chunk.ours.start, chunk.base.start, chunk.theirs.start],
+                    [chunk.ours.end, chunk.base.end, chunk.theirs.end],
+                ]
+            });
+            return Some(LineMap::new(edges.collect()));
+        }
         let blocks = result.blocks().iter().chain(result.changes());
         let blocks: HashMap<usize, &Block> = blocks.map(|block| (block.chunk, block)).collect();
         let (mut anchors, mut middle) = (Vec::new(), 0);
@@ -409,12 +444,21 @@ impl RepoView {
     }
 
     /// When the user scrolls one column, the two others follow to the lines facing its top.
-    fn follow_scroll(&mut self, column: usize, cx: &mut Context<Self>) {
+    fn follow_scroll(
+        &mut self,
+        column: usize,
+        moved: &Entity<EditorState>,
+        cx: &mut Context<Self>,
+    ) {
         let open = self.center.conflict();
         let Some(columns) = open.and_then(|open| open.columns.as_ref()) else {
             return;
         };
         let states = columns.states();
+        // The one of the two middle columns that is not shown.
+        if states[column] != moved {
+            return;
+        }
         let (mut seen, mut driven) = (columns.scrolled.get(), columns.driven.get());
         let leader = states[column].read(cx);
         let (y, height) = (leader.scroll_y_f64(), leader.line_height());
@@ -446,6 +490,45 @@ impl RepoView {
         columns.driven.set(driven);
     }
 
+    /// Whether the column of the middle shows the file before the changes of both sides.
+    pub fn shows_original(&self) -> bool {
+        let columns = self.center.conflict().and_then(|c| c.columns.as_ref());
+        columns.is_some_and(|columns| columns.shows_original)
+    }
+
+    fn columns_mut(&mut self) -> Option<&mut Columns> {
+        self.center.conflict_mut()?.columns.as_mut()
+    }
+
+    /// Shows the original in place of the result, or the result again, facing the left column.
+    pub(super) fn show_original(&mut self, shows: bool, cx: &mut Context<Self>) {
+        if self.shows_original() == shows {
+            return;
+        }
+        let Some(open) = self.columns_mut() else {
+            return;
+        };
+        open.shows_original = shows;
+        cx.notify();
+        let (Some(map), Some(open)) = (self.line_map(cx), self.columns_mut()) else {
+            return;
+        };
+        let left = open.left.read(cx);
+        let Some(height) = left.line_height().map(|h| f64::from(f32::from(h))) else {
+            return;
+        };
+        let row = -left.scroll_y_f64() / height;
+        let target = (-map.map(0, 1, row) * height).min(0.);
+        let (mut seen, mut driven) = (open.scrolled.get(), open.driven.get());
+        // Its own move is not the user's.
+        let middle = open.shown_middle().clone();
+        driven[1] = (middle.read(cx).scroll_y_f64() - target).abs() >= 0.5;
+        seen[1] = middle.read(cx).scroll_y_f64();
+        open.scrolled.set(seen);
+        open.driven.set(driven);
+        middle.update(cx, |state, cx| state.set_scroll_y_f64(target, cx));
+    }
+
     /// The open file, its columns and its result, once they are there.
     pub(super) fn open_conflict_parts(&self) -> Option<(&ThreeWay, &Columns, &MergeResult)> {
         let open = self.center.conflict()?;
@@ -469,6 +552,11 @@ impl RepoView {
         let (Some(columns), Some(result)) = (open.columns.as_mut(), open.result.as_mut()) else {
             return;
         };
+        if columns.shows_original {
+            // Seen in the result, where it goes.
+            self.show_original(false, cx);
+            return self.choose(block, choice, window, cx);
+        }
         let Some(current) = result.blocks().get(block).map(|b| b.state) else {
             return;
         };
@@ -477,6 +565,10 @@ impl RepoView {
             // Again: the other order.
             Choice::Both => match current {
                 BlockState::Both(first) => result.take_both(block, first.other(), &three),
+                BlockState::Lines(_) => match result.swap_lines(block, &three) {
+                    Some(edit) => edit,
+                    None => result.take_both(block, Side::Left, &three),
+                },
                 _ => result.take_both(block, Side::Left, &three),
             },
             Choice::Simple => match result.merge_simple(block) {
@@ -510,6 +602,7 @@ impl RepoView {
         if let Some(edit) = change(result, &three) {
             columns.write(&edit, window, cx);
         }
+        self.show_original(false, cx);
         self.paint_blocks(cx);
         cx.notify();
     }
@@ -562,8 +655,16 @@ impl RepoView {
         let start = blocks[target].range.start;
         columns.middle.update(cx, |state, cx| {
             state.set_selected_range(start..start, cx);
-            state.focus(window, cx);
         });
+        if let (true, Some(three)) = (columns.shows_original, self.three()) {
+            let before = three.chunks[blocks[target].chunk].base.start;
+            let start = three.base[..before].iter().map(String::len).sum::<usize>();
+            columns.original.update(cx, |state, cx| {
+                state.set_selected_range(start..start, cx);
+            });
+        }
+        let shown = columns.shown_middle().clone();
+        shown.update(cx, |state, cx| state.focus(window, cx));
         cx.notify();
     }
 
@@ -757,14 +858,35 @@ impl RepoView {
         let rope = columns.middle.read(cx).text();
         let mut sides: [Bands; 3] = Default::default();
         let mut empty = Vec::new();
+        let (mut before, mut before_empty) = (Bands::default(), Vec::new());
+        let mut paint_before = |chunk: &fluxio_core::Chunk, color| match chunk.base.is_empty() {
+            true => {
+                let at = three.base[..chunk.base.start].iter().map(String::len).sum();
+                before_empty.push(GutterDecoration::new(at..at).with_color(color));
+            }
+            false => before.0.push((chunk.base.clone(), color)),
+        };
         let mut words: [Vec<RangeDecoration>; 3] = Default::default();
         let shown = |range| RangeDecoration::new(range).with_style(RangeDecorationStyle::Fill);
         let bytes_before = |lines: &[String]| lines.iter().map(String::len).sum::<usize>();
         for (index, block) in result.blocks().iter().enumerate() {
             let chunk = &three.chunks[block.chunk];
             let color = conflict_color(block.state, cx);
-            sides[0].0.push((chunk.ours.clone(), color));
-            sides[2].0.push((chunk.theirs.clone(), color));
+            paint_before(chunk, color);
+            for (column, side) in [(0, Side::Left), (2, Side::Right)] {
+                let rows = rows_in(chunk, side);
+                // Line by line, only what is taken keeps its color.
+                match block.state {
+                    BlockState::Lines(_) => {
+                        let taken = result.taken_lines(index, side, three).into_iter();
+                        let taken = taken.map(|line| rows.start + line);
+                        sides[column]
+                            .0
+                            .extend(taken.map(|row| (row..row + 1, color)));
+                    }
+                    _ => sides[column].0.push((rows, color)),
+                }
+            }
             let starts = [
                 (0, Side::Left, bytes_before(&three.ours[..chunk.ours.start])),
                 (
@@ -788,6 +910,7 @@ impl RepoView {
         for (index, block) in result.changes().iter().enumerate() {
             let chunk = &three.chunks[block.chunk];
             let color = change_color(block.state, cx);
+            paint_before(chunk, color);
             let column = match result.change_side(index) {
                 Side::Left => 0,
                 Side::Right => 2,
@@ -806,6 +929,8 @@ impl RepoView {
             marks.set(words, cx);
         }
         columns.empty_marks.set(empty, cx);
+        columns.original_marks.set_provider(Rc::new(before), cx);
+        columns.original_empty.set(before_empty, cx);
     }
 }
 
@@ -897,13 +1022,14 @@ pub(super) fn side_title(label: &SideLabel) -> String {
 }
 
 fn column(
-    id: &'static str,
-    title_id: &'static str,
+    // Of the column, and of its title.
+    (id, title_id): (&'static str, &'static str),
     title: String,
     state: &Entity<EditorState>,
-    // None for the result, the only one that is typed in.
+    // None for the column of the middle.
     side: Option<Side>,
-    action: Option<AnyElement>,
+    is_read_only: bool,
+    action: AnyElement,
     cx: &Context<RepoView>,
 ) -> AnyElement {
     let title = SharedString::from(title);
@@ -923,7 +1049,8 @@ fn column(
             div()
                 .flex_none()
                 .px_2()
-                .py_1()
+                // The same in the three columns, so that their lines are level.
+                .h(zoomed(34.))
                 .flex()
                 .items_center()
                 .gap_2()
@@ -939,18 +1066,28 @@ fn column(
                         .truncate()
                         .child(title),
                 )
-                .children(action),
+                .child(action),
         )
         .child(
             div().flex_1().min_h_0().child(
                 Editor::new(state)
                     .appearance(false)
-                    .readonly(side.is_some())
+                    .readonly(is_read_only)
                     .context_menu(block_menu(side, cx.weak_entity(), state))
                     .h_full(),
             ),
         )
         .into_any_element()
+}
+
+/// Over the column of the middle: the result, or the file as it was before both sides.
+fn middle_switch(shows_original: bool, cx: &mut Context<RepoView>) -> AnyElement {
+    let options = [
+        ("conflict-show-result", false, t!("conflict.result")),
+        ("conflict-show-original", true, t!("conflict.original")),
+    ];
+    let options = options.map(|(id, value, label)| (id, value, label.into()));
+    switch(options, shows_original, RepoView::show_original, cx).into_any_element()
 }
 
 pub(super) fn render(
@@ -1016,32 +1153,35 @@ pub(super) fn render(
                         .min_h_0()
                         .flex()
                         .child(column(
-                            "conflict-left",
-                            "conflict-left-title",
+                            ("conflict-left", "conflict-left-title"),
                             side_title(&file.left),
                             &columns.left,
                             Some(Side::Left),
-                            Some(take_menu(Side::Left, file, cx)),
+                            true,
+                            take_menu(Side::Left, file, cx),
                             cx,
                         ))
                         .child(room(Side::Left, columns))
                         .child(column(
-                            "conflict-result",
-                            "conflict-result-title",
-                            t!("conflict.result").into_owned(),
-                            &columns.middle,
+                            ("conflict-result", "conflict-result-title"),
+                            match columns.shows_original {
+                                true => t!("conflict.original").into_owned(),
+                                false => t!("conflict.result").into_owned(),
+                            },
+                            columns.shown_middle(),
                             None,
-                            None,
+                            columns.shows_original,
+                            middle_switch(columns.shows_original, cx),
                             cx,
                         ))
                         .child(room(Side::Right, columns))
                         .child(column(
-                            "conflict-right",
-                            "conflict-right-title",
+                            ("conflict-right", "conflict-right-title"),
                             side_title(&file.right),
                             &columns.right,
                             Some(Side::Right),
-                            Some(take_menu(Side::Right, file, cx)),
+                            true,
+                            take_menu(Side::Right, file, cx),
                             cx,
                         ))
                         .children(margins),
@@ -1073,6 +1213,9 @@ pub(super) fn render(
         }))
         .on_action(cx.listener(|view, _: &MergeSimple, window, cx| {
             view.choose_current(Choice::Simple, window, cx)
+        }))
+        .on_action(cx.listener(|view, _: &ShowOriginal, _, cx| {
+            view.show_original(!view.shows_original(), cx)
         }))
         .on_action(cx.listener(|view, action: &ChangeBlock, window, cx| {
             view.change_block(action.0, window, cx)
@@ -1161,7 +1304,7 @@ fn simple_button(result: &MergeResult, cx: &Context<RepoView>) -> AnyElement {
 }
 
 /// The rows a non-empty range of the text covers; a range ending a line stops on it.
-fn rows_of(rope: &Rope, range: &Range<usize>) -> Range<usize> {
+pub(super) fn rows_of(rope: &Rope, range: &Range<usize>) -> Range<usize> {
     let (start, end) = (
         rope.offset_to_point(range.start),
         rope.offset_to_point(range.end),

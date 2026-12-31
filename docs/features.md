@@ -88,6 +88,8 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
 - When there are conflicts, a banner to continue, skip or abort, and an editor on three columns: your work,
   the result and what comes in, linked by bands of color, with arrows between them to take each side.
   A change that Fluxio merged by itself can be taken out and put back.
+- In a conflict of several lines, the number of a line takes it, from one side or both. The file as it was
+  before both changes shows in place of the result.
 - The wand resolves the simple conflicts, where both sides change different words. The words each side
   brings are highlighted, and nothing is saved before you have read the result.
 - *Take All* gives a side for every conflict left, or the whole file as this side has it.

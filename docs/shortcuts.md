@@ -36,7 +36,7 @@ Ctrl+P there, and Fluxio shows its shortcuts that way.
 | ⌘F, ⌘G / ⇧⌘G | In a diff or a blame: find in the file, next / previous match |
 | ⌥Z / ⌥F | In a diff: wrap long lines, show the whole file |
 | ⌘C / ⌘A | In a diff or a blame: copy the selected text, select it all |
-| ⌥↑ / ⌥↓, ⌥⌘← / ⌥⌘→, ⌥⌘B, ⌥⌘R, ⌘S | In the conflict editor: previous / next conflict, take the left / right side, take both, resolve a simple conflict, save |
+| ⌥↑ / ⌥↓, ⌥⌘← / ⌥⌘→, ⌥⌘B, ⌥⌘R, ⌥⌘O, ⌘S | In the conflict editor: previous / next conflict, take the left / right side, take both, resolve a simple conflict, show the original, save |
 | ⌘, | Settings (theme, language, git, editor and terminal) |
 | ⌘Q | Quit |
 

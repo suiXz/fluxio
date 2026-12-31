@@ -27,7 +27,7 @@ enum OpenFile {
     /// A blame, and the diff it was opened from: it shows again once the blame is closed.
     Blame(OpenBlame, Option<OpenDiff>),
     /// A file in conflict being resolved.
-    Conflict(OpenConflict),
+    Conflict(Box<OpenConflict>),
 }
 
 /// What the middle shows.
@@ -178,7 +178,7 @@ impl Center {
 
     pub fn show_conflict(&mut self, conflict: OpenConflict) {
         self.edit = None;
-        self.file = Some(OpenFile::Conflict(conflict));
+        self.file = Some(OpenFile::Conflict(Box::new(conflict)));
     }
 
     pub fn close_plan(&mut self) {
