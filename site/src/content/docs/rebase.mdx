@@ -49,6 +49,8 @@ Fluxio tries your plan out each time you change it, without touching your files 
 applies without a conflict, or which commit would stop it and in which files. The commits after that one are marked when
 they change the same files: what becomes of them depends on how you settle the first conflict.
 
+![A plan that would stop: a banner names the commit and the file, and the rows in question are marked](../../assets/shots/en/rebase-stop.webp)
+
 At the right, **After the Rebase** lists the commits that will be left. It hides when the window is too narrow.
 
 This takes git 2.40 or later, up to 200 commits. In a partial clone nothing is downloaded, so Fluxio may be unable to tell.

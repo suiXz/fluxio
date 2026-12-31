@@ -3,6 +3,24 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org):
 a minor version brings new features, and a patch version only fixes.
 
+## [1.5.0] - 2026-12-31
+
+### Added
+
+- The plan of an interactive rebase is tried out each time you change it, without touching your files or your branches.
+  It says which commit would stop on a conflict, and in which files. The commits that will be left are listed beside it.
+  This needs git 2.40 or later.
+- Dropping a branch on another one says at which commit a rebase would stop.
+- In a conflict of several lines, click on the number of a line to take it, from one side or both.
+- *Original*, in the conflict editor, shows the file as it was before the changes of both sides.
+- Find in a file: ⌘F (Ctrl+F) looks in the diff or the blame that you are reading.
+- Shortcuts for the everyday actions: fetch, pull, push, new branch, stash, stage all and the commit message. ⌘/
+  (Ctrl+/) lists every shortcut, by name or by key.
+
+### Changed
+
+- A fetch takes away the remote branches deleted on the server. A setting keeps them.
+
 ## [1.4.1] - 2026-12-31
 
 ### Changed
@@ -720,6 +738,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[1.5.0]: https://github.com/suiXz/fluxio/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/suiXz/fluxio/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/suiXz/fluxio/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/suiXz/fluxio/compare/v1.2.0...v1.3.0
