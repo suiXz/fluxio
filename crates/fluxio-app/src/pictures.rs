@@ -321,11 +321,15 @@ mod tests {
     fn a_drawing_shows_its_text() {
         let mut fonts = resvg::usvg::fontdb::Database::new();
         fonts.load_system_fonts();
-        if fonts.is_empty() {
+        // A bare Linux has no serif font, the one of a text that names none.
+        let Some(font) = fonts.faces().next() else {
             return;
-        }
-        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><text y="30" font-size="30">M</text></svg>"#;
-        let picture = read("img/a.svg", svg.as_bytes().to_vec(), false).unwrap();
+        };
+        let family = &font.families[0].0;
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><text y="30" font-size="30" font-family="serif, '{family}'">M</text></svg>"#
+        );
+        let picture = read("img/a.svg", svg.into_bytes(), false).unwrap();
         let image = &picture.drawn().unwrap().image;
         assert!(image.as_bytes(0).unwrap().iter().any(|byte| *byte != 0));
     }
