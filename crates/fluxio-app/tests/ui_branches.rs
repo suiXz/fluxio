@@ -699,7 +699,7 @@ fn the_followed_branch_is_chosen_in_a_list(cx: &mut TestAppContext) {
         })
     };
 
-    fixture.choose(cx, "ref:main", "Upstream…");
+    fixture.choose(cx, "ref:main", "Followed Branch…");
     // It follows nothing yet.
     assert_eq!(fixture.label(cx, "upstream-none"), None);
     let main = row(cx, "origin/main").unwrap();
@@ -716,7 +716,7 @@ fn the_followed_branch_is_chosen_in_a_list(cx: &mut TestAppContext) {
     let text = fixture.label(cx, ("notification-text", 0usize));
     assert_eq!(text.as_deref(), Some("main follows origin/feature/export."));
 
-    let entry = "Upstream: origin/feature/export…";
+    let entry = "Followed Branch: origin/feature/export…";
     fixture.choose(cx, "ref:main", entry);
     fixture.click(cx, "upstream-none");
     fixture.press(cx, "enter");
@@ -731,7 +731,7 @@ fn a_branch_that_is_gone_can_stop_being_followed(cx: &mut TestAppContext) {
     git(demo, &follow);
     git(demo, &["update-ref", "-d", "refs/remotes/origin/main"]);
     fixture.reload(cx);
-    fixture.choose(cx, "ref:main", "Upstream: origin/main…");
+    fixture.choose(cx, "ref:main", "Followed Branch: origin/main…");
     fixture.click(cx, "upstream-none");
     fixture.click(cx, "prompt-confirm");
     let followed = ["for-each-ref", "--format=%(upstream)", "refs/heads/main"];

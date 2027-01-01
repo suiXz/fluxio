@@ -25,7 +25,6 @@ pub mod command_window;
 pub mod commands;
 pub mod commit_files;
 mod commit_form;
-pub mod commit_graph;
 pub mod commit_list;
 mod computer_step;
 pub mod conflict_editor;

@@ -87,7 +87,7 @@ fn the_shortcut_opens_heads_reflog_and_escape_closes_it(cx: &mut TestAppContext)
     cx.update(|cx| {
         install_menus(cx);
         let items = menu_items(cx, "Repository");
-        assert!(items.contains(&"Git Reflog".to_owned()), "{items:?}");
+        assert!(items.contains(&"Reflog".to_owned()), "{items:?}");
     });
     press(cx, handle, "secondary-y");
     cx.update(|cx| {

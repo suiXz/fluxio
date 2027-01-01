@@ -157,7 +157,7 @@ fn every_refusal_of_git_is_explained_in_english_and_french() {
             "Other commits were made since: the branches and the tag stay where they are.",
             "Another branch was checked out in the meantime: nothing was changed.",
             "Your branch and the remote one both have new commits. Your branch was not changed.",
-            "The upstream does not exist any more on the remote.",
+            "The followed branch does not exist any more on the remote.",
             "The remote branch has commits that yours does not have. Nothing was sent.",
             "The remote branch has commits never seen here. Nothing was sent: fetch to see them first.",
             "It has commits never seen here. Nothing was deleted: fetch first to see them.",

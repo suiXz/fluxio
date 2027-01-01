@@ -43,7 +43,6 @@ use super::code_selection::CodeSelection;
 use super::column_resize::Resizing;
 use super::commit_files::CommitFiles;
 use super::commit_form::{CommitForm, CommitPush};
-use super::commit_graph::GraphFile;
 use super::connections::ssh_folder;
 use super::diff_view::{self, DiffDocument, Find, SearchedText, Unfolded};
 use super::file_editor::{Then, unsaved_diff};
@@ -289,7 +288,6 @@ pub struct RepoView {
     pub(super) terminal: TerminalPanel,
     pub(super) journal: JournalPanel,
     pub(super) fetch_clock: FetchClock,
-    pub(super) commit_graph: GraphFile,
     pub(super) _reflog_load: Option<Task<()>>,
     pub(super) _reflog_commit_load: Option<Task<()>>,
     /// Reads what a branch put back would change.
@@ -455,7 +453,6 @@ impl RepoView {
             terminal: TerminalPanel::new(&settings),
             journal: JournalPanel::default(),
             fetch_clock: FetchClock::new(window.is_window_active()),
-            commit_graph: GraphFile::default(),
             resizing: None,
             list_width: None,
             diff_layout: settings.diff_layout,
@@ -1579,7 +1576,6 @@ impl RepoView {
                 self.read_template(cx);
                 self.go_on_after_checkout(cx);
                 self.check_submodules(cx);
-                self.look_at_commit_graph(cx);
                 if is_first {
                     self.wake_auto_fetch(cx);
                 }
@@ -2175,7 +2171,6 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_open_patch))
                     .on_drop(cx.listener(Self::on_drop_files))
                     .on_action(cx.listener(Self::on_show_folders))
-                    .on_action(cx.listener(Self::on_show_commit_graph))
                     .on_action(cx.listener(Self::on_search))
                     .on_action(cx.listener(Self::on_focus_refs_filter))
                     .on_action(cx.listener(Self::on_toggle_author))

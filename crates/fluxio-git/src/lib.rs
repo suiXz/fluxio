@@ -4,7 +4,6 @@ pub mod actions;
 pub mod ask;
 mod blame;
 mod commit_files;
-pub mod commit_graph;
 mod conflict;
 mod convert;
 pub mod create;

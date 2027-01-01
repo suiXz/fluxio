@@ -199,7 +199,7 @@ fn an_entry_with_nothing_to_act_on_is_grey(cx: &mut TestAppContext) {
         let fixture = launch(cx, os);
         fixture.click(cx, "app-menu");
         fixture.point_at(cx, "Repository", false);
-        assert!(!fixture.is_enabled(cx, "Git Reflog"), "{os:?}");
+        assert!(!fixture.is_enabled(cx, "Reflog"), "{os:?}");
         fixture.point_at(cx, "File", false);
         assert!(fixture.is_enabled(cx, "New Tab"), "{os:?}");
     }
