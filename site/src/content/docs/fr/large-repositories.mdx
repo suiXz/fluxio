@@ -25,8 +25,7 @@ Le serveur doit accepter Git LFS. L’app Mac l’apporte avec elle ; ailleurs,
 
 <New in="1.0" />
 
-**Git sparse-checkout…**, dans le même menu, choisit les dossiers présents sur ton disque. [Doc de git
-(en anglais)](https://git-scm.com/docs/git-sparse-checkout)
+**Dossiers…**, dans le même menu, choisit les dossiers présents sur ton disque.
 
 ![La fenêtre qui choisit les dossiers, avec le nombre de fichiers de chacun](../../../assets/shots/fr/folders.webp)
 
@@ -41,20 +40,8 @@ Avec des centaines de milliers de commits, les plus récents s’affichent tout 
 attendant, la dernière ligne du graphe dit **Lecture du reste de l’historique…** Tu peux regarder, faire un commit ou un
 fetch. Supprimer une branche, faire un push ou un rebase attend le reste : Fluxio doit d’abord compter les commits.
 
-## Git commit-graph
-
-<New in="1.6" />
-
-Un commit-graph est un résumé des commits, que git garde dans le dossier `.git`. Avec lui, tout l’historique s’affiche d’un
-coup. [Doc de git (en anglais)](https://git-scm.com/docs/git-commit-graph)
-
-Sur un très long historique, plus de 100 000 commits, Fluxio propose de le créer : **Créer le commit-graph**. Cela prend
-quelques secondes, et tu peux continuer à travailler. Tes commits, tes branches et tes fichiers ne changent pas.
-
-![La proposition de créer un commit-graph, sur le graphe](../../../assets/shots/fr/commit-graph.webp)
-
-Tu as refusé, ou tu veux revenir en arrière ? **Git commit-graph…**, dans le menu Dépôt (☰ sous Linux et Windows), le crée,
-le met à jour ou le supprime, pour n’importe quel dépôt. Les commits faits depuis s’affichent quand même.
+Si git garde un index des commits, Fluxio le lit, et tout est là d’un coup. Fluxio n’en écrit jamais : pour l’ajouter
+toi-même, lance `git commit-graph write --reachable` dans le dépôt.
 
 ## Cloner plus vite
 

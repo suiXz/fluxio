@@ -138,7 +138,7 @@ fn unticked_folders_leave_the_disk_and_a_reminder_shows(cx: &mut TestAppContext)
     f.ask(cx);
     assert_eq!(
         f.label(cx, "prompt-title").as_deref(),
-        Some("Git sparse-checkout of site")
+        Some("Folders of site")
     );
     assert_eq!(f.row(cx, "design").as_deref(), Some("☑ design, 3 files"));
     assert_eq!(f.row(cx, "design/photos"), None);
@@ -246,14 +246,7 @@ fn the_window_opens_from_the_menu_and_the_palette(cx: &mut TestAppContext) {
     let f = open(cx, None);
     cx.update(install_menus);
     let items = cx.update(|cx| menu_items(cx, "Repository"));
-    assert!(
-        items.contains(&"Git Sparse-Checkout…".to_owned()),
-        "{items:?}"
-    );
+    assert!(items.contains(&"Folders…".to_owned()), "{items:?}");
     let commands = cx.update(|cx| f.view.read(cx).commands());
-    assert!(
-        commands
-            .iter()
-            .any(|command| command.label == "Git Sparse-Checkout…")
-    );
+    assert!(commands.iter().any(|command| command.label == "Folders…"));
 }

@@ -3,6 +3,17 @@
 All notable changes to Fluxio are listed here. Versions follow [Semantic Versioning](https://semver.org):
 a minor version brings new features, and a patch version only fixes.
 
+## [1.5.1] - 2027-01-01
+
+### Fixed
+
+- SVG images are drawn by a newer version of resvg: some that made it crash or never end now show, and filters are
+  drawn faster.
+
+### Security
+
+- On Linux, updated the libraries that talk to the desktop (RUSTSEC-2026-0751 and RUSTSEC-2026-0752).
+
 ## [1.5.0] - 2026-12-31
 
 ### Added
@@ -738,6 +749,7 @@ First public version.
 - Search by message, author, email or hash.
 - Optional Author, Date and SHA columns, zoom, and live refresh when the repository changes.
 
+[1.5.1]: https://github.com/suiXz/fluxio/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/suiXz/fluxio/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/suiXz/fluxio/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/suiXz/fluxio/compare/v1.3.0...v1.4.0

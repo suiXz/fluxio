@@ -1,32 +1,32 @@
 ---
-title: Submodules
+title: Sous-modules
 description: Mettre un dépôt dans un autre, et le garder à jour.
 ---
 
-Un submodule est un dépôt placé dans le tien, tenu sur un commit précis ([doc de git](https://git-scm.com/docs/git-submodule/fr)). Le panneau de gauche les liste sous
-**Submodules**, et dit lesquels ne sont pas à jour.
+Un sous-module est un dépôt placé dans le tien, tenu sur un commit précis. Le panneau de gauche les liste sous
+**Sous-modules**, et dit lesquels ne sont pas à jour.
 
 ## Recevoir le contenu
 
-Après un clone, un submodule peut être **non initialisé** : son dossier est vide. Clic droit dessus, puis
+Après un clone, un sous-module peut être **non initialisé** : son dossier est vide. Clic droit dessus, puis
 **Initialiser**.
 
 ## Les garder à jour
 
-Après un pull, ton dépôt peut attendre un autre commit. Fluxio te le dit, et **Mettre à jour** place le submodule dessus.
-**Mettre à jour tous les submodules**, sur le titre de la section, les fait tous.
+Après un pull, ton dépôt peut attendre un autre commit. Fluxio te le dit, et **Mettre à jour** place le sous-module dessus.
+**Mettre à jour tous les sous-modules**, sur le titre de la section, les fait tous.
 
-Pour que ça se fasse sans clic, active **Réglages › Git › Mettre à jour les submodules automatiquement**. Un submodule
+Pour que ça se fasse sans clic, active **Réglages › Git › Mettre à jour les sous-modules automatiquement**. Un sous-module
 qui a ses propres changements est laissé tel quel.
 
-## Travailler dans un submodule
+## Travailler dans un sous-module
 
-Double clic dessus pour l’ouvrir dans un onglet, comme n’importe quel dépôt. Fais d’abord ton commit et ton push là. Commite ensuite
-dans le parent : le submodule apparaît dans ses modifications, avec les commits en avance ou en retard.
+Double clic dessus pour l’ouvrir dans un onglet, comme n’importe quel dépôt. Commite et pousse d’abord là. Commite ensuite
+dans le parent : le sous-module apparaît dans ses modifications, avec les commits en avance ou en retard.
 
 ## En ajouter un
 
-Clic droit sur le titre **Submodules**, puis **Ajouter un submodule…** Donne l’adresse, le dossier, et une branche à
+Clic droit sur le titre **Sous-modules**, puis **Ajouter un sous-module…** Donne l’adresse, le dossier, et une branche à
 suivre si tu en veux une. Commite le résultat : les autres le reçoivent à leur prochain pull.
 
 ## Son adresse a changé
@@ -35,5 +35,5 @@ suivre si tu en veux une. Commite le résultat : les autres le reçoivent à le
 
 ## En retirer un
 
-Clic droit dessus, puis **Retirer le submodule…** Fluxio dit d’abord quels fichiers et quels commits n’existent nulle
+Clic droit dessus, puis **Retirer le sous-module…** Fluxio dit d’abord quels fichiers et quels commits n’existent nulle
 part ailleurs. Tant que le retrait n’est pas commité, **Annuler** le ramène.

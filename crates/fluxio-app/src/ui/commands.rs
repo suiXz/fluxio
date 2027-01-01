@@ -8,10 +8,10 @@ use rust_i18n::t;
 
 use super::actions::{
     CheckForUpdates, ChooseTheme, CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout,
-    OpenPatch, OpenRepo, OpenSettings, Quit, RedoLast, RunCommand, ShowCommitGraph, ShowFlow,
-    ShowFolders, ShowHooks, ShowJournal, ShowReflog, ShowShortcuts, ShowTemplate,
-    ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, ToggleTerminal,
-    UndoLast, ZoomIn, ZoomOut, ZoomReset,
+    OpenPatch, OpenRepo, OpenSettings, Quit, RedoLast, RunCommand, ShowFlow, ShowFolders,
+    ShowHooks, ShowJournal, ShowReflog, ShowShortcuts, ShowTemplate, ToggleAuthorColumn,
+    ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, ToggleTerminal, UndoLast, ZoomIn, ZoomOut,
+    ZoomReset,
 };
 use super::app_menu::named_item;
 use super::favorites::FavoriteCommand;
@@ -93,7 +93,6 @@ pub enum RepoCommand {
     MessageTemplate,
     /// Chooses the folders that are on the disk.
     Folders,
-    CommitGraph,
     /// Asks for the file of a patch.
     ApplyPatch,
     /// Shows the terminal, or closes it.
@@ -222,28 +221,6 @@ pub(super) fn names(text: impl Fn(&str) -> String) -> (String, String) {
 }
 
 impl RepoCommand {
-    /// Everyday words that find a command named as git names it.
-    fn plain_words(&self, language: &str) -> Option<String> {
-        let words = match self {
-            RepoCommand::StageAll => t!("palette.also.stage", locale = language),
-            RepoCommand::UnstageAll => t!("palette.also.unstage", locale = language),
-            RepoCommand::DiscardAll | RepoCommand::File(_, FileAction::Discard) => {
-                t!("palette.also.discard", locale = language)
-            }
-            RepoCommand::Folders => t!("palette.also.folders", locale = language),
-            RepoCommand::CommitGraph => t!("palette.also.commit_graph", locale = language),
-            RepoCommand::MessageTemplate => t!("palette.also.template", locale = language),
-            RepoCommand::Ref(_, RefAction::SetUpstream) => {
-                t!("palette.also.upstream", locale = language)
-            }
-            RepoCommand::AddSubmodule
-            | RepoCommand::UpdateSubmodules
-            | RepoCommand::SyncSubmodules => t!("palette.also.submodules", locale = language),
-            _ => return None,
-        };
-        Some(words.into_owned())
-    }
-
     /// The action whose keys do the same.
     pub fn action(&self) -> Option<Box<dyn Action>> {
         Some(match self {
@@ -261,7 +238,6 @@ impl RepoCommand {
             RepoCommand::Flow => Box::new(ShowFlow),
             RepoCommand::MessageTemplate => Box::new(ShowTemplate),
             RepoCommand::Folders => Box::new(ShowFolders),
-            RepoCommand::CommitGraph => Box::new(ShowCommitGraph),
             RepoCommand::ApplyPatch => Box::new(OpenPatch),
             RepoCommand::Terminal => Box::new(ToggleTerminal),
             RepoCommand::Journal => Box::new(ShowJournal),
@@ -295,7 +271,6 @@ impl RepoCommand {
                 | RepoCommand::StartFlow(_)
                 | RepoCommand::MessageTemplate
                 | RepoCommand::Folders
-                | RepoCommand::CommitGraph
                 | RepoCommand::ApplyPatch
                 | RepoCommand::AddRemote
                 | RepoCommand::AddSubmodule
@@ -414,7 +389,6 @@ impl RepoView {
             RepoCommand::Flow,
             RepoCommand::MessageTemplate,
             RepoCommand::Folders,
-            RepoCommand::CommitGraph,
             RepoCommand::ApplyPatch,
             RepoCommand::Terminal,
             RepoCommand::Journal,
@@ -484,11 +458,7 @@ impl RepoView {
 
     /// A command by its id, with why it cannot be used now.
     pub fn command(&self, id: RepoCommand) -> Command {
-        let (label, mut other_name) = names(|language| self.command_name(&id, language));
-        let words = |language: Language| id.plain_words(language.code());
-        for words in Language::ALL.into_iter().filter_map(words) {
-            other_name = format!("{other_name} {words}");
-        }
+        let (label, other_name) = names(|language| self.command_name(&id, language));
         let acting = || id.runs_git().then(|| self.acting_reason()).flatten();
         let reason = self.command_reason(&id).or_else(acting);
         Command {
@@ -574,7 +544,6 @@ impl RepoView {
             }
             RepoCommand::MessageTemplate => t!("template.menu", locale = language),
             RepoCommand::Folders => t!("folders.menu", locale = language),
-            RepoCommand::CommitGraph => t!("commit_graph.menu", locale = language),
             RepoCommand::ApplyPatch => t!("patch.apply.menu", locale = language),
             RepoCommand::Terminal => t!("terminal.menu", locale = language),
             RepoCommand::Journal => t!("journal.title", locale = language),
@@ -743,7 +712,6 @@ impl RepoView {
             RepoCommand::StartFlow(kind) => self.ask_start_flow(*kind, window, cx),
             RepoCommand::MessageTemplate => self.ask_template(window, cx),
             RepoCommand::Folders => self.ask_folders(cx),
-            RepoCommand::CommitGraph => self.show_commit_graph(cx),
             RepoCommand::ApplyPatch => self.ask_patch(window, cx),
             RepoCommand::Terminal => self.toggle_terminal(window, cx),
             RepoCommand::Journal => self.toggle_journal(cx),

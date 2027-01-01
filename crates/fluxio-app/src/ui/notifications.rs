@@ -19,7 +19,6 @@ use rust_i18n::t;
 
 use super::ask_card::{copyable, forget_key};
 use super::branch_actions::{Look, button};
-use super::commit_graph::GraphNotice;
 use super::discarding::{discarded_message, discarded_part};
 use super::hook_cards::{self, late_title, running_card};
 use super::hooks_window::Shown;
@@ -71,8 +70,6 @@ struct Notification {
     profile: Option<ProfileOffer>,
     /// Offers to fetch by itself.
     auto_fetch: bool,
-    /// Offers a commit-graph, or says that it is being written.
-    commit_graph: Option<GraphNotice>,
     /// Time left on screen; `None` for an error.
     left: Option<Duration>,
     hovered: bool,
@@ -176,7 +173,6 @@ impl Notifications {
             joined: None,
             profile: None,
             auto_fetch: false,
-            commit_graph: None,
             left,
             hovered: false,
         });
@@ -325,29 +321,6 @@ impl RepoView {
             item.auto_fetch = true;
             item.left = None;
         }
-        cx.notify();
-    }
-
-    /// Tells of the commit-graph; an offer stays until it is answered.
-    pub(super) fn announce_commit_graph(
-        &mut self,
-        title: String,
-        text: String,
-        notice: GraphNotice,
-        cx: &mut Context<Self>,
-    ) {
-        self.notifications.push(title, Body::Text(text));
-        if let Some(item) = self.notifications.items.last_mut() {
-            item.commit_graph = Some(notice);
-            item.left = item.left.filter(|_| notice == GraphNotice::Writing);
-        }
-        cx.notify();
-    }
-
-    /// Takes away what was said of the commit-graph, now out of date.
-    pub(super) fn close_graph_notices(&mut self, cx: &mut Context<Self>) {
-        let items = &mut self.notifications.items;
-        items.retain(|item| item.commit_graph.is_none());
         cx.notify();
     }
 
@@ -514,11 +487,6 @@ impl RepoView {
     }
 
     fn close_notification(&mut self, id: usize, cx: &mut Context<Self>) {
-        let offer = Some(GraphNotice::Offer);
-        let is_offer = |item: &mut Notification| item.commit_graph == offer;
-        if self.notifications.get_mut(id).is_some_and(is_offer) {
-            self.remember_graph_answer(cx);
-        }
         self.notifications.items.retain(|item| item.id != id);
         cx.notify();
     }
@@ -536,8 +504,8 @@ impl RepoView {
     }
 
     pub(super) fn close_last_notification(&mut self, cx: &mut Context<Self>) {
-        if let Some(last) = self.last_notification() {
-            self.close_notification(last, cx);
+        if self.notifications.items.pop().is_some() {
+            cx.notify();
         }
     }
 
@@ -895,12 +863,7 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
         Body::Text(_) if matches!(item.profile, Some(ProfileOffer::Commit(..))) => {
             (Sign::Alert, theme.warning)
         }
-        Body::Text(_)
-            if item.hooks.is_some()
-                || item.profile.is_some()
-                || item.auto_fetch
-                || item.commit_graph.is_some() =>
-        {
+        Body::Text(_) if item.hooks.is_some() || item.profile.is_some() || item.auto_fetch => {
             (Sign::Info, theme.link)
         }
         Body::Text(_) if item.reopen.is_some() => (Sign::Alert, theme.danger),
@@ -965,9 +928,6 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
         .children(first_answers(item, cx))
         .children(profile_answers(item, view, cx))
         .children(item.auto_fetch.then(|| auto_fetch_answers(id, cx)))
-        .children(
-            (item.commit_graph == Some(GraphNotice::Offer)).then(|| commit_graph_answers(id, cx)),
-        )
         .children(item.force_push.then(|| {
             button_row(button(
                 ("notification-force-push", id),
@@ -1150,31 +1110,6 @@ fn auto_fetch_answers(id: usize, cx: &Context<RepoView>) -> AnyElement {
     );
     let row = div().flex().flex_wrap().gap_2().text_xs();
     row.children([refuse, accept]).into_any_element()
-}
-
-fn commit_graph_answers(id: usize, cx: &Context<RepoView>) -> AnyElement {
-    let accept = button(
-        ("notification-commit-graph-yes", id),
-        t!("commit_graph.create"),
-        Look::Main,
-        cx,
-        move |view: &mut RepoView, _, cx| {
-            view.close_notification(id, cx);
-            view.write_commit_graph(cx);
-        },
-    );
-    let refuse = button(
-        ("notification-commit-graph-no", id),
-        t!("auto_fetch.offer.no"),
-        Look::Plain,
-        cx,
-        move |view: &mut RepoView, _, cx| {
-            view.close_notification(id, cx);
-            view.refuse_commit_graph(cx);
-        },
-    );
-    let row = div().flex().flex_wrap().gap_2().text_xs();
-    row.children([accept, refuse]).into_any_element()
 }
 
 /// Undoes what the message says, and deletes the branch it leaves of no use.

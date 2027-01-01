@@ -155,7 +155,7 @@ fn gitflow_takes_no_room_until_it_is_prepared(cx: &mut TestAppContext) {
     assert!(!f.shows(cx, "section:GitFlow"));
     cx.update(install_menus);
     let items = cx.update(|cx| menu_items(cx, "Repository"));
-    assert!(items.contains(&"Git Flow…".to_owned()), "{items:?}");
+    assert!(items.contains(&"Set Up GitFlow…".to_owned()), "{items:?}");
 }
 
 #[gpui_kit::test]
@@ -168,7 +168,7 @@ fn preparing_creates_develop_and_shows_the_section(cx: &mut TestAppContext) {
     f.click(cx, "prompt-confirm");
     assert_eq!(
         f.label(cx, ("notification-title", 0usize)),
-        "Git flow is ready"
+        "GitFlow is ready"
     );
     assert_eq!((f.head(), f.tip("develop")), (head, main));
     let prefix = git(&f.demo, &["config", "--local", "gitflow.prefix.feature"]);

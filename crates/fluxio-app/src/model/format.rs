@@ -205,19 +205,6 @@ pub fn lasted(time: Duration) -> String {
     .into_owned()
 }
 
-/// A number for people, such as "353,212".
-pub fn count_text(count: usize) -> String {
-    let digits = count.to_string();
-    let mut text = String::new();
-    for (place, digit) in digits.chars().enumerate() {
-        if place > 0 && (digits.len() - place).is_multiple_of(3) {
-            text.push_str(&t!("size.thousands_mark"));
-        }
-        text.push(digit);
-    }
-    text
-}
-
 /// A size for people, such as "18.4 MiB".
 pub fn size_text(bytes: u64) -> String {
     let value = |unit: u64| {
