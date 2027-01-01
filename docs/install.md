@@ -119,14 +119,35 @@ once.
 
 ## Build from source
 
-For a Mac with an Intel chip, or to change Fluxio. You need macOS, [Rust through rustup](https://rustup.rs)
-(the exact version is pinned in `rust-toolchain.toml` and installed automatically) and `git`.
+For a Mac with an Intel chip, or to change Fluxio. You need `git` and [Rust through rustup](https://rustup.rs):
+the exact version is pinned in `rust-toolchain.toml` and installed automatically.
+
+| System | What else you need |
+|---|---|
+| macOS | Apple's command line tools: `xcode-select --install` |
+| Linux | The packages below |
+| Windows | The C++ build tools of Visual Studio, which rustup offers to install |
+
+On Ubuntu and Debian:
+
+```bash
+sudo apt install gcc g++ clang libfontconfig-dev libwayland-dev libwebkit2gtk-4.1-dev \
+  libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan1
+```
+
+Then, on the three systems:
 
 ```bash
 git clone https://github.com/suiXz/fluxio.git
 cd fluxio
-make install
+cargo run --release -p fluxio-app
 ```
 
-This builds Fluxio and installs `~/Applications/Fluxio.app`, and a `fluxio` command in `~/.local/bin`. Run
-`make install` again after pulling new changes.
+This builds Fluxio and opens it. The first build takes a while. To work on the code, leave out `--release`: it
+builds faster, and the app runs slower.
+
+**Install it on a Mac.** `make install` builds Fluxio and installs `~/Applications/Fluxio.app`, and a `fluxio`
+command in `~/.local/bin`. Run it again after pulling new changes.
+
+**Make a file to share.** `make dmg`, `make appimage` and `make setup` build the files of a release. What they
+need, the tests and the architecture are in [CONTRIBUTING.md](../CONTRIBUTING.md).
