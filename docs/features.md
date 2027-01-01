@@ -17,7 +17,8 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
   plain folder.
 - For a large repository, clone only the last commits, or let the old files come when you open them, and
   choose which folders are on your disk. A history of hundreds of thousands of commits opens in less than a
-  second.
+  second. Fluxio offers to create a Git commit-graph there, to show it all
+  at once.
 - Profiles: who signs your commits and which SSH key connects you, by repository or by folder.
 
 ## Graph and history

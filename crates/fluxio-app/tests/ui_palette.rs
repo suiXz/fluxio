@@ -254,6 +254,8 @@ fn a_command_named_as_git_does_is_found_by_everyday_words(cx: &mut TestAppContex
     for (words, name) in [
         ("folders", "Git Sparse-Checkout…"),
         ("dossiers", "Git Sparse-Checkout…"),
+        ("open faster", "Git Commit-Graph…"),
+        ("ouvrir plus vite", "Git Commit-Graph…"),
         ("message template", "Git Commit Template…"),
         ("modele de message", "Git Commit Template…"),
     ] {

@@ -39,8 +39,20 @@ With hundreds of thousands of commits, the most recent ones show at once, and th
 the last line of the graph says **Reading the rest of the history…** You can look around, commit or fetch. Deleting a branch,
 pushing or rebasing waits for the rest: Fluxio first has to count the commits.
 
-If git keeps an index of the commits, Fluxio reads it, and everything is there at once. Fluxio never writes one: to
-add it yourself, run `git commit-graph write --reachable` in the repository.
+## Git commit-graph
+
+<New in="1.6" />
+
+A commit-graph is a summary of the commits, that git keeps in the `.git` folder. With it, the whole history shows at once.
+[Git’s guide](https://git-scm.com/docs/git-commit-graph)
+
+On a very long history, over 100,000 commits, Fluxio offers to create it: **Create the Commit-Graph**. It takes a few
+seconds, and you can go on working. Your commits, branches and files do not change.
+
+![The offer to create a commit-graph, over the graph](../../assets/shots/en/commit-graph.webp)
+
+You said no, or you want to undo it? **Git Commit-Graph…**, in the Repository menu (☰ on Linux and Windows), creates it,
+updates it or deletes it, for any repository. Commits made since then show all the same.
 
 ## Clone faster
 

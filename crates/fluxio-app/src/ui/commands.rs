@@ -8,10 +8,10 @@ use rust_i18n::t;
 
 use super::actions::{
     CheckForUpdates, ChooseTheme, CloneRepo, CloseTab, CloseWindow, NewRepo, NewTab, OpenAbout,
-    OpenPatch, OpenRepo, OpenSettings, Quit, RedoLast, RunCommand, ShowFlow, ShowFolders,
-    ShowHooks, ShowJournal, ShowReflog, ShowShortcuts, ShowTemplate, ToggleAuthorColumn,
-    ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, ToggleTerminal, UndoLast, ZoomIn, ZoomOut,
-    ZoomReset,
+    OpenPatch, OpenRepo, OpenSettings, Quit, RedoLast, RunCommand, ShowCommitGraph, ShowFlow,
+    ShowFolders, ShowHooks, ShowJournal, ShowReflog, ShowShortcuts, ShowTemplate,
+    ToggleAuthorColumn, ToggleDateColumn, ToggleRefsPanel, ToggleShaColumn, ToggleTerminal,
+    UndoLast, ZoomIn, ZoomOut, ZoomReset,
 };
 use super::app_menu::named_item;
 use super::favorites::FavoriteCommand;
@@ -93,6 +93,7 @@ pub enum RepoCommand {
     MessageTemplate,
     /// Chooses the folders that are on the disk.
     Folders,
+    CommitGraph,
     /// Asks for the file of a patch.
     ApplyPatch,
     /// Shows the terminal, or closes it.
@@ -230,6 +231,7 @@ impl RepoCommand {
                 t!("palette.also.discard", locale = language)
             }
             RepoCommand::Folders => t!("palette.also.folders", locale = language),
+            RepoCommand::CommitGraph => t!("palette.also.commit_graph", locale = language),
             RepoCommand::MessageTemplate => t!("palette.also.template", locale = language),
             RepoCommand::Ref(_, RefAction::SetUpstream) => {
                 t!("palette.also.upstream", locale = language)
@@ -259,6 +261,7 @@ impl RepoCommand {
             RepoCommand::Flow => Box::new(ShowFlow),
             RepoCommand::MessageTemplate => Box::new(ShowTemplate),
             RepoCommand::Folders => Box::new(ShowFolders),
+            RepoCommand::CommitGraph => Box::new(ShowCommitGraph),
             RepoCommand::ApplyPatch => Box::new(OpenPatch),
             RepoCommand::Terminal => Box::new(ToggleTerminal),
             RepoCommand::Journal => Box::new(ShowJournal),
@@ -292,6 +295,7 @@ impl RepoCommand {
                 | RepoCommand::StartFlow(_)
                 | RepoCommand::MessageTemplate
                 | RepoCommand::Folders
+                | RepoCommand::CommitGraph
                 | RepoCommand::ApplyPatch
                 | RepoCommand::AddRemote
                 | RepoCommand::AddSubmodule
@@ -410,6 +414,7 @@ impl RepoView {
             RepoCommand::Flow,
             RepoCommand::MessageTemplate,
             RepoCommand::Folders,
+            RepoCommand::CommitGraph,
             RepoCommand::ApplyPatch,
             RepoCommand::Terminal,
             RepoCommand::Journal,
@@ -569,6 +574,7 @@ impl RepoView {
             }
             RepoCommand::MessageTemplate => t!("template.menu", locale = language),
             RepoCommand::Folders => t!("folders.menu", locale = language),
+            RepoCommand::CommitGraph => t!("commit_graph.menu", locale = language),
             RepoCommand::ApplyPatch => t!("patch.apply.menu", locale = language),
             RepoCommand::Terminal => t!("terminal.menu", locale = language),
             RepoCommand::Journal => t!("journal.title", locale = language),
@@ -737,6 +743,7 @@ impl RepoView {
             RepoCommand::StartFlow(kind) => self.ask_start_flow(*kind, window, cx),
             RepoCommand::MessageTemplate => self.ask_template(window, cx),
             RepoCommand::Folders => self.ask_folders(cx),
+            RepoCommand::CommitGraph => self.show_commit_graph(cx),
             RepoCommand::ApplyPatch => self.ask_patch(window, cx),
             RepoCommand::Terminal => self.toggle_terminal(window, cx),
             RepoCommand::Journal => self.toggle_journal(cx),
