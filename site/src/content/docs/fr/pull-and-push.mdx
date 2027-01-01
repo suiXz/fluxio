@@ -25,7 +25,7 @@ sont à côté de chaque branche, dans le panneau de gauche.
 <New in="1.5" />
 
 Un fetch ou un pull retire aussi de la section **Remote** les branches qui n’existent plus sur le serveur. Tes branches
-et tes tags restent. Le [journal git](/fluxio/fr/editor-and-terminal/#voir-ce-que-git-a-fait) dit sur quel commit était chacune, pour
+et tes tags restent. Le [Git journal](/fluxio/fr/editor-and-terminal/#voir-ce-que-git-a-fait) dit sur quel commit était chacune, pour
 y repartir d’une branche.
 
 Pour les garder dans la liste, éteins **Retirer les branches supprimées sur le serveur** dans **Réglages › Git**. Les
@@ -54,14 +54,14 @@ Pour choisir le serveur et le nom de la branche là-bas, clic droit sur la branc
 Si le push est refusé, la branche du serveur a des commits que la tienne n’a pas. Le plus souvent, fais d’abord un pull.
 
 Après un amend ou un rebase, il faut un **Force push…**, dans la flèche à côté de **Push**. Fluxio liste d’abord les
-commits que le serveur perdrait. Si quelqu’un a poussé entre-temps, rien n’est envoyé.
+commits que le serveur perdrait. Si quelqu’un a fait un push entre-temps, rien n’est envoyé.
 
-## La branche suivie
+## L’upstream
 
 <New in="1.0" />
 
-Clic droit sur une branche locale, puis **Branche suivie…** Elle sert à compter les commits à recevoir et à envoyer. Rien
-n’est envoyé.
+L’upstream est la branche du serveur que suit la tienne. Il sert à compter les commits à recevoir et à envoyer. Pour le changer,
+clic droit sur une branche locale, puis **Upstream…** Rien n’est envoyé. [Doc de git](https://git-scm.com/docs/git-branch/fr)
 
 ## Plusieurs serveurs
 

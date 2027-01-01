@@ -17,7 +17,8 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
   plain folder.
 - For a large repository, clone only the last commits, or let the old files come when you open them, and
   choose which folders are on your disk. A history of hundreds of thousands of commits opens in less than a
-  second.
+  second. Fluxio offers to create a Git commit-graph there, to show it all
+  at once.
 - Profiles: who signs your commits and which SSH key connects you, by repository or by folder.
 
 ## Graph and history
@@ -31,7 +32,7 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
 - Select several commits with ⌘ click or ⇧ click, which follows the branch: cherry-pick, revert, squash,
   fixup or drop them in one go, copy their SHAs, or compare two of them.
 - Commit details: author, parents, signature, changed files, or all the files of the commit.
-- Reflog: where HEAD or a branch has been, with the commits no branch holds any more, and how to get them back.
+- Git reflog: where HEAD or a branch has been, with the commits no branch holds any more, and how to get them back.
 - Windows over the graph, such as reset or merge, move by their title to show the commits behind.
 - Optional Author, Date and SHA columns, resized by dragging their edge.
 
@@ -66,7 +67,7 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
 - Put the current branch back on any commit, as with `git reset --soft`, `--mixed`, `--keep` or `--hard`,
   which lists the files it erases.
 - Tags, annotated or lightweight: create, push, check out, delete here and on a remote.
-- GitFlow: start and finish a feature, a release or a hotfix.
+- Git flow: start and finish a feature, a release or a hotfix.
 
 ## Servers
 

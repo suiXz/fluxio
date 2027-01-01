@@ -28,7 +28,10 @@ Technique: Kahn's algorithm, with a priority queue (a heap) sorted by date.
 ### The most recent commits first
 
 Reading hundreds of thousands of commits takes seconds. When git keeps an index of them (its file
-`commit-graph`), Fluxio reads the parents and the dates there, all at once. It never writes that file.
+`commit-graph`), Fluxio reads the parents and the dates there, all at once.
+
+Fluxio writes that file only when the user asks (`crates/fluxio-app/src/ui/commit_graph.rs`). It offers to do so once for a
+repository, when more than 100,000 commits are not in it.
 
 Otherwise the walk (`crates/fluxio-git/src/walk.rs`) goes down from the refs, the most recent commits
 first. After a short while, it gives the top half of what it has read, in display order, and goes on.
