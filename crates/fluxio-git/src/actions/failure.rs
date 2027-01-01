@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use super::SubmoduleWork;
 use crate::hook_run::FailedHook;
 use crate::large_files::LeftOut;
+use crate::local_merges::AtStake;
 use crate::server::Server;
 use crate::signing::SigningProblem;
 
@@ -103,7 +104,12 @@ pub enum GitProblem {
     /// The branch to pull is not the current one any more.
     OtherBranch,
     /// Both the branch and the one it follows have commits of their own.
-    Diverged,
+    Diverged {
+        /// Commits here are merges, which a rebase can keep.
+        has_merges: bool,
+    },
+    /// Nothing was changed: the rebase would lose this.
+    MergesAtStake(Box<AtStake>),
     /// The followed branch does not exist any more.
     UpstreamGone,
     /// Changed files keep a rebase from starting.

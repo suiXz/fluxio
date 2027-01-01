@@ -17,8 +17,26 @@ branch in the left panel.
 - **Pull (merge if needed)** makes a merge commit when both sides have moved.
 - **Pull (fast-forward only)** changes nothing when both sides have moved.
 - **Pull (rebase)** puts your commits after those you receive.
+- **Pull (rebase, keep merges)** does the same, and keeps the merges that you have not pushed yet.
 
 **Fetch All Remotes**, in the same menu, only looks at what is new.
+
+### Keep your merges in a rebase
+
+<New in="1.6" />
+
+You have merged a branch and not pushed yet, then you pull by rebase. Fluxio asks what becomes of the merge:
+
+![The question, with the graph that each answer gives](../../assets/shots/en/pull-merges.webp)
+
+- **Keep the merge**: the branch stays visible in the graph, and a single revert can take it back.
+- **Put in a line**: all the commits follow one another, and the merge is gone.
+
+Tick **Always do this in this repository** to be asked no more. To be asked again, choose **Pull (rebase)** in the menu.
+Nothing is asked about the merges that a pull made: they only say that you have pulled.
+
+If you changed something by hand in a merge, git loses it when it rebases, without a word. Fluxio warns you first and
+shows what would go. A pull with a merge keeps everything. [Git’s guide](https://git-scm.com/docs/git-rebase#_rebasing_merges)
 
 ### Branches deleted on the server
 

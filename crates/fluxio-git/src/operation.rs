@@ -57,6 +57,7 @@ fn started_by_git(repo: &gix::Repository) -> Option<Operation> {
         OperationKind::CherryPick => head_file(git_dir, "CHERRY_PICK_HEAD"),
         OperationKind::Revert => head_file(git_dir, "REVERT_HEAD"),
         OperationKind::Squash => squashed_branch(git_dir),
+        OperationKind::Rebase => merge_made_again(git_dir),
         _ => None,
     };
     let sequence = sequence.filter(|sequence| sequence.kind == kind);
@@ -102,6 +103,32 @@ fn edit_stop(repo: &gix::Repository) -> Option<Stop> {
     (amend.as_str() == head).then_some(Stop::Edit(amend))
 }
 
+/// The merge that a rebase is stopped on: git leaves the line it was at as the last one done.
+fn merge_made_again(git_dir: &Path) -> Option<CommitId> {
+    if !git_dir.join("MERGE_HEAD").exists() {
+        return None;
+    }
+    let done = std::fs::read_to_string(git_dir.join("rebase-merge/done")).ok()?;
+    let mut words = done.lines().last()?.split(' ');
+    let is_merge = matches!(words.next(), Some("merge" | "m")) && words.next() == Some("-C");
+    words.next().filter(|_| is_merge).map(CommitId::new)
+}
+
+/// Commits done and in all, when git also counts what is not a commit: a rebase that keeps merges.
+fn commits_with_merges(git_dir: &Path) -> Option<(usize, usize)> {
+    let read = |file: &str| std::fs::read_to_string(git_dir.join("rebase-merge").join(file)).ok();
+    let (done, left) = (read("done")?, read("git-rebase-todo")?);
+    if !done.lines().any(|line| line.starts_with("label ")) {
+        return None;
+    }
+    let count = |text: &str| {
+        let words = text.lines().filter_map(|line| line.split(' ').next());
+        let commits = ["pick", "merge", "edit", "reword", "squash", "fixup"];
+        words.filter(|word| commits.contains(word)).count()
+    };
+    Some((count(&done), count(&done) + count(&left)))
+}
+
 fn head_file(git_dir: &Path, name: &str) -> Option<CommitId> {
     let text = std::fs::read_to_string(git_dir.join(name)).ok()?;
     let id = text.trim();
@@ -126,5 +153,5 @@ fn rebase_step(git_dir: &Path) -> Option<(usize, usize)> {
             number("rebase-apply", "last")?,
         ))
     };
-    merge().or_else(apply)
+    commits_with_merges(git_dir).or_else(merge).or_else(apply)
 }

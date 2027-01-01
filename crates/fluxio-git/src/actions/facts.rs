@@ -178,13 +178,16 @@ impl GitAction {
                 upstream,
                 mode,
                 stash: _,
+                accepted: _,
             } => {
                 let facts = Facts::named([branch, remote, upstream])
                     .seen(Seen::Current(branch))
                     .network();
                 match mode {
                     PullMode::FastForward => facts,
-                    PullMode::Merge | PullMode::Rebase => facts.conflicts(Conflicts::Operation),
+                    PullMode::Merge | PullMode::Rebase | PullMode::RebaseMerges => {
+                        facts.conflicts(Conflicts::Operation)
+                    }
                 }
             }
             GitAction::Abort(_) => Facts::default(),

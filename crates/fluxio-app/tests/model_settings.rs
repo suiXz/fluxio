@@ -260,6 +260,21 @@ fn the_pull_mode_is_kept_by_repository_until_it_is_removed() {
 }
 
 #[test]
+fn merges_taken_apart_without_asking_are_remembered_by_repository() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (PathBuf::from("/repos/a"), PathBuf::from("/repos/b"));
+    let mut settings = Settings::default();
+    settings.set_pulls_flat(&a, true);
+    settings.set_pulls_flat(&b, true);
+    settings.set_pulls_flat(&b, false);
+    settings.save(dir.path()).unwrap();
+    let mut loaded = Settings::load(dir.path());
+    assert!(loaded.pulls_flat(&a) && !loaded.pulls_flat(&b));
+    loaded.forget(&a);
+    assert!(!loaded.pulls_flat(&a));
+}
+
+#[test]
 fn an_unknown_theme_gives_lagon_and_keeps_the_rest() {
     assert_eq!(Settings::default().theme, SkinName::Lagon);
     for value in [r#""granit""#, "1"] {

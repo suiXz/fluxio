@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Takes the pictures of the guide again, on demo repositories: shots.sh [language] [everyday|further].
+# Takes the pictures of the guide again, on demo repositories: shots.sh [language] [everyday|further|pulling].
 # On Linux, after `cargo build -p fluxio-app`. Needs xvfb, weston, xdotool, x11-utils, imagemagick and webp.
 # The places to click are those of a window of 1400 × 848, in Lagon dark: look at the pictures afterwards.
 set -euo pipefail
@@ -269,8 +269,37 @@ further() {
     shot profiles 318 168 836 520
 }
 
+# elsewhere <file>: a commit that someone else has pushed on main.
+elsewhere() {
+    rm -rf "$work/other"
+    git clone -q "$(dirname "$demo")/origin.git" "$work/other"
+    printf '# %s\n' "$1" >"$work/other/$1"
+    git -C "$work/other" add "$1"
+    git -C "$work/other" commit -qm "Add $1"
+    git -C "$work/other" push -q origin HEAD:main
+}
+
+# A local merge, and a pull by rebase.
+pulling() {
+    fresh
+    git -C "$demo" stash clear
+    git -C "$demo" checkout -q -b feature/invoices main~1
+    for file in export format; do
+        printf '<?php\n// %s\n' "$file" >"$demo/src/$file.php"
+        git -C "$demo" add "src/$file.php"
+        git -C "$demo" commit -qm "Add $file.php"
+    done
+    git -C "$demo" checkout -q main
+    git -C "$demo" merge -q --no-ff --no-edit feature/invoices
+    elsewhere CHANGES.md
+    start "$language" true "$demo"
+    action "pull (rebase)"
+    sleep 2
+    shot pull-merges 400 240 600 470
+}
+
 for language in ${1:-en fr}; do
     folder="$root/site/src/assets/shots/$language"
     mkdir -p "$folder"
-    for part in ${2:-everyday further}; do $part; done
+    for part in ${2:-everyday further pulling}; do $part; done
 done

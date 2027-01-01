@@ -36,6 +36,7 @@ pub use worktree::WorktreeTarget;
 use crate::delete_branches::BranchAt;
 use crate::discard::{Discarded, DiscardedPart};
 use crate::finish_flow::{FinishFlow, FinishedFlow};
+use crate::local_merges::Accepted;
 use crate::patch::{PatchOf, PatchTo};
 use crate::patch_apply::PatchText;
 use crate::reset::{Followed, Kept, ResetMode};
@@ -193,6 +194,8 @@ pub enum GitAction {
         mode: PullMode,
         /// Puts the changed files aside during a rebase, then brings them back.
         stash: bool,
+        /// What may be lost in the merges that were never sent: anything else is asked first.
+        accepted: Accepted,
     },
     /// Sends one branch; git refuses when the remote has commits the branch does not.
     Push {

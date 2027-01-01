@@ -9,6 +9,7 @@ use fluxio_core::{
 };
 use fluxio_git::GixRepository;
 use fluxio_git::actions::{Git, GitAction, GitFailure, GitProblem, PullMode, PushReport};
+use fluxio_git::local_merges::Accepted;
 use fluxio_git::programs::TerminalEnv;
 
 struct Fixture {
@@ -85,6 +86,7 @@ fn pull_by(mode: PullMode) -> GitAction {
         upstream: "refs/remotes/origin/main".into(),
         mode,
         stash: false,
+        accepted: Accepted::default(),
     }
 }
 
@@ -210,7 +212,10 @@ fn a_pull_changes_nothing_once_the_branches_have_diverged() {
     fixture.push_elsewhere("From elsewhere");
     commit(&fixture.demo, "Mine");
     let failure = fixture.user.run(&pull()).unwrap_err();
-    assert_eq!(failure.problem, Some(GitProblem::Diverged));
+    assert_eq!(
+        failure.problem,
+        Some(GitProblem::Diverged { has_merges: false })
+    );
     assert_eq!(last(&fixture.demo, "main"), "Mine");
 }
 
@@ -248,6 +253,7 @@ fn a_pull_says_when_the_remote_branch_is_gone() {
         upstream: "refs/remotes/origin/never".into(),
         mode: PullMode::Merge,
         stash: false,
+        accepted: Accepted::default(),
     };
     let failure = fixture.user.run(&action).unwrap_err();
     assert_eq!(failure.problem, Some(GitProblem::UpstreamGone));

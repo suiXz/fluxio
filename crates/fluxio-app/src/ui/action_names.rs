@@ -42,6 +42,7 @@ pub(super) fn action_name(action: &GitAction) -> String {
         GitAction::ChooseFolders { .. } => t!("journal.name.folders"),
         GitAction::Pull { mode, .. } => match mode {
             PullMode::Rebase => t!("pull.mode.rebase"),
+            PullMode::RebaseMerges => t!("pull.mode.rebase_merges"),
             PullMode::Merge | PullMode::FastForward => t!("pull.button"),
         },
         GitAction::Push { .. } => t!("push.button"),
