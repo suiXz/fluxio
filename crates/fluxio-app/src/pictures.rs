@@ -2,14 +2,14 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Cursor;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock};
 
 use fluxio_core::{FileVersions, WholeFile};
 use gpui_kit::RenderImage;
 use image::imageops::FilterType;
 use image::{DynamicImage, Frame, ImageDecoder, ImageReader, RgbaImage};
 use resvg::tiny_skia::{Pixmap, Transform};
-use resvg::usvg::{self, ImageHrefResolver, Tree, fontdb};
+use resvg::usvg::{FontdbResolver, ImageHrefResolver, Options, Resolvers, Tree};
 
 /// Images with more pixels than this are shown only when asked.
 const MAX_PIXELS: u64 = 40_000_000;
@@ -179,30 +179,19 @@ fn drawable(mut pixels: RgbaImage) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(vec![Frame::new(pixels)]))
 }
 
-/// The fonts of this computer, read once: it takes time.
-fn fonts() -> Arc<fontdb::Database> {
-    static FONTS: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
-    let load = || {
-        let mut fonts = fontdb::Database::new();
-        fonts.load_system_fonts();
-        Arc::new(fonts)
-    };
-    FONTS.get_or_init(load).clone()
-}
+/// The fonts of this computer, read once and only for a drawing with text: it takes time.
+static FONTS: LazyLock<FontdbResolver> = LazyLock::new(FontdbResolver::system);
 
 fn read_svg(data: &[u8]) -> Option<Content> {
-    let mut options = usvg::Options {
-        image_href_resolver: ImageHrefResolver {
+    let resolvers = Resolvers {
+        image_href: ImageHrefResolver {
             resolve_data: ImageHrefResolver::default_data_resolver(),
             // A file of a repository must not make Fluxio open another one.
-            resolve_string: Box::new(|_, _| None),
+            resolve_string: Box::new(|_, _, _| None),
         },
-        ..Default::default()
+        font: &*FONTS,
     };
-    if data.windows(5).any(|bytes| bytes == b"<text") {
-        options.fontdb = fonts();
-    }
-    let tree = Tree::from_data(data, &options).ok()?;
+    let tree = Tree::from_data(data, &Options::default(), &resolvers).ok()?;
     let (width, height) = (tree.size().width(), tree.size().height());
     let scale = SVG_SCALE.min(MAX_SIDE as f32 / width.max(height));
     let side = |length: f32| (length * scale).ceil().max(1.0) as u32;
@@ -326,6 +315,19 @@ mod tests {
                 .iter()
                 .all(|byte| *byte == 0)
         );
+    }
+
+    #[test]
+    fn a_drawing_shows_its_text() {
+        let mut fonts = resvg::usvg::fontdb::Database::new();
+        fonts.load_system_fonts();
+        if fonts.is_empty() {
+            return;
+        }
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><text y="30" font-size="30">M</text></svg>"#;
+        let picture = read("img/a.svg", svg.as_bytes().to_vec(), false).unwrap();
+        let image = &picture.drawn().unwrap().image;
+        assert!(image.as_bytes(0).unwrap().iter().any(|byte| *byte != 0));
     }
 
     #[test]
