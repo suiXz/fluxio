@@ -27,7 +27,7 @@ You undid too much? <kbd>⇧⌘Z</kbd> (<kbd>Ctrl+Shift+Z</kbd>) does it again.
 | Fix an older commit, not pushed yet | [Rebase](/fluxio/rebase/) |
 | Cancel a commit already pushed | [Revert](/fluxio/rebase/#undo-what-a-commit-did) |
 | Put a branch back on an older commit | [Put a branch back](/fluxio/branches/#put-a-branch-back) |
-| Find a commit that has disappeared | The reflog, just below |
+| Find a commit that has disappeared | The Git reflog, just below |
 
 ## Erase all your changes
 
@@ -36,7 +36,7 @@ Right click on the commit where your branch is, then **Erase the Uncommitted Cha
 
 ## Find a lost commit
 
-The reflog is the diary of your branches: every commit, checkout or reset is written there. Open it with <kbd>⌘Y</kbd>
+**Git reflog** is the diary of your branches: every commit, checkout or reset is written there. Open it with <kbd>⌘Y</kbd>
 (<kbd>Ctrl+Y</kbd>).
 
 ![The reflog, on the right, with every place where HEAD has been](../../assets/shots/en/reflog.webp)
@@ -52,5 +52,5 @@ Git removes these commits after 30 days: do not wait too long.
 <Keys rows={[
   ['⌘Z', 'Undo the last action'],
   ['⇧⌘Z', 'Redo it'],
-  ['⌘Y', 'Reflog'],
+  ['⌘Y', 'Git reflog'],
 ]} />

@@ -247,6 +247,11 @@ impl RepoSnapshot {
         self.commits.history().is_partial()
     }
 
+    /// Every commit, those that only hidden refs lead to included.
+    pub fn whole(&self) -> &Arc<Commits> {
+        self.all.as_ref().unwrap_or(&self.commits)
+    }
+
     /// The branch to go back to while HEAD is on none.
     pub fn last_branch(&self) -> Option<&str> {
         self.last_branch.as_deref()

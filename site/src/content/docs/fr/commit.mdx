@@ -9,13 +9,14 @@ import New from '../../../components/New.astro';
 
 Tes changements sont sur la première ligne du graphe, **Modifications en cours**. Clique dessus pour préparer un commit.
 
-![Les modifications en cours : fichiers non indexés, fichiers indexés, et le message du commit](../../../assets/shots/fr/commit.webp)
+![Les modifications en cours : Unstaged, Staged, et le message du commit](../../../assets/shots/fr/commit.webp)
 
 <Steps>
 
 1. ### Choisis ce qui part
 
-   Indexe un fichier, ou tous. Ce qui est sous **Indexés** va dans le commit.
+   **Stage** choisit un fichier pour le prochain commit, **Unstage** le retire. Ce qui est sous **Staged** part, ce qui est sous
+   **Unstaged** reste. [Doc de git](https://git-scm.com/docs/git-add/fr)
 
 2. ### Écris le message
 
@@ -29,11 +30,11 @@ Tes changements sont sur la première ligne du graphe, **Modifications en cours*
 
 ## Seulement quelques lignes
 
-Clique sur un fichier pour ouvrir son diff. Chaque hunk s’indexe seul, et les lignes que tu sélectionnes aussi.
+Clique sur un fichier pour ouvrir son diff. Tu peux faire le stage d’un seul hunk, ou des lignes que tu sélectionnes.
 
 ## Plusieurs fichiers à la fois
 
-Garde <kbd>⌘</kbd> (<kbd>Ctrl</kbd>) ou <kbd>⇧</kbd> en cliquant, puis indexe-les, abandonne-les ou mets-les dans un stash
+Garde <kbd>⌘</kbd> (<kbd>Ctrl</kbd>) ou <kbd>⇧</kbd> en cliquant, puis choisis stage, discard ou stash pour tous
 ensemble.
 
 ## Commit et push
@@ -42,14 +43,19 @@ ensemble.
 
 La flèche à côté de **Commit** ouvre les autres façons de commiter, dont **Commit et push**.
 
+## Git commit template
+
+**Git commit template** est ton modèle de message : le texte déjà écrit quand tu commences un commit. Choisis-le dans
+**Dépôt › Git commit template…** (☰ sous Linux et Windows), pour ce dépôt ou pour tous. [Doc de git](https://git-scm.com/book/fr/v2/Personnalisation-de-Git-Configuration-de-Git)
+
 ## Corriger le dernier commit
 
-Coche **Amend du dernier commit**, au-dessus du bouton. Le message revient, et les fichiers indexés rejoignent le commit.
+Coche **Amend du dernier commit**, au-dessus du bouton. Le message revient, et les fichiers sous **Staged** rejoignent le commit.
 S’il était déjà envoyé, Fluxio te prévient qu’il faudra un force push.
 
-## Abandonner une modification
+## Discard
 
-Clic droit sur un fichier, puis **Abandonner les modifications…**. Fluxio demande d’abord, et **Annuler** ramène le
+**Discard** jette ce qui n’est pas encore dans un commit. Clic droit sur un fichier, puis **Discard les modifications…**. Fluxio demande d’abord, et **Annuler** ramène le
 fichier. Un fichier trop gros pour être gardé est signalé avant que tu confirmes.
 
 ## Ignorer un fichier
@@ -60,7 +66,7 @@ Clic droit sur un nouveau fichier pour l’ignorer, lui, les fichiers du même t
 ## Annuler
 
 **Dépôt › Annuler la dernière action** revient sur un commit, un merge, un rebase, une branche supprimée et bien d’autres.
-Après un commit, ses fichiers restent indexés et son message revient. Si tu changes d’avis, **Rétablir la dernière action
+Après un commit, ses fichiers restent sous **Staged** et son message revient. Si tu changes d’avis, **Rétablir la dernière action
 annulée** la refait.
 
 ## Raccourcis

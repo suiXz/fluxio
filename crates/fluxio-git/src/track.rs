@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use fluxio_core::ReadError;
 use gix::ObjectId;
 use gix::object::tree::EntryMode;
+use gix::odb::pack::cache::lru::MemoryCappedHashmap;
 
 use crate::convert::{backend, object_id};
 use crate::diff::{RawChange, Renames, changes_with};
@@ -11,6 +12,10 @@ use crate::refs::stashes;
 
 /// Keeps the trees read for a commit at hand for its parent, which shares most of them.
 const OBJECT_CACHE_BYTES: usize = 32 * 1024 * 1024;
+
+/// Keeps the objects that others are written as a change of: without it, each version of a file or
+/// folder is unpacked again from the first one.
+const PACK_CACHE_BYTES: usize = 32 * 1024 * 1024;
 
 /// Files that following a rename may bring from the server: past them, only the exact ones are told.
 const MOST_RECEIVED: usize = 200;
@@ -35,6 +40,8 @@ impl Tracker {
     pub fn new(repo: &gix::Repository) -> Result<Self, ReadError> {
         let mut repo = repo.clone();
         repo.object_cache_size_if_unset(OBJECT_CACHE_BYTES);
+        repo.objects
+            .set_pack_cache(|| Box::new(MemoryCappedHashmap::new(PACK_CACHE_BYTES)));
         let stashes = stashes(&repo)?
             .iter()
             .filter_map(|stash| object_id(&stash.target))
@@ -105,5 +112,22 @@ impl Tracker {
             on_demand::need(&self.repo, candidates)?;
         }
         Ok(rename)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_followed_with_what_was_unpacked_kept_at_hand() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = gix::init(dir.path()).unwrap();
+        assert!(!repo.objects.has_pack_cache());
+
+        let tracker = Tracker::new(&repo).unwrap();
+
+        assert!(tracker.repo.objects.has_pack_cache());
+        assert!(tracker.repo.objects.has_object_cache());
     }
 }

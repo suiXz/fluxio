@@ -11,7 +11,7 @@ Presque rien n’est perdu pour de bon avec git. Voici quoi utiliser, du plus si
 ## Annuler la dernière action
 
 <kbd>⌘Z</kbd> (<kbd>Ctrl+Z</kbd>) défait la dernière action faite dans Fluxio : un commit, un merge, un rebase, une
-branche supprimée, un fichier abandonné. Ça marche tant que rien n’a bougé depuis.
+branche supprimée, le discard d’un fichier. Ça marche tant que rien n’a bougé depuis.
 
 ## Rétablir
 
@@ -24,20 +24,20 @@ Tu as trop annulé ? <kbd>⇧⌘Z</kbd> (<kbd>Ctrl+Maj+Z</kbd>) refait l’acti
 | Tu veux | Utilise |
 |---|---|
 | Changer le message ou les fichiers du dernier commit | [L’amend](/fluxio/fr/commit/#corriger-le-dernier-commit) |
-| Reprendre un commit plus ancien, pas encore poussé | [Le rebase](/fluxio/fr/rebase/) |
-| Annuler un commit déjà poussé | [Le revert](/fluxio/fr/rebase/#défaire-ce-quun-commit-a-fait) |
+| Reprendre un commit plus ancien, pas encore push | [Le rebase](/fluxio/fr/rebase/) |
+| Annuler un commit déjà push | [Le revert](/fluxio/fr/rebase/#défaire-ce-quun-commit-a-fait) |
 | Remettre une branche sur un ancien commit | [Remettre une branche](/fluxio/fr/branches/#remettre-une-branche-en-arrière) |
-| Retrouver un commit disparu | Le reflog, juste en dessous |
+| Retrouver un commit disparu | Le Git reflog, juste en dessous |
 
 ## Effacer tous tes changements
 
-Clic droit sur le commit où se trouve ta branche, puis **Effacer les modifications en cours…** Les nouveaux fichiers jamais indexés restent.
+Clic droit sur le commit où se trouve ta branche, puis **Effacer les modifications en cours…** Les nouveaux fichiers jamais passés par **Staged** restent.
 **Annuler** ramène le reste.
 
 ## Retrouver un commit perdu
 
-Le reflog est le journal de tes branches : chaque commit, checkout ou reset y est noté. Ouvre-le avec <kbd>⌘Y</kbd>
-(<kbd>Ctrl+Y</kbd>).
+**Git reflog** est le journal de tes branches : chaque commit, checkout ou reset y est noté. Ouvre-le avec <kbd>⌘Y</kbd>
+(<kbd>Ctrl+Y</kbd>). [Doc de git](https://git-scm.com/docs/git-reflog/fr)
 
 ![Le reflog, à droite, avec tous les endroits où HEAD est passé](../../../assets/shots/fr/reflog.webp)
 
@@ -52,5 +52,5 @@ Git efface ces commits au bout de 30 jours : n’attends pas trop.
 <Keys rows={[
   ['⌘Z', 'Annuler la dernière action'],
   ['⇧⌘Z', 'La rétablir'],
-  ['⌘Y', 'Reflog'],
+  ['⌘Y', 'Git reflog'],
 ]} />

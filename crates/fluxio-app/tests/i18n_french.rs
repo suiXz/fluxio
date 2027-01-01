@@ -205,7 +205,7 @@ fn the_unstaged_header_fits_in_french(cx: &mut TestAppContext) {
         window.render_frame(cx);
         let [header, discard, stage] =
             ["unstaged-header", "discard-all", "stage-all"].map(|id| window.find(id).bounds());
-        assert_eq!(window.find("stage-all").label(), Some("Tout indexer"));
+        assert_eq!(window.find("stage-all").label(), Some("Stage tout"));
         assert!(stage.right() <= header.right() && discard.right() <= stage.left());
         // Beside the name, or below it when there is no room.
         assert!(discard.left() >= header.left() && stage.bottom() <= header.bottom());

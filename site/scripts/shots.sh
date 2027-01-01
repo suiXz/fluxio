@@ -92,6 +92,21 @@ write_files() {
     git -C "$demo" commit -qm "$6"
 }
 
+# archive: a repository with a very long history.
+archive() {
+    local repo="$HOME/Projects/archive"
+    git init -q -b main "$repo"
+    awk 'BEGIN {
+        split("Alice Martin,Bob Durand,Chloe Petit", who, ",")
+        split("Fix the login,Add the report,Sort the invoices,Write the tests,Update the page", what, ",")
+        for (i = 0; i < 120000; i++) {
+            text = what[i * 7 % 5 + 1]
+            printf "commit refs/heads/main\ncommitter %s <team@example.test> %d +0000\n", who[i % 3 + 1], 1500000000 + i * 1800
+            printf "data %d\n%s\n", length(text), text
+        }
+    }' | git -C "$repo" fast-import --quiet
+}
+
 everyday() {
     start "$language" false
     click 1328 846
@@ -203,6 +218,11 @@ further() {
     key Escape
     action "$folders"
     shot folders 460 330 480 300
+
+    # A history long enough for a commit-graph.
+    archive
+    start "$language" true "$HOME/Projects/archive"
+    shot commit-graph 276 580 730 298
 
     # GitFlow, a hook, a worktree and a submodule.
     fresh
