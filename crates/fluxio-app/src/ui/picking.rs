@@ -94,7 +94,7 @@ impl RepoView {
     }
 
     /// Whether HEAD has `id` in its history.
-    fn head_contains(&self, id: &CommitId) -> bool {
+    pub(super) fn head_contains(&self, id: &CommitId) -> bool {
         // Asked for several entries of a menu: the history of HEAD is only read once.
         self.snapshot().is_some_and(|s| s.is_in_head(id))
     }

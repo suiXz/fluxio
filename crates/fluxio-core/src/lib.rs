@@ -29,7 +29,8 @@ pub use commit::{Commit, CommitDetails, CommitId, Signature, SigningKind, Timest
 pub use conflict::{Chunk, ChunkKind, ConflictFile, ConflictShape, Conflicts, SideLabel, ThreeWay};
 pub use diff::{
     BlameOrigin, BlamedLine, ChangeArea, ChangeStatus, DiffLine, FileBlame, FileChange, FileDiff,
-    FileRevision, Gap, Hunk, LfsSizes, LineEnding, LineKind, WithoutLines, WorkingChanges,
+    FileRevision, Gap, Hunk, LfsSizes, LineEnding, LineKind, RevertedLines, WithoutLines,
+    WorkingChanges,
 };
 pub use forge::{
     Check, CheckState, Forge, ForgeError, HostedRepo, PullRequest, PullRequests, PullSource,

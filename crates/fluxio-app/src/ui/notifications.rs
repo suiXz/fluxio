@@ -1,5 +1,6 @@
 //! Messages stacked over the graph: what was done leaves by itself, what failed waits to be closed.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,6 +24,7 @@ use super::commit_graph::GraphNotice;
 use super::discarding::{discarded_message, discarded_part};
 use super::hook_cards::{self, late_title, running_card};
 use super::hooks_window::Shown;
+use super::line_reverting::reverted_message;
 use super::profile::ProfileOffer;
 use super::repo_view::RepoView;
 use super::settings_window::{open_connections, open_git_settings};
@@ -61,6 +63,10 @@ struct Notification {
     rule: Option<(RuleChange, RuleKind)>,
     /// Offers to open this file, still in conflict, in the merge tool again.
     reopen: Option<String>,
+    /// Offers to show this file as it is now, and the words of the button.
+    show: Option<(String, Cow<'static, str>)>,
+    /// What was asked was not done, for a reason that is no error.
+    refused: bool,
     /// Offers to put these files back in conflict; whether that drops work of the user.
     unresolve: Option<(Vec<String>, bool)>,
     /// Offers to show the hooks of the repository.
@@ -171,6 +177,8 @@ impl Notifications {
             pop: None,
             rule: None,
             reopen: None,
+            show: None,
+            refused: false,
             unresolve: None,
             hooks: None,
             joined: None,
@@ -234,6 +242,29 @@ impl RepoView {
             item.undo = true;
         }
         cx.notify();
+    }
+
+    /// Says why nothing was done, with a button to see the file it is about.
+    pub(super) fn announce_refused(
+        &mut self,
+        title: String,
+        text: String,
+        file: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.notifications.push(title, Body::Text(text));
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.refused = true;
+            item.show = file.map(|path| (path, t!("lines.see_file_now")));
+        }
+        cx.notify();
+    }
+
+    /// Adds a button that shows the changes of a file to the last message.
+    pub(super) fn offer_changes_on_last(&mut self, path: String) {
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.show = Some((path, t!("lines.see_changes")));
+        }
     }
 
     /// Says something about submodules, with a button to update them.
@@ -773,6 +804,7 @@ fn done_message(action: &GitAction) -> Option<(String, String)> {
         GitAction::DiscardLines { path, part, .. } => {
             return Some((discarded_part(*part), path.clone()));
         }
+        GitAction::RevertLines { path, part, .. } => return Some(reverted_message(path, *part)),
         GitAction::LockWorktree { path, .. } => (t!("worktree.done.lock"), home_path(path)),
         GitAction::UnlockWorktree { path } => (t!("worktree.done.unlock"), home_path(path)),
         GitAction::PruneWorktrees => (t!("worktree.done.prune"), String::new()),
@@ -927,6 +959,7 @@ fn card(item: &Notification, view: &RepoView, cx: &mut Context<RepoView>) -> Any
         {
             (Sign::Info, theme.link)
         }
+        Body::Text(_) if item.refused => (Sign::Alert, theme.warning),
         Body::Text(_) if item.reopen.is_some() => (Sign::Alert, theme.danger),
         Body::Text(_) => (Sign::Check, theme.success),
         Body::Failure(_) => (Sign::Alert, theme.danger),
@@ -1241,8 +1274,20 @@ fn first_answers(item: &Notification, cx: &mut Context<RepoView>) -> Option<AnyE
             },
         )
     });
+    let show = item.show.clone().map(|(path, label)| {
+        button(
+            ("notification-show", id),
+            label,
+            Look::Plain,
+            cx,
+            move |view, window, cx| {
+                view.close_notification(id, cx);
+                view.show_file_now(&path, window, cx);
+            },
+        )
+    });
     let row = div().flex().flex_wrap().gap_2().text_xs();
-    let answers: Vec<_> = [undo, redo, delete].into_iter().flatten().collect();
+    let answers: Vec<_> = [show, undo, redo, delete].into_iter().flatten().collect();
     (!answers.is_empty()).then(|| row.children(answers).into_any_element())
 }
 

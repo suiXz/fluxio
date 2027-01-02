@@ -142,9 +142,9 @@ impl RepoView {
         let point = self.code_point(pane, event.position);
         let line = self.code_line(pane, point.row).unwrap_or_default();
         let line = line.to_owned();
-        // On lines that can be staged, ⇧ belongs to them unless text is already selected.
-        let extends = event.modifiers.shift
-            && (!self.code_selection.is_empty() || self.splittable_area().is_none());
+        // On lines that can be taken alone, ⇧ belongs to them unless text is already selected.
+        let extends =
+            event.modifiers.shift && (!self.code_selection.is_empty() || self.taking().is_none());
         let selected = self.code_selection.selected.as_mut();
         match selected.filter(|s| extends && s.pane() == pane) {
             Some(selected) => selected.extend(point, &line),

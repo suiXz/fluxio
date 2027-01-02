@@ -115,6 +115,19 @@ pub struct WithoutLines {
     pub after: Vec<u8>,
 }
 
+/// What taking back some lines of a commit does to the file as it is now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RevertedLines {
+    /// The file to write, under the name it has now.
+    Ready { path: String, content: WithoutLines },
+    /// The file does not have these changes any more.
+    Already { path: String },
+    /// The same lines were changed since, in another way.
+    Changed { path: String },
+    /// The file is not there any more.
+    Gone,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hunk {
     pub old_start: u32,

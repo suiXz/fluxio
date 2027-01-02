@@ -66,6 +66,7 @@ mod incomplete;
 pub mod init_form;
 pub mod journal_panel;
 mod lfs_prompts;
+mod line_reverting;
 pub mod line_staging;
 pub mod logo;
 mod marks;

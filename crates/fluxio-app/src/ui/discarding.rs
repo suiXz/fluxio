@@ -184,7 +184,8 @@ impl RepoView {
 
     /// Shows what the last discard took away.
     pub(super) fn show_discarded(&mut self, cx: &mut Context<Self>) {
-        let Some(LastAction::Discard(files)) = &self.last_action else {
+        let Some(LastAction::Discard(files) | LastAction::RevertedLines(files)) = &self.last_action
+        else {
             return;
         };
         let files: Vec<Discarded> = files.clone();

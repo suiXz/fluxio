@@ -146,13 +146,22 @@ impl RepoView {
 
     /// Shows a file as it is in the selected commit, in place of the commit list.
     pub fn open_file_content(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(commit) = self.selected_commit_id() else {
-            return;
-        };
-        let path = path.to_owned();
-        let again = path.clone();
+        if let Some(commit) = self.selected_commit_id() {
+            self.open_content_at(commit, path.to_owned(), window, cx);
+        }
+    }
+
+    /// Shows a file as it is in `commit`.
+    pub(super) fn open_content_at(
+        &mut self,
+        commit: CommitId,
+        path: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let again = (commit.clone(), path.clone());
         let then: Then = Box::new(move |view, window, cx| {
-            view.open_file_content(&again, window, cx);
+            view.open_content_at(again.0, again.1, window, cx);
         });
         if !self.may_leave_file(Some(then), cx) {
             return;

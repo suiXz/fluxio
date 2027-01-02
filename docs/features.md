@@ -85,6 +85,8 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
 
 - Merge with a fast-forward, a merge commit or a single commit (squash).
 - Cherry-pick and revert, one commit or several.
+- Revert a hunk or a few lines of an older commit, from its diff. They land in *Unstaged*, and Fluxio finds them
+  again when the file has moved on or changed name.
 - Interactive rebase without a text editor: reorder the commits by dragging, and pick, reword, edit, squash,
   fixup or drop each one. The plan warns about commits already pushed, says which commit would stop on a
   conflict before anything runs, and lists the commits that will be left.

@@ -190,12 +190,7 @@ fn find_with(
         return Ok(Vec::new());
     }
     let index = repo.index_or_empty().map_err(backend)?;
-    let is_conflict = |path: &BStr| {
-        let stages = [Stage::Base, Stage::Ours, Stage::Theirs];
-        stages
-            .iter()
-            .any(|stage| index.entry_by_path_and_stage(path, *stage).is_some())
-    };
+    let is_conflict = |path: &BStr| in_conflict(&index, path);
     let mut status = repo.status(gix::progress::Discard).map_err(backend)?;
     if let Some(tree) = tree {
         status = status.head_tree(tree);
@@ -222,6 +217,12 @@ fn find_with(
     }
     found.sort_by(|a, b| (a.area, &a.path).cmp(&(b.area, &b.path)));
     Ok(found)
+}
+
+fn in_conflict(index: &gix::index::State, path: &BStr) -> bool {
+    let stages = [Stage::Base, Stage::Ours, Stage::Theirs];
+    let has = |stage: &Stage| index.entry_by_path_and_stage(path, *stage).is_some();
+    stages.iter().any(has)
 }
 
 fn find_file(repo: &gix::Repository, area: ChangeArea, path: &str) -> Result<Found, ReadError> {
@@ -466,6 +467,29 @@ impl<'r> Disk<'r> {
         }
         .map_err(backend)?;
         Ok(Some(data))
+    }
+}
+
+/// A file of the work tree.
+pub(crate) struct OnDisk {
+    pub(crate) raw: Vec<u8>,
+    /// The same as git would store it.
+    pub(crate) stored: Vec<u8>,
+}
+
+impl Disk<'_> {
+    /// An ordinary file; nothing for one in conflict, or one that can only be taken as a whole.
+    pub(crate) fn both_forms(&mut self, path: &BStr) -> Result<Option<OnDisk>, ReadError> {
+        let place = self.file(path)?;
+        let is_file = place.symlink_metadata().is_ok_and(|found| found.is_file());
+        if !is_file || in_conflict(&self.index, path) || lfs::keeps(&mut self.attributes, path) {
+            return Ok(None);
+        }
+        let Some(stored) = self.read(path)? else {
+            return Ok(None);
+        };
+        let raw = std::fs::read(place).map_err(backend)?;
+        Ok(Some(OnDisk { raw, stored }))
     }
 }
 

@@ -593,13 +593,13 @@ fn shift_selects_every_changed_line_in_between(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_commit_has_nothing_to_stage(cx: &mut TestAppContext) {
+fn a_commit_has_lines_to_revert_and_none_to_stage(cx: &mut TestAppContext) {
     let fixture = open(cx, |_| {});
     fixture.click(cx, ("detail-file", 0usize));
     assert!(fixture.label(cx, ("diff-hunk", 0usize)).is_some());
-    assert_eq!(fixture.label(cx, ("take-hunk", 0usize)), None);
-    fixture.click(cx, ("diff-line", 1usize));
-    assert_eq!(fixture.label(cx, "line-selection"), None);
+    let hunk = fixture.label(cx, ("take-hunk", 0usize));
+    assert_eq!(hunk.as_deref(), Some("Revert hunk"));
+    assert_eq!(fixture.label(cx, ("discard-hunk", 0usize)), None);
 }
 
 #[gpui_kit::test]

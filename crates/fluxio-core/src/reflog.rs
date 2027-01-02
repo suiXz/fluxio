@@ -98,6 +98,8 @@ impl ReflogAction {
                     }
                 } else if let Some(action) = rebase(head) {
                     action
+                } else if is_pull(head) {
+                    ReflogAction::Pull
                 } else {
                     return (ReflogAction::Other, message.to_owned());
                 }
@@ -135,19 +137,24 @@ fn moving(rest: &str) -> Option<(String, String)> {
     Some((from.to_owned(), to.to_owned()))
 }
 
-/// `rebase (pick)`, `rebase -i (finish)`, `pull --rebase (start)`.
+/// `rebase (pick)`, `rebase -i (finish)`, `pull -q --rebase origin main (start)`.
 fn rebase(head: &str) -> Option<ReflogAction> {
-    let (command, step) = head.split_once(" (")?;
+    let (command, step) = head.rsplit_once(" (")?;
     let step = step.strip_suffix(')')?;
     let pull = match command {
         "rebase" | "rebase -i" | "rebase -m" => false,
-        "pull --rebase" => true,
+        // Git writes the command as it was typed.
+        _ if is_pull(command) => true,
         _ => return None,
     };
     Some(ReflogAction::Rebase {
         step: step.to_owned(),
         pull,
     })
+}
+
+fn is_pull(head: &str) -> bool {
+    head == "pull" || head.starts_with("pull ")
 }
 
 /// A line of the reflog panel: one entry, or a rebase or a run of cherry-picks folded together.
@@ -369,6 +376,29 @@ mod tests {
                 pull: true
             }
         );
+    }
+
+    #[test]
+    fn a_pull_keeps_its_name_whatever_was_typed_after_it() {
+        let rebased = |step: &str| ReflogAction::Rebase {
+            step: step.into(),
+            pull: true,
+        };
+        for (message, action) in [
+            (
+                "pull -q --rebase (finish): refs/heads/main onto 1e765f3",
+                rebased("finish"),
+            ),
+            (
+                "pull --rebase origin main (pick): Add a file",
+                rebased("pick"),
+            ),
+            ("pull (start): checkout 1e765f3", rebased("start")),
+            ("pull origin main: Fast-forward", ReflogAction::Pull),
+            ("pullover (start): what", ReflogAction::Other),
+        ] {
+            assert_eq!(parse(message).0, action, "{message}");
+        }
     }
 
     #[test]

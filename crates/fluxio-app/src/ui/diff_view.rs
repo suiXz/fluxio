@@ -907,7 +907,7 @@ fn line_background(kind: LineKind, selected: bool) -> Option<Hsla> {
     kind_background(kind, if selected { 0.6 } else { 0.25 })
 }
 
-/// Makes a changed line selectable when it can be staged or unstaged alone.
+/// Makes a changed line selectable when it can be taken alone.
 fn selectable<E: StatefulInteractiveElement + Styled>(
     line: E,
     view: &RepoView,
@@ -915,7 +915,7 @@ fn selectable<E: StatefulInteractiveElement + Styled>(
     kind: LineKind,
     cx: &Context<RepoView>,
 ) -> E {
-    if kind == LineKind::Context || view.splittable_area().is_none() {
+    if kind == LineKind::Context || view.taking().is_none() {
         return line;
     }
     line.cursor_pointer().on_click(

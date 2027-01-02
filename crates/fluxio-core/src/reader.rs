@@ -4,8 +4,8 @@ use std::sync::atomic::AtomicBool;
 use crate::commit::{Commit, CommitDetails, CommitId};
 use crate::conflict::{ConflictFile, Conflicts};
 use crate::diff::{
-    ChangeArea, DiffLine, FileBlame, FileChange, FileDiff, FileRevision, WithoutLines,
-    WorkingChanges,
+    ChangeArea, DiffLine, FileBlame, FileChange, FileDiff, FileRevision, RevertedLines,
+    WithoutLines, WorkingChanges,
 };
 use crate::gitflow::GitFlow;
 use crate::history::History;
@@ -262,4 +262,13 @@ pub trait RepositoryReader: Send + Sync {
         path: &str,
         selected: &[DiffLine],
     ) -> Result<Option<WithoutLines>, ReadError>;
+    /// The file as it is now without some lines that a commit changed, given as its diff shows them.
+    fn revert_lines(
+        &self,
+        _id: &CommitId,
+        path: &str,
+        _selected: &[DiffLine],
+    ) -> Result<RevertedLines, ReadError> {
+        Err(ReadError::NotSplittable(path.to_owned()))
+    }
 }

@@ -43,6 +43,8 @@ pub enum LastAction {
     Flow(Box<FinishedFlow>),
     /// Files whose changes were discarded.
     Discard(Vec<Discarded>),
+    /// The file where part of a commit was reverted.
+    RevertedLines(Vec<Discarded>),
     /// A patch that only changed files.
     Patch(PatchText),
     /// A submodule removed, until it is committed.
@@ -74,6 +76,7 @@ pub enum Undone {
     Branches,
     Stash(String),
     Discard,
+    RevertedLines,
     Patch,
     /// The branch or the commit checked out again.
     Checkout(String),
@@ -155,6 +158,7 @@ impl UndoKind {
             | GitAction::StashDrop { .. }
             | GitAction::Discard { .. }
             | GitAction::DiscardLines { .. }
+            | GitAction::RevertLines { .. }
             | GitAction::RemoveSubmodule { .. }
             | GitAction::FinishFlow(_)
             | GitAction::ApplyPatch { commits: 0, .. } => None,
@@ -266,6 +270,7 @@ fn can_come_again(last: &LastAction) -> bool {
         | LastAction::Branches { .. }
         | LastAction::Stash { .. } => true,
         LastAction::Discard(_)
+        | LastAction::RevertedLines(_)
         | LastAction::Patch(_)
         | LastAction::Submodule(_)
         | LastAction::Flow(_) => false,
@@ -428,6 +433,12 @@ impl RepoView {
                 }
                 return;
             }
+            GitAction::RevertLines { .. } => {
+                if !kept.discarded.is_empty() {
+                    self.last_action = Some(LastAction::RevertedLines(kept.discarded));
+                }
+                return;
+            }
             GitAction::ApplyPatch { patch, commits: 0 } => {
                 self.last_action = Some(LastAction::Patch(patch.clone()));
                 return;
@@ -557,6 +568,9 @@ impl RepoView {
             (GitAction::StashDrop { .. }, last) => matches!(last, LastAction::Stash { .. }),
             (GitAction::Discard { .. } | GitAction::DiscardLines { .. }, last) => {
                 matches!(last, LastAction::Discard(_))
+            }
+            (GitAction::RevertLines { .. }, last) => {
+                matches!(last, LastAction::RevertedLines(_))
             }
             (GitAction::ApplyPatch { commits: 0, .. }, last) => {
                 matches!(last, LastAction::Patch(_))
@@ -763,6 +777,10 @@ impl RepoView {
                 self.undone = Some(Undone::Discard);
                 GitAction::BringBack { files }
             }
+            Some(LastAction::RevertedLines(files)) => {
+                self.undone = Some(Undone::RevertedLines);
+                GitAction::BringBack { files }
+            }
             Some(LastAction::Patch(patch)) => {
                 self.undone = Some(Undone::Patch);
                 GitAction::TakePatchBack { patch }
@@ -853,6 +871,7 @@ impl RepoView {
                 // Git refuses to delete a tag, or a stash, that is not the one shown.
                 LastAction::Tag(_) | LastAction::Stash { .. } => true,
                 LastAction::Discard(_)
+                | LastAction::RevertedLines(_)
                 | LastAction::Patch(_)
                 | LastAction::Submodule(_)
                 | LastAction::Flow(_) => false,
@@ -984,6 +1003,7 @@ impl RepoView {
             Undone::Checkout(name) => (t!("undo.checkout"), name.into()),
             Undone::Flow => (t!("flow.done.undo"), t!("flow.done.undo_text")),
             Undone::Discard => (t!("undo.discard"), t!("undo.discard_text")),
+            Undone::RevertedLines => (t!("undo.revert"), t!("undo.revert_lines_text")),
             Undone::Patch => (t!("patch.back.done"), t!("patch.back.files")),
             Undone::Stash(message) => (t!("undo.stash"), message.into()),
             Undone::Moved(kind, branch, tip) => {
