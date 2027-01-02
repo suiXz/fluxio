@@ -66,6 +66,7 @@ use super::reflog_panel::ReflogPanel;
 use super::stash_files::StashPicks;
 use super::terminal_panel::{self, TerminalPanel};
 use super::theme::skin;
+use super::together::Together;
 use super::undo::{LastAction, MessageMove, Undone};
 use super::working::Working;
 use super::{
@@ -267,6 +268,9 @@ pub struct RepoView {
     pub(super) blame_scroll: VirtualListScrollHandle,
     pub(super) refs_scroll: VirtualListScrollHandle,
     pub(super) files_scroll: VirtualListScrollHandle,
+    /// Of the commits chosen together, listed above their files.
+    pub(super) chosen_scroll: VirtualListScrollHandle,
+    pub(super) together: Together,
     pub(super) staged_scroll: VirtualListScrollHandle,
     pub(super) history_scroll: VirtualListScrollHandle,
     pub(super) reflog_scroll: VirtualListScrollHandle,
@@ -555,6 +559,8 @@ impl RepoView {
             blame_scroll: VirtualListScrollHandle::new(),
             refs_scroll: VirtualListScrollHandle::new(),
             files_scroll: VirtualListScrollHandle::new(),
+            chosen_scroll: VirtualListScrollHandle::new(),
+            together: Together::default(),
             staged_scroll: VirtualListScrollHandle::new(),
             history_scroll: VirtualListScrollHandle::new(),
             reflog_scroll: VirtualListScrollHandle::new(),
@@ -862,10 +868,11 @@ impl RepoView {
         }
     }
 
-    /// The versions that the files listed for a commit, or a comparison, are between.
+    /// The versions that the files listed for some commits, or a comparison, are between.
     pub(super) fn listed_source(&self) -> Option<DiffSource> {
         Some(match &self.comparison {
             Some(comparison) => comparison.source()?,
+            None if self.has_several() => self.together.source()?,
             None => DiffSource::Commit(self.selected_commit_id()?),
         })
     }
@@ -1718,10 +1725,11 @@ impl RepoView {
         self.comparison.as_ref()
     }
 
-    /// Files listed in the side panel: the comparison's, else the selected commit's.
+    /// Files listed in the side panel: the comparison's, else the selected commits'.
     pub fn listed_changes(&self) -> Option<&[FileChange]> {
         match &self.comparison {
             Some(comparison) => comparison.changes.as_deref(),
+            None if self.has_several() => self.together.changes(),
             None => self.detail.as_ref().map(|d| d.changes.as_slice()),
         }
     }
@@ -1963,6 +1971,7 @@ impl Render for RepoView {
         self.follow_skin(cx);
         self.read_files(cx);
         self.follow_commit_files(window, cx);
+        self.follow_together(cx);
         self.sync_form(window, cx);
         sync_placeholder(&self.refs_filter, "refs.filter_placeholder", window, cx);
         self.rebuild_diff(cx);

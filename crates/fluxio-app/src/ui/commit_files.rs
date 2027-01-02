@@ -135,9 +135,9 @@ fn found_rows(all: &[String], lowercase: &str) -> Vec<Row> {
 }
 
 impl RepoView {
-    /// The commit whose files can all be shown: not a comparison, nor a stash.
+    /// The commit whose files can all be shown: not a comparison, nor a stash, nor several.
     fn commit_with_files(&self) -> Option<&CommitId> {
-        if self.comparison().is_some() || self.listed_stash().is_some() {
+        if self.comparison().is_some() || self.has_several() || self.listed_stash().is_some() {
             return None;
         }
         Some(&self.detail()?.commit.id)
