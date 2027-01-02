@@ -5,6 +5,7 @@ members = [
     "crates/fluxio-git",
     "crates/fluxio-app",
     "crates/fluxio-command",
+    "crates/fluxio-forge",
     "crates/fluxio-terminal",
     "crates/fluxio-testkit",
     "crates/fluxio-update",

@@ -1,6 +1,8 @@
 //! What the tests share, on every system.
 
+mod api_server;
 mod file_server;
+mod request;
 mod web_server;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -9,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
+pub use api_server::ApiServer;
 pub use file_server::FileServer;
+pub use request::Request;
 pub use web_server::WebServer;
 
 const DEMO: &str = concat!(
