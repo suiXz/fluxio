@@ -96,7 +96,11 @@ pub(crate) fn sides(
     Ok(change_of(repo, id, path)?.stored())
 }
 
-fn change_of(repo: &gix::Repository, id: &CommitId, path: &str) -> Result<RawChange, ReadError> {
+pub(crate) fn change_of(
+    repo: &gix::Repository,
+    id: &CommitId,
+    path: &str,
+) -> Result<RawChange, ReadError> {
     let changes = raw_changes(repo, find_commit_id(repo, id)?)?;
     find_change(changes, id, path)
 }

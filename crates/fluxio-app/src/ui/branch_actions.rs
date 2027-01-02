@@ -274,6 +274,7 @@ fn failure_title(action: &GitAction) -> String {
         GitAction::Stage { .. } | GitAction::Patch { reverse: false, .. } => t!("stage.failed"),
         GitAction::Unstage { .. } | GitAction::Patch { .. } => t!("unstage.failed"),
         GitAction::Discard { .. } | GitAction::DiscardLines { .. } => t!("discard.failed"),
+        GitAction::RevertLines { .. } => t!("pick.revert_failed"),
         GitAction::Commit { .. } => t!("commit.failed"),
         GitAction::Amend { .. } => t!("commit.amend.failed"),
         GitAction::StashPush { .. } => t!("stash.push.failed"),
@@ -1094,6 +1095,9 @@ impl RepoView {
                             match view.ends_undoable(&asked) {
                                 true => view.announce_undoable(title, text, cx),
                                 false => view.announce(title, text, cx),
+                            }
+                            if let GitAction::RevertLines { path, .. } = &asked {
+                                view.offer_changes_on_last(path.clone());
                             }
                             if let Some(stash) = stashed {
                                 view.offer_pop_on_last(stash);

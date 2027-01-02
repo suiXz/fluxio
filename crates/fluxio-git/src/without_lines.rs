@@ -12,16 +12,7 @@ pub(crate) fn without_lines(
     hunks: &[Hunk],
     selected: &[&DiffLine],
 ) -> Option<Vec<u8>> {
-    let raw: Vec<&[u8]> = raw.split_inclusive(|byte| *byte == b'\n').collect();
-    let text: Vec<&[u8]> = text.as_bytes().split_inclusive(|b| *b == b'\n').collect();
-    let same = |(raw, text): (&&[u8], &&[u8])| bare(raw) == bare(text);
-    if raw.len() != text.len() || !raw.iter().zip(&text).all(same) {
-        return None;
-    }
-    // The user asked git for these endings on disk: lines that come back have them too.
-    let converted = raw.iter().zip(&text).any(|(raw, text)| {
-        raw.ends_with(b"\r\n") && !text.ends_with(b"\r\n") && text.ends_with(b"\n")
-    });
+    let (raw, converted) = pair_lines(raw, text)?;
     let mut result: Vec<Vec<u8>> = Vec::new();
     let mut next = 0;
     for hunk in hunks {
@@ -44,9 +35,37 @@ pub(crate) fn without_lines(
     }
     result.extend(raw.get(next..)?.iter().map(|line| line.to_vec()));
     result.pop_if(|line| line.is_empty());
-    let (_, others) = result.split_last().unwrap_or((const { &Vec::new() }, &[]));
-    let whole = others.iter().all(|line| line.ends_with(b"\n"));
-    whole.then(|| result.concat())
+    is_whole(&result).then(|| result.concat())
+}
+
+/// The lines of `raw`, and whether git reads its CRLF endings as LF ones; `None` when `raw` is more
+/// than `text` with other line endings.
+pub(crate) fn pair_lines<'r>(raw: &'r [u8], text: &str) -> Option<(Vec<&'r [u8]>, bool)> {
+    let raw: Vec<&[u8]> = raw.split_inclusive(|byte| *byte == b'\n').collect();
+    let text: Vec<&[u8]> = text.as_bytes().split_inclusive(|b| *b == b'\n').collect();
+    let same = |(raw, text): (&&[u8], &&[u8])| bare(raw) == bare(text);
+    if raw.len() != text.len() || !raw.iter().zip(&text).all(same) {
+        return None;
+    }
+    // The user asked git for these endings on disk: lines that come back have them too.
+    let converted = raw.iter().zip(&text).any(|(raw, text)| {
+        raw.ends_with(b"\r\n") && !text.ends_with(b"\r\n") && text.ends_with(b"\n")
+    });
+    Some((raw, converted))
+}
+
+/// A line as git reads it, with the ending it has on disk.
+pub(crate) fn on_disk(line: &str, converted: bool) -> Vec<u8> {
+    match line.strip_suffix('\n') {
+        Some(text) if converted && !text.ends_with('\r') => format!("{text}\r\n").into_bytes(),
+        _ => line.as_bytes().to_vec(),
+    }
+}
+
+/// Whether only the last of these lines may lack its newline.
+pub(crate) fn is_whole(lines: &[Vec<u8>]) -> bool {
+    let others = lines.split_last().map_or(&[][..], |(_, others)| others);
+    others.iter().all(|line| line.ends_with(b"\n"))
 }
 
 /// A line without its ending.

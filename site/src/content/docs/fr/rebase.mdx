@@ -79,6 +79,17 @@ copient d’un coup.
 
 **Revert ce commit** ajoute un nouveau commit qui fait l’inverse. C’est la bonne façon pour un commit déjà push.
 
+### Seulement une partie
+
+<New in="1.6" />
+
+Ouvre un fichier du commit. **Revert le hunk** défait un bloc de modifications. Pour quelques lignes, clique dessus, puis
+sur **Revert les lignes**. Le résultat arrive dans **Unstaged**, sans commit : regarde-le, puis commite quand tu veux, ou
+clique sur **Annuler**.
+
+Le fichier a pu changer depuis, ou porter un autre nom : Fluxio retrouve les lignes. Si ces lignes-là ont changé entre
+temps, il le dit et ne touche pas au fichier.
+
 ## Si ça se passe mal
 
 - Sur un conflit, [règle-le](/fluxio/fr/merge/#régler-un-conflit), puis **Continuer**. **Passer ce commit** laisse celui-ci

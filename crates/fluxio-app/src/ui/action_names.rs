@@ -54,6 +54,7 @@ pub(super) fn action_name(action: &GitAction) -> String {
         GitAction::Stage { .. } | GitAction::Patch { reverse: false, .. } => t!("stage.file"),
         GitAction::Unstage { .. } | GitAction::Patch { .. } => t!("unstage.file"),
         GitAction::Discard { .. } | GitAction::DiscardLines { .. } => t!("journal.name.discard"),
+        GitAction::RevertLines { .. } => t!("lines.revert"),
         GitAction::TakeVersion { .. } => t!("journal.name.take_version"),
         GitAction::SaveCopy { .. } => t!("journal.name.save_copy"),
         GitAction::Commit { .. } => t!("commit.button"),

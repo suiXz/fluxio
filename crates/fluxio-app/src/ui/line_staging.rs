@@ -1,9 +1,11 @@
-//! Stages or unstages part of a file, from its diff: a hunk, or the lines the user selects.
+//! Stages, unstages or reverts part of a file, from its diff: a hunk, or the lines the user selects.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use fluxio_core::{ChangeArea, ChangeStatus, DiffLine, DiffSource, LineKind};
+use fluxio_core::{ChangeArea, ChangeStatus, CommitId, DiffLine, DiffSource, LineKind};
 use fluxio_git::actions::GitAction;
+use fluxio_git::discard::DiscardedPart;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, SharedString, TestSupportExt, Window, div,
@@ -17,6 +19,44 @@ use super::theme::skin;
 use super::working::small_button;
 use super::zoomed;
 use crate::i18n::explain_read_error;
+
+/// What can be done with parts of the open diff.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Taking {
+    Stage,
+    Unstage,
+    /// Takes them back from the files, where this commit brought them.
+    Revert(CommitId),
+}
+
+impl Taking {
+    fn hunk_text(&self) -> Cow<'static, str> {
+        match self {
+            Taking::Stage => t!("lines.stage_hunk"),
+            Taking::Unstage => t!("lines.unstage_hunk"),
+            Taking::Revert(_) => t!("lines.revert_hunk"),
+        }
+    }
+
+    fn lines_text(&self) -> Cow<'static, str> {
+        match self {
+            Taking::Stage => t!("lines.stage"),
+            Taking::Unstage => t!("lines.unstage"),
+            Taking::Revert(_) => t!("lines.revert"),
+        }
+    }
+
+    /// Sign and name of the button of one line.
+    fn line_button(&self, kind: LineKind) -> (Sign, Cow<'static, str>) {
+        match self {
+            Taking::Stage => (Sign::Add, t!("lines.stage_line")),
+            Taking::Unstage => (Sign::Remove, t!("lines.unstage_line")),
+            // What happens to the line in the file.
+            Taking::Revert(_) if kind == LineKind::Added => (Sign::Remove, t!("lines.revert_line")),
+            Taking::Revert(_) => (Sign::Add, t!("lines.revert_line")),
+        }
+    }
+}
 
 /// Position of a line: its hunk, then its place in the hunk.
 pub type LinePosition = (usize, usize);
@@ -55,6 +95,19 @@ impl RepoView {
         (!whole_only).then_some(area)
     }
 
+    /// What the lines of the open diff can be taken for, if they can be taken alone.
+    pub(super) fn taking(&self) -> Option<Taking> {
+        if let Some((path, DiffSource::Commit(id))) = self.open_diff_source() {
+            return self
+                .reverts_lines(path, id)
+                .then(|| Taking::Revert(id.clone()));
+        }
+        Some(match self.splittable_area()? {
+            ChangeArea::Unstaged => Taking::Stage,
+            ChangeArea::Staged => Taking::Unstage,
+        })
+    }
+
     pub fn is_line_selected(&self, line: LinePosition) -> bool {
         self.line_selection.lines.contains(&line)
     }
@@ -77,7 +130,7 @@ impl RepoView {
 
     /// Selects a changed line or not; with ⇧, selects every changed line from the last one clicked.
     pub fn select_line(&mut self, line: LinePosition, extend: bool, cx: &mut Context<Self>) {
-        if self.splittable_area().is_none() {
+        if self.taking().is_none() {
             return;
         }
         let Some(doc) = self.diff_document() else {
@@ -119,17 +172,19 @@ impl RepoView {
         cx.notify();
     }
 
-    /// Stages a hunk of the open diff, or unstages it.
+    /// Stages, unstages or reverts a hunk of the open diff.
     pub fn take_hunk(&mut self, hunk: usize, cx: &mut Context<Self>) {
         let doc = self.diff_document();
         if let Some(hunk) = doc.and_then(|doc| doc.diff.hunks.get(hunk)) {
-            self.take_lines(hunk.lines.clone(), cx);
+            self.take_lines(hunk.lines.clone(), DiscardedPart::Hunk, cx);
         }
     }
 
-    /// Stages the selected lines of the open diff, or unstages them.
+    /// Stages, unstages or reverts the selected lines of the open diff.
     pub fn take_selected_lines(&mut self, cx: &mut Context<Self>) {
-        self.take_lines(self.selected_lines(), cx);
+        let lines = self.selected_lines();
+        let part = DiscardedPart::Lines(lines.len());
+        self.take_lines(lines, part, cx);
     }
 
     pub(super) fn selected_lines(&self) -> Vec<DiffLine> {
@@ -141,7 +196,7 @@ impl RepoView {
         lines.collect()
     }
 
-    /// Stages or unstages one line; a selected line takes the whole selection along.
+    /// Takes one line; a selected line takes the whole selection along.
     pub fn take_line(&mut self, position: LinePosition, cx: &mut Context<Self>) {
         if self.is_line_selected(position) {
             self.take_selected_lines(cx);
@@ -151,11 +206,14 @@ impl RepoView {
         let hunks = self.diff_document().map(|doc| &doc.diff.hunks);
         let line = hunks.and_then(|hunks| hunks.get(h)?.lines.get(l));
         if let Some(line) = line.cloned() {
-            self.take_lines(vec![line], cx);
+            self.take_lines(vec![line], DiscardedPart::Lines(1), cx);
         }
     }
 
-    fn take_lines(&mut self, lines: Vec<DiffLine>, cx: &mut Context<Self>) {
+    fn take_lines(&mut self, lines: Vec<DiffLine>, part: DiscardedPart, cx: &mut Context<Self>) {
+        if let Some(Taking::Revert(id)) = self.taking() {
+            return self.revert_lines(id, lines, part, cx);
+        }
         let Some(area) = self.splittable_area() else {
             return;
         };
@@ -197,13 +255,8 @@ pub(super) fn margin_button(
     group: SharedString,
     cx: &Context<RepoView>,
 ) -> Option<AnyElement> {
-    let area = view
-        .splittable_area()
-        .filter(|_| kind != LineKind::Context)?;
-    let (sign, label) = match area {
-        ChangeArea::Unstaged => (Sign::Add, t!("lines.stage_line")),
-        ChangeArea::Staged => (Sign::Remove, t!("lines.unstage_line")),
-    };
+    let taking = view.taking().filter(|_| kind != LineKind::Context)?;
+    let (sign, label) = taking.line_button(kind);
     let theme = cx.theme();
     Some(
         div()
@@ -239,11 +292,8 @@ pub(super) fn hunk_button(
     hunk: usize,
     cx: &Context<RepoView>,
 ) -> Option<AnyElement> {
-    let area = view.splittable_area()?;
-    let text = match area {
-        ChangeArea::Unstaged => t!("lines.stage_hunk"),
-        ChangeArea::Staged => t!("lines.unstage_hunk"),
-    };
+    let taking = view.taking()?;
+    let text = taking.hunk_text();
     let button = small_button(
         ("take-hunk", hunk).into(),
         text.to_string(),
@@ -251,7 +301,7 @@ pub(super) fn hunk_button(
         cx,
         move |view, _, cx| view.take_hunk(hunk, cx),
     );
-    let discard = (area == ChangeArea::Unstaged).then(|| {
+    let discard = (taking == Taking::Stage).then(|| {
         let ask = move |view: &mut RepoView, window: &mut Window, cx: &mut Context<RepoView>| {
             view.ask_discard_hunk(hunk, window, cx)
         };
@@ -288,16 +338,13 @@ fn discard_button(
 
 /// Bar under the diff while lines are selected.
 pub(super) fn selection_bar(view: &RepoView, cx: &Context<RepoView>) -> Option<AnyElement> {
-    let area = view.splittable_area()?;
+    let taking = view.taking()?;
     let count = view.line_selection.lines.len();
     if count == 0 {
         return None;
     }
-    let text = match area {
-        ChangeArea::Unstaged => t!("lines.stage"),
-        ChangeArea::Staged => t!("lines.unstage"),
-    };
-    let discard = (area == ChangeArea::Unstaged).then(|| {
+    let text = taking.lines_text();
+    let discard = (taking == Taking::Stage).then(|| {
         discard_button(
             "discard-lines".into(),
             |view, window, cx| view.ask_discard_selected(window, cx),

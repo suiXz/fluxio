@@ -76,6 +76,17 @@ copied in one go.
 
 **Revert This Commit** adds a new commit that does the opposite. It is the right way for a commit already pushed.
 
+### Only a part of it
+
+<New in="1.6" />
+
+Open a file of the commit. **Revert hunk** takes back one block of changes. For a few lines, click on them, then
+**Revert lines**. What goes back lands in **Unstaged**, without a commit: look at it, then commit it when you like, or
+press **Undo**.
+
+The file may have changed since, or have another name: Fluxio finds the lines again. When those lines themselves were
+changed since, it says so and leaves the file alone.
+
 ## If it goes wrong
 
 - On a conflict, [settle it](/fluxio/merge/#settle-a-conflict), then **Continue**. **Skip This Commit** leaves that one

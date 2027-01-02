@@ -152,7 +152,8 @@ impl Git {
                 self.one_command(action, cancelled)
             }
             GitAction::Discard { changed, new, .. } => self.discard(changed, new, cancelled),
-            GitAction::DiscardLines { path, content, .. } => self.discard_lines(path, content),
+            GitAction::DiscardLines { path, content, .. }
+            | GitAction::RevertLines { path, content, .. } => self.discard_lines(path, content),
             GitAction::RenameStash { stash, name } => self.rename_stash(stash, name),
             GitAction::ExportPatch { what, to } => self.export_patch(what, to, cancelled).map(drop),
             GitAction::ApplyPatch { patch, commits } => {

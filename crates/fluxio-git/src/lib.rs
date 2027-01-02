@@ -47,6 +47,7 @@ mod refs;
 pub mod rehearsal;
 mod rename_stash;
 pub mod reset;
+mod revert_lines;
 pub mod rules;
 mod save_copy;
 pub mod search;
@@ -87,8 +88,8 @@ use fluxio_core::{
     ChangeArea, CommitDetails, CommitId, CommitTexts, ConflictFile, Conflicts, DiffLine,
     DiffSource, FileBlame, FileChange, FileContent, FileDiff, FileRevision, FileVersions, GitFlow,
     GitRef, Head, History, HookSet, MessageTemplate, Operation, ReadError, RebasePlan, ReflogEntry,
-    Remote, RepositoryReader, SparseTree, Submodule, SubmoduleLog, TagInfo, Tracking, TreeEntry,
-    WithoutLines, WorkingChanges, Worktree,
+    Remote, RepositoryReader, RevertedLines, SparseTree, Submodule, SubmoduleLog, TagInfo,
+    Tracking, TreeEntry, WithoutLines, WorkingChanges, Worktree,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -390,5 +391,14 @@ impl RepositoryReader for GixRepository {
         selected: &[DiffLine],
     ) -> Result<Option<WithoutLines>, ReadError> {
         working::without_lines(self.local(), &|| self.terminal(), path, selected)
+    }
+
+    fn revert_lines(
+        &self,
+        id: &CommitId,
+        path: &str,
+        selected: &[DiffLine],
+    ) -> Result<RevertedLines, ReadError> {
+        revert_lines::revert_lines(self.local(), &|| self.terminal(), id, path, selected)
     }
 }

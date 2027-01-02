@@ -28,7 +28,8 @@ pub use commit::{Commit, CommitDetails, CommitId, Signature, SigningKind, Timest
 pub use conflict::{Chunk, ChunkKind, ConflictFile, ConflictShape, Conflicts, SideLabel, ThreeWay};
 pub use diff::{
     BlameOrigin, BlamedLine, ChangeArea, ChangeStatus, DiffLine, FileBlame, FileChange, FileDiff,
-    FileRevision, Gap, Hunk, LfsSizes, LineEnding, LineKind, WithoutLines, WorkingChanges,
+    FileRevision, Gap, Hunk, LfsSizes, LineEnding, LineKind, RevertedLines, WithoutLines,
+    WorkingChanges,
 };
 pub use gitflow::{FlowKind, FlowProgress, FlowStep, GitFlow};
 pub use graph::{Graph, GraphBuilder, GraphRow, Segment, Tips, layout, render_ascii};

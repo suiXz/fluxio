@@ -327,6 +327,11 @@ impl GitAction {
                 content: _,
                 part: _,
             }
+            | GitAction::RevertLines {
+                path: _,
+                content: _,
+                part: _,
+            }
             | GitAction::BringBack { files: _ }
             | GitAction::ResolveWhole {
                 stage: _,

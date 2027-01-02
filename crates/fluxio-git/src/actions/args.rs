@@ -287,6 +287,7 @@ impl GitAction {
             // `save_copy.rs`, `patch.rs`, `patch_apply.rs`, `gitflow.rs`, `finish_flow.rs`.
             GitAction::Discard { .. }
             | GitAction::DiscardLines { .. }
+            | GitAction::RevertLines { .. }
             | GitAction::RenameStash { .. }
             | GitAction::TakeFromStash { .. }
             | GitAction::SaveCopy { .. }

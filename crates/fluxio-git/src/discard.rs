@@ -70,7 +70,9 @@ impl Git {
                 let paths = changed.iter().chain(new);
                 paths.filter(|p| !unkept.contains(p)).cloned().collect()
             }
-            GitAction::DiscardLines { path, .. } => vec![path.clone()],
+            GitAction::DiscardLines { path, .. } | GitAction::RevertLines { path, .. } => {
+                vec![path.clone()]
+            }
             _ => return Ok(Vec::new()),
         };
         let before = self.contents(&paths, true, cancelled)?;

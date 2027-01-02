@@ -245,6 +245,12 @@ pub enum GitAction {
         content: WithoutLines,
         part: DiscardedPart,
     },
+    /// Puts on disk a file without some lines that a commit changed, as long as nobody wrote it since.
+    RevertLines {
+        path: String,
+        content: WithoutLines,
+        part: DiscardedPart,
+    },
     /// Brings back what was discarded, beside what was changed since.
     BringBack {
         files: Vec<Discarded>,
