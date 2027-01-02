@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use fluxio_git::actions::{MergeMode, PullMode};
 use gpui_kit::{App, Global};
 
+use crate::accounts::Account;
 use crate::host::{self, System};
 use crate::keeping::Place;
 use crate::model::column_widths::ColumnWidths;
@@ -78,6 +79,8 @@ pub struct Settings {
     pub transparency: Option<u8>,
     /// What is kept in the vault of the system, never the secrets themselves.
     pub kept_logins: Vec<Place>,
+    /// Where the user is signed in, for pull requests; the vault has the tokens.
+    pub accounts: Vec<Account>,
     /// The last choice for what the user types: kept, or not.
     pub keeps_logins: bool,
     /// Submodules follow the parent after a checkout, a pull, a merge or a rebase.
@@ -169,6 +172,7 @@ impl Default for Settings {
             worktrees_stay_closed: false,
             transparency: None,
             kept_logins: Vec::new(),
+            accounts: Vec::new(),
             keeps_logins: true,
             known_hooks: BTreeMap::new(),
             update_submodules_automatically: false,

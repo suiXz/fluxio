@@ -26,6 +26,7 @@ all = { level = "warn", priority = -1 }
 
 [workspace.dependencies]
 fluxio-core = { path = "crates/fluxio-core" }
+fluxio-forge = { path = "crates/fluxio-forge" }
 fluxio-git = { path = "crates/fluxio-git" }
 fluxio-testkit = { path = "crates/fluxio-testkit" }
 fluxio-terminal = { path = "crates/fluxio-terminal" }

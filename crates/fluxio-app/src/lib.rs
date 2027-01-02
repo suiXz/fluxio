@@ -2,6 +2,7 @@
 
 rust_i18n::i18n!("locales", fallback = "en");
 
+pub mod accounts;
 pub mod app_image;
 pub mod command_line;
 pub mod git_choice;
