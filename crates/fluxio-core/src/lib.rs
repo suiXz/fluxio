@@ -4,6 +4,7 @@ mod address;
 mod commit;
 mod conflict;
 mod diff;
+mod forge;
 mod gitflow;
 pub mod graph;
 mod history;
@@ -30,6 +31,10 @@ pub use diff::{
     BlameOrigin, BlamedLine, ChangeArea, ChangeStatus, DiffLine, FileBlame, FileChange, FileDiff,
     FileRevision, Gap, Hunk, LfsSizes, LineEnding, LineKind, RevertedLines, WithoutLines,
     WorkingChanges,
+};
+pub use forge::{
+    Check, CheckState, Forge, ForgeError, HostedRepo, PullRequest, PullRequests, PullSource,
+    Service,
 };
 pub use gitflow::{FlowKind, FlowProgress, FlowStep, GitFlow};
 pub use graph::{Graph, GraphBuilder, GraphRow, Segment, Tips, layout, render_ascii};

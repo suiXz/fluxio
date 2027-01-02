@@ -35,6 +35,24 @@ Un clic droit sur un commit propose ce qu’on peut en faire. Une entrée imposs
 Garde <kbd>⌘</kbd> (<kbd>Ctrl</kbd> sur Linux et Windows) pour ajouter un commit, ou <kbd>⇧</kbd> pour aller jusqu’à un
 commit en suivant la branche. Un clic droit permet ensuite un cherry-pick, un revert ou un squash, ou d’en comparer deux.
 
+## Voir ce que plusieurs commits changent ensemble
+
+<New in="1.6" />
+
+Sélectionne plusieurs commits : sous leur liste, **Changements cumulés** montre les fichiers qu’ils changent, pris ensemble.
+Clique sur un fichier pour lire son diff. C’est le résultat final : une ligne changée deux fois compte une fois, et un fichier
+ajouté puis retiré n’y est pas.
+
+![Deux commits choisis dans le graphe, et leurs changements cumulés à droite](../../../assets/shots/fr/together.webp)
+
+Les commits n’ont pas besoin de se suivre : ceux que tu n’as pas choisis ne comptent pas. Fluxio fait ce calcul à part, sans
+toucher à tes fichiers ni à tes branches. Il lui faut git 2.40 ou plus récent quand les commits ne se suivent pas.
+
+Un fichier est **mêlé** quand un commit choisi s’appuie sur un autre qui ne l’est pas. Fluxio dit lequel, et
+**Ajouter ce commit** le prend aussi.
+
+![Un fichier mêlé, le commit qui manque et le bouton pour l’ajouter](../../../assets/shots/fr/together-missing.webp)
+
 ## Garder un graphe clair
 
 - Clic droit sur une branche dans le panneau de gauche, puis **Masquer** ou **Afficher seulement celle-ci**. Fluxio s’en
@@ -68,6 +86,7 @@ d’eux.
   ['↑ / ↓', 'Commit précédent ou suivant'],
   ['⇧↑ / ⇧↓', 'Sélectionner un commit de plus ou de moins'],
   ['⌥↑ / ⌥↓', 'Monter ou descendre le commit'],
+  ['⇧← / ⇧→', 'Faire défiler les colonnes quand elles ne tiennent pas'],
   ['⌘J', 'Afficher ou masquer le panneau de gauche'],
   ['⌘Y', 'Ouvrir le reflog'],
   ['⌘= / ⌘− / ⌘0', 'Zoom avant, zoom arrière, taille normale'],

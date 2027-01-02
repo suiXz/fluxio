@@ -8,6 +8,7 @@ pub mod commit_graph;
 mod conflict;
 mod convert;
 pub mod create;
+pub mod cumulative;
 pub mod delete_branches;
 mod diff;
 pub mod discard;

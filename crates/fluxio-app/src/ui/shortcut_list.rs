@@ -148,6 +148,7 @@ fn history() -> Vec<Line> {
             t!("shortcuts.move"),
             at!(list, MoveCommitUp, MoveCommitDown),
         ),
+        (t!("shortcuts.columns"), at!(list, ScrollLeft, ScrollRight)),
         (t!("shortcuts.search"), at!(Some(REPO_VIEW), Search)),
         (
             t!("shortcuts.filter_refs"),

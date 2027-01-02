@@ -18,9 +18,12 @@ use super::picking::{Pick, PickEntry, pick_menu};
 use super::repo_view::RepoView;
 use super::signs::{Sign, sign_button};
 use super::theme::skin;
-use super::{PANEL_PADDING, scrolling, zoomed};
+use super::{PANEL_PADDING, scrolling, together, zoomed};
 use crate::model::selection::Selection;
 use crate::model::snapshot::RepoSnapshot;
+
+/// Commits listed without scrolling: the files below need the room.
+const LISTED: usize = 5;
 
 /// The first entries of the menu are also buttons of the panel.
 const IN_PANEL: usize = 3;
@@ -244,7 +247,7 @@ impl RepoView {
     }
 }
 
-/// How many commits are selected, then their list.
+/// How many commits are selected, their list, what can be done, then what they change together.
 pub(super) fn render(
     view: &RepoView,
     panel: impl ParentElement + IntoElement,
@@ -253,10 +256,9 @@ pub(super) fn render(
     let rows = Rc::new(view.chosen_rows());
     let title: SharedString = t!("selection.title", count = rows.len()).into();
     let muted = cx.theme().muted_foreground;
-    let sizes = Rc::new(vec![
-        size(px(1.), px(skin(cx).file_row * view.zoom()));
-        rows.len()
-    ]);
+    let row_height = px(skin(cx).file_row * view.zoom());
+    let height = row_height * rows.len().min(LISTED) as f32;
+    let sizes = Rc::new(vec![size(px(1.), row_height); rows.len()]);
     let list = v_virtual_list(
         cx.entity(),
         "selection-commits",
@@ -273,13 +275,21 @@ pub(super) fn render(
                 .text_color(muted)
                 .child(title),
         )
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .h(height)
+                .child(scrolling(
+                    "selection-scroll",
+                    list,
+                    &view.chosen_scroll,
+                    px(PANEL_PADDING * view.zoom()),
+                )),
+        )
         .child(actions(view, cx))
-        .child(scrolling(
-            "selection-scroll",
-            list,
-            &view.files_scroll,
-            px(PANEL_PADDING * view.zoom()),
-        ))
+        .child(together::render(view, cx))
         .into_any_element()
 }
 

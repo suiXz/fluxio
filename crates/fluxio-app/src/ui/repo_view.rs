@@ -66,6 +66,7 @@ use super::reflog_panel::ReflogPanel;
 use super::stash_files::StashPicks;
 use super::terminal_panel::{self, TerminalPanel};
 use super::theme::skin;
+use super::together::Together;
 use super::undo::{LastAction, MessageMove, Undone};
 use super::working::Working;
 use super::{
@@ -134,6 +135,7 @@ pub struct RepoView {
     pub(super) resizing: Option<Resizing>,
     /// Width of the commit list at the last frame, at 100 % zoom.
     pub(super) list_width: Option<f32>,
+    pub(super) sideways: super::sideways::Sideways,
     state: LoadState,
     /// Last refresh error while an older snapshot stays on screen.
     refresh_error: Option<String>,
@@ -270,6 +272,9 @@ pub struct RepoView {
     pub(super) blame_scroll: VirtualListScrollHandle,
     pub(super) refs_scroll: VirtualListScrollHandle,
     pub(super) files_scroll: VirtualListScrollHandle,
+    /// Of the commits chosen together, listed above their files.
+    pub(super) chosen_scroll: VirtualListScrollHandle,
+    pub(super) together: Together,
     pub(super) staged_scroll: VirtualListScrollHandle,
     pub(super) history_scroll: VirtualListScrollHandle,
     pub(super) reflog_scroll: VirtualListScrollHandle,
@@ -471,6 +476,7 @@ impl RepoView {
             commit_graph: GraphFile::default(),
             resizing: None,
             list_width: None,
+            sideways: Default::default(),
             diff_layout: settings.diff_layout,
             images: ImageView::new(cx),
             diff_wrap: settings.diff_wrap,
@@ -559,6 +565,8 @@ impl RepoView {
             blame_scroll: VirtualListScrollHandle::new(),
             refs_scroll: VirtualListScrollHandle::new(),
             files_scroll: VirtualListScrollHandle::new(),
+            chosen_scroll: VirtualListScrollHandle::new(),
+            together: Together::default(),
             staged_scroll: VirtualListScrollHandle::new(),
             history_scroll: VirtualListScrollHandle::new(),
             reflog_scroll: VirtualListScrollHandle::new(),
@@ -866,10 +874,11 @@ impl RepoView {
         }
     }
 
-    /// The versions that the files listed for a commit, or a comparison, are between.
+    /// The versions that the files listed for some commits, or a comparison, are between.
     pub(super) fn listed_source(&self) -> Option<DiffSource> {
         Some(match &self.comparison {
             Some(comparison) => comparison.source()?,
+            None if self.has_several() => self.together.source()?,
             None => DiffSource::Commit(self.selected_commit_id()?),
         })
     }
@@ -1724,10 +1733,11 @@ impl RepoView {
         self.comparison.as_ref()
     }
 
-    /// Files listed in the side panel: the comparison's, else the selected commit's.
+    /// Files listed in the side panel: the comparison's, else the selected commits'.
     pub fn listed_changes(&self) -> Option<&[FileChange]> {
         match &self.comparison {
             Some(comparison) => comparison.changes.as_deref(),
+            None if self.has_several() => self.together.changes(),
             None => self.detail.as_ref().map(|d| d.changes.as_slice()),
         }
     }
@@ -1969,6 +1979,7 @@ impl Render for RepoView {
         self.follow_skin(cx);
         self.read_files(cx);
         self.follow_commit_files(window, cx);
+        self.follow_together(cx);
         self.sync_form(window, cx);
         sync_placeholder(&self.refs_filter, "refs.filter_placeholder", window, cx);
         self.rebuild_diff(cx);
@@ -2030,6 +2041,8 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_extend_up))
                     .on_action(cx.listener(Self::on_move_up))
                     .on_action(cx.listener(Self::on_move_down))
+                    .on_action(cx.listener(Self::on_scroll_left))
+                    .on_action(cx.listener(Self::on_scroll_right))
                     // Its label may leave without a word: the pointer never moved.
                     .on_scroll(cx.listener(|view, _, _, cx| view.stop_hover(cx)))
                     .child(commit_list::render(self, window, cx));

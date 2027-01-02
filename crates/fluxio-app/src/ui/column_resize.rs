@@ -93,9 +93,10 @@ pub(super) fn handle(
 /// Notes the width of the list, for the columns to fit in it from the next frame.
 pub(super) fn measure(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement + use<> {
     let (known, zoom) = (view.list_width, view.zoom());
-    let entity = cx.entity().downgrade();
+    let (entity, sideways) = (cx.entity().downgrade(), view.sideways.clone());
     let layer = canvas(
         move |bounds, _, cx| {
+            sideways.see(bounds);
             let width = Some(bounds.size.width / px(zoom));
             if width == known {
                 return;
@@ -168,6 +169,8 @@ fn drag_to(view: &mut RepoView, resizing: Resizing, x: Pixels, cx: &mut Context<
     };
     let list_width = view.list_width.unwrap_or(f32::INFINITY);
     let (min, max) = width_range(view, resizing.column, list_width, cx);
+    // In a list too narrow for its columns, a drag never shrinks the one it widens.
+    let max = max.max(resizing.from_width);
     let width = (resizing.from_width + moved).min(max).max(min).round();
     view.set_column_width(resizing.column, Some(width), cx);
 }

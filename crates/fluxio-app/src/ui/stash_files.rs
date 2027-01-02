@@ -23,7 +23,7 @@ pub(super) struct StashPicks {
 impl RepoView {
     /// The stash whose files are listed.
     pub(super) fn listed_stash(&self) -> Option<&CommitId> {
-        if self.comparison().is_some() {
+        if self.comparison().is_some() || self.has_several() {
             return None;
         }
         let shown = &self.detail()?.commit.id;

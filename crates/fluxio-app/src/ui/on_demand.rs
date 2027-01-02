@@ -96,6 +96,7 @@ impl RepoView {
         if compared.into_iter().any(|change| change.is_missing) {
             self.load_comparison(cx);
         }
+        self.together.count_again();
         if self.working.has_missing() {
             self.read_files_now(cx);
         }
