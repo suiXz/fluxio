@@ -180,12 +180,13 @@ impl Git {
                 upstream,
                 mode,
                 stash,
+                accepted,
                 ..
             } => {
                 let mut fetch = self.pruning_command();
                 fetch.args(action.args());
                 self.noting_gone(|| self.launch(&mut fetch, None, cancelled))?;
-                self.bring(branch, upstream, *mode, *stash)
+                self.bring(branch, upstream, *mode, *stash, *accepted)
             }
             GitAction::Fetch { .. } => {
                 let mut fetch = self.pruning_command();

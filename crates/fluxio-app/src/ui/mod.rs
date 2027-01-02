@@ -69,6 +69,7 @@ mod lfs_prompts;
 pub mod line_staging;
 pub mod logo;
 mod marks;
+mod merges_prompt;
 mod movable;
 pub mod notifications;
 mod on_demand;

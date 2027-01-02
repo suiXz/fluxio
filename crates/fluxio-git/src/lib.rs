@@ -28,6 +28,7 @@ pub mod journal;
 pub mod large_files;
 mod lfs;
 pub mod lfs_track;
+pub mod local_merges;
 pub mod message_template;
 mod now;
 pub mod on_demand;

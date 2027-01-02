@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 
 use fluxio_core::{Head, RefKind};
 use fluxio_git::actions::{GitAction, PullMode};
+use fluxio_git::local_merges::Accepted;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
@@ -59,20 +60,32 @@ impl RepoView {
     /// Makes `mode` the choice of the Pull button, and pulls.
     pub fn choose_pull_mode(&mut self, mode: PullMode, cx: &mut Context<Self>) {
         self.keep_pull_mode(mode, cx);
+        self.keep_flat_pulls(false, cx);
         self.pull(cx);
     }
 
     /// Pulls once with `mode`, whatever the button does.
     pub fn pull_by(&mut self, mode: PullMode, cx: &mut Context<Self>) {
-        self.pull_with(mode, false, cx);
+        let accepted = Accepted {
+            flat: self.flat_pulls,
+            edits: false,
+        };
+        self.pull_with(mode, accepted, false, cx);
     }
 
-    /// Rebases on the followed branch with the changed files put aside, then brought back.
+    /// Does the last pull again with the changed files put aside, then brought back.
     pub fn pull_stashed(&mut self, cx: &mut Context<Self>) {
-        self.pull_with(PullMode::Rebase, true, cx);
+        let (mode, accepted) = self.last_pull;
+        self.pull_with(mode, accepted, true, cx);
     }
 
-    fn pull_with(&mut self, mode: PullMode, stash: bool, cx: &mut Context<Self>) {
+    fn pull_with(
+        &mut self,
+        mode: PullMode,
+        accepted: Accepted,
+        stash: bool,
+        cx: &mut Context<Self>,
+    ) {
         let Some(state) = self.head_state() else {
             return;
         };
@@ -88,6 +101,7 @@ impl RepoView {
             upstream: upstream.full_name.clone(),
             mode,
             stash,
+            accepted,
         };
         self.run_action(action, cx);
     }

@@ -607,7 +607,31 @@ impl RepoView {
             1 => (t!("pull.done"), t!("pull.added.one", count = added)),
             _ => (t!("pull.done"), t!("pull.added.other", count = added)),
         };
-        self.announce(title.into_owned(), text.into_owned(), cx);
+        let mut text = text.into_owned();
+        if added > 0
+            && let Some(merges) = self.merges_message(before)
+        {
+            text = format!("{text} {merges}");
+        }
+        self.announce(title.into_owned(), text, cx);
+    }
+
+    /// What became of the local merges in the pull that has just ended.
+    fn merges_message(&self, before: &RepoSnapshot) -> Option<String> {
+        let message = match self.last_pull.0 {
+            PullMode::Merge | PullMode::FastForward => return None,
+            PullMode::RebaseMerges => match self.snapshot()?.own_merges() {
+                0 => return None,
+                1 => t!("pull.kept.one"),
+                count => t!("pull.kept.other", count = count),
+            },
+            PullMode::Rebase => match before.own_merges() {
+                0 => return None,
+                1 => t!("pull.flat.one"),
+                _ => t!("pull.flat.other"),
+            },
+        };
+        Some(message.into_owned())
     }
 
     /// Says what a fetch changed since `before`.
@@ -1303,14 +1327,22 @@ fn failure_body(
         }
         type Act = fn(&mut RepoView, &mut Window, &mut Context<RepoView>);
         let offers: &[(&'static str, &str, Act)] = match problem {
-            GitProblem::Diverged => &[
-                ("notification-merge", "pull.merge_now", |view, _, cx| {
-                    view.pull_by(PullMode::Merge, cx)
-                }),
-                ("notification-rebase", "pull.rebase_now", |view, _, cx| {
-                    view.pull_by(PullMode::Rebase, cx)
-                }),
-            ],
+            GitProblem::Diverged { has_merges } => {
+                let all: &[(&'static str, &str, Act)] = &[
+                    ("notification-merge", "pull.merge_now", |view, _, cx| {
+                        view.pull_by(PullMode::Merge, cx)
+                    }),
+                    ("notification-rebase", "pull.rebase_now", |view, _, cx| {
+                        view.pull_by(PullMode::Rebase, cx)
+                    }),
+                    (
+                        "notification-keep-merges",
+                        "pull.keep_now",
+                        |view, _, cx| view.pull_by(PullMode::RebaseMerges, cx),
+                    ),
+                ];
+                &all[..if *has_merges { 3 } else { 2 }]
+            }
             GitProblem::LocalChanges => &[(
                 "notification-stash-pull",
                 "pull.stash_and_rebase",

@@ -230,7 +230,7 @@ impl Git {
 }
 
 /// Runs a command that may not get anything from a server.
-fn ask(command: &mut Command) -> Result<Output, Untold> {
+pub(crate) fn ask(command: &mut Command) -> Result<Output, Untold> {
     // Git knows the first since its version 2.45, and the second in all of them.
     command
         .env("GIT_NO_LAZY_FETCH", "1")
@@ -238,7 +238,7 @@ fn ask(command: &mut Command) -> Result<Output, Untold> {
     command.output().map_err(|_| Untold::Unreadable)
 }
 
-fn told(command: &mut Command) -> Result<Output, Untold> {
+pub(crate) fn told(command: &mut Command) -> Result<Output, Untold> {
     let output = ask(command)?;
     let answered = output.status.success();
     answered.then_some(output).ok_or(Untold::Unreadable)

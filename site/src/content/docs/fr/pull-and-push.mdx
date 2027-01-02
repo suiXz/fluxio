@@ -17,8 +17,27 @@ sont à côté de chaque branche, dans le panneau de gauche.
 - **Pull (merge si besoin)** fait un commit de merge quand les deux côtés ont avancé.
 - **Pull (fast-forward seulement)** ne change rien quand les deux côtés ont avancé.
 - **Pull (rebase)** met tes commits après ceux que tu reçois.
+- **Pull (rebase, merges gardés)** fait pareil, et garde les merges que tu n’as pas encore envoyés.
 
 **Fetch de tous les remotes**, dans le même menu, regarde seulement ce qui est nouveau.
+
+### Garder tes merges dans un rebase
+
+<New in="1.6" />
+
+Tu as fait le merge d’une branche sans l’envoyer, puis tu fais un pull en rebase. Fluxio demande ce que devient le
+merge :
+
+![La question, avec le graphe que donne chaque réponse](../../../assets/shots/fr/pull-merges.webp)
+
+- **Garder le merge** : la branche reste visible dans le graphe, et un seul revert suffit pour la retirer.
+- **Mettre à plat** : tous les commits se suivent, et le merge n’est plus là.
+
+Coche **Toujours faire ainsi dans ce dépôt** pour ne plus avoir la question. Pour la retrouver, choisis **Pull (rebase)**
+dans le menu. Rien n’est demandé pour les merges faits par un pull : ils disent seulement que tu as fait un pull.
+
+Si tu as changé quelque chose à la main dans un merge, git le perd en faisant le rebase, sans le dire. Fluxio te prévient
+avant et montre ce qui partirait. Un pull avec merge garde tout. [Doc de git](https://git-scm.com/docs/git-rebase#_rebasing_merges)
 
 ### Les branches supprimées sur le serveur
 

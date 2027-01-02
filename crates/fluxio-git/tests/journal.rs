@@ -8,6 +8,7 @@ use std::time::Duration;
 use common::{git, make_demo};
 use fluxio_git::actions::{Git, GitAction, PullMode};
 use fluxio_git::journal::{CommandEnd, Journal, RanCommand};
+use fluxio_git::local_merges::Accepted;
 use fluxio_git::programs::TerminalEnv;
 
 struct Fixture {
@@ -90,6 +91,7 @@ fn an_action_gives_each_of_its_commands_in_order_and_no_reading() {
         upstream: "refs/remotes/origin/main".into(),
         mode: PullMode::FastForward,
         stash: false,
+        accepted: Accepted::default(),
     };
     fixture.git.run(&pull).unwrap();
     let ran = fixture.ran();

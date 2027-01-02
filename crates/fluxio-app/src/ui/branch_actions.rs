@@ -36,6 +36,7 @@ use super::gitflow::{FlowPrompt, StartPrompt, flow_card, start_card};
 use super::hook_cards::{self, HookOutput, late_title, refusal_title, stopped_message};
 use super::lfs_prompts::{PatternsPrompt, TrackPrompt, patterns_card, track_card};
 use super::marks::Mark;
+use super::merges_prompt::{MergesPrompt, merges_card};
 use super::movable::{handle, movable};
 use super::notifications::{Again, Failure};
 use super::open_branch::{Twins, twins_buttons, twins_text};
@@ -86,6 +87,7 @@ pub enum Prompt {
     Submodule(SubmodulePrompt),
     Remote(RemotePrompt),
     Reset(ResetPrompt),
+    Merges(MergesPrompt),
     Destination(DestinationPrompt),
     PushTo(PushToPrompt),
     Upstream(UpstreamPrompt),
@@ -609,6 +611,8 @@ impl RepoView {
             Prompt::RemoveWorktree(prompt) => prompt.actions().into_iter().next(),
             // Answered by a click on one of them.
             Prompt::Destination(_) => None,
+            // Its answer is also kept for the next pulls.
+            Prompt::Merges(_) => None,
             // They change a file of the repository, without git.
             Prompt::Track(_)
             | Prompt::Patterns(_)
@@ -738,6 +742,7 @@ impl RepoView {
             || self.save_patch(cx)
             || self.confirm_patch(cx)
             || self.confirm_same_folders(cx)
+            || self.confirm_merges(cx)
         {
             return;
         }
@@ -874,6 +879,9 @@ impl RepoView {
                 action,
                 GitAction::Rebase { .. } | GitAction::RebaseInteractive { .. }
             );
+            if let GitAction::Pull { mode, accepted, .. } = &action {
+                self.last_pull = (*mode, *accepted);
+            }
             if rebases || matches!(action, GitAction::Pull { .. }) {
                 self.last_rebase = rebases.then(|| action.clone());
             }
@@ -990,6 +998,11 @@ impl RepoView {
                 let end = match &result {
                     Ok(_) => ActionEnd::Done,
                     Err(Some(failure)) if is_stopped(failure) => ActionEnd::Stopped,
+                    Err(Some(failure))
+                        if matches!(failure.problem, Some(GitProblem::MergesAtStake(_))) =>
+                    {
+                        ActionEnd::Stopped
+                    }
                     Err(_) => ActionEnd::Failed,
                 };
                 let journal = view.note_commands(action_name(&asked), end, false, journal.take());
@@ -1136,6 +1149,7 @@ impl RepoView {
                     Err(mut failure) => {
                         if view.ask_to_replace(&asked, failure.as_ref())
                             || view.ask_to_stash_first(&asked, failure.as_ref())
+                            || view.ask_about_merges(&asked, failure.as_ref())
                         {
                             cx.notify();
                             return;
@@ -1389,6 +1403,7 @@ pub(super) fn render_prompt(
         prompt,
         Prompt::Confirm(_)
             | Prompt::Reset(_)
+            | Prompt::Merges(_)
             | Prompt::Destination(_)
             | Prompt::Track(_)
             | Prompt::Export(_)
@@ -1408,9 +1423,11 @@ pub(super) fn render_prompt(
         Prompt::Confirm(confirm) if confirm.other.is_some() => WIDE_CARD,
         Prompt::Name(prompt) if prompt.landing().is_some_and(Landing::has_branches) => WIDEST_CARD,
         Prompt::Name(prompt) if prompt.twins().is_some() || prompt.landing().is_some() => WIDE_CARD,
-        Prompt::Discarded(_) | Prompt::HookOutput(_) | Prompt::Finish(_) | Prompt::Unsaved(_) => {
-            WIDE_CARD
-        }
+        Prompt::Discarded(_)
+        | Prompt::HookOutput(_)
+        | Prompt::Finish(_)
+        | Prompt::Unsaved(_)
+        | Prompt::Merges(_) => WIDE_CARD,
         _ => CARD_WIDTH,
     };
     let theme = cx.theme();
@@ -1467,6 +1484,7 @@ pub(super) fn render_prompt(
         Prompt::Submodule(prompt) => submodule_card(view, prompt, card, cx).into_any_element(),
         Prompt::Remote(prompt) => remote_card(view, prompt, card, cx).into_any_element(),
         Prompt::Reset(prompt) => reset_card(view, prompt, card, cx).into_any_element(),
+        Prompt::Merges(prompt) => merges_card(view, prompt, card, cx),
         Prompt::Destination(prompt) => destination_card(view, prompt, card, cx).into_any_element(),
         Prompt::PushTo(prompt) => push_to_card(view, prompt, card, cx).into_any_element(),
         Prompt::Upstream(prompt) => upstream_card(view, prompt, card, cx).into_any_element(),

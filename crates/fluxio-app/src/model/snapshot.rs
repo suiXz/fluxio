@@ -558,6 +558,28 @@ impl RepoSnapshot {
         })
     }
 
+    /// Merges of the current branch that the one it follows does not have, and that brought other
+    /// commits than those of that one.
+    pub fn own_merges(&self) -> usize {
+        let upstream = self.head_state().and_then(|s| s.tracking.upstream.as_ref());
+        let upstream = upstream
+            .and_then(|upstream| self.refs.iter().find(|r| r.full_name == upstream.full_name))
+            .and_then(|upstream| self.place(&upstream.target));
+        let head = self.head.target().and_then(|id| self.place(id));
+        let (Some(head), Some(upstream)) = (head, upstream) else {
+            return 0;
+        };
+        let history = self.all_commits().history();
+        let own: HashSet<usize> = own_rows(history, &[head], &[upstream])
+            .into_iter()
+            .collect();
+        let brings_own = |row: &&usize| {
+            let mut others = history.parents(**row).iter().skip(1);
+            others.any(|parent| own.contains(&(*parent as usize)))
+        };
+        own.iter().filter(brings_own).count()
+    }
+
     /// Commits that only these branches keep, by full name, newest first: a stash does not count.
     pub fn only_on(&self, branches: &[&str]) -> Picked<'_> {
         let is_it = |r: &&GitRef| branches.contains(&r.full_name.as_str());

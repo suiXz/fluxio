@@ -60,6 +60,8 @@ pub struct Settings {
     pub drafts: BTreeMap<PathBuf, Draft>,
     /// How each repository pulls, as given by `PullMode::code`, when it is not the default.
     pub pull_modes: BTreeMap<PathBuf, String>,
+    /// Repositories where a pull by rebase takes the local merges apart without asking.
+    pub flat_pulls: BTreeSet<PathBuf>,
     /// How each repository merges from the graph, as given by `MergeMode::code`, when not the default.
     pub merge_modes: BTreeMap<PathBuf, String>,
     /// In each repository, the branches pushed to one of another name, such as "origin/main".
@@ -158,6 +160,7 @@ impl Default for Settings {
             hidden_refs: BTreeMap::new(),
             drafts: BTreeMap::new(),
             pull_modes: BTreeMap::new(),
+            flat_pulls: BTreeSet::new(),
             merge_modes: BTreeMap::new(),
             push_destinations: BTreeMap::new(),
             pinned_branches: BTreeMap::new(),
@@ -402,6 +405,7 @@ impl Settings {
         self.hidden_refs.remove(repo);
         self.drafts.remove(repo);
         self.pull_modes.remove(repo);
+        self.flat_pulls.remove(repo);
         self.merge_modes.remove(repo);
         self.push_destinations.remove(repo);
         self.pinned_branches.remove(repo);
@@ -477,6 +481,18 @@ impl Settings {
             self.pull_modes
                 .insert(repo.to_path_buf(), mode.code().to_owned());
         }
+    }
+
+    /// Whether a pull by rebase takes the local merges of `repo` apart without asking.
+    pub fn pulls_flat(&self, repo: &Path) -> bool {
+        self.flat_pulls.contains(repo)
+    }
+
+    pub fn set_pulls_flat(&mut self, repo: &Path, flat: bool) {
+        match flat {
+            true => self.flat_pulls.insert(repo.to_path_buf()),
+            false => self.flat_pulls.remove(repo),
+        };
     }
 
     /// An unknown value merges as at first.

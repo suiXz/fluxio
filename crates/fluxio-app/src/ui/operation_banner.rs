@@ -153,6 +153,8 @@ pub(super) fn can_skip(operation: &Operation, conflicts: usize) -> bool {
         (_, OperationKind::Flow) => is_at_push(operation) && operation.stopped.is_some(),
         (Some(Stop::Edit(_)), _) if conflicts == 0 => false,
         (Some(Stop::Between | Stop::Blocked(_)), _) => false,
+        // Git would drop every commit that the merge brings.
+        (_, OperationKind::Rebase) if operation.commit.is_some() => false,
         (_, OperationKind::Rebase | OperationKind::CherryPick | OperationKind::Patch) => true,
         (_, OperationKind::Revert) => operation.series.is_some(),
         (_, OperationKind::Merge | OperationKind::Squash) => false,
@@ -182,9 +184,17 @@ impl RepoView {
     }
 }
 
+/// The merge that a rebase is making again.
+fn merge_title(view: &RepoView, operation: &Operation) -> Option<String> {
+    let id = operation.commit.as_ref();
+    let id = id.filter(|_| operation.kind == OperationKind::Rebase)?;
+    let title = view.commit_title(id)?;
+    Some(t!("operation.rebase.merge", title = title).into_owned())
+}
+
 /// Where the operation is, then what is left to do.
 fn summary(view: &RepoView, operation: &Operation, conflicts: usize, empty: bool) -> String {
-    let what = operation_title(operation);
+    let what = merge_title(view, operation).unwrap_or_else(|| operation_title(operation));
     let state = match conflicts {
         _ if empty => t!("operation.empty"),
         _ if view.is_empty_patch(operation, conflicts) => t!("operation.patch.nothing"),

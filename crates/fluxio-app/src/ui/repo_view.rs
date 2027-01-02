@@ -22,6 +22,7 @@ use fluxio_git::actions::{GitAction, GitProblem, MergeMode, PullMode};
 use fluxio_git::hook_run::{FailedHook, RunningHook};
 use fluxio_git::identity::UserConfig;
 use fluxio_git::large_files::LargeFile;
+use fluxio_git::local_merges::Accepted;
 use fluxio_git::signature::Checked;
 use fluxio_git::{RepoChange, RepositoryWatcher};
 use futures::StreamExt;
@@ -197,12 +198,16 @@ pub struct RepoView {
     pub(super) commit_push: Option<CommitPush>,
     /// What the Pull button does in this repository.
     pub(super) pull_mode: PullMode,
+    /// A pull by rebase takes the local merges apart without asking.
+    pub(super) flat_pulls: bool,
     /// How a merge started from the graph joins, in this repository.
     pub(super) merge_mode: MergeMode,
     /// The last merge asked for, offered again with a merge commit when it cannot move forward.
     pub(super) last_merge: Option<GitAction>,
     /// The last rebase asked for, offered again with the changed files put aside.
     pub(super) last_rebase: Option<GitAction>,
+    /// How the last pull was asked.
+    pub(super) last_pull: (PullMode, Accepted),
     /// Set while a rebase rewrites commits already pushed, to offer a force push at its end.
     pub(super) offer_force_push: bool,
     /// The last action started here, while it can be undone.
@@ -443,6 +448,7 @@ impl RepoView {
         let settings = Settings::load(settings_dir);
         let form = CommitForm::new(settings.drafts.get(&path).cloned(), window, cx);
         let pull_mode = settings.pull_mode(&path);
+        let flat_pulls = settings.pulls_flat(&path);
         let merge_mode = settings.merge_mode(&path);
         let mut view = Self {
             reader,
@@ -508,9 +514,11 @@ impl RepoView {
             news: None,
             commit_push: None,
             pull_mode,
+            flat_pulls,
             merge_mode,
             last_merge: None,
             last_rebase: None,
+            last_pull: Default::default(),
             offer_force_push: false,
             last_action: None,
             undoing: None,
@@ -1515,6 +1523,14 @@ impl RepoView {
     pub(super) fn keep_pull_mode(&mut self, mode: PullMode, cx: &mut App) {
         self.change_settings(|settings| settings.set_pull_mode(&self.path, mode), cx);
         self.pull_mode = mode;
+    }
+
+    /// Lets a pull by rebase take the local merges apart here without asking, or not.
+    pub(super) fn keep_flat_pulls(&mut self, flat: bool, cx: &mut App) {
+        if self.flat_pulls != flat {
+            self.change_settings(|settings| settings.set_pulls_flat(&self.path, flat), cx);
+            self.flat_pulls = flat;
+        }
     }
 
     /// Makes `mode` the one the merge window starts with here.

@@ -340,6 +340,7 @@ pub(super) fn pull_mode_name(mode: PullMode, language: &str) -> String {
         PullMode::Merge => t!("pull.mode.merge", locale = language),
         PullMode::FastForward => t!("pull.mode.ff", locale = language),
         PullMode::Rebase => t!("pull.mode.rebase", locale = language),
+        PullMode::RebaseMerges => t!("pull.mode.rebase_merges", locale = language),
     }
     .into_owned()
 }

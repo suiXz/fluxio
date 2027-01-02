@@ -10,6 +10,7 @@ use fluxio_core::{CommitId, RepositoryReader};
 use fluxio_git::GixRepository;
 use fluxio_git::actions::{Git, GitAction, GitProblem, PullMode};
 use fluxio_git::journal::{GoneBranch, Journal};
+use fluxio_git::local_merges::Accepted;
 use fluxio_git::programs::TerminalEnv;
 
 const FETCH: GitAction = GitAction::Fetch { remote: None };
@@ -113,6 +114,7 @@ fn a_quiet_fetch_and_a_pull_do_it_too() {
         upstream: "refs/remotes/origin/leaving".into(),
         mode: PullMode::Merge,
         stash: false,
+        accepted: Accepted::default(),
     };
     let failure = f.git.run(&pull).unwrap_err();
     assert_eq!(failure.problem, Some(GitProblem::UpstreamGone));

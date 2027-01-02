@@ -72,6 +72,8 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
 ## Servers
 
 - Fetch from one remote or all of them. Pull by merge, fast-forward only or rebase, chosen for each repository.
+  A rebase asks before it undoes a merge that you have not pushed, and can keep it. It also says when a change made by hand
+  in a merge would be lost.
 - Push any branch, and choose where it goes. A force push uses a lease and first lists the commits the server
   would lose.
 - Add, rename, change or remove a remote. Delete a branch on its remote, with *Undo*.
