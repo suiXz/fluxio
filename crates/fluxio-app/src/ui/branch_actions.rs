@@ -26,6 +26,7 @@ use super::ask_card::{self, AskCard, Asks, asker, reason};
 use super::auto_fetch;
 use super::branch_picks::{self, DeletePrompt};
 use super::commit_form::CommitPush;
+use super::commit_graph;
 use super::discarding::{self, DiscardedPrompt};
 use super::file_editor::{Then, UnsavedPrompt, unsaved_card};
 use super::file_picks::StashFiles;
@@ -106,6 +107,8 @@ pub enum Prompt {
     Running(RunningPrompt),
     /// The automatic fetch does not start any more, and why.
     FetchPaused,
+    /// The commit-graph of the repository, and what can be done with it.
+    CommitGraph,
 }
 
 /// Asks before something that is hard to undo.
@@ -618,6 +621,8 @@ impl RepoView {
             Prompt::Discarded(_) | Prompt::HookOutput(_) => None,
             // It stops a command, not git.
             Prompt::Running(_) => None,
+            // Its buttons do not wait for the other actions.
+            Prompt::CommitGraph => None,
             Prompt::FetchPaused => Some(GitAction::Fetch { remote: None }),
             Prompt::PushTo(prompt) => self.prompted_push(prompt, cx),
             Prompt::Upstream(prompt) => self.prompted_upstream(prompt),
@@ -1394,6 +1399,7 @@ pub(super) fn render_prompt(
             | Prompt::Unsaved(_)
             | Prompt::Running(_)
             | Prompt::FetchPaused
+            | Prompt::CommitGraph
     ) || matches!(prompt, Prompt::Finish(prompt) if !prompt.is_typed());
     if needs_keyboard && !view.is_asking() && !view.prompt_focus.is_focused(window) {
         view.prompt_focus.focus(window, cx);
@@ -1487,6 +1493,7 @@ pub(super) fn render_prompt(
         Prompt::Unsaved(prompt) => unsaved_card(prompt, card, cx).into_any_element(),
         Prompt::Running(_) => running_card(card, cx).into_any_element(),
         Prompt::FetchPaused => auto_fetch::paused_card(view, card, cx),
+        Prompt::CommitGraph => commit_graph::card(view, card, cx),
         Prompt::HookOutput(output) => hook_cards::output_card(output, card, cx),
         Prompt::Patterns(prompt) => patterns_card(view, prompt, card, cx).into_any_element(),
         Prompt::Confirm(confirm) => card

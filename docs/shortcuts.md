@@ -19,7 +19,7 @@ Ctrl+P there, and Fluxio shows its shortcuts that way.
 | ⌘F | Search the history (Enter: search now, then next match; ↓ / ↑: next, previous) |
 | ⌘⌥F | Filter branches and tags |
 | ⌘J | Show or hide the branch panel |
-| ⌘Y | Reflog |
+| ⌘Y | Git reflog |
 | ⌃` | Open the terminal, go to it, close it |
 | ⌘O | Open a repository in a tab |
 | ⇧⌘O | Clone a repository |

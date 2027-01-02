@@ -1,5 +1,5 @@
 ---
-title: GitFlow
+title: Git flow
 description: Démarrer et finir des features, des releases et des hotfix, étape par étape.
 ---
 
@@ -7,12 +7,13 @@ import New from '../../../components/New.astro';
 
 <New in="1.0" />
 
-GitFlow est une façon de nommer et de merger les branches : `main` pour ce qui est publié, `develop` pour la suite, et une
-branche pour chaque feature, release ou hotfix. Tu n’en as pas besoin pour utiliser Fluxio.
+Git flow est une façon de nommer et de merger les branches : `main` pour ce qui est publié, `develop` pour la suite, et une
+branche pour chaque feature, release ou hotfix. Ce n’est pas une commande de git, mais une
+méthode : tu n’en as pas besoin pour utiliser Fluxio.
 
 ## Le préparer
 
-Choisis **Dépôt › Préparer GitFlow…** (☰ sous Linux et Windows), puis le nom de tes branches. Ils vont dans les réglages du
+Choisis **Dépôt › Git flow…** (☰ sous Linux et Windows), puis le nom de tes branches. Ils vont dans les réglages du
 dépôt, où l’outil `git-flow` les lit aussi.
 
 ## Démarrer une branche
@@ -35,7 +36,7 @@ dépôt, où l’outil `git-flow` les lit aussi.
 - Une release ou un hotfix est mergé dans `main`, reçoit son tag, puis rejoint `develop`.
 
 La branche est ensuite supprimée, sauf si tu coches **Garder la branche**. Tu peux aussi réunir une feature en un seul
-commit, et pousser à la fin.
+commit, et faire le push à la fin.
 
 S’il y a un conflit, [règle-le](/fluxio/fr/merge/#régler-un-conflit), puis **Continuer** reprend à cette étape. **Abort**
 remet tout comme avant.
