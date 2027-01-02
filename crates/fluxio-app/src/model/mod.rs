@@ -19,6 +19,7 @@ pub mod merge_result;
 pub mod message_form;
 pub mod palette_search;
 pub mod panel_widths;
+pub mod pull_list;
 pub mod ref_tree;
 pub mod reflog_list;
 pub mod search;

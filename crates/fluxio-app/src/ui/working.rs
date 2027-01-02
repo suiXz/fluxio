@@ -122,6 +122,7 @@ impl RepoView {
     pub(super) fn open_working_panel(&mut self, cx: &mut Context<Self>) {
         self.working.selected = true;
         self.selected = None;
+        self.pulls.leave();
         self.comparison = None;
         self.history = None;
         cx.notify();
@@ -227,6 +228,7 @@ impl RepoView {
         if !self.snapshot().is_some_and(|s| s.has_working()) {
             return;
         }
+        self.pulls.leave();
         if !self.working.selected {
             self.working.selected = true;
             self.selected = None;

@@ -29,11 +29,11 @@ use super::repo_view::RepoView;
 use super::shell;
 use super::signs::Sign;
 use super::theme::{lane_hsla, selection, skin};
-use super::{gitflow_rows, roomy, scrolling, toolbar, zoomed};
+use super::{forge, gitflow_rows, roomy, scrolling, toolbar, zoomed};
 use crate::i18n::edit_menu;
 use crate::model::format::{remote_summary, tag_summary};
 use crate::model::ref_tree::{
-    FolderRow, PanelRow, SectionKind, remote_of_folder, section_label,
+    FolderRow, PanelRow, PullNote, SectionKind, remote_of_folder, section_label,
     section_title as section_name, worktree_label,
 };
 use crate::open_with::{reveal, reveal_entry};
@@ -62,6 +62,7 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
         sizes,
         move |view, range, _, cx| {
             let rows = view.cached_refs_rows();
+            view.ask_shown_checks(&rows, range.clone(), cx);
             let hidden: HashSet<String> = view
                 .snapshot()
                 .map(|s| s.hidden_names().clone())
@@ -88,8 +89,14 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
             range
                 .map(|i| {
                     let (row, lane) = (&rows[i], lane_color(view, &rows[i], cx));
+                    let pull = match row {
+                        PanelRow::Pull(number) => forge::pull_row(view, *number, cx),
+                        PanelRow::PullNote(note) => Some(forge::note_row(view, *note, cx)),
+                        _ => None,
+                    };
                     let shown = match remote_of(&remotes, row) {
                         Some(remote) => remote_row(remote, row, cx),
+                        None if pull.is_some() => div().children(pull).into_any_element(),
                         None => render_row(
                             row,
                             lane,
@@ -101,7 +108,9 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                         ),
                     };
                     match row {
-                        PanelRow::Section { .. } => under_line(shown, has_line(i, row), cx),
+                        PanelRow::Section { .. } | PanelRow::PullNote(_) => {
+                            under_line(shown, has_line(i, row), cx)
+                        }
                         _ => div()
                             .w_full()
                             .px(zoomed(ROW_INSET))
@@ -163,7 +172,11 @@ fn section_color(kind: SectionKind, cx: &App) -> Hsla {
 
 /// Whether a line sets a row apart from the section above it.
 fn has_line(index: usize, row: &PanelRow) -> bool {
-    index > 0 && matches!(row, PanelRow::Section { .. })
+    let is_apart = matches!(
+        row,
+        PanelRow::Section { .. } | PanelRow::PullNote(PullNote::SignIn)
+    );
+    index > 0 && is_apart
 }
 
 fn under_line(section: AnyElement, has_line: bool, cx: &App) -> AnyElement {
@@ -351,6 +364,11 @@ fn render_row(
                         .child(count.to_string()),
                 );
             match kind {
+                SectionKind::Pulls { .. } => {
+                    let entity = cx.entity().downgrade();
+                    row.context_menu(move |menu, _, cx| forge::section_menu(menu, &entity, cx))
+                        .into_any_element()
+                }
                 SectionKind::Remote => {
                     let entity = cx.entity().downgrade();
                     row.context_menu(move |menu, _, cx| remotes_section_entries(menu, &entity, cx))
@@ -484,6 +502,8 @@ fn render_row(
         }
         PanelRow::Worktree { worktree, current } => worktree_row(worktree, *current, cx),
         PanelRow::Submodule(sub) => submodule_row(sub, cx),
+        // Drawn apart; gone from the list a moment ago.
+        PanelRow::Pull(_) | PanelRow::PullNote(_) => div().into_any_element(),
         // The settings no longer name it.
         PanelRow::Remote(name) => line("remote-gone".into(), 1, cx)
             .child(name.clone())
@@ -997,7 +1017,7 @@ pub(super) fn stash_entries(
     }))
 }
 
-fn line(id: ElementId, depth: usize, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+pub(super) fn line(id: ElementId, depth: usize, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
     let hover = cx.theme().list_hover;
     let guide = shell::quiet_text(cx).opacity(0.3);
     let folders = depth.saturating_sub(1);

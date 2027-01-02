@@ -81,6 +81,8 @@ pub struct Settings {
     pub kept_logins: Vec<Place>,
     /// Where the user is signed in, for pull requests; the vault has the tokens.
     pub accounts: Vec<Account>,
+    /// Servers whose line "Sign in" the user does not want to see.
+    pub hidden_sign_ins: BTreeSet<String>,
     /// The last choice for what the user types: kept, or not.
     pub keeps_logins: bool,
     /// Submodules follow the parent after a checkout, a pull, a merge or a rebase.
@@ -173,6 +175,7 @@ impl Default for Settings {
             transparency: None,
             kept_logins: Vec::new(),
             accounts: Vec::new(),
+            hidden_sign_ins: BTreeSet::new(),
             keeps_logins: true,
             known_hooks: BTreeMap::new(),
             update_submodules_automatically: false,

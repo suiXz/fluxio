@@ -338,7 +338,7 @@ fn same_as_english(language: Language) -> &'static [&'static str] {
 }
 
 /// Texts written the same in French: git's own words, and a few that both languages share.
-const SAME_IN_FRENCH: [&str; 108] = [
+const SAME_IN_FRENCH: [&str; 110] = [
     "about.version",
     "auto_fetch.ago",
     "auto_fetch.hour",
@@ -412,6 +412,8 @@ const SAME_IN_FRENCH: [&str; 108] = [
     "reflog.title",
     "refs.section.flow",
     "refs.section.local",
+    "refs.section.merges",
+    "refs.section.pulls",
     "refs.section.remote",
     "refs.section.stashes",
     "refs.section.submodules",

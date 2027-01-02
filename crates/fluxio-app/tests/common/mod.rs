@@ -1,6 +1,7 @@
 #![allow(dead_code, unused_imports)]
 
 pub mod apps;
+pub mod vault;
 
 use std::path::{Path, PathBuf};
 

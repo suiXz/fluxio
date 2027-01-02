@@ -53,6 +53,7 @@ use super::file_editor::{Then, unsaved_diff};
 use super::file_history::FileHistory;
 use super::file_search::FileSearch;
 use super::file_tree::FileFolders;
+use super::forge::Pulls;
 use super::history_search::{self, LastSearch, SearchUi};
 use super::hooks_window::{HookRuns, OpenHooks};
 use super::image_diff::ImageView;
@@ -72,6 +73,7 @@ use super::{
     BASE_REM, blame_view, commit_list, conflict_editor, conflict_list, detail_panel, file_editor,
     operation_banner, rebase_plan, refs_panel, search_bar, shell, toolbar, zoomed,
 };
+use crate::accounts::Known as Accounts;
 use crate::git_choice::ready_git;
 use crate::host;
 use crate::i18n::{explain_read_error, sync_placeholder};
@@ -299,6 +301,7 @@ pub struct RepoView {
     pub(super) journal: JournalPanel,
     pub(super) fetch_clock: FetchClock,
     pub(super) commit_graph: GraphFile,
+    pub(super) pulls: Pulls,
     pub(super) _reflog_load: Option<Task<()>>,
     pub(super) _reflog_commit_load: Option<Task<()>>,
     /// Reads what a branch put back would change.
@@ -444,11 +447,14 @@ impl RepoView {
             view.fetch_clock.is_window_active = window.is_window_active();
             if window.is_window_active() {
                 view.wake_auto_fetch(cx);
+                view.wake_pulls(cx);
                 view.files_changed(cx);
                 view.read_hooks(cx);
                 view.read_profile(cx);
             }
         });
+        // The user signs in, or out, from any window.
+        let signed = cx.observe_global::<Accounts>(|view, cx| view.follow_pulls(cx));
         let settings = Settings::load(settings_dir);
         let form = CommitForm::new(settings.drafts.get(&path).cloned(), window, cx);
         let pull_mode = settings.pull_mode(&path);
@@ -466,6 +472,7 @@ impl RepoView {
             journal: JournalPanel::default(),
             fetch_clock: FetchClock::new(window.is_window_active()),
             commit_graph: GraphFile::default(),
+            pulls: Pulls::default(),
             resizing: None,
             list_width: None,
             sideways: Default::default(),
@@ -585,7 +592,7 @@ impl RepoView {
             _diff_rebuild: None,
             _changes: None,
             _watcher: None,
-            _subscriptions: vec![filter_changes, window_shown],
+            _subscriptions: vec![filter_changes, window_shown, signed],
         };
         view.reload(cx);
         view.read_profile(cx);
@@ -695,6 +702,7 @@ impl RepoView {
         self.answer_first(window, cx);
         self.fetch_clock.is_window_active = window.is_window_active();
         self.wake_auto_fetch(cx);
+        self.wake_pulls(cx);
         cx.notify();
     }
 
@@ -1199,12 +1207,20 @@ impl RepoView {
                     sections.extend(worktree_section(worktrees, &self.path, &filter));
                     sections.extend(submodule_section(&snapshot.submodules, &filter));
                     let filtering = !filter.trim().is_empty();
-                    panel_rows(
+                    let mut rows = panel_rows(
                         &sections,
                         &self.expanded_folders,
                         &self.collapsed_sections,
                         filtering,
-                    )
+                    );
+                    // After the local branches, which they are for.
+                    let is_after = |row: &PanelRow| {
+                        matches!(row, PanelRow::Section { kind, .. }
+                            if !matches!(kind, SectionKind::Flow | SectionKind::Local))
+                    };
+                    let at = rows.iter().position(is_after).unwrap_or(rows.len());
+                    rows.splice(at..at, self.pull_rows(&filter, cx));
+                    rows
                 }
                 None => Vec::new(),
             };
@@ -1240,6 +1256,30 @@ impl RepoView {
         } else {
             self.offer_initialize(path, cx);
         }
+    }
+
+    /// Has the rows of the left panel made again.
+    pub(super) fn refs_changed(&mut self) {
+        self.refs_version += 1;
+    }
+
+    pub(super) fn is_window_active(&self) -> bool {
+        self.fetch_clock.is_window_active
+    }
+
+    /// The row of a commit, which a service may cut short.
+    pub(super) fn row_of_commit(&self, commit: &str) -> Option<usize> {
+        let snapshot = self.snapshot()?;
+        let mut refs = snapshot.refs.iter();
+        let known = refs.find(|r| commit.len() >= 7 && r.target.to_string().starts_with(commit));
+        snapshot.row_of(&known?.target)
+    }
+
+    /// Closes what the right panel shows in place of a commit.
+    pub(super) fn make_room_for_pull(&mut self, cx: &mut Context<Self>) {
+        (self.comparison, self.history) = (None, None);
+        self.close_reflog(cx);
+        self.leave_branches(cx);
     }
 
     pub(super) fn cached_refs_rows(&self) -> Rc<Vec<PanelRow>> {
@@ -1281,6 +1321,7 @@ impl RepoView {
             return false;
         }
         self.reveal_next = None;
+        self.pulls.leave();
         let changed = self.selected != Some(row);
         self.selected = Some(row);
         self.selection.clear();
@@ -1601,6 +1642,7 @@ impl RepoView {
                 self.go_on_after_checkout(cx);
                 self.check_submodules(cx);
                 self.look_at_commit_graph(cx);
+                self.follow_pulls(cx);
                 if is_first {
                     self.wake_auto_fetch(cx);
                 }
@@ -2235,6 +2277,7 @@ impl Render for RepoView {
             .children(self.hooks.as_ref().map(OpenHooks::window))
             .children(self.render_drop_menu())
             .children(branch_actions::render_prompt(self, window, cx))
+            .children(self.pulls.card.as_ref().map(|(card, _)| card.clone()))
             .children(self.ask.clone())
     }
 }

@@ -13,6 +13,10 @@ pub enum SectionKind {
     /// The branches of GitFlow, away from the other local ones.
     Flow,
     Local,
+    /// The open pull requests, which some services call merge requests.
+    Pulls {
+        merges: bool,
+    },
     Remote,
     Stashes,
     Tags,
@@ -26,6 +30,7 @@ impl SectionKind {
         match self {
             // Local branches, whichever of the two sections they are in.
             SectionKind::Flow | SectionKind::Local => 0,
+            SectionKind::Pulls { .. } => 1,
             SectionKind::Tags => 2,
             SectionKind::Stashes => 4,
             SectionKind::Remote => 5,
@@ -379,6 +384,20 @@ pub enum PanelRow {
     FlowGroup(FlowKind, bool),
     /// A remote without any branch here.
     Remote(String),
+    /// An open pull request, by number.
+    Pull(u64),
+    PullNote(PullNote),
+}
+
+/// What the section of the pull requests says in place of them, or under them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PullNote {
+    SignIn,
+    Reading,
+    Failed,
+    Nothing,
+    /// The service has others.
+    More,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -404,6 +423,7 @@ pub fn section_title(kind: SectionKind) -> &'static str {
     match kind {
         SectionKind::Flow => "GitFlow",
         SectionKind::Local => "Local",
+        SectionKind::Pulls { .. } => "Pulls",
         SectionKind::Remote => "Remote",
         SectionKind::Stashes => "Stashes",
         SectionKind::Tags => "Tags",
@@ -417,6 +437,8 @@ pub fn section_label(kind: SectionKind) -> String {
     match kind {
         SectionKind::Flow => t!("refs.section.flow"),
         SectionKind::Local => t!("refs.section.local"),
+        SectionKind::Pulls { merges: false } => t!("refs.section.pulls"),
+        SectionKind::Pulls { merges: true } => t!("refs.section.merges"),
         SectionKind::Remote => t!("refs.section.remote"),
         SectionKind::Stashes => t!("refs.section.stashes"),
         SectionKind::Tags => t!("refs.section.tags"),
