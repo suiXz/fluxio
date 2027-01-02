@@ -121,17 +121,27 @@ fn look(reader: &dyn RepositoryReader, known: &Commits, end: RebaseEnd) -> Optio
         return None;
     }
     let brought = reset_plan(reader, known, &end.before, &end.onto).coming;
-    let key = |commit: &Commit| (commit.author.time.seconds, commit.summary.clone());
-    let was: Vec<_> = replaced.iter().map(key).collect();
-    let now: Vec<_> = change.leaving.iter().map(key).collect();
+    let (was, now) = (
+        line(&end.before, &replaced),
+        line(&end.after, &change.leaving),
+    );
     let same = was.iter().collect::<HashSet<_>>() == now.iter().collect::<HashSet<_>>();
+    let whole = was.len() == replaced.len() && now.len() == change.leaving.len();
     Some(Done {
-        moved: brought.is_empty() && was.len() == now.len() && same && was != now,
+        moved: brought.is_empty() && whole && was.len() == now.len() && same && was != now,
         brought: brought.into_iter().map(|commit| commit.id).collect(),
         ends: vec![end.after.clone()],
         replaced,
         end,
     })
+}
+
+/// The date and the title of `commits` from `tip` down: a rebase gives many the same date.
+fn line(tip: &CommitId, commits: &[Commit]) -> Vec<(i64, String)> {
+    let find = |id: &CommitId| commits.iter().find(|commit| commit.id == *id);
+    let line = std::iter::successors(find(tip), |commit| find(commit.parents.first()?));
+    line.map(|commit| (commit.author.time.seconds, commit.summary.clone()))
+        .collect()
 }
 
 fn way_back(
