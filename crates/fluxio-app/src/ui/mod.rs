@@ -99,6 +99,7 @@ pub mod setup;
 pub mod shell;
 pub mod shortcut_list;
 pub mod shortcuts;
+mod sideways;
 mod signing_form;
 pub mod signs;
 pub mod squash_prompt;

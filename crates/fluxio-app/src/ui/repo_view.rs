@@ -134,6 +134,7 @@ pub struct RepoView {
     pub(super) resizing: Option<Resizing>,
     /// Width of the commit list at the last frame, at 100 % zoom.
     pub(super) list_width: Option<f32>,
+    pub(super) sideways: super::sideways::Sideways,
     state: LoadState,
     /// Last refresh error while an older snapshot stays on screen.
     refresh_error: Option<String>,
@@ -467,6 +468,7 @@ impl RepoView {
             commit_graph: GraphFile::default(),
             resizing: None,
             list_width: None,
+            sideways: Default::default(),
             diff_layout: settings.diff_layout,
             images: ImageView::new(cx),
             diff_wrap: settings.diff_wrap,
@@ -2020,6 +2022,8 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_select_previous))
                     .on_action(cx.listener(Self::on_extend_down))
                     .on_action(cx.listener(Self::on_extend_up))
+                    .on_action(cx.listener(Self::on_scroll_left))
+                    .on_action(cx.listener(Self::on_scroll_right))
                     // Its label may leave without a word: the pointer never moved.
                     .on_scroll(cx.listener(|view, _, _, cx| view.stop_hover(cx)))
                     .child(commit_list::render(self, window, cx));
