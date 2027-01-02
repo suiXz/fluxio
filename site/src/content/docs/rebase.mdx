@@ -71,6 +71,21 @@ Fluxio tries the move out first. If it would make a conflict, nothing changes: y
 two commits already swapped. It only asks when the commits are already on a remote, when another branch is on them, or when
 some files are staged.
 
+## Go back before a rebase
+
+<New in="1.6" />
+
+**Undo** takes back a rebase that has just run. For an older one, right click on your current branch, then
+**Go Back Before a Rebase…**. The same button is on each rebase in the [reflog](/fluxio/undo/), and in the command palette.
+
+Choose the rebase. The commits you have made since are listed and ticked: they are put back on top of your old commits.
+Untick the ones you don’t want. Fluxio tells you first if one of them makes a conflict, and if you will need a force push.
+**Compare With Now** shows what would change.
+
+- A merge made since can’t be put back: you will have to do it again.
+- An older commit that you have amended since comes back as it was before the rebase.
+- Git forgets the old commits after about 30 days: the rebase is then no longer in the list.
+
 ## Put your branch on top of another
 
 Right click on the other branch, then **Rebase … onto …**. The interactive version first shows you the plan.

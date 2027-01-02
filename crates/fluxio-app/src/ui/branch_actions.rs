@@ -24,6 +24,7 @@ use rust_i18n::t;
 use super::action_names::action_name;
 use super::ask_card::{self, AskCard, Asks, asker, reason};
 use super::auto_fetch;
+use super::before_rebase::{BeforeRebasePrompt, before_rebase_card};
 use super::branch_picks::{self, DeletePrompt};
 use super::commit_form::CommitPush;
 use super::commit_graph;
@@ -96,6 +97,7 @@ pub enum Prompt {
     StartFlow(StartPrompt),
     Finish(FinishPrompt),
     Move(MovePrompt),
+    BeforeRebase(BeforeRebasePrompt),
     Track(TrackPrompt),
     Patterns(PatternsPrompt),
     Discarded(DiscardedPrompt),
@@ -637,6 +639,7 @@ impl RepoView {
             Prompt::StartFlow(prompt) => self.prompted_start(prompt, cx),
             Prompt::Finish(prompt) => self.prompted_finish(prompt, cx),
             Prompt::Move(prompt) => Some(prompt.action()),
+            Prompt::BeforeRebase(prompt) => Some(prompt.action()),
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
             Prompt::Worktree(prompt) => self.prompted_worktree(prompt, cx),
             Prompt::Submodule(prompt) => self.prompted_submodule(prompt, cx),
@@ -779,6 +782,10 @@ impl RepoView {
             {
                 self.keep_destination(branch, target, cx);
             }
+            self.goes_back = match &self.prompt {
+                Some(Prompt::BeforeRebase(prompt)) => Some(prompt.goes_to()),
+                _ => None,
+            };
             self.open_added = match (&self.prompt, &action) {
                 (Some(Prompt::Worktree(prompt)), GitAction::AddWorktree { path, .. }) => {
                     prompt.opens_tab().then(|| path.clone())
@@ -1412,6 +1419,7 @@ pub(super) fn render_prompt(
         Prompt::Confirm(_)
             | Prompt::Reset(_)
             | Prompt::Move(_)
+            | Prompt::BeforeRebase(_)
             | Prompt::Merges(_)
             | Prompt::Destination(_)
             | Prompt::Track(_)
@@ -1436,6 +1444,7 @@ pub(super) fn render_prompt(
         | Prompt::HookOutput(_)
         | Prompt::Finish(_)
         | Prompt::Unsaved(_)
+        | Prompt::BeforeRebase(_)
         | Prompt::Merges(_) => WIDE_CARD,
         _ => CARD_WIDTH,
     };
@@ -1501,6 +1510,7 @@ pub(super) fn render_prompt(
         Prompt::StartFlow(prompt) => start_card(view, prompt, card, cx).into_any_element(),
         Prompt::Finish(prompt) => finish_card(view, prompt, card, cx),
         Prompt::Move(prompt) => move_card(prompt, card, cx),
+        Prompt::BeforeRebase(prompt) => before_rebase_card(prompt, card, cx),
         Prompt::Track(prompt) => track_card(view, prompt, card, cx).into_any_element(),
         Prompt::Discarded(prompt) => {
             discarding::discarded_card(prompt, card, cx).into_any_element()

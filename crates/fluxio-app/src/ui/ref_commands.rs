@@ -44,6 +44,8 @@ pub enum RefAction {
     Compare,
     CompareWithNow,
     Reflog,
+    /// Puts the current branch back before one of its rebases.
+    BeforeRebase,
     CopyName,
     /// Finishes a branch of GitFlow.
     Finish,
@@ -134,6 +136,7 @@ impl RefAction {
             RefAction::Compare => t!("refs_menu.compare_with_head", locale = language),
             RefAction::CompareWithNow => t!("compare.with_now", locale = language),
             RefAction::Reflog => t!("reflog.menu_branch", locale = language, name = name),
+            RefAction::BeforeRebase => t!("before_rebase.menu", locale = language),
             RefAction::CopyName => t!("tag.copy_name", locale = language),
             // With the kind of branch: `ref_command` knows it.
             RefAction::Finish => t!("flow.finish.button", locale = language),
@@ -203,6 +206,9 @@ impl RepoView {
             RefKind::LocalBranch | RefKind::RemoteBranch { .. }
         ) {
             last.push(RefAction::Reflog);
+        }
+        if git_ref.kind == RefKind::LocalBranch && self.is_current_ref(git_ref) {
+            last.push(RefAction::BeforeRebase);
         }
         let pin = is_branch(git_ref).then(|| match self.is_pinned(git_ref) {
             true => RefAction::Unpin,
@@ -360,6 +366,7 @@ impl RepoView {
                 self.compare_with_now(git_ref.target.clone(), git_ref.name.clone(), cx)
             }
             RefAction::Reflog => self.open_reflog(name, window, cx),
+            RefAction::BeforeRebase => self.ask_before_rebase(None, window, cx),
             RefAction::CopyName => {
                 cx.write_to_clipboard(ClipboardItem::new_string(name.to_owned()));
             }

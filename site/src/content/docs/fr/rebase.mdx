@@ -74,6 +74,22 @@ Fluxio essaie d’abord à part. Si le déplacement fait un conflit, rien ne cha
 deux commits déjà échangés. Il ne pose une question que si les commits sont déjà sur un remote, si une autre branche est
 posée dessus, ou si des fichiers sont dans Staged.
 
+## Revenir avant un rebase
+
+<New in="1.6" />
+
+**Annuler** défait un rebase qui vient de se terminer. Pour un plus ancien, clic droit sur ta branche courante, puis
+**Revenir avant un rebase…**. Le même bouton est sur chaque rebase dans le [reflog](/fluxio/fr/undo/), et dans la palette de
+commandes.
+
+Choisis le rebase. Les commits que tu as faits depuis sont listés et cochés : ils sont repris par-dessus tes anciens
+commits. Décoche ceux dont tu ne veux pas. Fluxio te dit avant si l’un d’eux fait un conflit, et s’il faudra un force push.
+**Comparer avec maintenant** montre ce qui changerait.
+
+- Un merge fait depuis ne peut pas être repris : il faudra le refaire.
+- Un ancien commit modifié depuis par un amend revient comme il était avant le rebase.
+- Git oublie les anciens commits après 30 jours environ : le rebase n’est alors plus dans la liste.
+
 ## Poser ta branche sur une autre
 
 Clic droit sur l’autre branche, puis **Rebase … sur …**. La version interactive te montre d’abord le plan.
