@@ -1,7 +1,8 @@
-//! The page of the settings about servers: the SSH keys, and what is kept in the vault.
+//! The page of the settings about servers: the accounts, the SSH keys, and what is kept in the vault.
 
 use std::path::{Path, PathBuf};
 
+use fluxio_core::Service;
 use fluxio_git::ssh_keys::{NEW_KEY, SshKey, SshKeys};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
@@ -14,8 +15,10 @@ use rust_i18n::t;
 use super::actions::{CloseOverlay, DIALOG};
 use super::ask_card::{asker, copyable};
 use super::branch_actions::{Look, button, buttons, dialog, title};
+use super::forge::sign_in::{Closed, SignIn, place};
 use super::identity_form::IdentityForm;
 use super::{form, icons};
+use crate::accounts::{Account, accounts, remove};
 use crate::git_choice::ready_git;
 use crate::host::{self, System};
 use crate::i18n::{edit_menu, explain_git_problem};
@@ -50,6 +53,10 @@ pub struct ConnectionsPage {
 /// What is over the page.
 enum Card {
     Form(KeyForm),
+    SignIn {
+        card: Entity<SignIn>,
+        _closed: Subscription,
+    },
     /// The new key is there.
     Ready(SshKey, FocusHandle),
 }
@@ -144,6 +151,16 @@ impl ConnectionsPage {
         cx.notify();
     }
 
+    fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.before = window.focused(cx);
+        let card = cx.new(|cx| SignIn::anywhere(window, cx));
+        let _closed = cx.subscribe_in(&card, window, |page, _, _: &Closed, window, cx| {
+            page.close(window, cx);
+        });
+        self.card = Some(Card::SignIn { card, _closed });
+        cx.notify();
+    }
+
     /// Goes to the next field, or makes the key after the last one.
     fn press_enter(
         &mut self,
@@ -229,7 +246,9 @@ impl ConnectionsPage {
     }
 
     pub fn content(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut shown = Vec::new();
+        let accounts = self.account_rows(cx);
+        let what = t!("settings.accounts.where");
+        let mut shown = vec![section(t!("settings.accounts.group"), what, accounts, cx)];
         if let Some(keys) = &self.keys {
             let rows = self.key_rows(keys, cx);
             let place = t!("settings.keys.where", path = shown_folder(cx));
@@ -251,6 +270,21 @@ impl ConnectionsPage {
                 .into_any_element(),
         );
         shown
+    }
+
+    fn account_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let accounts = accounts(cx).into_iter().enumerate();
+        let mut rows: Vec<_> = accounts.map(|(i, a)| account_row(i, a, cx)).collect();
+        let open = cx.listener(|page, _: &(), window, cx| page.sign_in(window, cx));
+        let control = form::button(
+            "settings-add-account",
+            t!("settings.accounts.add_button"),
+            move |window, cx| open(&(), window, cx),
+        );
+        let note = t!("settings.accounts.add_note").into_owned();
+        let title = t!("settings.accounts.add");
+        rows.push(form::row(title, Some(note.into()), control, cx));
+        rows
     }
 
     fn key_rows(&self, keys: &[SshKey], cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -304,6 +338,7 @@ impl ConnectionsPage {
     /// The card over the window, if one is open.
     pub fn overlay(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let card = match self.card.as_ref()? {
+            Card::SignIn { card, .. } => return Some(card.clone().into_any_element()),
             Card::Form(form) => dialog(render_form(form, cx), window, cx),
             Card::Ready(key, focus) => dialog(self.render_ready(key, cx), window, cx)
                 .track_focus(focus)
@@ -456,6 +491,23 @@ fn render_form(form: &KeyForm, cx: &mut Context<ConnectionsPage>) -> AnyElement 
             ),
         ]))
         .into_any_element()
+}
+
+fn account_row(i: usize, account: Account, cx: &App) -> AnyElement {
+    let service = Service::from_code(&account.service);
+    let name = service.map_or(account.service.clone(), |s| s.name().to_owned());
+    let place = place(&account.home);
+    let who = t!(
+        "settings.accounts.account",
+        name = account.name,
+        place = place
+    )
+    .into_owned();
+    let sign_out = t!("settings.accounts.sign_out");
+    let control = form::button(("settings-sign-out", i), sign_out, move |_, cx| {
+        remove(&account.home, cx);
+    });
+    form::row(name, Some(who.into()), control, cx)
 }
 
 /// What is kept in the vault of the system.

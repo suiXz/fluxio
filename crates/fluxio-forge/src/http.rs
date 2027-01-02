@@ -48,26 +48,7 @@ impl Http {
     /// `base` is the address of the API, with no slash at the end.
     pub fn new(base: impl Into<String>, login: Login) -> Result<Self, ForgeError> {
         let base = base.into();
-        // The token goes to this server only, even if it sends somewhere else.
-        let stay = Policy::custom(|attempt| {
-            let place = |url: &reqwest::Url| {
-                let host = url.host_str().map(str::to_owned);
-                (url.scheme().to_owned(), host, url.port_or_known_default())
-            };
-            let same = attempt.previous().first().map(place) == Some(place(attempt.url()));
-            if same && attempt.previous().len() <= MAX_MOVES {
-                attempt.follow()
-            } else {
-                attempt.stop()
-            }
-        });
-        let client = Client::builder()
-            .user_agent("Fluxio")
-            .timeout(PATIENCE)
-            .redirect(stay)
-            .https_only(base.starts_with("https://"))
-            .build()
-            .map_err(unreachable)?;
+        let client = client(&base)?;
         Ok(Self {
             client,
             base,
@@ -117,7 +98,31 @@ impl Http {
     }
 }
 
-fn read<T: DeserializeOwned>(answer: Response) -> Result<T, ForgeError> {
+/// Talks to the server of `base`, and to no other one.
+pub(crate) fn client(base: &str) -> Result<Client, ForgeError> {
+    // The token goes to this server only, even if it sends somewhere else.
+    let stay = Policy::custom(|attempt| {
+        let place = |url: &reqwest::Url| {
+            let host = url.host_str().map(str::to_owned);
+            (url.scheme().to_owned(), host, url.port_or_known_default())
+        };
+        let same = attempt.previous().first().map(place) == Some(place(attempt.url()));
+        if same && attempt.previous().len() <= MAX_MOVES {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    });
+    Client::builder()
+        .user_agent("Fluxio")
+        .timeout(PATIENCE)
+        .redirect(stay)
+        .https_only(base.starts_with("https://"))
+        .build()
+        .map_err(unreachable)
+}
+
+pub(crate) fn read<T: DeserializeOwned>(answer: Response) -> Result<T, ForgeError> {
     let mut text = Vec::new();
     let read = answer.take(MAX_ANSWER + 1).read_to_end(&mut text);
     read.map_err(|error| ForgeError::Unreachable(error.to_string()))?;
@@ -133,11 +138,11 @@ pub(crate) fn unreadable(error: &serde_json::Error) -> ForgeError {
 }
 
 /// The address may hold a name or a path that nobody else should read.
-fn unreachable(error: reqwest::Error) -> ForgeError {
+pub(crate) fn unreachable(error: reqwest::Error) -> ForgeError {
     ForgeError::Unreachable(error.without_url().to_string())
 }
 
-fn refusal(answer: &Response) -> Option<ForgeError> {
+pub(crate) fn refusal(answer: &Response) -> Option<ForgeError> {
     let (status, headers) = (answer.status(), answer.headers());
     let is_spent = header(headers, "x-ratelimit-remaining") == Some("0");
     match status {

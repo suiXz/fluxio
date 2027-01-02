@@ -49,6 +49,7 @@ mod file_tree;
 mod file_versions;
 pub mod finish_prompt;
 pub mod folders_prompt;
+pub mod forge;
 mod form;
 pub mod gitflow;
 mod gitflow_rows;

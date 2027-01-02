@@ -14,6 +14,40 @@ pub enum Service {
 }
 
 impl Service {
+    pub const ALL: [Self; 5] = [
+        Self::GitHub,
+        Self::GitLab,
+        Self::Bitbucket,
+        Self::Gitea,
+        Self::AzureDevOps,
+    ];
+
+    /// What the files of Fluxio call it.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::GitHub => "github",
+            Self::GitLab => "gitlab",
+            Self::Bitbucket => "bitbucket",
+            Self::Gitea => "gitea",
+            Self::AzureDevOps => "azure-devops",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|service| service.code() == code)
+    }
+
+    /// Its own name, the same in every language.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::GitHub => "GitHub",
+            Self::GitLab => "GitLab",
+            Self::Bitbucket => "Bitbucket",
+            Self::Gitea => "Gitea / Forgejo",
+            Self::AzureDevOps => "Azure DevOps",
+        }
+    }
+
     /// The service of a well-known server; only the user can tell for the server of a company.
     pub fn of_server(server: &str) -> Option<Self> {
         let host = server.split("://").nth(1)?;

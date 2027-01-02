@@ -2062,6 +2062,7 @@ name = "fluxio-app"
 version = "1.5.1"
 dependencies = [
  "fluxio-core",
+ "fluxio-forge",
  "fluxio-git",
  "fluxio-terminal",
  "fluxio-testkit",
