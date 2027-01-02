@@ -129,7 +129,15 @@ pub(super) fn column_width(view: &RepoView, column: SizedColumn, cx: &App) -> f3
         SizedColumn::Sha => SHA_WIDTH,
     };
     let chosen = view.column_widths().get(column);
-    chosen.map_or(first, |width| width.max(MIN_COLUMN_WIDTH))
+    let width = chosen.map_or(first, |width| width.max(MIN_COLUMN_WIDTH));
+    match (column, view.list_width) {
+        // The labels can be cut, so that a narrow list keeps its messages.
+        (SizedColumn::Refs, Some(list_width)) => {
+            let others = GraphColumn::min_width(skin(cx)) + MIN_MESSAGE_WIDTH + COLUMN_GAP;
+            width.min((list_width - others).max(MIN_COLUMN_WIDTH))
+        }
+        _ => width,
+    }
 }
 
 /// Narrowest and widest a column may be in a list of `list_width`: the message keeps some room.

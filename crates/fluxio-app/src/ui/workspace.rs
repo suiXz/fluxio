@@ -37,6 +37,7 @@ pub fn open_workspace_window(
 ) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<Workspace>)>> {
     let options = WindowOptions {
         window_bounds: shell::first_bounds(cx),
+        window_min_size: Some(shell::MIN_WINDOW),
         ..shell::window_options("Fluxio", cx)
     };
     gpui_kit::open_window(options, cx, move |window, cx| {

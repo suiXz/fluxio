@@ -203,6 +203,8 @@ fn place(view: &RepoView, cx: &Context<RepoView>) -> impl IntoElement {
                 .test_support()
                 .aria_label(text.clone())
                 .min_w_0()
+                // Cut long before the name of the branch.
+                .flex_shrink(1000.)
                 .truncate()
                 .text_color(muted)
                 .child(text)
