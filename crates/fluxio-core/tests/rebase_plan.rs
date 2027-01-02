@@ -243,3 +243,16 @@ fn the_outcome_is_what_is_left_newest_first() {
         ]
     );
 }
+
+#[test]
+fn two_neighbours_that_changed_places_are_told() {
+    let mut moved = plan();
+    assert_eq!(moved.swapped(), None);
+    moved.move_up(2);
+    assert_eq!(moved.swapped(), Some(1));
+    moved.set_action(0, RebaseAction::Drop);
+    assert_eq!(moved.swapped(), None);
+    let mut further = plan();
+    further.move_to(2, 0);
+    assert_eq!(further.swapped(), None);
+}

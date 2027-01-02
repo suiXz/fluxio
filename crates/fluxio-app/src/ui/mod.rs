@@ -72,6 +72,7 @@ pub mod logo;
 mod marks;
 mod merges_prompt;
 mod movable;
+mod move_commit;
 pub mod notifications;
 mod on_demand;
 mod open_branch;

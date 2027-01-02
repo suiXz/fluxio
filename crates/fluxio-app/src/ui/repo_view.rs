@@ -172,6 +172,10 @@ pub struct RepoView {
     pub(super) line_selection: LineSelection,
     pub(super) code_selection: CodeSelection,
     pub(super) _patch: Option<Task<()>>,
+    /// A commit whose move is being tried apart.
+    pub(super) _move: Option<Task<()>>,
+    /// How far under HEAD the selected commit will be once it has moved.
+    pub(super) moved_to: Option<usize>,
     /// Actions asked while the index was being changed.
     pub(super) queue: VecDeque<GitAction>,
     /// Folder of the worktree being added, opened in a tab once it is there.
@@ -506,6 +510,8 @@ impl RepoView {
             line_selection: LineSelection::default(),
             code_selection: CodeSelection::default(),
             _patch: None,
+            _move: None,
+            moved_to: None,
             queue: VecDeque::new(),
             open_added: None,
             submodules_seen: None,
@@ -1293,6 +1299,7 @@ impl RepoView {
         self.selection.clear();
         self.working.deselect();
         self.follow_head = false;
+        self.moved_to = None;
         if changed {
             self.comparison = None;
             self.history = None;
@@ -1582,7 +1589,8 @@ impl RepoView {
                     (head_moved || head_came) && std::mem::take(&mut self.follow_head);
                 let waiting = self.reveal_next.take();
                 let previous = self.selected_commit_id().filter(|_| !follows_head);
-                let row = self.row_kept(&snapshot, previous.as_ref());
+                let moved = head_moved.then(|| self.moved_row(&snapshot)).flatten();
+                let row = moved.or_else(|| self.row_kept(&snapshot, previous.as_ref()));
                 self.selection.retain_shown(&snapshot);
                 if self.snapshot.is_none() {
                     self.expand_head_folder(&snapshot.head);
@@ -2031,6 +2039,8 @@ impl Render for RepoView {
                     .on_action(cx.listener(Self::on_select_previous))
                     .on_action(cx.listener(Self::on_extend_down))
                     .on_action(cx.listener(Self::on_extend_up))
+                    .on_action(cx.listener(Self::on_move_up))
+                    .on_action(cx.listener(Self::on_move_down))
                     .on_action(cx.listener(Self::on_scroll_left))
                     .on_action(cx.listener(Self::on_scroll_right))
                     // Its label may leave without a word: the pointer never moved.

@@ -17,6 +17,7 @@ use rust_i18n::t;
 
 use super::branch_actions::{Look, button};
 use super::marks::Mark;
+use super::move_commit::moved_message;
 use super::picking::{Pick, PickEntry};
 use super::rebase_forecast::{self, PlanForecast};
 use super::repo_view::RepoView;
@@ -400,7 +401,10 @@ impl RepoView {
     /// What is said once a rebase has run: how many commits came out of how many.
     pub(super) fn rebase_message(&self, action: &GitAction) -> Option<(String, String)> {
         let (before, after) = match action {
-            GitAction::RebaseInteractive { plan, .. } => {
+            GitAction::RebaseInteractive { onto, plan, .. } => {
+                if let Some(message) = moved_message(plan).filter(|_| *onto == plan.base) {
+                    return Some(message);
+                }
                 let summary = plan.summary();
                 (summary.before, summary.after)
             }
@@ -433,23 +437,8 @@ impl RepoView {
 
     /// Other local branches on the commits of the plan, with their commit.
     pub fn branches_on_plan(&self) -> Vec<(String, CommitId)> {
-        let (Some(open), Some(snapshot)) = (self.center.plan(), self.snapshot()) else {
-            return Vec::new();
-        };
-        let current = match &snapshot.head {
-            Head::Branch { name, .. } => Some(name.as_str()),
-            _ => None,
-        };
-        let mut found: Vec<(String, CommitId)> = snapshot
-            .refs
-            .iter()
-            .filter(|r| r.kind == fluxio_core::RefKind::LocalBranch)
-            .filter(|r| Some(r.name.as_str()) != current)
-            .filter(|r| open.plan.steps.iter().any(|s| s.commit == r.target))
-            .map(|r| (r.name.clone(), r.target.clone()))
-            .collect();
-        found.sort();
-        found
+        let plan = self.center.plan().map(|open| &open.plan);
+        plan.map_or_else(Vec::new, |plan| self.branches_replayed(plan))
     }
 
     /// Commits of the plan that the followed branch already has.

@@ -90,6 +90,7 @@ The shortcuts here are those of a Mac: on Linux and Windows, ⌘ is Ctrl and ⌥
 - Interactive rebase without a text editor: reorder the commits by dragging, and pick, reword, edit, squash,
   fixup or drop each one. The plan warns about commits already pushed, says which commit would stop on a
   conflict before anything runs, and lists the commits that will be left.
+- Move a commit up or down from the graph. It is tried out first, and nothing changes when there would be a conflict.
 - When there are conflicts, a banner to continue, skip or abort, and an editor on three columns: your work,
   the result and what comes in, linked by bands of color, with arrows between them to take each side.
   A change that Fluxio merged by itself can be taken out and put back.
