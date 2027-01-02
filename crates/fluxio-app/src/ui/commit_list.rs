@@ -2,11 +2,12 @@ use fluxio_core::{CommitId, GitRef, GraphRow, RefKind};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, v_virtual_list};
 use gpui_kit::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, Div, FocusHandle, FontWeight, MouseButton,
-    SharedString, TestSupportExt, WeakEntity, Window, div, prelude::*, px,
+    Pixels, SharedString, TestSupportExt, WeakEntity, Window, div, prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -24,6 +25,7 @@ use super::ref_commands::{is_branch, ref_menu};
 use super::refs_panel::stash_entries;
 use super::repo_view::RepoView;
 use super::selection_panel::selection_menu;
+use super::sideways::wheel;
 use super::tag_actions::tag_entries;
 use super::theme::{lane_hsla, muted_on, selection, skin};
 use super::worktree_actions::WorktreeSource;
@@ -69,6 +71,8 @@ const LABEL_ICON: f32 = 16.0;
 /// Least room for a name to say something; under it, the label is a single icon.
 const LABEL_NAME: f32 = 24.0;
 const SMALL_LABEL: f32 = 28.0;
+/// Room of the button that chooses the columns, over the end of the titles.
+const COLUMNS_BUTTON: f32 = 28.0;
 /// Space before each optional column and at the end of a row.
 const COLUMN_GAP: f32 = 8.0;
 
@@ -175,23 +179,93 @@ fn shown_columns(columns: Columns) -> impl Iterator<Item = &'static OptionalColu
         .filter(move |c| columns.shows(c.column))
 }
 
+/// Width of the columns, which scroll sideways when the list is narrower, and how far they are scrolled.
+#[derive(Clone, Copy)]
+struct Span {
+    width: Pixels,
+    scrolled: Pixels,
+    overflows: bool,
+}
+
+fn span(view: &RepoView, cx: &App) -> Span {
+    let refs = column_width(view, SizedColumn::Refs, cx);
+    let graph = column_width(view, SizedColumn::Graph, cx);
+    let after: f32 = shown_columns(view.columns())
+        .map(|shown| COLUMN_GAP + column_width(view, shown.sized, cx))
+        .sum();
+    let needed = refs + graph + MIN_MESSAGE_WIDTH + after + COLUMN_GAP;
+    let room = view.list_width.unwrap_or(f32::INFINITY);
+    let overflows = needed > room;
+    // The last title stops before the button of the columns.
+    let width = match overflows {
+        true => needed + COLUMNS_BUTTON - COLUMN_GAP,
+        false => view.list_width.unwrap_or(0.0),
+    };
+    let width = px(width * view.zoom());
+    let room = px(view.list_width.unwrap_or(0.0) * view.zoom());
+    Span {
+        width,
+        scrolled: view.sideways.fit(width, room),
+        overflows,
+    }
+}
+
+impl Span {
+    /// The end of a row, after its last column.
+    fn end(&self) -> f32 {
+        match self.overflows {
+            true => COLUMNS_BUTTON,
+            false => COLUMN_GAP,
+        }
+    }
+
+    /// Lays `content` on the whole width, where it is scrolled to.
+    fn place(&self, content: impl IntoElement) -> Div {
+        div()
+            .relative()
+            .h_full()
+            .map(|place| match self.overflows {
+                true => place.left(-self.scrolled).w(self.width),
+                false => place.w_full(),
+            })
+            .child(content)
+    }
+
+    fn row(&self, row: AnyElement) -> AnyElement {
+        match self.overflows {
+            true => div()
+                .size_full()
+                .overflow_hidden()
+                .child(self.place(row))
+                .into_any_element(),
+            false => row,
+        }
+    }
+}
+
 /// Column headers, then the virtualized commit rows.
 pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> impl IntoElement {
     let refs_end = column_width(view, SizedColumn::Refs, cx);
     let graph_end = refs_end + column_width(view, SizedColumn::Graph, cx);
+    let span = span(view, cx);
+    let handles = div()
+        .size_full()
+        .child(handle(SizedColumn::Refs, refs_end, view, cx))
+        .child(handle(SizedColumn::Graph, graph_end, view, cx))
+        .child(optional_handles(view, graph_end, span.end(), cx));
     let list = div()
         .relative()
         .size_full()
         .flex()
         .flex_col()
-        .child(header(view, cx))
+        .child(header(view, span, cx))
         .child(scrolling(
             "commit-scroll",
             v_virtual_list(
                 cx.entity(),
                 "commit-rows",
                 view.row_sizes.clone(),
-                |view, range, _, cx| {
+                move |view, range, _, cx| {
                     let above = view.rows_above();
                     let row_at = |i: usize| i.saturating_sub(above);
                     let shown = row_at(range.start)..row_at(range.end);
@@ -202,10 +276,10 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
                     range
                         .map(|i| match i.checked_sub(above) {
                             Some(row) => match lines.get(row - first) {
-                                Some(line) => render_row(view, row, line, cx),
+                                Some(line) => span.row(render_row(view, row, line, span.end(), cx)),
                                 None => incomplete::render_row(view, cx),
                             },
-                            None => working::render_row(view, cx),
+                            None => span.row(working::render_row(view, cx)),
                         })
                         .collect()
                 },
@@ -213,11 +287,19 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
             &view.scroll,
             px(0.),
         ))
-        .child(handle(SizedColumn::Refs, refs_end, view, cx))
-        .child(handle(SizedColumn::Graph, graph_end, view, cx))
-        .child(optional_handles(view, graph_end, cx))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .overflow_hidden()
+                .child(span.place(handles)),
+        )
         .child(measure(view, cx))
-        .children(tracker(view, cx));
+        .child(wheel(view, cx))
+        .children(tracker(view, cx))
+        .horizontal_scrollbar(&view.sideways);
     div().size_full().px(zoomed(LIST_INSET)).child(list)
 }
 
@@ -225,6 +307,7 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
 fn optional_handles(
     view: &RepoView,
     graph_end: f32,
+    end: f32,
     cx: &mut Context<RepoView>,
 ) -> impl IntoElement + use<> {
     let edges: Vec<_> = shown_columns(view.columns())
@@ -247,13 +330,13 @@ fn optional_handles(
         .size_full()
         .flex()
         .pl(zoomed(graph_end))
-        .pr(zoomed(COLUMN_GAP))
+        .pr(zoomed(end))
         .child(div().flex_1().min_w(zoomed(MIN_MESSAGE_WIDTH)))
         .children(edges)
 }
 
 /// Titles aligned on the row cells; right click or the button opens the column menu.
-fn header(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
+fn header(view: &RepoView, span: Span, cx: &mut Context<RepoView>) -> impl IntoElement {
     let columns = view.columns();
     let menu = ColumnMenu {
         columns,
@@ -284,18 +367,11 @@ fn header(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
     let refs_width = column_width(view, SizedColumn::Refs, cx);
     let graph_title: SharedString = t!("columns.graph").into_owned().into();
     let button_menu = menu.clone();
-    div()
-        .id("commit-header")
-        .test_support()
-        .relative()
-        .h(zoomed(HEADER_HEIGHT))
-        .w_full()
-        .flex_none()
+    let titles = div()
+        .size_full()
         .flex()
         .items_center()
-        .pr(zoomed(COLUMN_GAP))
-        .text_xs()
-        .text_color(muted)
+        .pr(zoomed(span.end()))
         .child(
             cell("header-refs", &refs_title)
                 .w(zoomed(refs_width))
@@ -331,7 +407,26 @@ fn header(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
                 .w(zoomed(width))
                 .flex_none()
                 .ml(zoomed(COLUMN_GAP))
-        }))
+        }));
+    div()
+        .id("commit-header")
+        .test_support()
+        .relative()
+        .h(zoomed(HEADER_HEIGHT))
+        .w_full()
+        .flex_none()
+        .text_xs()
+        .text_color(muted)
+        .child(
+            div()
+                .size_full()
+                // Scrolled titles stop before the button.
+                .when(span.overflows, |titles| {
+                    titles.w(px(view.list_width.unwrap_or(0.0) - COLUMNS_BUTTON) * view.zoom())
+                })
+                .overflow_hidden()
+                .child(span.place(titles)),
+        )
         .child(
             div()
                 .id("columns-menu")
@@ -613,6 +708,7 @@ fn render_row(
     view: &RepoView,
     row: usize,
     line: &GraphRow,
+    end: f32,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
     let Some(snapshot) = view.snapshot() else {
@@ -672,7 +768,7 @@ fn render_row(
         .w_full()
         .flex()
         .items_center()
-        .pr(zoomed(COLUMN_GAP))
+        .pr(zoomed(end))
         .rounded(zoomed(skin(cx).row_radius))
         .text_size(zoomed(skin(cx).text))
         .relative()

@@ -1,10 +1,12 @@
 //! A web server that git clones from and pushes to, for whoever gives the right name and password.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::Write;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
+
+use crate::request::Request;
 
 /// The repositories of a folder, behind a name and a password.
 pub struct WebServer {
@@ -75,24 +77,12 @@ impl WebServer {
 
 /// Answers one request, then hangs up.
 fn answer(mut stream: TcpStream, folder: &Path, rules: &Mutex<Rules>) -> std::io::Result<()> {
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut first = String::new();
-    reader.read_line(&mut first)?;
-    let (mut login, mut length) = (String::new(), 0);
-    loop {
-        let mut line = String::new();
-        reader.read_line(&mut line)?;
-        let Some((name, value)) = line.trim().split_once(':') else {
-            break;
-        };
-        match name.to_ascii_lowercase().as_str() {
-            "authorization" => login = value.trim().to_owned(),
-            "content-length" => length = value.trim().parse().unwrap_or(0),
-            _ => {}
-        }
-    }
-    let mut body = vec![0; length];
-    reader.read_exact(&mut body)?;
+    let Request {
+        target,
+        login,
+        body,
+        ..
+    } = Request::read(&stream)?;
     let (is_known, refusal) = {
         let mut rules = rules.lock().unwrap_or_else(PoisonError::into_inner);
         if !login.is_empty() {
@@ -100,11 +90,10 @@ fn answer(mut stream: TcpStream, folder: &Path, rules: &Mutex<Rules>) -> std::io
         }
         (login == rules.login, rules.refusal)
     };
-    let target = first.split(' ').nth(1).unwrap_or_default();
     let (status, kind, body) = match refusal {
         _ if !is_known => (401, String::new(), Vec::new()),
         Some(status) => (status, String::new(), Vec::new()),
-        None => match serve(folder, target, &body) {
+        None => match serve(folder, &target, &body) {
             Some((kind, body)) => (200, kind, body),
             None => (404, String::new(), Vec::new()),
         },

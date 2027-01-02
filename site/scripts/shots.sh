@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Takes the pictures of the guide again, on demo repositories: shots.sh [language] [everyday|further|pulling].
+# Takes the pictures of the guide again, on demo repositories: shots.sh [language] [everyday|further|pulling|exploring].
 # On Linux, after `cargo build -p fluxio-app`. Needs xvfb, weston, xdotool, x11-utils, imagemagick and webp.
 # The places to click are those of a window of 1400 × 848, in Lagon dark: look at the pictures afterwards.
 set -euo pipefail
@@ -298,8 +298,42 @@ pulling() {
     shot pull-merges 400 240 600 470
 }
 
+# adds <file> <line> <message>: a commit that adds a line to a file.
+adds() {
+    mkdir -p "$(dirname "$demo/$1")"
+    printf '%s\n' "$2" >>"$demo/$1"
+    git -C "$demo" add -A
+    git -C "$demo" commit -qm "$3"
+}
+
+# both <y> <y>: selects the commits of two rows.
+both() {
+    click 660 "$1"
+    DISPLAY=$display xdotool keydown ctrl
+    click 660 "$2"
+    DISPLAY=$display xdotool keyup ctrl
+    sleep 2
+}
+
+# Several commits of a branch, apart.
+exploring() {
+    fresh
+    git -C "$demo" stash clear
+    git -C "$demo" checkout -q -b feature/invoices
+    adds src/invoice.php '<?php' "Add the invoices"
+    adds src/export.php '<?php' "Add the export"
+    adds CHANGES.md '- Invoices' "Write the changes"
+    adds src/invoice.php '// The total, taxes included.' "Count the taxes"
+    adds docs/invoices.md '# Invoices' "Explain the invoices"
+    start "$language" true "$demo"
+    both 170 263
+    shot together
+    both 201 325
+    shot together-missing 1050 138 334 490
+}
+
 for language in ${1:-en fr}; do
     folder="$root/site/src/assets/shots/$language"
     mkdir -p "$folder"
-    for part in ${2:-everyday further pulling}; do $part; done
+    for part in ${2:-everyday further pulling exploring}; do $part; done
 done

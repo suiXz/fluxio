@@ -68,7 +68,10 @@ impl RepoView {
             return Some(history.current.clone());
         }
         let Some(comparison) = &self.comparison else {
-            return self.selected_commit_id();
+            return match self.has_several() {
+                true => self.commit_together_with(path),
+                false => self.selected_commit_id(),
+            };
         };
         let deleted = comparison
             .changes

@@ -147,37 +147,11 @@ impl Git {
         parent: &CommitId,
         commit: &CommitId,
     ) -> Result<Replayed, Untold> {
-        let output = ask(self
-            .command_in(apart)
-            .args(["merge-tree", "--write-tree", "--name-only"])
-            .args(["--no-messages", "-z"])
-            .arg(format!("--merge-base={parent}"))
-            .args([current.as_str(), commit.as_str()]))?;
-        match output.status.code() {
-            Some(0) => {}
-            // Without the tree it made, git has stopped before the merge.
-            Some(1) if !output.stdout.is_empty() => {
-                return Ok(Replayed::Conflict(files_in_conflict(&output.stdout)));
-            }
-            Some(USAGE) => return Err(Untold::OldGit),
-            _ => return Err(Untold::Unreadable),
+        let (tree, files) = put_after(self.command_in(apart), current, parent, commit)?;
+        if !files.is_empty() {
+            return Ok(Replayed::Conflict(files));
         }
-        let tree = String::from_utf8_lossy(&output.stdout);
-        let tree = tree.trim_end_matches(['\0', '\n']);
-        // Git wants commits to start from. This one stays apart: who made it does not matter.
-        let mut command = self.command_in(apart);
-        for who in ["AUTHOR", "COMMITTER"] {
-            command
-                .env(format!("GIT_{who}_NAME"), "Fluxio")
-                .env(format!("GIT_{who}_EMAIL"), "fluxio@localhost")
-                .env(format!("GIT_{who}_DATE"), "@0 +0000");
-        }
-        command
-            .args(["commit-tree", tree, "-p", current.as_str()])
-            .args(["-m", "tried out"]);
-        let made = told(&mut command)?;
-        let made = String::from_utf8_lossy(&made.stdout);
-        Ok(Replayed::Clean(CommitId::new(made.trim())))
+        commit_of(self.command_in(apart), &tree, Some(current)).map(Replayed::Clean)
     }
 
     fn parents_of(
@@ -227,6 +201,51 @@ impl Git {
         let places = places.filter(|(_, commit)| touching.contains(commit.as_str()));
         places.map(|(place, _)| place).collect()
     }
+}
+
+/// The tree of `commit`, which came after `parent`, put after `current`, and its files in conflict.
+pub(crate) fn put_after(
+    mut git: Command,
+    current: &CommitId,
+    parent: &CommitId,
+    commit: &CommitId,
+) -> Result<(String, Vec<String>), Untold> {
+    git.args(["merge-tree", "--write-tree", "--name-only"])
+        .args(["--no-messages", "-z"])
+        .arg(format!("--merge-base={parent}"))
+        .args([current.as_str(), commit.as_str()]);
+    let output = ask(&mut git)?;
+    let files = match output.status.code() {
+        Some(0) => Vec::new(),
+        // Without the tree it made, git has stopped before the merge.
+        Some(1) if !output.stdout.is_empty() => files_in_conflict(&output.stdout),
+        Some(USAGE) => return Err(Untold::OldGit),
+        _ => return Err(Untold::Unreadable),
+    };
+    let said = String::from_utf8_lossy(&output.stdout);
+    let tree = said.split(['\0', '\n']).next().unwrap_or_default();
+    Ok((tree.to_owned(), files))
+}
+
+/// A commit without a name for a tree: git wants commits to start from. Who made it does not
+/// matter, and the same tree always gives the same commit.
+pub(crate) fn commit_of(
+    mut git: Command,
+    tree: &str,
+    parent: Option<&CommitId>,
+) -> Result<CommitId, Untold> {
+    for who in ["AUTHOR", "COMMITTER"] {
+        git.env(format!("GIT_{who}_NAME"), "Fluxio")
+            .env(format!("GIT_{who}_EMAIL"), "fluxio@localhost")
+            .env(format!("GIT_{who}_DATE"), "@0 +0000");
+    }
+    git.args(["commit-tree", tree, "-m", "tried out"]);
+    if let Some(parent) = parent {
+        git.args(["-p", parent.as_str()]);
+    }
+    let made = told(&mut git)?;
+    let made = String::from_utf8_lossy(&made.stdout);
+    Ok(CommitId::new(made.trim()))
 }
 
 /// Runs a command that may not get anything from a server.
