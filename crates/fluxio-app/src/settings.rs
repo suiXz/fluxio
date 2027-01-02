@@ -7,6 +7,7 @@ use gpui_kit::{App, Global};
 use crate::host::{self, System};
 use crate::keeping::Place;
 use crate::model::column_widths::ColumnWidths;
+use crate::model::focus::GraphFocus;
 use crate::model::skin::{GALET, LAGON, RECIF, Skin};
 use crate::profiles::{Profile, ProfileId};
 
@@ -68,6 +69,8 @@ pub struct Settings {
     pub push_destinations: BTreeMap<PathBuf, BTreeMap<String, String>>,
     /// Full name of the branch kept in the first column of each graph.
     pub pinned_branches: BTreeMap<PathBuf, String>,
+    /// The graphs reduced to the current branch and its base, and the bases chosen.
+    pub graph_focus: BTreeMap<PathBuf, GraphFocus>,
     /// The branch under the pointer does not dim the other ones.
     pub hover_dims_nothing: bool,
     /// Repositories where a new tag is pushed at once.
@@ -164,6 +167,7 @@ impl Default for Settings {
             merge_modes: BTreeMap::new(),
             push_destinations: BTreeMap::new(),
             pinned_branches: BTreeMap::new(),
+            graph_focus: BTreeMap::new(),
             hover_dims_nothing: false,
             tag_pushes: BTreeSet::new(),
             worktrees_stay_closed: false,
@@ -409,6 +413,7 @@ impl Settings {
         self.merge_modes.remove(repo);
         self.push_destinations.remove(repo);
         self.pinned_branches.remove(repo);
+        self.graph_focus.remove(repo);
         self.tag_pushes.remove(repo);
         self.auto_fetch_off.remove(repo);
         self.commit_graph_told.remove(&repo.join(".git"));
@@ -422,6 +427,15 @@ impl Settings {
             Some(branch) => self.pinned_branches.insert(repo.to_path_buf(), branch),
             None => self.pinned_branches.remove(repo),
         };
+    }
+
+    /// Keeps how the graph of `repo` is reduced.
+    pub fn focus_graph(&mut self, repo: &Path, focus: GraphFocus) {
+        if focus == GraphFocus::default() {
+            self.graph_focus.remove(repo);
+        } else {
+            self.graph_focus.insert(repo.to_path_buf(), focus);
+        }
     }
 
     pub fn is_favorite(&self, repo: &Path) -> bool {

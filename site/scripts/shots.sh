@@ -315,7 +315,7 @@ both() {
     sleep 2
 }
 
-# Several commits of a branch, apart.
+# Several commits of a branch, apart, then the graph reduced to it.
 exploring() {
     fresh
     git -C "$demo" stash clear
@@ -330,6 +330,12 @@ exploring() {
     shot together
     both 201 325
     shot together-missing 1050 138 334 490
+    click 660 170
+    if [ "$language" = fr ]; then action "a ma branche"; else action "to my branch"; fi
+    shot focus
+    click 502 153
+    shot focus-base 240 130 620 330
+    key Escape
 }
 
 for language in ${1:-en fr}; do

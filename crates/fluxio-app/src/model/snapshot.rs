@@ -9,6 +9,7 @@ use fluxio_core::{
 
 use super::branch_state::{BranchState, branch_states, divergence, own_rows};
 use super::commits::{Commits, Marked, Picked};
+use super::focus::{Focus, Focused, Known, reduce};
 use super::format::display_summary;
 use super::geometry::Dotted;
 use super::version_order::newest_first;
@@ -68,7 +69,11 @@ pub struct RepoSnapshot {
     stash_links: HashMap<usize, Vec<usize>>,
     /// Names of the refs hidden from the graph; `refs` still lists them.
     hidden: HashSet<String>,
-    /// The whole ordered history, kept only while some refs are hidden.
+    /// The graph was asked for the current branch and its base only.
+    focus: Option<Focus>,
+    /// What came of it; none without any commit.
+    focused: Option<Arc<Focused>>,
+    /// The whole ordered history, kept only while some of it is left out.
     all: Option<Arc<Commits>>,
     /// Local branches compared with the remote ones, by name.
     branches: Arc<HashMap<String, BranchState>>,
@@ -84,6 +89,8 @@ pub struct RepoSnapshot {
 #[derive(Clone, Default)]
 struct Shown {
     hidden: HashSet<String>,
+    focus: Option<Focus>,
+    focused: Option<Arc<Focused>>,
     /// The whole ordered history, when some of it is hidden.
     all: Option<Arc<Commits>>,
     working: bool,
@@ -97,6 +104,8 @@ pub struct Shape {
     pub hidden: BTreeSet<String>,
     pub working: bool,
     pub pinned: Option<String>,
+    /// Only the current branch and its base, whatever refs are hidden.
+    pub focus: Option<Focus>,
 }
 
 /// What is read besides the history.
@@ -214,17 +223,24 @@ impl RepoSnapshot {
         let tracking = around.tracking.clone();
         let branches = Arc::new(branch_states(tracking, refs, head, commits.history()));
         let hidden = names_of(refs, &shape.hidden);
-        let (commits, all) = match hidden.is_empty() {
-            true => (commits, None),
-            false => {
-                let shown = reachable(&commits, refs, &hidden, head);
-                (Arc::new(shown), Some(commits))
-            }
+        let known = Known {
+            head,
+            refs,
+            branches: &branches,
+            remotes: &around.remotes,
+            flow: around.flow.as_deref(),
         };
+        let Visible {
+            commits,
+            all,
+            focused,
+        } = visible(commits, &known, &hidden, shape.focus.as_ref());
         // Those that the window shows first.
         commits.load(0..FIRST_TEXTS);
         let shown = Shown {
             hidden,
+            focus: shape.focus.clone(),
+            focused,
             all,
             working: shape.working,
             pinned: known_pin(refs, shape.pinned.as_deref()),
@@ -275,12 +291,15 @@ impl RepoSnapshot {
         self.has_working() == shape.working
             && self.pinned == known_pin(&self.refs, shape.pinned.as_deref())
             && self.hidden == names_of(&self.refs, &shape.hidden)
+            && self.focus == shape.focus
     }
 
     /// The same history, shown as asked. A long one takes time: off the UI thread.
     pub fn shaped(&self, shape: &Shape) -> Self {
         self.shown_as(Shown {
             hidden: names_of(&self.refs, &shape.hidden),
+            focus: shape.focus.clone(),
+            focused: None,
             all: None,
             working: shape.working,
             pinned: known_pin(&self.refs, shape.pinned.as_deref()),
@@ -298,16 +317,34 @@ impl RepoSnapshot {
 
     /// Finds the commits shown, and the whole history when it is not them.
     fn shown_as(&self, shown: Shown) -> Self {
-        let (commits, all) = match shown.hidden.is_empty() {
-            _ if shown.hidden == self.hidden => (self.commits.clone(), self.all.clone()),
-            true => (self.all_commits().clone(), None),
+        let Visible {
+            commits,
+            all,
+            focused,
+        } = match shown.hidden == self.hidden && shown.focus == self.focus {
+            true => Visible {
+                commits: self.commits.clone(),
+                all: self.all.clone(),
+                focused: self.focused.clone(),
+            },
             false => {
+                let known = Known {
+                    head: &self.head,
+                    refs: &self.refs,
+                    branches: &self.branches,
+                    remotes: &self.remotes,
+                    flow: self.flow.as_deref(),
+                };
                 let all = self.all_commits().clone();
-                let commits = reachable(&all, &self.refs, &shown.hidden, &self.head);
-                (Arc::new(commits), Some(all))
+                visible(all, &known, &shown.hidden, shown.focus.as_ref())
             }
         };
-        self.rebuilt(commits, Shown { all, ..shown })
+        let shown = Shown {
+            all,
+            focused,
+            ..shown
+        };
+        self.rebuilt(commits, shown)
     }
 
     /// The same repository with other commits shown, or shown in another way.
@@ -334,6 +371,8 @@ impl RepoSnapshot {
     fn shown(&self) -> Shown {
         Shown {
             hidden: self.hidden.clone(),
+            focus: self.focus.clone(),
+            focused: self.focused.clone(),
             all: self.all.clone(),
             working: self.has_working(),
             pinned: self.pinned.clone(),
@@ -421,6 +460,24 @@ impl RepoSnapshot {
         }
     }
 
+    /// What the graph is reduced to, when it is.
+    pub fn focused(&self) -> Option<&Focused> {
+        self.focused.as_deref()
+    }
+
+    /// How many commits the merge of this row hides.
+    pub fn folded(&self, row: usize) -> usize {
+        let counts = self.focused().map(|focused| &focused.folded);
+        counts
+            .and_then(|counts| counts.get(&row).copied())
+            .unwrap_or_default()
+    }
+
+    /// Whether the graph shows the commit of a ref.
+    pub fn shows(&self, git_ref: &GitRef) -> bool {
+        self.row_of(&git_ref.target).is_some()
+    }
+
     pub fn hidden_count(&self) -> usize {
         self.hidden.len()
     }
@@ -467,13 +524,15 @@ impl RepoSnapshot {
     ) -> Self {
         let Shown {
             hidden,
+            focus,
+            focused,
             all,
             working,
             pinned,
         } = shown;
         let visible: Vec<GitRef> = refs
             .iter()
-            .filter(|r| !hidden.contains(&r.name))
+            .filter(|r| focused.is_some() || !hidden.contains(&r.name))
             .cloned()
             .collect();
         let history = commits.history();
@@ -483,6 +542,7 @@ impl RepoSnapshot {
             head: head.target(),
             pinned: pin.filter(|tip| history.is_partial() || history.row_of(tip).is_some()),
             working,
+            folded: focused.is_some(),
         };
         let graph = Graph::new(history.clone(), tips);
         let stash_rows: HashSet<usize> = visible
@@ -511,6 +571,8 @@ impl RepoSnapshot {
             stash_links,
             branches,
             hidden,
+            focus,
+            focused,
             all,
             in_head: OnceLock::new(),
             lone: OnceLock::new(),
@@ -774,6 +836,40 @@ fn names_of(refs: &[GitRef], keys: &BTreeSet<String>) -> HashSet<String> {
 fn known_pin(refs: &[GitRef], pinned: Option<&str>) -> Option<String> {
     let known = pinned.filter(|name| refs.iter().any(|r| r.full_name == *name));
     known.map(str::to_owned)
+}
+
+/// The commits that the graph shows.
+struct Visible {
+    commits: Arc<Commits>,
+    /// Every one of them, when some are left out.
+    all: Option<Arc<Commits>>,
+    focused: Option<Arc<Focused>>,
+}
+
+/// Leaves out what the hidden refs alone reach, or what is not of the current branch.
+fn visible(
+    all: Arc<Commits>,
+    known: &Known,
+    hidden: &HashSet<String>,
+    focus: Option<&Focus>,
+) -> Visible {
+    let reduced = focus.and_then(|focus| reduce(all.history(), known, focus));
+    let (commits, focused) = match reduced {
+        Some((keep, focused)) => (all.only(&keep), Some(Arc::new(focused))),
+        None if hidden.is_empty() => {
+            return Visible {
+                commits: all,
+                all: None,
+                focused: None,
+            };
+        }
+        None => (reachable(&all, known.refs, hidden, known.head), None),
+    };
+    Visible {
+        commits: Arc::new(commits),
+        all: Some(all),
+        focused,
+    }
 }
 
 /// Commits reachable from the visible refs (and a detached HEAD), in their original order.

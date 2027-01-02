@@ -60,6 +60,23 @@ Un fichier est **mêlé** quand un commit choisi s’appuie sur un autre qui ne 
 - Tire le bord d’une colonne pour changer sa largeur. Un double clic lui rend sa largeur de départ.
 - Le bouton à droite des titres affiche ou masque l’auteur, la date et le SHA.
 
+## Réduire le graphe à ta branche
+
+<New in="1.6" />
+
+Trop de branches autour de la tienne ? Clique sur **Réduire à ma branche**, en haut du graphe. Il ne reste que ta branche, sa
+base, et leurs branches distantes. Après un checkout, le graphe suit la nouvelle branche.
+
+![Le graphe réduit à une branche et à main, avec les merges repliés](../../../assets/shots/fr/focus.webp)
+
+- **La base** est la branche principale la plus proche : `develop` avec GitFlow, la branche par défaut du serveur, `main` ou
+  `master`. Clique sur son nom pour en choisir une autre : Fluxio s’en souvient pour cette branche.
+- **Les branches mergées dans la base** sont repliées : chaque merge dit combien de commits il cache. **Montrer les branches
+  mergées**, dans le même menu, les affiche.
+- **Tout afficher** rend le graphe entier. Les branches que tu avais masquées à la main le sont encore.
+
+![Le menu de la base : une autre branche, ou les branches mergées](../../../assets/shots/fr/focus-base.webp)
+
 ## Suivre une branche
 
 <New in="1.0" />

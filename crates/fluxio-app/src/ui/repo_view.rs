@@ -77,6 +77,7 @@ use crate::git_choice::ready_git;
 use crate::host;
 use crate::i18n::{explain_read_error, sync_placeholder};
 use crate::model::column_widths::{ColumnWidths, SizedColumn};
+use crate::model::focus::GraphFocus;
 use crate::model::panel_widths::PanelWidths;
 use crate::model::ref_tree::{
     PanelRow, SectionKind, add_bare_remotes, flow_section, folder_key, panel_rows, ref_tree,
@@ -156,6 +157,7 @@ pub struct RepoView {
     pub(super) hover: BranchHover,
     /// Full name of the branch kept in the first column of the graph.
     pub(super) pinned: Option<String>,
+    pub(super) graph_focus: GraphFocus,
     /// Full name of the branch being dragged; may be left from a drag that ended nowhere.
     pub(super) dragged: Option<String>,
     pub(super) drop_menu: Option<DropMenu>,
@@ -461,6 +463,7 @@ impl RepoView {
         let mut view = Self {
             reader,
             pinned: settings.pinned_branches.get(&path).cloned(),
+            graph_focus: settings.graph_focus.get(&path).cloned().unwrap_or_default(),
             hidden_keys: settings.hidden_refs.get(&path).cloned().unwrap_or_default(),
             path,
             settings_dir: settings_dir.to_path_buf(),
@@ -1380,6 +1383,7 @@ impl RepoView {
             hidden: self.hidden_keys.clone(),
             working: !self.working.is_empty(),
             pinned: self.pinned.clone(),
+            focus: self.graph_focus.wanted(),
         }
     }
 
@@ -1465,7 +1469,10 @@ impl RepoView {
             return free(shaped, cx);
         }
         cx.notify();
-        let refs_changed = base.hidden_names() != shaped.hidden_names();
+        let was_focused = base.focused().is_some();
+        let refs_changed = base.hidden_names() != shaped.hidden_names()
+            || was_focused
+            || shaped.focused().is_some();
         let previous = self.selected_commit_id();
         let row = self.row_kept(&shaped, previous.as_ref());
         self.selection.retain_shown(&shaped);
@@ -1510,7 +1517,11 @@ impl RepoView {
         self.set_hidden_refs(hidden, cx);
     }
 
+    /// Shows the whole graph; the refs hidden by hand are so again once it is not reduced any more.
     pub fn show_all_refs(&mut self, cx: &mut Context<Self>) {
+        if self.graph_focus.on {
+            return self.focus_graph(false, cx);
+        }
         self.set_hidden_refs(HashSet::new(), cx);
     }
 
@@ -1527,6 +1538,8 @@ impl RepoView {
         };
         let keys = snapshot.keys_of(&hidden);
         self.keep_hidden_keys(keys, cx);
+        // What is hidden by hand shows in the whole graph only.
+        self.focus_graph(false, cx);
         self.reshape(cx);
         cx.notify();
     }
@@ -2148,7 +2161,8 @@ impl Render for RepoView {
                         .size_range(px(widths.min_pane)..Pixels::MAX)
                         .child(pane),
                 );
-                let hidden = self.snapshot.as_ref().map_or(0, |s| s.hidden_count());
+                let hidden = self.snapshot.as_ref().filter(|s| s.focused().is_none());
+                let hidden = hidden.map_or(0, |s| s.hidden_count());
                 let (muted, link) = (cx.theme().muted_foreground, cx.theme().link);
                 let filter_banner = (hidden > 0).then(|| {
                     let form = if hidden == 1 { "one" } else { "other" };

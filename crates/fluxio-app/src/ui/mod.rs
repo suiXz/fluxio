@@ -53,6 +53,7 @@ mod form;
 pub mod gitflow;
 mod gitflow_rows;
 pub mod graph_cell;
+mod graph_focus;
 pub mod highlight;
 pub mod history_search;
 pub mod hook_cards;

@@ -336,6 +336,7 @@ fn a_graph_is_the_same_read_with_its_shape_or_given_it_later() {
         ])),
         working: true,
         pinned: Some("refs/heads/feature/export".into()),
+        focus: None,
     };
     let read = RepoSnapshot::load_shaped(&reader, &shape, None, &mut |_| {}).unwrap();
     assert_eq!(read.hidden_count(), 3);
@@ -353,6 +354,7 @@ fn a_shape_made_of_refs_that_are_gone_asks_for_nothing() {
         hidden: ["nowhere".to_owned()].into(),
         working: false,
         pinned: Some("refs/heads/nowhere".into()),
+        focus: None,
     };
     assert!(s.has_shape(&gone));
     assert_eq!(drawn(&s.shaped(&gone)), drawn(&s));

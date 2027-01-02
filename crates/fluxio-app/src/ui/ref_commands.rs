@@ -12,6 +12,7 @@ use super::finish_prompt::finish_command;
 use super::picking::{Pick, PickEntry, pick_menu};
 use super::repo_view::RepoView;
 use super::toolbar::counts_of;
+use crate::model::snapshot::RepoSnapshot;
 
 /// Something done with one branch or tag.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -370,6 +371,10 @@ impl RepoView {
     fn bring_ref(&mut self, git_ref: &GitRef, window: &mut Window, cx: &mut Context<Self>) {
         if !self.free_graph(cx) {
             return;
+        }
+        let left_out = |s: &RepoSnapshot| s.focused().is_some() && !s.shows(git_ref);
+        if self.snapshot().is_some_and(left_out) {
+            self.focus_graph(false, cx);
         }
         if self.snapshot().is_some_and(|s| s.is_hidden(&git_ref.name)) {
             self.show_ref(&git_ref.name, cx);

@@ -102,6 +102,8 @@ pub enum RepoCommand {
     RefsPanel,
     Column(Column),
     ShowAllRefs,
+    /// Reduces the graph to the current branch and its base, or shows it whole.
+    FocusGraph(bool),
     /// An entry of the menu of the selected commit.
     Pick(Pick),
     /// Something done with a branch or a tag.
@@ -304,6 +306,7 @@ impl RepoCommand {
                 | RepoCommand::RefsPanel
                 | RepoCommand::Column(_)
                 | RepoCommand::ShowAllRefs
+                | RepoCommand::FocusGraph(_)
                 | RepoCommand::File(..)
                 | RepoCommand::AskBranch(_)
         )
@@ -319,6 +322,7 @@ impl RepoCommand {
                 | RepoCommand::Abort
                 | RepoCommand::Resolve
                 | RepoCommand::ShowAllRefs
+                | RepoCommand::FocusGraph(false)
                 | RepoCommand::Pick(_)
         )
     }
@@ -430,7 +434,9 @@ impl RepoView {
             let ends = refs.filter(|r| self.flow_part(r).is_some());
             ids.extend(ends.map(|r| RepoCommand::Ref(r.clone(), RefAction::Finish)));
         }
-        if self.snapshot().is_some_and(|s| s.hidden_count() > 0) {
+        let is_focused = self.graph_focus.on;
+        ids.push(RepoCommand::FocusGraph(!is_focused));
+        if !is_focused && self.snapshot().is_some_and(|s| s.hidden_count() > 0) {
             ids.push(RepoCommand::ShowAllRefs);
         }
         ids.extend(BranchChoice::ALL.map(RepoCommand::AskBranch));
@@ -584,6 +590,8 @@ impl RepoView {
             RepoCommand::Column(Column::Date) => t!("menu.view.date_column", locale = language),
             RepoCommand::Column(Column::Sha) => t!("menu.view.sha_column", locale = language),
             RepoCommand::ShowAllRefs => t!("palette.show_all_refs", locale = language),
+            RepoCommand::FocusGraph(true) => t!("focus.reduce", locale = language),
+            RepoCommand::FocusGraph(false) => t!("focus.whole", locale = language),
             RepoCommand::Pull
             | RepoCommand::Push
             | RepoCommand::PullBy(_)
@@ -751,6 +759,7 @@ impl RepoView {
             RepoCommand::RefsPanel => self.toggle_refs_panel(cx),
             RepoCommand::Column(column) => self.toggle_column(*column, cx),
             RepoCommand::ShowAllRefs => self.show_all_refs(cx),
+            RepoCommand::FocusGraph(on) => self.focus_graph(*on, cx),
             RepoCommand::Pick(pick) => self.start_pick(pick.clone(), window, cx),
             RepoCommand::Ref(git_ref, action) => self.run_ref_action(git_ref, action, window, cx),
             RepoCommand::File(path, action) => self.run_file_action(path, action, window, cx),

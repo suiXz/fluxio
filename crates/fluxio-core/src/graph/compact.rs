@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -22,6 +23,8 @@ pub struct Tips<'a> {
     /// Goes before HEAD.
     pub pinned: Option<&'a CommitId>,
     pub working: bool,
+    /// The branches merged in a commit are left out with their lines, when the history lacks them.
+    pub folded: bool,
 }
 
 /// The graph of a whole history, kept in a few numbers for each commit: the lines of a row are
@@ -34,6 +37,20 @@ pub struct Graph {
     marks: Vec<GraphBuilder<u32>>,
     working: Option<GraphRow>,
     width: usize,
+    folded: bool,
+}
+
+/// The parents that a commit has a line to.
+fn drawn(history: &History, row: usize, folded: bool) -> Cow<'_, [u32]> {
+    let parents = history.parents(row);
+    let is_there = |parent: &u32| (*parent as usize) < history.len();
+    match parents {
+        [first, merged @ ..] if folded && !merged.iter().all(is_there) => {
+            let merged = merged.iter().filter(|parent| is_there(parent));
+            Cow::Owned([first].into_iter().chain(merged).copied().collect())
+        }
+        _ => Cow::Borrowed(parents),
+    }
 }
 
 impl Graph {
@@ -66,7 +83,7 @@ impl Graph {
             if row.is_multiple_of(BLOCK) {
                 marks.push(builder.clone());
             }
-            let (lane, row_width) = builder.pass(&(row as u32), history.parents(row));
+            let (lane, row_width) = builder.pass(&(row as u32), &drawn(&history, row, tips.folded));
             lanes.push(lane as u32);
             width = width.max(row_width);
         }
@@ -76,6 +93,7 @@ impl Graph {
             marks,
             working,
             width,
+            folded: tips.folded,
         }
     }
 
@@ -109,12 +127,13 @@ impl Graph {
             return Vec::new();
         }
         let block = range.start / BLOCK;
+        let parents = |row| drawn(&self.history, row, self.folded);
         let mut builder = self.marks[block].clone();
         for row in block * BLOCK..range.start {
-            builder.pass(&(row as u32), self.history.parents(row));
+            builder.pass(&(row as u32), &parents(row));
         }
         (range.start..end)
-            .map(|row| builder.push(&(row as u32), self.history.parents(row)))
+            .map(|row| builder.push(&(row as u32), &parents(row)))
             .collect()
     }
 }
