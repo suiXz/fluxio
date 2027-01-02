@@ -20,6 +20,7 @@ use super::branch_drop::{self, DragState, LabelColors};
 use super::branch_hover;
 use super::branch_picks;
 use super::commands::{RepoCommand, item_of};
+use super::commit_list::DIMMED;
 use super::icons;
 use super::notifications::home_path;
 use super::patch_export::stash_export;
@@ -62,10 +63,17 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
         sizes,
         move |view, range, _, cx| {
             let rows = view.cached_refs_rows();
-            let hidden: HashSet<String> = view
-                .snapshot()
+            let snapshot = view.snapshot();
+            let focused = snapshot.filter(|s| s.focused().is_some());
+            let hidden: HashSet<String> = snapshot
+                .filter(|_| focused.is_none())
                 .map(|s| s.hidden_names().clone())
                 .unwrap_or_default();
+            // The branches that the reduced graph leaves out step back.
+            let is_out = |row: &PanelRow| match row {
+                PanelRow::Leaf { git_ref, .. } => focused.is_some_and(|s| !s.shows(git_ref)),
+                _ => false,
+            };
             let counts = |row: &PanelRow| remote_counts(view, row);
             let tip = |row: &PanelRow| tag_tip(view, row).or_else(|| busy_tip(view, row));
             let marks = |row: &PanelRow, cx: &Context<RepoView>| match row {
@@ -105,6 +113,7 @@ pub fn render(view: &mut RepoView, _: &mut Window, cx: &mut Context<RepoView>) -
                         _ => div()
                             .w_full()
                             .px(zoomed(ROW_INSET))
+                            .when(is_out(row), |line| line.opacity(DIMMED))
                             .child(shown)
                             .into_any_element(),
                     }

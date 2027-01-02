@@ -7,6 +7,7 @@ pub mod conflict_list;
 pub mod diff_rows;
 pub mod file_selection;
 pub mod file_tree;
+pub mod focus;
 pub mod folder_choice;
 pub mod format;
 pub mod geometry;

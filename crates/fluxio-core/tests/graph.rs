@@ -49,7 +49,7 @@ proptest! {
     ) {
         let commits = order_commits(history);
         let id = |pick: prop::sample::Index| &commits[pick.index(commits.len())].id;
-        let tips = Tips { head: head.map(id), pinned: pinned.map(id), working };
+        let tips = Tips { head: head.map(id), pinned: pinned.map(id), working, folded: false };
         assert_same(&commits, tips)?;
     }
 }
@@ -115,11 +115,31 @@ proptest! {
         let commits = order_commits(history);
         let count = count.index(commits.len()) + 1;
         let id = |pick: prop::sample::Index| &commits[pick.index(commits.len())].id;
-        let tips = Tips { head: head.map(id), pinned: pinned.map(id), working };
+        let tips = Tips { head: head.map(id), pinned: pinned.map(id), working, folded: false };
         let whole = graph(&commits, tips);
         let recent = History::most_recent(&listing_of(&commits), count);
         let recent = Graph::new(Arc::new(recent), tips);
         prop_assert_eq!(recent.rows(0..count), whole.rows(0..count));
         prop_assert_eq!(recent.working(), whole.working());
     }
+}
+
+#[test]
+fn a_folded_merge_has_no_line_to_what_is_left_out() {
+    let commits = [
+        commit("m", &["b", "gone"], 3),
+        commit("b", &["a"], 2),
+        commit("a", &[], 1),
+    ];
+    let of = |folded| {
+        let tips = Tips {
+            folded,
+            ..Tips::default()
+        };
+        graph(&commits, tips)
+    };
+    assert_eq!(of(false).width(), 2);
+    let folded = of(true);
+    assert_eq!(folded.width(), 1);
+    assert!(folded.rows(0..3).iter().all(|row| row.segments.is_empty()));
 }

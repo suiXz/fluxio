@@ -57,6 +57,23 @@ takes it too.
 - Drag the edge of a column to resize it. A double click gives its first width back.
 - The button at the right of the headers shows or hides the author, the date and the SHA.
 
+## Reduce the graph to your branch
+
+<New in="1.6" />
+
+Too many branches around yours? Click **Reduce to My Branch**, at the top of the graph. Only your branch, its base and their
+remote branches stay. After a checkout, the graph follows the new branch.
+
+![The graph reduced to a branch and main, with the merges folded](../../assets/shots/en/focus.webp)
+
+- **The base** is the closest main branch: `develop` with GitFlow, the default branch of the server, `main` or `master`.
+  Click its name to choose another one: Fluxio remembers it for this branch.
+- **The branches merged in the base** are folded: each merge says how many commits it hides. **Show the Merged Branches**, in
+  the same menu, brings them back.
+- **Show All** gives the whole graph back. The branches that you had hidden by hand still are.
+
+![The menu of the base: another branch, or the merged branches](../../assets/shots/en/focus-base.webp)
+
 ## Follow one branch
 
 <New in="1.0" />

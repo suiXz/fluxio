@@ -16,6 +16,7 @@ use super::branch_drop::{self, LabelColors};
 use super::branch_hover;
 use super::column_resize::{HANDLE, handle, measure, tracker};
 use super::graph_cell::{CellContent, NodeStyle, graph_cell};
+use super::graph_focus;
 use super::icons;
 use super::incomplete;
 use super::notifications::home_path;
@@ -255,7 +256,8 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
         .child(optional_handles(view, graph_end, span.end(), cx));
     let list = div()
         .relative()
-        .size_full()
+        .flex_1()
+        .min_h_0()
         .flex()
         .flex_col()
         .child(header(view, span, cx))
@@ -300,7 +302,13 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> im
         .child(wheel(view, cx))
         .children(tracker(view, cx))
         .horizontal_scrollbar(&view.sideways);
-    div().size_full().px(zoomed(LIST_INSET)).child(list)
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .px(zoomed(LIST_INSET))
+        .children(graph_focus::banner(view, cx))
+        .child(list)
 }
 
 /// The edges of the optional columns, all along the list: laid out like the header, with nothing else in it.
@@ -400,7 +408,9 @@ fn header(view: &RepoView, span: Span, cx: &mut Context<RepoView>) -> impl IntoE
             title("header-message", "columns.message")
                 .flex_1()
                 .min_w(zoomed(MIN_MESSAGE_WIDTH))
-                .pl(zoomed(MESSAGE_INSET)),
+                .pl(zoomed(MESSAGE_INSET))
+                .child(div().flex_1())
+                .children(graph_focus::button(view, cx)),
         )
         .children(optional.into_iter().map(|(c, width)| {
             title(c.header_id, c.title_key)
@@ -701,7 +711,26 @@ fn message_cell(text: SharedString, cx: &App) -> Div {
         .when(skin(cx).strong_messages, |cell| {
             cell.font_weight(FontWeight::SEMIBOLD)
         })
-        .child(div().flex_1().min_w_0().truncate().child(text))
+        .child(div().min_w_0().truncate().child(text))
+}
+
+/// How many commits a merge hides in the reduced graph.
+fn folded_note(count: usize, row: usize, cx: &App) -> Option<AnyElement> {
+    if count == 0 {
+        return None;
+    }
+    let form = if count == 1 { "one" } else { "other" };
+    let text: SharedString = t!(format!("focus.folded.{form}"), count = count).into();
+    let note = div()
+        .id(("commit-folded", row))
+        .test_support()
+        .aria_label(text.clone())
+        .flex_none()
+        .pl_2()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(text);
+    Some(note.into_any_element())
 }
 
 fn render_row(
@@ -819,6 +848,7 @@ fn render_row(
         })
         .child(
             message_cell(summary, cx)
+                .children(folded_note(snapshot.folded(row), row, cx))
                 .id(("commit-message", row))
                 .test_support()
                 .when_some(text_opacity, |cell, opacity| cell.opacity(opacity)),
