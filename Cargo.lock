@@ -2098,6 +2098,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fluxio-forge"
+version = "1.5.1"
+dependencies = [
+ "fluxio-core",
+ "fluxio-testkit",
+ "reqwest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fluxio-git"
 version = "1.5.1"
 dependencies = [

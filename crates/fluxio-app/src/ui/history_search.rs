@@ -232,7 +232,9 @@ impl RepoView {
     /// Files of the selected commit that the search found.
     pub(super) fn found_files(&self) -> &[String] {
         match (self.search(), self.selected_commit_id()) {
-            (Some(state), Some(id)) if self.comparison.is_none() => state.files_of(&id),
+            (Some(state), Some(id)) if self.comparison.is_none() && !self.has_several() => {
+                state.files_of(&id)
+            }
             _ => &[],
         }
     }
