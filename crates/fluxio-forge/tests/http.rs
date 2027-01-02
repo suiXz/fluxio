@@ -103,6 +103,17 @@ fn an_answer_too_long_or_unreadable_is_refused() {
 }
 
 #[test]
+fn a_strange_answer_is_not_quoted() {
+    let server = ApiServer::start();
+    server.get("/a", r#""private""#);
+    let http = Http::new(server.address(), token()).expect("a client");
+    let Err(ForgeError::Unexpected(why)) = http.get::<u64>("/a") else {
+        panic!("a number was wanted");
+    };
+    assert!(!why.contains("private"), "{why}");
+}
+
+#[test]
 fn a_secret_is_not_written_anywhere() {
     let http = Http::new("https://example.test/private", token()).expect("a client");
     assert!(!format!("{http:?}").contains("secret"));

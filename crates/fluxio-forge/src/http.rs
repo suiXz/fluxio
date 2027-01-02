@@ -79,6 +79,16 @@ impl Http {
         self.send(self.client.get(format!("{}{path}", self.base)))
     }
 
+    /// With how many items there are in all, for the services that say it beside the answer.
+    pub(crate) fn get_counted<T: DeserializeOwned>(
+        &self,
+        path: &str,
+    ) -> Result<(T, usize), ForgeError> {
+        let answer = self.answer(self.client.get(format!("{}{path}", self.base)))?;
+        let total = header(answer.headers(), "x-total-count").and_then(|total| total.parse().ok());
+        Ok((read(answer)?, total.unwrap_or(usize::MAX)))
+    }
+
     /// Sends `body`, and reads the answer, both in JSON.
     pub fn post<T: DeserializeOwned>(
         &self,
@@ -91,24 +101,35 @@ impl Http {
     }
 
     fn send<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, ForgeError> {
+        read(self.answer(request)?)
+    }
+
+    fn answer(&self, request: RequestBuilder) -> Result<Response, ForgeError> {
         let request = match &self.login {
             Login::Token(token) => request.bearer_auth(token),
             Login::Named { name, token } => request.basic_auth(name, Some(token)),
         };
         let answer = request.send().map_err(unreachable)?;
-        if let Some(refusal) = refusal(&answer) {
-            return Err(refusal);
+        match refusal(&answer) {
+            Some(refusal) => Err(refusal),
+            None => Ok(answer),
         }
-        let mut text = Vec::new();
-        let mut limited = answer.take(MAX_ANSWER + 1);
-        let read = limited.read_to_end(&mut text);
-        read.map_err(|error| ForgeError::Unreachable(error.to_string()))?;
-        if text.len() as u64 > MAX_ANSWER {
-            return Err(ForgeError::Unexpected("too long".into()));
-        }
-        // The error says where, not what: the answer may hold something private.
-        serde_json::from_slice(&text).map_err(|error| ForgeError::Unexpected(error.to_string()))
     }
+}
+
+fn read<T: DeserializeOwned>(answer: Response) -> Result<T, ForgeError> {
+    let mut text = Vec::new();
+    let read = answer.take(MAX_ANSWER + 1).read_to_end(&mut text);
+    read.map_err(|error| ForgeError::Unreachable(error.to_string()))?;
+    if text.len() as u64 > MAX_ANSWER {
+        return Err(ForgeError::Unexpected("too long".into()));
+    }
+    serde_json::from_slice(&text).map_err(|error| unreadable(&error))
+}
+
+/// Says where, not what: the message of the error quotes the answer, which may be private.
+pub(crate) fn unreadable(error: &serde_json::Error) -> ForgeError {
+    ForgeError::Unexpected(format!("line {}, column {}", error.line(), error.column()))
 }
 
 /// The address may hold a name or a path that nobody else should read.
