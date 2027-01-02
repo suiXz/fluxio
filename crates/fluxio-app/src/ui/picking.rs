@@ -5,12 +5,14 @@ use fluxio_git::actions::{GitAction, GitFailure, GitProblem};
 use fluxio_git::reset::ResetMode;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::{Context, TestSupportExt, WeakEntity, Window, div, prelude::*};
+use gpui_kit::{Action, Context, TestSupportExt, WeakEntity, Window, div, prelude::*};
 use rust_i18n::t;
 
+use super::actions::{MoveCommitDown, MoveCommitUp};
 use super::branch_actions::{Confirm, Prompt};
 use super::notifications::Failure;
 use super::repo_view::RepoView;
+use super::shortcuts::written_for;
 use super::squash_prompt::Gathered;
 
 /// What an entry of the commit menu does.
@@ -35,6 +37,11 @@ pub enum Pick {
     Merge {
         commit: CommitId,
         name: Option<String>,
+    },
+    /// A commit of the current branch goes past its neighbour: up, towards the newest, or down.
+    Move {
+        commit: CommitId,
+        up: bool,
     },
     /// The commits of the current branch after this one, rearranged in a plan.
     Rebase(CommitId),
@@ -130,6 +137,7 @@ impl RepoView {
         entries.push(self.checkout_entry(id));
         entries.push(self.reset_entry(id));
         entries.extend(merges);
+        entries.extend(self.move_entries(id));
         entries.push(self.rebase_entry(id));
         entries.extend(self.rebase_shortcuts(id));
         entries
@@ -191,6 +199,7 @@ impl RepoView {
                 return self.ask_reset(id, shown, ResetMode::Soft, window, cx);
             }
             Pick::Advance(id) => return self.advance(id, cx),
+            Pick::Move { commit, up } => return self.move_commit(&commit, up, window, cx),
             Pick::RebaseWith {
                 base,
                 commit,
@@ -234,6 +243,7 @@ impl RepoView {
             | Pick::ResetHere(_)
             | Pick::Advance(_)
             | Pick::EraseChanges(_)
+            | Pick::Move { .. }
             | Pick::Rebase(_)
             | Pick::RebaseWith { .. }
             | Pick::RebaseAll { .. }
@@ -255,6 +265,7 @@ impl RepoView {
             | Pick::ResetHere(_)
             | Pick::Advance(_)
             | Pick::EraseChanges(_)
+            | Pick::Move { .. }
             | Pick::Rebase(_)
             | Pick::RebaseWith { .. }
             | Pick::RebaseAll { .. }
@@ -404,12 +415,15 @@ pub(super) fn pick_menu(
         let Some(reason) = entry.reason else {
             let view = view.clone();
             let pick = entry.pick;
-            menu = menu.item(
-                PopupMenuItem::new(entry.label).on_click(move |_, window, cx| {
-                    let pick = pick.clone();
-                    let _ = view.update(cx, |view, cx| view.start_pick(pick, window, cx));
-                }),
-            );
+            let item = match pick {
+                Pick::Move { up: true, .. } => keyed_item(entry.label, &MoveCommitUp),
+                Pick::Move { up: false, .. } => keyed_item(entry.label, &MoveCommitDown),
+                _ => PopupMenuItem::new(entry.label),
+            };
+            menu = menu.item(item.on_click(move |_, window, cx| {
+                let pick = pick.clone();
+                let _ = view.update(cx, |view, cx| view.start_pick(pick, window, cx));
+            }));
             continue;
         };
         let spoken = format!("{} — {reason}", entry.label);
@@ -432,4 +446,19 @@ pub(super) fn pick_menu(
         menu = menu.item(item.accessibility_label(spoken).disabled(true));
     }
     menu
+}
+
+/// An entry with its keys, read when it is drawn.
+fn keyed_item(label: String, does: &'static dyn Action) -> PopupMenuItem {
+    let shown = label.clone();
+    let item = PopupMenuItem::element(move |_, cx| {
+        div()
+            .w_full()
+            .flex()
+            .justify_between()
+            .gap_6()
+            .child(shown.clone())
+            .children(written_for(does, cx).map(|keys| div().opacity(0.6).child(keys)))
+    });
+    item.accessibility_label(label)
 }

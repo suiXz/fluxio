@@ -63,6 +63,17 @@ ne peut donc pas toujours répondre.
 Clic droit dessus : **Reword…**, **Squash dans le commit d’avant**, **Fixup dans le commit d’avant** ou **Drop ce
 commit…** le font sans passer par un plan.
 
+## Monter ou descendre un commit
+
+<New in="1.6" />
+
+Clic droit dessus, puis **Monter** ou **Descendre**, ou bien <kbd>⌥↑</kbd> et <kbd>⌥↓</kbd>. Monter va vers le commit le
+plus récent. Le commit reste sélectionné, pour le déplacer encore, et **Annuler** défait le dernier déplacement.
+
+Fluxio essaie d’abord à part. Si le déplacement fait un conflit, rien ne change : tu peux ouvrir le plan de rebase, avec les
+deux commits déjà échangés. Il ne pose une question que si les commits sont déjà sur un remote, si une autre branche est
+posée dessus, ou si des fichiers sont dans Staged.
+
 ## Poser ta branche sur une autre
 
 Clic droit sur l’autre branche, puis **Rebase … sur …**. La version interactive te montre d’abord le plan.

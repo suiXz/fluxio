@@ -783,6 +783,8 @@ fn pick_name(pick: &Pick, head: &str, language: &str) -> String {
         },
         Pick::ResetHere(_) => t!("reflog.back.menu", locale = language, branch = head),
         Pick::Advance(_) => t!("branch.twin.advance", locale = language, name = head),
+        Pick::Move { up: true, .. } => t!("move.up", locale = language),
+        Pick::Move { up: false, .. } => t!("move.down", locale = language),
         Pick::EraseChanges(_) => t!("reset.stays_menu", locale = language),
         Pick::Uncommit(_) => t!("uncommit.menu", locale = language),
         Pick::Checkout(_) => t!("commit.checkout.menu", locale = language),

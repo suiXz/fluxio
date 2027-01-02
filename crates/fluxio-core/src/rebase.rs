@@ -148,6 +148,17 @@ impl RebasePlan {
         true
     }
 
+    /// The upper row of two neighbours that changed places, when the plan does nothing else.
+    pub fn swapped(&self) -> Option<usize> {
+        let order = self.steps.iter().map(|step| &step.commit);
+        let upper = order
+            .zip(&self.original)
+            .position(|(now, was)| now != was)?;
+        let mut plan = self.clone();
+        plan.move_down(upper);
+        (!plan.is_changed()).then_some(upper)
+    }
+
     /// Gives `action` to several commits. To join them, they first go down right above the oldest,
     /// which stays as it is; a drop leaves every commit in its place.
     pub fn gather(&mut self, commits: &[CommitId], action: RebaseAction) {

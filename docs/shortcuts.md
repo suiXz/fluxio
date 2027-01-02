@@ -7,6 +7,7 @@ Ctrl+P there, and Fluxio shows its shortcuts that way.
 |---|---|
 | ↑ / ↓ (or K / J) | Previous / next commit |
 | ⇧↑ / ⇧↓ | Select one commit more or less |
+| ⌥↑ / ⌥↓ | Move the commit up / down |
 | ⌘ click, ⇧ click | Add or take out a commit, select up to a commit |
 | ⌘P | Command palette: actions, branches and files (⌘↵: checkout or editor, Tab: more actions) |
 | ⌘/ | Every shortcut, with a filter |

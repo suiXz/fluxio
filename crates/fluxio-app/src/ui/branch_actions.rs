@@ -38,6 +38,7 @@ use super::lfs_prompts::{PatternsPrompt, TrackPrompt, patterns_card, track_card}
 use super::marks::Mark;
 use super::merges_prompt::{MergesPrompt, merges_card};
 use super::movable::{handle, movable};
+use super::move_commit::{MovePrompt, move_card};
 use super::notifications::{Again, Failure};
 use super::open_branch::{Twins, twins_buttons, twins_text};
 use super::open_commit::{Landing, branch_button, landing_choice, landing_text, look_button};
@@ -94,6 +95,7 @@ pub enum Prompt {
     Flow(FlowPrompt),
     StartFlow(StartPrompt),
     Finish(FinishPrompt),
+    Move(MovePrompt),
     Track(TrackPrompt),
     Patterns(PatternsPrompt),
     Discarded(DiscardedPrompt),
@@ -634,6 +636,7 @@ impl RepoView {
             Prompt::Flow(prompt) => self.prompted_flow(prompt, cx),
             Prompt::StartFlow(prompt) => self.prompted_start(prompt, cx),
             Prompt::Finish(prompt) => self.prompted_finish(prompt, cx),
+            Prompt::Move(prompt) => Some(prompt.action()),
             Prompt::Tag(prompt) => self.prompted_tag(prompt, cx)?.into_iter().next(),
             Prompt::Worktree(prompt) => self.prompted_worktree(prompt, cx),
             Prompt::Submodule(prompt) => self.prompted_submodule(prompt, cx),
@@ -908,6 +911,7 @@ impl RepoView {
             _ => None,
         };
         self.before_undoable(&action);
+        self.follow_moved(&action);
         self._slow = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SLOW).await;
             let _ = this.update(cx, |view, cx| {
@@ -1407,6 +1411,7 @@ pub(super) fn render_prompt(
         prompt,
         Prompt::Confirm(_)
             | Prompt::Reset(_)
+            | Prompt::Move(_)
             | Prompt::Merges(_)
             | Prompt::Destination(_)
             | Prompt::Track(_)
@@ -1495,6 +1500,7 @@ pub(super) fn render_prompt(
         Prompt::Flow(prompt) => flow_card(view, prompt, card, cx).into_any_element(),
         Prompt::StartFlow(prompt) => start_card(view, prompt, card, cx).into_any_element(),
         Prompt::Finish(prompt) => finish_card(view, prompt, card, cx),
+        Prompt::Move(prompt) => move_card(prompt, card, cx),
         Prompt::Track(prompt) => track_card(view, prompt, card, cx).into_any_element(),
         Prompt::Discarded(prompt) => {
             discarding::discarded_card(prompt, card, cx).into_any_element()

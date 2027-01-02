@@ -25,6 +25,7 @@ use super::discarding::{discarded_message, discarded_part};
 use super::hook_cards::{self, late_title, running_card};
 use super::hooks_window::Shown;
 use super::line_reverting::reverted_message;
+use super::move_commit::Swap;
 use super::profile::ProfileOffer;
 use super::repo_view::RepoView;
 use super::settings_window::{open_connections, open_git_settings};
@@ -65,6 +66,8 @@ struct Notification {
     reopen: Option<String>,
     /// Offers to show this file as it is now, and the words of the button.
     show: Option<(String, Cow<'static, str>)>,
+    /// Offers to open the plan of a rebase with these commits swapped.
+    plan: Option<Swap>,
     /// What was asked was not done, for a reason that is no error.
     refused: bool,
     /// Offers to put these files back in conflict; whether that drops work of the user.
@@ -178,6 +181,7 @@ impl Notifications {
             rule: None,
             reopen: None,
             show: None,
+            plan: None,
             refused: false,
             unresolve: None,
             hooks: None,
@@ -258,6 +262,13 @@ impl RepoView {
             item.show = file.map(|path| (path, t!("lines.see_file_now")));
         }
         cx.notify();
+    }
+
+    /// Adds a button that opens the plan of a rebase to the last message.
+    pub(super) fn offer_plan_on_last(&mut self, swap: Swap) {
+        if let Some(item) = self.notifications.items.last_mut() {
+            item.plan = Some(swap);
+        }
     }
 
     /// Adds a button that shows the changes of a file to the last message.
@@ -1286,8 +1297,23 @@ fn first_answers(item: &Notification, cx: &mut Context<RepoView>) -> Option<AnyE
             },
         )
     });
+    let plan = item.plan.clone().map(|swap| {
+        button(
+            ("notification-plan", id),
+            t!("move.open_plan"),
+            Look::Plain,
+            cx,
+            move |view, window, cx| {
+                view.close_notification(id, cx);
+                view.plan_swap(&swap, window, cx);
+            },
+        )
+    });
     let row = div().flex().flex_wrap().gap_2().text_xs();
-    let answers: Vec<_> = [show, undo, redo, delete].into_iter().flatten().collect();
+    let answers: Vec<_> = [plan, show, undo, redo, delete]
+        .into_iter()
+        .flatten()
+        .collect();
     (!answers.is_empty()).then(|| row.children(answers).into_any_element())
 }
 

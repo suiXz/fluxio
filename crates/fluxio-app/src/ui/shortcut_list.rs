@@ -144,6 +144,10 @@ fn history() -> Vec<Line> {
             at!(list, SelectPrevious, SelectNext),
         ),
         (t!("shortcuts.extend"), at!(list, ExtendUp, ExtendDown)),
+        (
+            t!("shortcuts.move"),
+            at!(list, MoveCommitUp, MoveCommitDown),
+        ),
         (t!("shortcuts.search"), at!(Some(REPO_VIEW), Search)),
         (
             t!("shortcuts.filter_refs"),

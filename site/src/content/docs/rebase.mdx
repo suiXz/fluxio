@@ -60,6 +60,17 @@ This takes git 2.40 or later, up to 200 commits. In a partial clone nothing is d
 Right click on it: **Reword…**, **Squash into the Commit Before**, **Fixup into the Commit Before** or **Drop This
 Commit…** do it without a plan.
 
+## Move a commit up or down
+
+<New in="1.6" />
+
+Right click on it, then **Move Up** or **Move Down**, or press <kbd>⌥↑</kbd> and <kbd>⌥↓</kbd>. Up goes towards the newest
+commit. The commit stays selected, so you can move it again, and **Undo** takes back the last move.
+
+Fluxio tries the move out first. If it would make a conflict, nothing changes: you can open the plan of a rebase, with the
+two commits already swapped. It only asks when the commits are already on a remote, when another branch is on them, or when
+some files are staged.
+
 ## Put your branch on top of another
 
 Right click on the other branch, then **Rebase … onto …**. The interactive version first shows you the plan.
