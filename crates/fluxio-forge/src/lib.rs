@@ -10,10 +10,14 @@ mod gitlab;
 mod graphql;
 mod http;
 mod pages;
+mod sign_in;
+mod tokens;
 
 use fluxio_core::{Forge, ForgeError, HostedRepo, Service};
 
 pub use http::{Http, Login, MAX_ANSWER};
+pub use sign_in::{Browser, Invitation, Reply, Session};
+pub use tokens::{Right, rights, token_page};
 
 /// Talks to `service` about `repo`. Nothing is asked yet.
 pub fn open(
