@@ -2,7 +2,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{SYSTEMS, as_if_on, git, make_demo, open_test_window};
+use common::{SYSTEMS, as_if_on, git, make_demo, open_test_window, resize};
 use fluxio_app::settings::{Column, Settings, WheelZoom};
 use fluxio_app::ui::actions::{ZoomOut, ZoomReset};
 use fluxio_app::ui::workspace::Workspace;
@@ -154,6 +154,8 @@ fn the_whole_layout_follows_the_zoom(cx: &mut TestAppContext) {
     let demo = make_demo(dir.path());
     let settings = dir.path().join("settings");
     let (handle, _workspace) = open_workspace(cx, &settings, Some(&demo));
+    // Room for every column, even zoomed: a narrow list cuts the labels for the messages.
+    resize(cx, handle, 1900., 1100.);
     let heights: [ElementId; 6] = [
         "tab-bar".into(),
         "commit-header".into(),

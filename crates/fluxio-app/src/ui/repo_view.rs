@@ -11,7 +11,9 @@ use fluxio_core::{
     RepositoryReader, Submodule,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme, VirtualListScrollHandle, h_resizable, resizable_panel};
+use gpui_kit::component::{
+    ActiveTheme, ResizableState, VirtualListScrollHandle, h_resizable, resizable_panel,
+};
 use gpui_kit::{
     App, Context, Entity, FocusHandle, Pixels, ScrollStrategy, SharedString, Size, Subscription,
     Task, TestSupportExt, Window, div, point, prelude::*, px, size,
@@ -72,6 +74,7 @@ use crate::git_choice::ready_git;
 use crate::host;
 use crate::i18n::{explain_read_error, sync_placeholder};
 use crate::model::column_widths::{ColumnWidths, SizedColumn};
+use crate::model::panel_widths::PanelWidths;
 use crate::model::ref_tree::{
     PanelRow, SectionKind, add_bare_remotes, flow_section, folder_key, panel_rows, ref_tree,
     submodule_section, worktree_section,
@@ -2033,8 +2036,20 @@ impl Render for RepoView {
                 let bare_left = !file_open && !self.refs_visible;
                 let zoom = self.zoom;
                 let level = (zoom * 10.0).round() as usize;
-                let mut layout =
-                    h_resizable((layout_id, level)).with_handle_appearance(shell::quiet_handle());
+                let look = skin(cx);
+                let sizes = window
+                    .use_keyed_state((layout_id, level), cx, |_, _| ResizableState::default());
+                let left = (!file_open && self.refs_visible).then(|| {
+                    let chosen = sizes.read(cx).sizes().first();
+                    chosen.map_or(REFS_PANEL_WIDTH * zoom, |width| width.as_f32())
+                });
+                let sides = if bare_left { 2.0 } else { 1.0 };
+                let room = window.viewport_size().width.as_f32() - look.gutter * zoom * sides;
+                let rail = if file_open { RAIL_WIDTH * zoom } else { 0.0 };
+                let widths = PanelWidths::fit(room - rail, left, zoom);
+                let mut layout = h_resizable((layout_id, level))
+                    .with_state(&sizes)
+                    .with_handle_appearance(shell::quiet_handle());
                 if file_open {
                     layout = layout.child(
                         resizable_panel()
@@ -2046,6 +2061,8 @@ impl Render for RepoView {
                     layout = layout.child(
                         resizable_panel()
                             .size(px(REFS_PANEL_WIDTH * zoom))
+                            .size_range(px(widths.refs.start)..px(widths.refs.end))
+                            .fixed()
                             .child(refs_panel::render(self, window, cx)),
                     );
                 }
@@ -2061,7 +2078,6 @@ impl Render for RepoView {
                     .flex_col()
                     .child(div().flex_1().min_h_0().child(center))
                     .children(terminal_panel::render(self, cx));
-                let look = skin(cx);
                 let gutter = zoomed(look.gutter);
                 // The panel is a card laid on the pane.
                 let detail = div()
@@ -2073,10 +2089,16 @@ impl Render for RepoView {
                     .child(detail_panel::render(self, window, cx));
                 let pane = h_resizable((pane_id, level))
                     .with_handle_appearance(shell::quiet_handle())
-                    .child(resizable_panel().child(center))
+                    .child(
+                        resizable_panel()
+                            .size_range(px(widths.min_center)..Pixels::MAX)
+                            .child(center),
+                    )
                     .child(
                         resizable_panel()
                             .size(px(DETAIL_PANEL_WIDTH * zoom))
+                            .size_range(px(widths.detail.start)..px(widths.detail.end))
+                            .fixed()
                             .child(detail),
                     );
                 let pane = div()
@@ -2088,7 +2110,11 @@ impl Render for RepoView {
                     })
                     .bg(cx.theme().background)
                     .child(pane);
-                let layout = layout.child(resizable_panel().child(pane));
+                let layout = layout.child(
+                    resizable_panel()
+                        .size_range(px(widths.min_pane)..Pixels::MAX)
+                        .child(pane),
+                );
                 let hidden = self.snapshot.as_ref().map_or(0, |s| s.hidden_count());
                 let (muted, link) = (cx.theme().muted_foreground, cx.theme().link);
                 let filter_banner = (hidden > 0).then(|| {

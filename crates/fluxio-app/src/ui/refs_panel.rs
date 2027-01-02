@@ -11,7 +11,7 @@ use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, v_virtual_list};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ClipboardItem, Context, ElementId, FontWeight, Hsla,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, ElementId, FontWeight, Hsla, SharedString,
     TestSupportExt, WeakEntity, Window, div, prelude::*, px, size,
 };
 use rust_i18n::t;
@@ -244,11 +244,13 @@ fn tag_tip(view: &RepoView, row: &PanelRow) -> Option<String> {
 fn merged_button(cx: &mut Context<RepoView>) -> impl IntoElement {
     let theme = cx.theme();
     let hover = theme.list_hover;
-    let label = t!("branches.pick_merged");
+    let label: SharedString = t!("branches.pick_merged").into();
     div()
         .id("pick-merged")
         .test_support()
         .aria_label(label.clone())
+        .min_w_0()
+        .truncate()
         .px_2()
         .rounded_full()
         .border_1()
@@ -260,6 +262,11 @@ fn merged_button(cx: &mut Context<RepoView>) -> impl IntoElement {
             cx.stop_propagation();
             view.pick_merged(cx);
         }))
+        // A long count can cut it.
+        .tooltip({
+            let label = label.clone();
+            move |window, cx| Tooltip::new(label.clone()).build(window, cx)
+        })
         .child(label)
 }
 
@@ -329,11 +336,20 @@ fn render_row(
                             format!("section-title:{}", section_name(kind)).into(),
                         ))
                         .test_support()
-                        .flex_1()
+                        .flex_none()
                         .child(section_title(label, *collapsed, cx)),
                 )
+                .child(div().flex_1())
                 .when(has_merged, |row| row.child(merged_button(cx)))
-                .child(count.to_string());
+                .child(
+                    div()
+                        .id(ElementId::Name(
+                            format!("section-count:{}", section_name(kind)).into(),
+                        ))
+                        .test_support()
+                        .flex_none()
+                        .child(count.to_string()),
+                );
             match kind {
                 SectionKind::Remote => {
                     let entity = cx.entity().downgrade();

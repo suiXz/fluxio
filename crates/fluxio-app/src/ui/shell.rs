@@ -6,8 +6,9 @@ use gpui_kit::base::{ResizeHandleRenderer, Root};
 use gpui_kit::component::{ActiveTheme, TitleBar};
 use gpui_kit::{
     AnyElement, App, Bounds, DEFAULT_WINDOW_SIZE, Decorations, Hsla, IntoElement, OperatingSystem,
-    SharedString, Styled, TestSupportExt, TitlebarOptions, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowDecorations, WindowOptions, div, point, prelude::*, px, transparent_black,
+    Pixels, SharedString, Size, Styled, TestSupportExt, TitlebarOptions, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowOptions, div, point,
+    prelude::*, px, size, transparent_black,
 };
 use rust_i18n::t;
 
@@ -39,6 +40,9 @@ const SCREEN_SHARE: f32 = 0.9;
 
 /// How the desktops of Linux know the windows of Fluxio, whose menu entry has this name.
 pub const APP_ID: &str = "io.github.suixz.fluxio";
+
+/// Room for the actions, both side panels and some commits, in half of a laptop screen.
+pub const MIN_WINDOW: Size<Pixels> = size(px(860.), px(560.));
 
 /// Options of a window that draws its own top strip.
 pub fn window_options(title: impl Into<SharedString>, cx: &App) -> WindowOptions {
