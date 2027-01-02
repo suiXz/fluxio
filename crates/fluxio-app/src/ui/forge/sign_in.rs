@@ -146,6 +146,18 @@ impl SignIn {
         }
     }
 
+    /// Signs in where a repository is, once the user has said what runs there.
+    pub fn to_unknown(repo: HostedRepo, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut card = Self::anywhere(window, cx);
+        if let Step::Where(step) = &mut card.step {
+            let address = format!("{}/{}", repo.server, repo.path);
+            step.address
+                .update(cx, |field, cx| field.set_value(address, window, cx));
+            step.unknown = Some(repo);
+        }
+        card
+    }
+
     fn close(&mut self, cx: &mut Context<Self>) {
         self._work = Task::ready(());
         cx.emit(Closed);

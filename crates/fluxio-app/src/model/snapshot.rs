@@ -523,6 +523,19 @@ impl RepoSnapshot {
         self.branches.get(name)
     }
 
+    /// State of each local branch, by name.
+    pub fn branch_states(&self) -> &HashMap<String, BranchState> {
+        &self.branches
+    }
+
+    /// Where each remote branch is.
+    pub fn remote_targets(&self) -> Vec<(String, String)> {
+        let remote = |r: &&GitRef| matches!(r.kind, RefKind::RemoteBranch { .. });
+        let refs = self.refs.iter().filter(remote);
+        refs.map(|r| (r.full_name.clone(), r.target.to_string()))
+            .collect()
+    }
+
     /// The current branch, unless HEAD is detached or has no commit.
     pub fn head_state(&self) -> Option<&BranchState> {
         match &self.head {

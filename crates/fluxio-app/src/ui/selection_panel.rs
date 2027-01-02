@@ -102,6 +102,7 @@ impl RepoView {
         };
         self.pass_row(row, cx);
         self.selection = selection;
+        self.pulls.leave();
         self.comparison = None;
         self.history = None;
         cx.notify();

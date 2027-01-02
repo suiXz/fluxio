@@ -3,9 +3,10 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
+use common::vault::Drawer;
 use common::{git, open_test_window};
 use fluxio_app::git_choice::GitSearch;
 use fluxio_app::settings::{Settings, SettingsDir};
@@ -13,13 +14,12 @@ use fluxio_app::ui::ask_card::Asker;
 use fluxio_app::ui::connections::SshFolder;
 use fluxio_app::ui::repo_view::RepoView;
 use fluxio_app::ui::workspace::Workspace;
-use fluxio_app::vault::{UsedVault, Vault};
 use fluxio_git::actions::GitAction;
 use fluxio_git::create::CloneRequest;
 use fluxio_git::programs::{GitProgram, GitPrograms};
 use fluxio_testkit::{WebServer, program, slashed};
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AnyWindowHandle, App, AppContext, ElementId, Entity, Task, TestAppContext};
+use gpui_kit::{AnyWindowHandle, App, AppContext, ElementId, Entity, TestAppContext};
 
 struct Fixture {
     _dir: tempfile::TempDir,
@@ -250,55 +250,6 @@ exec git "$@""#
     fn told(&self) -> String {
         let told = std::fs::read_to_string(self.root.join("told"));
         told.unwrap_or_default().trim_end().to_owned()
-    }
-}
-
-/// A vault that lives as long as the test.
-#[derive(Clone, Default)]
-struct Drawer(Arc<Mutex<Vec<(String, String)>>>);
-
-impl Drawer {
-    /// What is kept, once this vault is the one in use.
-    fn install(cx: &mut TestAppContext) -> Self {
-        let drawer = Self::default();
-        let used = UsedVault(Arc::new(drawer.clone()));
-        cx.update(|cx| cx.set_global(used));
-        drawer
-    }
-
-    fn secrets(&self) -> Vec<String> {
-        let kept = self.0.lock().unwrap();
-        kept.iter().map(|(_, secret)| secret.clone()).collect()
-    }
-
-    fn change_all(&self, secret: &str) {
-        for (_, kept) in self.0.lock().unwrap().iter_mut() {
-            *kept = secret.to_owned();
-        }
-    }
-}
-
-impl Vault for Drawer {
-    fn is_there(&self, _: &App) -> Task<bool> {
-        Task::ready(true)
-    }
-
-    fn read(&self, name: &str, _: &App) -> Task<Option<String>> {
-        let kept = self.0.lock().unwrap();
-        let found = kept.iter().find(|(known, _)| known == name);
-        Task::ready(found.map(|(_, secret)| secret.clone()))
-    }
-
-    fn write(&self, name: &str, secret: &str, _: &App) -> Task<bool> {
-        let mut kept = self.0.lock().unwrap();
-        kept.retain(|(known, _)| known != name);
-        kept.push((name.to_owned(), secret.to_owned()));
-        Task::ready(true)
-    }
-
-    fn remove(&self, name: &str, _: &App) -> Task<()> {
-        self.0.lock().unwrap().retain(|(known, _)| known != name);
-        Task::ready(())
     }
 }
 

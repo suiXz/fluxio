@@ -3,46 +3,17 @@
 mod common;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::open_test_window;
+use common::vault::Drawer;
 use fluxio_app::accounts::{self, Program, Programs, Proof};
 use fluxio_app::settings::{Settings, SettingsDir};
 use fluxio_app::ui::workspace::Workspace;
-use fluxio_app::vault::{UsedVault, Vault};
 use fluxio_core::Service;
 use fluxio_testkit::ApiServer;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AnyWindowHandle, App, AppContext, ElementId, Task, TestAppContext, Window};
-
-/// The names and the secrets of a vault that lives as long as the test.
-#[derive(Clone, Default)]
-struct Drawer(Arc<Mutex<Vec<(String, String)>>>);
-
-impl Vault for Drawer {
-    fn is_there(&self, _: &App) -> Task<bool> {
-        Task::ready(true)
-    }
-
-    fn read(&self, name: &str, _: &App) -> Task<Option<String>> {
-        let kept = self.0.lock().unwrap();
-        let found = kept.iter().find(|(known, _)| known == name);
-        Task::ready(found.map(|(_, secret)| secret.clone()))
-    }
-
-    fn write(&self, name: &str, secret: &str, _: &App) -> Task<bool> {
-        let mut kept = self.0.lock().unwrap();
-        kept.retain(|(known, _)| known != name);
-        kept.push((name.to_owned(), secret.to_owned()));
-        Task::ready(true)
-    }
-
-    fn remove(&self, name: &str, _: &App) -> Task<()> {
-        self.0.lock().unwrap().retain(|(known, _)| known != name);
-        Task::ready(())
-    }
-}
+use gpui_kit::{AnyWindowHandle, App, AppContext, ElementId, TestAppContext, Window};
 
 /// The settings on the page of the servers, and a service on this computer.
 struct Fixture {
@@ -119,19 +90,12 @@ impl Fixture {
     }
 }
 
-fn install_vault(cx: &mut TestAppContext) -> Drawer {
-    let drawer = Drawer::default();
-    let used = UsedVault(Arc::new(drawer.clone()));
-    cx.update(|cx| cx.set_global(used));
-    drawer
-}
-
 const SIGN_OUT: (&str, usize) = ("settings-sign-out", 0);
 
 #[gpui_kit::test]
 fn a_token_signs_in_until_the_user_signs_out(cx: &mut TestAppContext) {
     let f = open(cx);
-    let drawer = install_vault(cx);
+    let drawer = Drawer::install(cx);
     f.server.get("/api/v1/user", r#"{"login":"alice"}"#);
     f.start(cx, Service::Gitea);
     assert!(f.shows(cx, "forge-in-clear") && !f.shows(cx, "forge-email"));
@@ -161,7 +125,7 @@ fn a_token_signs_in_until_the_user_signs_out(cx: &mut TestAppContext) {
 
     f.click(cx, SIGN_OUT);
     assert!(!f.shows(cx, SIGN_OUT));
-    assert!(drawer.0.lock().unwrap().is_empty() && f.settings().accounts.is_empty());
+    assert!(drawer.secrets().is_empty() && f.settings().accounts.is_empty());
 }
 
 #[gpui_kit::test]
@@ -193,7 +157,7 @@ fn a_refused_token_can_be_typed_again(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_browser_signs_in_where_fluxio_is_known(cx: &mut TestAppContext) {
     let f = open(cx);
-    install_vault(cx);
+    Drawer::install(cx);
     let server = f.server.address();
     let program = Program {
         service: Service::GitHub,

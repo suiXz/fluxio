@@ -1,10 +1,13 @@
 //! The accounts on the services that host repositories: who is signed in, and with what.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
-use fluxio_core::{HostedRepo, Service};
-use fluxio_forge::{Login, Session};
-use gpui_kit::{App, AsyncApp, Global};
+use fluxio_core::{ForgeError, HostedRepo, Service};
+use fluxio_forge::{Browser, Login, Session};
+use futures::FutureExt;
+use futures::future::Shared;
+use gpui_kit::{App, AppContext, AsyncApp, Global, Task};
 
 use crate::settings::{Settings, change_settings, settings_dir};
 use crate::vault::vault;
@@ -75,7 +78,7 @@ pub(crate) fn program(service: Service, server: &str, cx: &App) -> Option<Progra
 
 /// What is known until Fluxio closes: the accounts, and their proofs.
 #[derive(Default)]
-struct Known(HashMap<String, (Account, Proof)>);
+pub(crate) struct Known(HashMap<String, (Account, Proof)>);
 
 impl Global for Known {}
 
@@ -141,6 +144,61 @@ pub async fn proof(home: &str, cx: &mut AsyncApp) -> Option<Proof> {
         known.insert(home.to_owned(), (account, proof.clone()));
     });
     Some(proof)
+}
+
+/// A session that ends this soon is renewed first.
+const MARGIN: Duration = Duration::from_secs(300);
+
+type Renewal = Shared<Task<Result<Session, ForgeError>>>;
+
+/// The sessions being renewed, by home: what renews one can be used only once.
+#[derive(Default)]
+struct Renewals(HashMap<String, Renewal>);
+
+impl Global for Renewals {}
+
+/// What to show the service of `home`; `None` when the user is not signed in there.
+pub(crate) async fn login(home: &str, cx: &mut AsyncApp) -> Option<Result<Login, ForgeError>> {
+    let proof = proof(home, cx).await?;
+    let Proof::Browser(session) = &proof else {
+        return Some(Ok(proof.login()));
+    };
+    let Some(refresh) = session
+        .refresh
+        .clone()
+        .filter(|_| session.ends_within(MARGIN))
+    else {
+        return Some(Ok(proof.login()));
+    };
+    let renewal = cx.update(|cx| {
+        if let Some(renewal) = cx.default_global::<Renewals>().0.get(home) {
+            return Some(renewal.clone());
+        }
+        let (account, _) = cx.try_global::<Known>()?.0.get(home)?.clone();
+        let service = Service::from_code(&account.service)?;
+        let program = program(service, home, cx)?;
+        let renewal = cx.spawn(async move |cx| {
+            let asked = cx.background_spawn(async move {
+                let browser = Browser::new(service, &program.server, &program.id);
+                browser.ok_or(ForgeError::SignIn)??.renew(&refresh)
+            });
+            let renewed = asked.await;
+            let home = account.home.clone();
+            if let Ok(session) = &renewed {
+                add(account, Proof::Browser(session.clone()), cx).await;
+            }
+            cx.update(|cx| cx.default_global::<Renewals>().0.remove(&home));
+            renewed
+        });
+        let renewal = renewal.shared();
+        let renewals = &mut cx.default_global::<Renewals>().0;
+        renewals.insert(home.to_owned(), renewal.clone());
+        Some(renewal)
+    });
+    Some(match renewal {
+        Some(renewal) => renewal.await.map(|session| Login::Token(session.token)),
+        None => Err(ForgeError::SignIn),
+    })
 }
 
 /// Signs out: the token is forgotten everywhere.

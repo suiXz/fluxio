@@ -15,6 +15,7 @@ use super::actions::{ToggleAuthorColumn, ToggleDateColumn, ToggleShaColumn};
 use super::branch_drop::{self, LabelColors};
 use super::branch_hover;
 use super::column_resize::{HANDLE, handle, measure, tracker};
+use super::forge;
 use super::graph_cell::{CellContent, NodeStyle, graph_cell};
 use super::icons;
 use super::incomplete;
@@ -70,6 +71,8 @@ const LABEL_PADDING: f32 = 9.0;
 const LABEL_ICON: f32 = 16.0;
 /// Least room for a name to say something; under it, the label is a single icon.
 const LABEL_NAME: f32 = 24.0;
+/// Room of the number of a pull request and of its state.
+const LABEL_PULL: f32 = 48.0;
 const SMALL_LABEL: f32 = 28.0;
 /// Room of the button that chooses the columns, over the end of the titles.
 const COLUMNS_BUTTON: f32 = 28.0;
@@ -888,6 +891,19 @@ fn names_of(labels: &[RefLabel]) -> &[RefLabel] {
     }
 }
 
+/// The branches that a label stands for, by full name: a remote one, a local one, or both.
+fn branch_names(label: &RefLabel) -> [Option<String>; 2] {
+    let LabelKind::Branch { local, remote, .. } = &label.kind else {
+        return [None, None];
+    };
+    let name = &label.text;
+    let remote = remote.as_ref();
+    [
+        remote.map(|remote| format!("refs/remotes/{remote}/{name}")),
+        local.then(|| format!("refs/heads/{name}")),
+    ]
+}
+
 /// Every label of a row, one on each line.
 fn names_tip(labels: &[RefLabel]) -> String {
     let mut lines: Vec<String> = labels.iter().take(MAX_NAMES).map(label_line).collect();
@@ -1017,7 +1033,25 @@ fn refs_cell(
     let outlined = skin(cx).labels == LabelStyle::Outlined;
     let dot_room = if outlined { LABEL_DOT + 4. } else { 0. };
     let small = name_room - dot_room < LABEL_NAME;
+    let pull = branch_names(&first)
+        .into_iter()
+        .flatten()
+        .find_map(|branch| {
+            let ink = LabelColors::of_lane(lane_hsla(lane, cx), is_head, cx).ink;
+            forge::label_mark(view, &branch, row, ink)
+        });
+    let (pull, pull_tip) = pull.unzip();
+    // The name needs the room more than the number, which the bubble says too.
+    let pull = pull.filter(|_| name_room - dot_room - LABEL_PULL >= LABEL_NAME);
     let tip = tag.as_ref().map(|tag| tag.tip.clone()).or(busy.clone());
+    let tip = match (tip, pull_tip) {
+        (Some(tip), Some(pull)) => Some(format!("{tip}\n{pull}")),
+        (None, Some(pull)) => {
+            let branch = branch_tip(&first).unwrap_or_default();
+            Some(format!("{branch}\n{pull}"))
+        }
+        (tip, None) => tip,
+    };
     let tip = match labels.len() {
         1 => tip.map(|tip| match small {
             true => format!("{text}\n{tip}"),
@@ -1098,6 +1132,7 @@ fn refs_cell(
                         }))
                         .children(current.map(icon))
                         .child(div().min_w_0().truncate().child(first_name))
+                        .children(pull)
                         // A long name is cut, the count never is.
                         .children(others.map(|others| {
                             div()

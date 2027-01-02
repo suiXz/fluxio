@@ -108,6 +108,9 @@ pub fn render(view: &RepoView, _: &mut Window, cx: &mut Context<RepoView>) -> An
     if let Some(comparison) = view.comparison() {
         return render_comparison(view, comparison, panel, cx);
     }
+    if let Some(pull) = view.selected_pull() {
+        return super::forge::render_pull(view, pull, panel, cx);
+    }
     if view.on_working() {
         return working::render_panel(view, panel, cx);
     }
