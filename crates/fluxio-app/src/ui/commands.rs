@@ -76,6 +76,8 @@ pub enum RepoCommand {
     Undo,
     Redo,
     Reflog,
+    /// Goes back before a rebase of the current branch.
+    BeforeRebase,
     PushTags(String),
     AddRemote,
     AddSubmodule,
@@ -290,6 +292,7 @@ impl RepoCommand {
                 | RepoCommand::Message
                 | RepoCommand::Amend
                 | RepoCommand::Reflog
+                | RepoCommand::BeforeRebase
                 | RepoCommand::Hooks
                 | RepoCommand::Flow
                 | RepoCommand::StartFlow(_)
@@ -402,6 +405,7 @@ impl RepoView {
             RepoCommand::Undo,
             RepoCommand::Redo,
             RepoCommand::Reflog,
+            RepoCommand::BeforeRebase,
         ]);
         ids.extend(remotes.into_iter().map(RepoCommand::PushTags));
         ids.extend([
@@ -550,6 +554,7 @@ impl RepoView {
             RepoCommand::Undo => t!("menu.repo.undo", locale = language),
             RepoCommand::Redo => t!("menu.repo.redo", locale = language),
             RepoCommand::Reflog => t!("reflog.menu", locale = language),
+            RepoCommand::BeforeRebase => t!("before_rebase.menu", locale = language),
             RepoCommand::PushTags(remote) => {
                 t!("tag.push.all_menu", locale = language, remote = remote)
             }
@@ -729,6 +734,7 @@ impl RepoView {
             RepoCommand::Undo => self.undo_last(cx),
             RepoCommand::Redo => self.redo_last(window, cx),
             RepoCommand::Reflog => self.on_show_reflog(&ShowReflog, window, cx),
+            RepoCommand::BeforeRebase => self.ask_before_rebase(None, window, cx),
             RepoCommand::PushTags(remote) => {
                 let remote = remote.clone();
                 self.run_action(GitAction::PushTags { remote }, cx);

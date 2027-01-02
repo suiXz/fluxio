@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use fluxio_core::{CommitDetails, CommitId, DiffSource, ReflogEntry, ReflogRow};
+use fluxio_core::{CommitDetails, CommitId, DiffSource, ReflogAction, ReflogEntry, ReflogRow};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::branch_actions::{Look, button};
 use super::detail_panel::{FileRow, change_row};
 use super::marks::Mark;
 use super::reflog_actions::entry_menu;
@@ -426,7 +427,7 @@ fn line(view: &RepoView, line: &ReflogLine, i: usize, cx: &mut Context<RepoView>
     let Some(entries) = panel.entries() else {
         return div().into_any_element();
     };
-    let muted = cx.theme().muted_foreground;
+    let (muted, head) = (cx.theme().muted_foreground, view.head_name());
     match line {
         ReflogLine::Day(text) => div()
             .id(("reflog-day", i))
@@ -442,9 +443,11 @@ fn line(view: &RepoView, line: &ReflogLine, i: usize, cx: &mut Context<RepoView>
             .into_any_element(),
         ReflogLine::Entry(index) | ReflogLine::Inner(index) => {
             let inner = matches!(line, ReflogLine::Inner(_));
-            entry_row(panel, &entries[*index], *index, inner, cx)
+            entry_row(panel, &entries[*index], *index, inner, &head, cx)
         }
-        ReflogLine::Group { row, expanded } => group_row(panel, entries, *row, *expanded, cx),
+        ReflogLine::Group { row, expanded } => {
+            group_row(panel, entries, *row, *expanded, &head, cx)
+        }
     }
 }
 
@@ -453,6 +456,7 @@ fn entry_row(
     entry: &ReflogEntry,
     index: usize,
     inner: bool,
+    head: &str,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
     let theme = cx.theme();
@@ -525,6 +529,11 @@ fn entry_row(
                 )
                 .child(div().truncate().text_xs().text_color(muted).child(origin)),
         )
+        .children(
+            (!inner)
+                .then(|| back_button(entry, index, head, cx))
+                .flatten(),
+        )
         .when(lost, |row| {
             row.child(
                 tag(t!("reflog.lost").into_owned().into(), warning)
@@ -545,6 +554,7 @@ fn group_row(
     entries: &[ReflogEntry],
     row: ReflogRow,
     expanded: bool,
+    head: &str,
     cx: &mut Context<RepoView>,
 ) -> AnyElement {
     let ReflogRow::Group { first, last, .. } = row else {
@@ -605,8 +615,37 @@ fn group_row(
                 )
                 .child(div().truncate().text_xs().text_color(muted).child(origin)),
         )
+        .children(back_button(&entries[first], first, head, cx))
         .context_menu(move |menu, _, cx| entry_menu(menu, &weak, selector.clone(), id.clone(), cx))
         .into_any_element()
+}
+
+/// On the end of a rebase of the current branch: goes back before it.
+fn back_button(
+    entry: &ReflogEntry,
+    index: usize,
+    head: &str,
+    cx: &Context<RepoView>,
+) -> Option<AnyElement> {
+    let ReflogAction::Rebase { step, .. } = &entry.action else {
+        return None;
+    };
+    let branch = entry.message.split_once("refs/heads/")?.1;
+    let branch = branch.split(" onto ").next();
+    if step != "finish" || branch != Some(head) {
+        return None;
+    }
+    let ended = entry.new.clone();
+    Some(button(
+        ("reflog-before", index),
+        t!("before_rebase.button"),
+        Look::Plain,
+        cx,
+        move |view, window, cx| {
+            cx.stop_propagation();
+            view.ask_before_rebase(Some(ended.clone()), window, cx)
+        },
+    ))
 }
 
 /// The chosen commit that no ref holds: a warning, its title and its files.

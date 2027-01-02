@@ -120,6 +120,37 @@ impl ReflogAction {
     }
 }
 
+/// A rebase of a branch that ended, from the reflog of the branch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RebaseEnd {
+    pub before: CommitId,
+    pub after: CommitId,
+    /// The commit that the others were put on.
+    pub onto: CommitId,
+    pub time: Timestamp,
+    /// Whether a pull did it.
+    pub pull: bool,
+}
+
+/// The rebases of a branch, the last one first, from its own reflog.
+pub fn rebase_ends(entries: &[ReflogEntry]) -> Vec<RebaseEnd> {
+    let ends = entries.iter().filter_map(|entry| {
+        let ReflogAction::Rebase { step, pull } = &entry.action else {
+            return None;
+        };
+        // `refs/heads/topic onto <sha>`
+        let (_, onto) = entry.text.rsplit_once(" onto ")?;
+        (step == "finish").then_some(RebaseEnd {
+            before: entry.old.clone()?,
+            after: entry.new.clone(),
+            onto: CommitId::new(onto.trim()),
+            time: entry.time,
+            pull: *pull,
+        })
+    });
+    ends.collect()
+}
+
 /// The last branch that a checkout left, from the reflog of HEAD, newest first; it may be gone.
 pub fn last_branch(entries: &[ReflogEntry]) -> Option<&str> {
     // Git writes the whole id of the commit when HEAD was on no branch.
@@ -271,6 +302,42 @@ mod tests {
         ];
         assert_eq!(last_branch(&entries), Some("topic"));
         assert_eq!(last_branch(&entries[..2]), None);
+    }
+
+    #[test]
+    fn a_rebase_ends_once_in_the_reflog_of_its_branch() {
+        let id = |letter: &str| CommitId::new(letter.repeat(40));
+        let entry = |message: &str, old: Option<&str>| {
+            let (action, text) = parse(message);
+            ReflogEntry {
+                selector: "topic@{0}".into(),
+                old: old.map(id),
+                new: id("b"),
+                time: Timestamp {
+                    seconds: 7,
+                    offset_minutes: 0,
+                },
+                action,
+                text,
+                message: message.into(),
+            }
+        };
+        let onto = "c".repeat(40);
+        let finish = format!("rebase (finish): refs/heads/topic onto {onto}");
+        let pulled = format!("pull --rebase origin main (finish): refs/heads/topic onto {onto}");
+        let entries = [
+            entry("commit: Later", Some("a")),
+            entry(&finish, Some("a")),
+            entry(&pulled, Some("a")),
+            entry(&finish, None),
+            entry("rebase (finish): returning to refs/heads/topic", Some("a")),
+        ];
+        let ends = rebase_ends(&entries);
+        let pulls: Vec<bool> = ends.iter().map(|end| end.pull).collect();
+        assert_eq!(pulls, [false, true]);
+        assert_eq!(ends[0].before, id("a"));
+        assert_eq!(ends[0].after, id("b"));
+        assert_eq!(ends[0].onto, id("c"));
     }
 
     #[test]

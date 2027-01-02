@@ -242,7 +242,7 @@ impl RepoView {
     }
 }
 
-/// Follows `to` back to the known history, then compares what `from` and `to` each reach.
+/// Follows both back to the known history, then compares what `from` and `to` each reach.
 pub fn reset_plan(
     reader: &dyn RepositoryReader,
     known: &Commits,
@@ -252,7 +252,7 @@ pub fn reset_plan(
     let history = known.history();
     // Commits off the branches are read one by one until they join the known history.
     let mut lost: HashMap<CommitId, Commit> = HashMap::new();
-    let mut stack = vec![to.clone()];
+    let mut stack = vec![from.clone(), to.clone()];
     while let Some(id) = stack.pop() {
         if history.row_of(&id).is_some() || lost.contains_key(&id) || lost.len() >= LOST_WALK {
             continue;

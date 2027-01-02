@@ -40,7 +40,8 @@ pub use operation::{Operation, OperationKind, Series, Stop};
 pub use reader::{CommitTexts, ReadError, RepositoryReader};
 pub use rebase::{Outcome, PlanProblem, PlanSummary, RebaseAction, RebasePlan, RebaseStep};
 pub use reflog::{
-    GroupKind, ReflogAction, ReflogEntry, ReflogRow, group as group_reflog, last_branch,
+    GroupKind, RebaseEnd, ReflogAction, ReflogEntry, ReflogRow, group as group_reflog, last_branch,
+    rebase_ends,
 };
 pub use refs::{
     Annotation, GitRef, Head, PushTarget, RefKind, Remote, TagInfo, Tracking, Upstream,

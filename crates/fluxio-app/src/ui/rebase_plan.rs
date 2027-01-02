@@ -388,18 +388,40 @@ impl RepoView {
         }
     }
 
+    /// When `action` takes the branch back before a rebase: whether a force push is needed then.
+    fn goes_back(&self, action: &GitAction) -> Option<bool> {
+        let (GitAction::RebaseInteractive { onto: to, .. } | GitAction::ResetBranch { to, .. }) =
+            action
+        else {
+            return None;
+        };
+        let (place, needs_force) = self.goes_back.as_ref()?;
+        (place == to).then_some(*needs_force)
+    }
+
     /// Whether the rebase rewrites commits a remote already has.
     pub(super) fn rewrites_pushed(&self, action: &GitAction) -> bool {
         let Some(snapshot) = self.snapshot() else {
             return false;
         };
-        self.replayed(action)
-            .iter()
-            .any(|id| snapshot.is_pushed(id))
+        let goes_back = self.goes_back(action) == Some(true);
+        let mut replayed = self.replayed(action).into_iter();
+        goes_back || replayed.any(|id| snapshot.is_pushed(&id))
     }
 
     /// What is said once a rebase has run: how many commits came out of how many.
     pub(super) fn rebase_message(&self, action: &GitAction) -> Option<(String, String)> {
+        if self.goes_back(action).is_some() {
+            let title = t!("before_rebase.done", branch = self.head_name());
+            let text = match action {
+                GitAction::RebaseInteractive { plan, .. } => match plan.steps.len() {
+                    1 => t!("before_rebase.taken.one"),
+                    count => t!("before_rebase.taken.other", count = count),
+                },
+                _ => t!("before_rebase.taken_none"),
+            };
+            return Some((title.into_owned(), text.into_owned()));
+        }
         let (before, after) = match action {
             GitAction::RebaseInteractive { onto, plan, .. } => {
                 if let Some(message) = moved_message(plan).filter(|_| *onto == plan.base) {

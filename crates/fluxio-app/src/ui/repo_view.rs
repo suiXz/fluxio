@@ -172,6 +172,9 @@ pub struct RepoView {
     pub(super) _patch: Option<Task<()>>,
     /// A commit whose move is being tried apart.
     pub(super) _move: Option<Task<()>>,
+    pub(super) _before_rebase: Option<Task<()>>,
+    /// Where the branch goes back before a rebase, and whether a force push is needed then.
+    pub(super) goes_back: Option<(CommitId, bool)>,
     /// How far under HEAD the selected commit will be once it has moved.
     pub(super) moved_to: Option<usize>,
     /// Actions asked while the index was being changed.
@@ -505,6 +508,8 @@ impl RepoView {
             code_selection: CodeSelection::default(),
             _patch: None,
             _move: None,
+            _before_rebase: None,
+            goes_back: None,
             moved_to: None,
             queue: VecDeque::new(),
             open_added: None,
