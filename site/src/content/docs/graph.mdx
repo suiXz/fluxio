@@ -33,6 +33,23 @@ A right click on a commit offers what can be done with it. An entry that cannot 
 Hold <kbd>⌘</kbd> (<kbd>Ctrl</kbd> on Linux and Windows) to add a commit, or <kbd>⇧</kbd> to select up to a commit
 along the branch. A right click can then cherry-pick, revert or squash them, or compare two of them.
 
+## See what several commits change together
+
+<New in="1.6" />
+
+Select several commits: under their list, **Cumulative Changes** shows the files they change, taken together. Click a file to
+read its diff. This is the end result: a line changed twice counts once, and a file added then removed is not there.
+
+![Two commits selected in the graph, and their cumulative changes on the right](../../assets/shots/en/together.webp)
+
+The commits do not have to follow each other: the ones you did not select do not count. Fluxio works this out apart, without
+touching your files or your branches. It needs git 2.40 or later when the commits do not follow each other.
+
+A file is **mixed** when a selected commit builds on another one that is not. Fluxio says which one, and **Add This Commit**
+takes it too.
+
+![A mixed file, the commit that is missing and the button that adds it](../../assets/shots/en/together-missing.webp)
+
 ## Keep the graph clear
 
 - Right click on a branch in the left panel, then **Hide** or **Show Only This**. Fluxio remembers it for this

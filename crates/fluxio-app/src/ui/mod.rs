@@ -113,6 +113,7 @@ pub mod terminal_panel;
 pub mod terminal_view;
 pub mod theme;
 pub mod theme_picker;
+mod together;
 pub mod toolbar;
 pub mod uncommit;
 pub mod undo;

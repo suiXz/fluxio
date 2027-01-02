@@ -410,7 +410,7 @@ fn tag_block(i: usize, tag: &TagInfo, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn file_list(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
+pub(super) fn file_list(view: &RepoView, cx: &mut Context<RepoView>) -> impl IntoElement {
     let rows = view.file_rows(FilePlace::Commit);
     let sizes = Rc::new(vec![
         size(px(1.), px(skin(cx).file_row * view.zoom()));

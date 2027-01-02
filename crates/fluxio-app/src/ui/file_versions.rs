@@ -112,9 +112,13 @@ fn versions_of(
 }
 
 impl RepoView {
-    /// The versions of a file listed in the side panel; none for a submodule.
+    /// The versions of a file listed in the side panel; none for a submodule, nor for
+    /// several commits: what they change together is in none of them.
     pub(super) fn listed_versions(&self, change: &FileChange) -> Option<FileVersions> {
         let Some(comparison) = self.comparison() else {
+            if self.has_several() {
+                return None;
+            }
             return self.versions_in(&self.detail()?.commit, change);
         };
         if self.is_submodule(&change.path) {
